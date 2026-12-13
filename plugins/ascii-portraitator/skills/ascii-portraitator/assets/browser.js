@@ -17,7 +17,11 @@
   const key = get("key");
   const projectInput = get("open-project");
   const projectSave = get("save-project");
-  const grid = PortraitContactSheet(get("contact-sheet"), get("style"), renderGridTiles, downloadPNG);
+  const styleInput = get("style");
+  const sizeInput = get("size");
+  const density = get("density");
+  const autoDensity = get("density-auto");
+  const grid = PortraitContactSheet(get("contact-sheet"), styleInput, renderGridTiles, downloadPNG);
   let serviceCheck;
   let filename;
   let loadedFile;
@@ -35,6 +39,22 @@
       accent: get("accent").value.trim(),
     };
   }
+
+  function selectedColumns() {
+    return autoDensity.checked ? undefined : density.valueAsNumber;
+  }
+
+  function updateDensity() {
+    const limit = sizeInput.valueAsNumber >= 200 ? Math.min(320, sizeInput.valueAsNumber) : 320;
+    density.max = limit;
+    density.disabled = autoDensity.checked;
+    if (autoDensity.checked) density.value = Math.min(PortraitRenderer.styles[styleInput.value], limit);
+    get("density-value").textContent = `${density.value} columns`;
+    grid.invalidate();
+  }
+
+  for (const field of [styleInput, sizeInput, density, autoDensity]) field.addEventListener("input", updateDensity);
+  updateDensity();
 
   function updateSubmit() {
     const hasPalette = presets.value || (background.value.trim() && ink.value.trim());
@@ -350,7 +370,7 @@
 
   function renderGridTiles(styles, tiles, size, drawTile) {
     const { pixels, crop } = editor.selection();
-    const options = { ...paletteOptions(), size, crop, matte: "alpha" };
+    const options = { ...paletteOptions(), size, crop, matte: "alpha", columns: selectedColumns() };
     for (const [index, style] of styles.entries()) {
       PortraitRenderer.render(pixels, tiles, { ...options, style });
       drawTile(style, index);
@@ -374,7 +394,8 @@
       const project = PortraitProject.save({
         photo: { name, width, height, png: canvas.toDataURL("image/png") },
         edit: editor.projectState(), palette,
-        style: get("style").value, size: Number(get("size").value), grid: grid.styles(),
+        style: styleInput.value, size: sizeInput.valueAsNumber,
+        grid: grid.styles(), columns: selectedColumns() ?? null,
       });
       saveFile(project, outputBase() + ".portraitator");
       status.textContent = "Project saved.";
@@ -405,8 +426,12 @@
       ink.value = project.palette.ink;
       get("accent").value = project.palette.accent || "";
       get("custom-palette").open = true;
-      get("style").value = project.style;
-      get("size").value = project.size;
+      styleInput.value = project.style;
+      sizeInput.value = project.size;
+      autoDensity.checked = project.columns == null;
+      updateDensity();
+      if (!autoDensity.checked) density.value = project.columns;
+      updateDensity();
       grid.setStyles(project.grid);
       editor.load(project.pixels, project.opacity, true);
       editor.restoreFrame(project.edit.frame);
@@ -432,9 +457,10 @@
     status.textContent = "Rendering…";
     try {
       const { pixels, crop } = editor.selection();
-      const style = get("style").value;
-      const size = Number(get("size").value);
-      PortraitRenderer.render(pixels, result, { ...paletteOptions(), style, size, crop, matte: "alpha" });
+      const style = styleInput.value;
+      const size = sizeInput.valueAsNumber;
+      PortraitRenderer.render(pixels, result, { ...paletteOptions(), style, size, crop, matte: "alpha",
+        columns: selectedColumns() });
       filename = outputBase() + "-" + style + ".png";
       get("preview-placeholder").hidden = true;
       result.hidden = false;

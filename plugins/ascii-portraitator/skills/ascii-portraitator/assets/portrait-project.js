@@ -20,7 +20,7 @@ globalThis.PortraitProject = (() => {
     if (project?.format !== format || project.version !== version) {
       throw new Error("This file is not a supported ASCII Portraitator project.");
     }
-    const { photo, palette, edit, style, size, grid } = project;
+    const { photo, palette, edit, style, size, grid, columns } = project;
     if (typeof photo?.name !== "string" || !photo.name.trim() || photo.name.length > 255 ||
         ![photo.width, photo.height].every(value => isIntegerIn(value, 1, 100000))) {
       throw new Error("The project contains invalid photo details.");
@@ -32,6 +32,7 @@ globalThis.PortraitProject = (() => {
       throw new Error("The saved photo and mask sizes do not match.");
     }
     if (!isIntegerIn(size, 200, 5000) || !Object.hasOwn(PortraitRenderer.styles, style) ||
+        (columns != null && !isIntegerIn(columns, 24, Math.min(320, size))) ||
         !Array.isArray(grid) || new Set(grid).size !== grid.length ||
         !grid.every(item => Object.hasOwn(PortraitRenderer.styles, item))) {
       throw new Error("The project contains invalid export settings.");

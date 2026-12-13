@@ -95,8 +95,10 @@ class PortraitTests(unittest.TestCase):
                     self.assertLess(min(result.convert("L").getextrema()), 210)
             half = (root / "test portrait-half-block.txt").read_text(encoding="utf-8")
             full = (root / "test portrait-full-block.txt").read_text(encoding="utf-8")
+            braille = (root / "test portrait-braille.txt").read_text(encoding="utf-8")
             self.assertRegex(half, "[▀▄]")
             self.assertIn("█", full)
+            self.assertRegex(braille, "[\u2801-\u28ff]")
 
     def test_invalid_density_is_rejected(self):
         output = subprocess.run([sys.executable, str(SCRIPT), "ignored.png", "--size", "200",

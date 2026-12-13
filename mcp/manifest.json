@@ -1,0 +1,50 @@
+{
+  "manifest_version": "0.4",
+  "name": "ascii-portraitator",
+  "display_name": "ASCII Portraitator",
+  "version": "0.4.0",
+  "description": "Render portraits and 4K style grids from photos in a local workspace.",
+  "author": {
+    "name": "Patrik Michalicka",
+    "url": "https://github.com/patrikmichi"
+  },
+  "homepage": "https://github.com/patrikmichi/ascii-portraitator",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "server": {
+    "type": "uv",
+    "entry_point": "skills/ascii-portraitator/scripts/mcp_server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--locked",
+        "--extra",
+        "masking",
+        "--directory",
+        "${__dirname}",
+        "skills/ascii-portraitator/scripts/mcp_server.py",
+        "--workspace",
+        "${user_config.workspace}"
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "render_portrait",
+      "description": "Turn one photo into a square PNG in one of thirteen portrait styles."
+    },
+    {
+      "name": "render_grid",
+      "description": "Compare six styles in one 4096 by 2833 PNG."
+    }
+  ],
+  "user_config": {
+    "workspace": {
+      "type": "directory",
+      "title": "Portrait workspace",
+      "description": "Select the folder that holds your photos. Portraitator saves results in its portraits subfolder.",
+      "required": true
+    }
+  }
+}

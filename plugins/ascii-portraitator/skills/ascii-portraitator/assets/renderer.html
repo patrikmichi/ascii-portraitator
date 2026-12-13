@@ -63,6 +63,9 @@
     .masking-ready { color: #176345; }
     .grid-styles { display: flex; flex-wrap: wrap; gap: .55rem 1rem; margin-bottom: .85rem; }
     .grid-styles input { margin-inline: 0; }
+    .density-controls { display: grid; gap: .45rem; }
+    .density-controls input[type=range] { padding: 0; accent-color: #18181b; }
+    .density-controls output { color: var(--muted); font-weight: 400; }
     #grid-status { margin-top: .5rem; }
     #grid-image { aspect-ratio: auto; margin-top: .85rem; border: 1px solid var(--border); border-radius: .4rem; }
     .project-tools { margin-top: .65rem; }
@@ -115,8 +118,19 @@
             <option value="pixel">Pixel punctuation</option>
             <option value="half-block">Half-block glyphs</option>
             <option value="full-block">Full-block glyphs</option>
+            <option value="braille">Braille dots</option>
+            <option value="halftone">Halftone dots</option>
+            <option value="crosshatch">Crosshatch</option>
+            <option value="hex-mosaic">Hex mosaic</option>
+            <option value="poster-ink">Poster ink</option>
+            <option value="scanlines">Scanline bands</option>
           </select></span>
         </label>
+        <div class="density-controls">
+          <label for="density">Cell density <output id="density-value" for="density"></output></label>
+          <input id="density" type="range" min="24" max="320" value="160" aria-describedby="density-value" disabled>
+          <label class="check-label"><input id="density-auto" type="checkbox" checked> Use the style default</label>
+        </div>
         <label>Palette
           <span class="select-wrap"><select id="preset" disabled><option value="">Custom palette</option></select></span>
         </label>

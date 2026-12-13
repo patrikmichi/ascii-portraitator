@@ -1,4 +1,4 @@
-"""Build the portable plugin and standalone skill ZIPs."""
+"""Build the portable plugin, standalone skill, and desktop MCP bundle."""
 import argparse
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -6,11 +6,13 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parent
 PLUGIN = ROOT / "plugins" / "ascii-portraitator"
 SKILL = PLUGIN / "skills" / "ascii-portraitator"
+MCP = ROOT / "mcp"
 SKILL_FILES = (
     "SKILL.md", "palettes.yaml", "requirements.txt", "requirements-masking.txt",
     "Launch ASCII Portraitator.command", "Launch ASCII Portraitator.cmd",
 )
 SOURCE_SUFFIXES = {".html", ".js", ".md", ".py"}
+MCP_SCRIPTS = ("mcp_server.py", "contact_sheet.py", "matte.py", "palette.py", "styles.py")
 
 
 def build(output):
@@ -32,6 +34,16 @@ def build(output):
                 archive.write(path, path.relative_to(parent).as_posix())
             archive.write(ROOT / "LICENSE", "LICENSE" if name == "plugin" else f"{SKILL.name}/LICENSE")
         print(archive_path)
+
+    bundle_path = output / "ascii-portraitator.mcpb"
+    with ZipFile(bundle_path, "w", compression=ZIP_DEFLATED) as bundle:
+        for name in ("manifest.json", "pyproject.toml", "uv.lock"):
+            bundle.write(MCP / name, name)
+        bundle.write(ROOT / "LICENSE", "LICENSE")
+        bundle.write(PLUGIN / "assets" / "icon.png", "assets/icon.png")
+        for path in (SKILL / "palettes.yaml", *(SKILL / "scripts" / name for name in MCP_SCRIPTS)):
+            bundle.write(path, path.relative_to(PLUGIN).as_posix())
+    print(bundle_path)
 
 
 if __name__ == "__main__":

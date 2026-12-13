@@ -31,7 +31,7 @@ def main():
     parser.add_argument("--padding", type=float, default=.045)
     parser.add_argument("--model", choices=("u2netp", "isnet-general-use"), default="u2netp")
     parser.add_argument("--out", type=Path, default=Path("portraits"))
-    parser.add_argument("--text", action="store_true", help="also export plain text for ASCII and block styles")
+    parser.add_argument("--text", action="store_true", help="also export text for ASCII, block, and Braille styles")
     args = parser.parse_args()
     size = 2000 if args.size is None else args.size
     if not 200 <= size <= 5000 or (args.columns is not None and not 24 <= args.columns <= 320):

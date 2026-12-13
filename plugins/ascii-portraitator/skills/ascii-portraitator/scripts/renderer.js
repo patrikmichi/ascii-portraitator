@@ -1,6 +1,9 @@
 /* Browser renderer for text and pixel portraits. Takes ImageData and writes to a canvas. */
 globalThis.PortraitRenderer = (() => {
-  const styles = { ascii: 168, dense: 228, dither: 160, voxel: 78, pixel: 70, "half-block": 112, "full-block": 92 };
+  const styles = {
+    ascii: 168, dense: 228, dither: 160, voxel: 78, pixel: 70, "half-block": 112, "full-block": 92,
+    braille: 78, halftone: 100, crosshatch: 68, "hex-mosaic": 76, "poster-ink": 188, scanlines: 98,
+  };
   let paletteRegistry;
   function configure(registry) {
     if (!registry?.presets || !Object.hasOwn(registry.presets, registry.default)) {
@@ -209,13 +212,21 @@ globalThis.PortraitRenderer = (() => {
     const frame = frameImage(cutout, crop);
     const textStyle = style === "ascii" || style === "dense";
     const blockStyle = style === "half-block" || style === "full-block";
+    const hexagonal = style === "hex-mosaic";
+    const braille = style === "braille";
+    const sampleColumns = hexagonal || braille ? columns * 2 : columns;
     const rows = textStyle ? Math.round(columns * 2 / 3)
-      : style === "half-block" ? 2 * Math.round(columns / 2) : columns;
-    const sample = createCanvas(columns, rows).getContext("2d", { willReadFrequently: true });
+      : style === "half-block" ? 2 * Math.round(columns / 2)
+      : braille ? 4 * Math.round(columns / 2)
+      : hexagonal ? Math.round(columns * 2 / Math.sqrt(3))
+      : style === "scanlines" ? Math.round(columns * .86) : columns;
+    const sample = createCanvas(sampleColumns, rows).getContext("2d", { willReadFrequently: true });
     sample.imageSmoothingQuality = "high";
-    sample.drawImage(frame, 0, 0, columns, rows);
-    const data = sample.getImageData(0, 0, columns, rows).data;
-    if (blockStyle) antialiasBlockColors(frame, data, columns, rows);
+    sample.drawImage(frame, 0, 0, sampleColumns, rows);
+    const data = sample.getImageData(0, 0, sampleColumns, rows).data;
+    if (blockStyle || ["halftone", "crosshatch", "hex-mosaic", "poster-ink", "scanlines"].includes(style)) {
+      antialiasBlockColors(frame, data, sampleColumns, rows);
+    }
     const levels = [];
     for (let i = 0; i < data.length; i += 4) {
       if (data[i + 3] >= 180) levels.push(luma([data[i], data[i + 1], data[i + 2]]));
@@ -231,7 +242,7 @@ globalThis.PortraitRenderer = (() => {
     const out = canvas.getContext("2d", { alpha: false });
     out.fillStyle = css(background);
     out.fillRect(0, 0, size, size);
-    const w = size / columns, h = size / rows;
+    const w = size / sampleColumns, h = size / rows;
     out.font = `700 ${textStyle ? w / .602 : w * .72}px Menlo, Consolas, monospace`;
     out.textAlign = "center";
     out.textBaseline = "alphabetic";
@@ -242,12 +253,22 @@ globalThis.PortraitRenderer = (() => {
       out.closePath();
       out.fill();
     }
+    function dot(x, y, radius, fill) {
+      out.fillStyle = fill;
+      out.beginPath();
+      out.arc(x, y, radius, 0, 2 * Math.PI);
+      out.fill();
+    }
+    function cell(x, y, fill) {
+      out.fillStyle = fill;
+      out.fillRect(Math.round(x), Math.round(y), Math.round(x + w) - Math.round(x), Math.round(y + h) - Math.round(y));
+    }
 
     for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < columns; col++) {
-        const i = (row * columns + col) * 4;
+      for (let col = 0; col < sampleColumns; col++) {
+        const i = (row * sampleColumns + col) * 4;
         const alpha = data[i + 3];
-        if (alpha < 16) continue;
+        if (alpha < 16 || (hexagonal && col % 2 !== row % 2)) continue;
         const coverage = (alpha / 255) ** .75;
         const value = clamp((luma([data[i], data[i + 1], data[i + 2]]) - lower) / (upper - lower));
         const noise = (bayer[row % 4][col % 4] + .5) / 16;
@@ -259,11 +280,42 @@ globalThis.PortraitRenderer = (() => {
           out.fillStyle = paint((.66 + .34 * strength) * coverage);
           out.fillText(glyph, x + w / 2, y + h * .79);
         } else if (blockStyle) {
-          out.fillStyle = paint(strength);
-          out.fillRect(Math.round(x), Math.round(y), Math.round(x + w) - Math.round(x), Math.round(y + h) - Math.round(y));
+          cell(x, y, paint(strength));
         } else if (style === "dither") {
-          out.fillStyle = paint(Math.min(3, Math.floor(strength * 3 + noise)) / 3);
-          out.fillRect(Math.round(x), Math.round(y), Math.round(x + w) - Math.round(x), Math.round(y + h) - Math.round(y));
+          cell(x, y, paint(Math.min(3, Math.floor(strength * 3 + noise)) / 3));
+        } else if (braille) {
+          if (strength > noise) dot(x + w / 2, y + h / 2, .32 * Math.min(w, h), paint(.65 + .35 * strength));
+        } else if (style === "halftone") {
+          dot(x + w / 2, y + h / 2, .48 * w * Math.sqrt(strength), paint((.68 + .32 * strength) * coverage));
+        } else if (style === "crosshatch") {
+          cell(x, y, paint(.37 * strength));
+          out.beginPath();
+          out.moveTo(x + w*.09, y + h*.91);
+          out.lineTo(x + w*.91, y + h*.09);
+          if (strength > .36) {
+            out.moveTo(x + w*.10, y + h*.50);
+            out.lineTo(x + w*.50, y + h*.10);
+            out.moveTo(x + w*.50, y + h*.90);
+            out.lineTo(x + w*.90, y + h*.50);
+          }
+          if (strength > .65) {
+            out.moveTo(x + w*.12, y + h*.12);
+            out.lineTo(x + w*.88, y + h*.88);
+          }
+          out.lineWidth = Math.max(1, w * (.055 + .11 * strength));
+          out.strokeStyle = paint((.40 + .60 * strength) * coverage);
+          out.stroke();
+        } else if (hexagonal) {
+          const cx = x + w / 2, cy = y + h / 2;
+          const dx = .95 * w, dy = .63 * h;
+          polygon([[cx, cy - dy], [cx + dx, cy - dy / 2], [cx + dx, cy + dy / 2],
+            [cx, cy + dy], [cx - dx, cy + dy / 2], [cx - dx, cy - dy / 2]], paint(strength));
+        } else if (style === "poster-ink") {
+          cell(x, y, paint(Math.round(strength * 5) / 5));
+        } else if (style === "scanlines") {
+          const thickness = h * (.10 + .70 * strength);
+          out.fillStyle = paint((.52 + .48 * strength) * coverage);
+          out.fillRect(x, y + (h - thickness) / 2, w, thickness);
         } else if (style === "voxel") {
           polygon([[x + w*.69, y + w*.26], [x + w*.92, y + w*.055], [x + w*.92, y + w*.74],
             [x + w*.69, y + w*.945]], paint(strength - .15 * coverage));

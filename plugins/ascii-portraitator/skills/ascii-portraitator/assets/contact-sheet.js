@@ -10,7 +10,7 @@ globalThis.PortraitContactSheet = function (panel, styleSelect, renderTile, down
   const canvas = panel.querySelector("#grid-image");
   const status = panel.querySelector("#grid-status");
   const labels = new Map(Array.from(styleSelect.options, option => [option.value, option.textContent]));
-  const styleOrder = ["ascii", ...initial];
+  const styleOrder = new Set(["ascii", ...initial, ...labels.keys()]);
   let ready = false;
   let exportName;
 

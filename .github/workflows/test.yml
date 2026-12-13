@@ -22,8 +22,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: python -m pip install -r ${{ env.SKILL_DIR }}/requirements.txt
-      - run: python -m unittest discover -s tests
+      - run: python -m pip install uv
+      - run: uv run --locked --project mcp --python 3.13 python -m unittest discover -s tests
       - run: node --check ${{ env.SKILL_DIR }}/scripts/renderer.js
       - run: node --check ${{ env.SKILL_DIR }}/assets/browser.js
       - run: node --check ${{ env.SKILL_DIR }}/assets/mask-editor.js

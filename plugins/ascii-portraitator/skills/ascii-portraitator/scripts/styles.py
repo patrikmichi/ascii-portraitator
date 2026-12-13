@@ -1,9 +1,15 @@
 """Sample the framed portrait and draw each visual style."""
+from math import sqrt
+
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from palette import clamp, luminance, palette_at
 
-STYLES = {"ascii": 168, "dense": 228, "dither": 160, "voxel": 78, "pixel": 70, "half-block": 112, "full-block": 92}
+STYLES = {
+    "ascii": 168, "dense": 228, "dither": 160, "voxel": 78, "pixel": 70,
+    "half-block": 112, "full-block": 92, "braille": 78, "halftone": 100,
+    "crosshatch": 68, "hex-mosaic": 76, "poster-ink": 188, "scanlines": 98,
+}
 BAYER = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
 RAMP = " .,:;-+=*%#@"
 PIXEL_STAMPS = [(0, 0, 0, 0, 0, 0, 0, 0), (0, 0, 0, 0, 8, 12, 0, 0), (0, 0, 0, 0, 8, 12, 12, 0), (0, 0, 12, 0, 8, 12, 0, 0), (0, 0, 12, 0, 0, 28, 12, 0), (0, 0, 0, 127, 0, 0, 0, 0), (0, 8, 8, 126, 8, 0, 0, 0), (0, 0, 62, 0, 62, 0, 0, 0), (0, 8, 42, 28, 42, 8, 0, 0), (6, 9, 14, 54, 72, 48, 0, 0), (40, 126, 52, 20, 63, 10, 0, 0), (24, 102, 123, 69, 121, 3, 14, 0)]
@@ -101,11 +107,92 @@ def render_blocks(frame, style, palette, size, columns):
     return tiles.resize((size, size), Image.Resampling.NEAREST), "\n".join(lines)
 
 
+def render_braille(frame, palette, size, columns):
+    rows = round(columns / 2)
+    dot_columns, dot_rows = columns * 2, rows * 4
+    background, ink, _ = palette
+    image = Image.new("RGB", (size, size), background)
+    draw = ImageDraw.Draw(image)
+    dots = list(sample_grid(frame, dot_columns, dot_rows, luminance(ink) > luminance(background)))
+    dot_width, dot_height = size / dot_columns, size / dot_rows
+    radius = min(dot_width, dot_height) * .32
+    dot_bits = ((1, 8), (2, 16), (4, 32), (64, 128))
+    lines = []
+    for row in range(rows):
+        line = []
+        for col in range(columns):
+            bits = 0
+            for dy, pair in enumerate(dot_bits):
+                for dx, bit in enumerate(pair):
+                    x, y = col * 2 + dx, row * 4 + dy
+                    sample = dots[y * dot_columns + x]
+                    if sample is None or sample[0] <= (BAYER[y % 4][x % 4] + .5) / 16:
+                        continue
+                    bits |= bit
+                    cx, cy = (x + .5) * dot_width, (y + .5) * dot_height
+                    draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius),
+                                 fill=palette_at(palette, .65 + .35 * sample[0]))
+            line.append(chr(0x2800 + bits) if bits else " ")
+        lines.append("".join(line))
+    return image, "\n".join(lines)
+
+
+def render_pattern(frame, style, palette, size, columns):
+    hexagonal = style == "hex-mosaic"
+    sample_columns = columns * 2 if hexagonal else columns
+    rows = round(columns * 2 / sqrt(3)) if hexagonal else round(columns * .86) if style == "scanlines" else columns
+    background, ink, _ = palette
+    image = Image.new("RGB", (size, size), background)
+    draw = ImageDraw.Draw(image)
+    levels = sample_grid(frame, sample_columns, rows, luminance(ink) > luminance(background), antialias=True)
+    w, h = size / sample_columns, size / rows
+    for index, sample in enumerate(levels):
+        row, col = divmod(index, sample_columns)
+        if sample is None or (hexagonal and col % 2 != row % 2):
+            continue
+        strength, coverage = sample
+        x, y = col * w, row * h
+        cx, cy = x + w / 2, y + h / 2
+        if style == "halftone":
+            radius = .48 * w * sqrt(strength)
+            fill = palette_at(palette, (.68 + .32 * strength) * coverage)
+            draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), fill=fill)
+        elif style == "crosshatch":
+            draw.rectangle((round(x), round(y), round(x + w) - 1, round(y + h) - 1),
+                           fill=palette_at(palette, .37 * strength))
+            fill = palette_at(palette, (.40 + .60 * strength) * coverage)
+            line_width = max(1, round(w * (.055 + .11 * strength)))
+            draw.line((x + w*.09, y + h*.91, x + w*.91, y + h*.09), fill=fill, width=line_width)
+            if strength > .36:
+                draw.line((x + w*.10, y + h*.50, x + w*.50, y + h*.10), fill=fill, width=line_width)
+                draw.line((x + w*.50, y + h*.90, x + w*.90, y + h*.50), fill=fill, width=line_width)
+            if strength > .65:
+                draw.line((x + w*.12, y + h*.12, x + w*.88, y + h*.88), fill=fill, width=line_width)
+        elif hexagonal:
+            dx, dy = .95 * w, .63 * h
+            points = ((cx, cy - dy), (cx + dx, cy - dy / 2), (cx + dx, cy + dy / 2),
+                      (cx, cy + dy), (cx - dx, cy + dy / 2), (cx - dx, cy - dy / 2))
+            draw.polygon(points, fill=palette_at(palette, strength))
+        elif style == "poster-ink":
+            level = round(strength * 5) / 5
+            draw.rectangle((round(x), round(y), round(x + w) - 1, round(y + h) - 1),
+                           fill=palette_at(palette, level))
+        else:
+            thickness = h * (.10 + .70 * strength)
+            draw.rectangle((round(x), round(cy - thickness / 2), round(x + w) - 1, round(cy + thickness / 2)),
+                           fill=palette_at(palette, (.52 + .48 * strength) * coverage))
+    return image, ""
+
+
 def render(frame, style, palette, size, columns):
     if style == "pixel":
         return render_pixels(frame, palette, size, columns)
     if style in ("half-block", "full-block"):
         return render_blocks(frame, style, palette, size, columns)
+    if style == "braille":
+        return render_braille(frame, palette, size, columns)
+    if style in ("halftone", "crosshatch", "hex-mosaic", "poster-ink", "scanlines"):
+        return render_pattern(frame, style, palette, size, columns)
     is_text = style in ("ascii", "dense")
     rows = round(columns * 2 / 3) if is_text else columns
     background, ink, _ = palette

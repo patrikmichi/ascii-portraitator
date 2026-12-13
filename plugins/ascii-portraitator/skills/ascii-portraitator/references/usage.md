@@ -26,6 +26,8 @@ Use `py -3` if that is how Python is launched on your Windows system.
 python scripts/render.py headshot.jpg --style dither --preset white-on-purple
 python scripts/render.py headshot.jpg --style all --preset purple-on-white --out portraits
 python scripts/render.py headshot.jpg --grid --preset white-on-purple --matte person --model isnet-general-use
+python scripts/render.py headshot.jpg --grid --grid-styles braille halftone crosshatch hex-mosaic poster-ink scanlines
+python scripts/render.py headshot.png --style braille --text
 python scripts/render.py headshot.jpg --style voxel --background white --ink "deep purple" --accent "#FF9292"
 python scripts/render.py headshot.jpg --style pixel --matte person --model isnet-general-use
 python scripts/render.py headshot.png --style half-block --matte key --key "deep purple" --text

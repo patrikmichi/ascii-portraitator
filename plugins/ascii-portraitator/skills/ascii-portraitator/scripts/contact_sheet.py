@@ -12,6 +12,12 @@ LABELS = {
     "pixel": "Pixel punctuation",
     "half-block": "Half-block glyphs",
     "full-block": "Full-block glyphs",
+    "braille": "Braille dots",
+    "halftone": "Halftone dots",
+    "crosshatch": "Crosshatch",
+    "hex-mosaic": "Hex mosaic",
+    "poster-ink": "Poster ink",
+    "scanlines": "Scanline bands",
 }
 
 
