@@ -1,7 +1,11 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ascii-portraitator",
-  "version": "0.3.0",
+  "version": "0.3.1",
+  "license": "MIT",
+  "author": {
+    "name": "Patrik Michalicka"
+  },
   "description": "ASCII Portraitator renders portraits from photos in seven ASCII and pixel styles.",
   "extensions": {
     "com.openai": {

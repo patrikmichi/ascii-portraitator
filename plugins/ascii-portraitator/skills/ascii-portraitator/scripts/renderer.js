@@ -128,6 +128,45 @@ globalThis.PortraitRenderer = (() => {
     return square;
   }
 
+  function antialiasBlockColors(frame, samples, columns, rows) {
+    const amount = clamp(Math.min(frame.width / columns, frame.height / rows) - 1);
+    if (!amount) return;
+
+    // Sample at twice the cell density, then average neighboring tones before decimation.
+    const width = columns * 2;
+    const height = rows * 2;
+    const context = createCanvas(width, height).getContext("2d", { willReadFrequently: true });
+    context.imageSmoothingQuality = "high";
+    context.drawImage(frame, 0, 0, width, height);
+    const pixels = context.getImageData(0, 0, width, height).data;
+    const weights = [1, 4, 18, 18, 4, 1];
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < columns; col++) {
+        const i = (row * columns + col) * 4;
+        if (samples[i + 3] < 16) continue;
+        let r = 0, g = 0, b = 0, opacity = 0;
+        for (let dy = 0; dy < weights.length; dy++) {
+          const y = Math.max(0, Math.min(height - 1, row * 2 + dy - 2));
+          for (let dx = 0; dx < weights.length; dx++) {
+            const x = Math.max(0, Math.min(width - 1, col * 2 + dx - 2));
+            const offset = (y * width + x) * 4;
+            const weight = weights[dy] * weights[dx] * pixels[offset + 3];
+            opacity += weight;
+            r += pixels[offset] * weight;
+            g += pixels[offset + 1] * weight;
+            b += pixels[offset + 2] * weight;
+          }
+        }
+        // Blend colors by their alpha while keeping the original cell coverage.
+        if (opacity) {
+          samples[i] += (r / opacity - samples[i]) * amount;
+          samples[i + 1] += (g / opacity - samples[i + 1]) * amount;
+          samples[i + 2] += (b / opacity - samples[i + 2]) * amount;
+        }
+      }
+    }
+  }
+
   function resolvePalette(options = {}) {
     const presets = paletteRegistry?.presets;
     const preset = options.preset ?? paletteRegistry?.default;
@@ -169,12 +208,14 @@ globalThis.PortraitRenderer = (() => {
         crop.size > 4 * Math.max(pixels.width, pixels.height)) throw new Error("The crop is out of range.");
     const frame = frameImage(cutout, crop);
     const textStyle = style === "ascii" || style === "dense";
+    const blockStyle = style === "half-block" || style === "full-block";
     const rows = textStyle ? Math.round(columns * 2 / 3)
       : style === "half-block" ? 2 * Math.round(columns / 2) : columns;
     const sample = createCanvas(columns, rows).getContext("2d", { willReadFrequently: true });
     sample.imageSmoothingQuality = "high";
     sample.drawImage(frame, 0, 0, columns, rows);
     const data = sample.getImageData(0, 0, columns, rows).data;
+    if (blockStyle) antialiasBlockColors(frame, data, columns, rows);
     const levels = [];
     for (let i = 0; i < data.length; i += 4) {
       if (data[i + 3] >= 180) levels.push(luma([data[i], data[i + 1], data[i + 2]]));
@@ -217,7 +258,7 @@ globalThis.PortraitRenderer = (() => {
           const glyph = ramp[Math.min(11, Math.floor(strength * 11 + noise))];
           out.fillStyle = paint((.66 + .34 * strength) * coverage);
           out.fillText(glyph, x + w / 2, y + h * .79);
-        } else if (style === "half-block" || style === "full-block") {
+        } else if (blockStyle) {
           out.fillStyle = paint(strength);
           out.fillRect(Math.round(x), Math.round(y), Math.round(x + w) - Math.round(x), Math.round(y + h) - Math.round(y));
         } else if (style === "dither") {

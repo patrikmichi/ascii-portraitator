@@ -1,5 +1,7 @@
 import json
+from math import pi, sin
 from pathlib import Path
+from statistics import pstdev
 import subprocess
 import sys
 import tempfile
@@ -39,6 +41,23 @@ class PortraitTests(unittest.TestCase):
         self.assertIsNone(background)
         self.assertGreater(edge[0], 0)
         self.assertLess(edge[0], opaque[0])
+
+    def test_block_sampling_suppresses_stripe_aliasing_and_preserves_coverage(self):
+        stripes = bytes(round(128 + 90 * sin(2 * pi * x / 11)) for x in range(480))
+        frame = Image.frombytes("L", (480, 64), stripes * 64).convert("RGBA")
+        alpha = Image.new("L", frame.size)
+        draw = ImageDraw.Draw(alpha)
+        draw.rectangle((31, 5, 442, 61), fill=255)
+        draw.rectangle((29, 5, 30, 61), fill=80)
+        frame.putalpha(alpha)
+
+        baseline = list(sample_grid(frame, 48, 8, True))
+        filtered = list(sample_grid(frame, 48, 8, True, antialias=True))
+        self.assertEqual([sample and sample[1] for sample in filtered],
+                         [sample and sample[1] for sample in baseline])
+        center = slice(4 * 48 + 12, 4 * 48 + 36)
+        self.assertLess(pstdev(sample[0] for sample in filtered[center]),
+                        pstdev(sample[0] for sample in baseline[center]) / 3)
 
     def test_purple_screen(self):
         image = subject("#2C0842")

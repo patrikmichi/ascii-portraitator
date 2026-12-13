@@ -1,5 +1,5 @@
 """Sample the framed portrait and draw each visual style."""
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from palette import clamp, luminance, palette_at
 
@@ -20,8 +20,17 @@ def font_at(size):
     return ImageFont.load_default(size=round(size))
 
 
-def sample_grid(frame, columns, rows, light_ink):
+def sample_grid(frame, columns, rows, light_ink, *, antialias=False):
     sampled = frame.resize((columns, rows), Image.Resampling.BOX)
+    if antialias:
+        # Smooth fine textures at the cell scale, including when a project changes density.
+        radius = (.46 * max(0, frame.width / columns - 1), .46 * max(0, frame.height / rows - 1))
+        if any(radius):
+            filtered = frame.convert("RGBa").filter(ImageFilter.GaussianBlur(radius))
+            filtered = filtered.resize((columns, rows), Image.Resampling.BOX).convert("RGBA")
+            # Keep the original coverage so blending tones can't widen the silhouette.
+            filtered.putalpha(sampled.getchannel("A"))
+            sampled = filtered
     pixels = list(sampled.getdata() if not hasattr(sampled, "get_flattened_data") else sampled.get_flattened_data())
     levels = sorted(luminance(pixel[:3]) for pixel in pixels if pixel[3] >= 180)
     if not levels:
@@ -67,7 +76,7 @@ def render_blocks(frame, style, palette, size, columns):
     half = style == "half-block"
     rows = 2 * round(columns / 2) if half else columns
     background, ink, _ = palette
-    levels = list(sample_grid(frame, columns, rows, luminance(ink) > luminance(background)))
+    levels = list(sample_grid(frame, columns, rows, luminance(ink) > luminance(background), antialias=True))
     colors = [background if sample is None else palette_at(palette, sample[0]) for sample in levels]
     visible = [sample is not None and sample[1] >= .495 for sample in levels]
     tiles = Image.new("RGB", (columns, rows), background)

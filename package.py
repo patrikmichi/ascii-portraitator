@@ -3,7 +3,8 @@ import argparse
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
-PLUGIN = Path(__file__).resolve().parent / "plugins" / "ascii-portraitator"
+ROOT = Path(__file__).resolve().parent
+PLUGIN = ROOT / "plugins" / "ascii-portraitator"
 SKILL = PLUGIN / "skills" / "ascii-portraitator"
 SKILL_FILES = (
     "SKILL.md", "palettes.yaml", "requirements.txt", "requirements-masking.txt",
@@ -29,6 +30,7 @@ def build(output):
         with ZipFile(archive_path, "w", compression=ZIP_DEFLATED) as archive:
             for path in sorted(files):
                 archive.write(path, path.relative_to(parent).as_posix())
+            archive.write(ROOT / "LICENSE", "LICENSE" if name == "plugin" else f"{SKILL.name}/LICENSE")
         print(archive_path)
 
 
