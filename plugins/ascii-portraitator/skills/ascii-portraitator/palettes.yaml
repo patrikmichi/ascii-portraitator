@@ -1,0 +1,20 @@
+{
+  "default": "white-on-purple",
+  "presets": {
+    "white-on-purple": {"label": "White on purple", "background": "#2C0842", "ink": "#F7FAFF", "accent": "#BBA4D3"},
+    "purple-on-white": {"label": "Purple on white", "background": "#FFFFFF", "ink": "#2C0842", "accent": "#9E75BD"},
+    "pink-on-white": {"label": "Pink on white", "background": "#FFFFFF", "ink": "#FF9292"},
+    "purple-pink-on-white": {"label": "Purple and pink on white", "background": "#FFFFFF", "ink": "#2C0842", "accent": "#FF9292"},
+    "navy": {"label": "Cool white on navy", "background": "#102678", "ink": "#F7FAFF", "accent": "#95AAE6"},
+    "soft-blue": {"label": "Navy on soft blue", "background": "#DFECFF", "ink": "#102678", "accent": "#2563EF"},
+    "royal-blue": {"label": "Cool white on royal blue", "background": "#2563EF", "ink": "#F7FAFF"},
+    "black": {"label": "Cool white on black", "background": "#000000", "ink": "#F7FAFF"}
+  },
+  "aliases": {
+    "deep purple": "#2C0842",
+    "soft pink": "#FF9292",
+    "soft blue": "#DFECFF",
+    "cool white": "#F7FAFF",
+    "royal blue": "#2563EF"
+  }
+}

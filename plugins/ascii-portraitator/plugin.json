@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "ascii-portraitator",
+  "version": "0.3.0",
+  "description": "ASCII Portraitator renders portraits from photos in seven ASCII and pixel styles.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "ASCII Portraitator",
+        "shortDescription": "ASCII and pixel portraits",
+        "longDescription": "Choose from seven portrait styles, use a preset or custom color palette, and export a square PNG or editable glyph text.",
+        "category": "Productivity",
+        "defaultPrompt": [
+          "Use ASCII Portraitator on my attached photo. Ask me which style and palette to use."
+        ],
+        "logo": "./assets/icon.png",
+        "composerIcon": "./assets/icon.png"
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "ascii-portraitator-tools",
+  "description": "Tools for turning headshots into stylized portraits.",
+  "owner": {
+    "name": "ASCII Portraitator"
+  },
+  "plugins": [
+    {
+      "name": "ascii-portraitator",
+      "source": "./plugins/ascii-portraitator",
+      "description": "Render portraits from photos in seven ASCII and pixel styles with editable palettes."
+    }
+  ]
+}

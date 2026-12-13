@@ -1,0 +1,17 @@
+{
+  "name": "ascii-portraitator-tools",
+  "plugins": [
+    {
+      "name": "ascii-portraitator",
+      "source": {
+        "source": "local",
+        "path": "./plugins/ascii-portraitator"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
