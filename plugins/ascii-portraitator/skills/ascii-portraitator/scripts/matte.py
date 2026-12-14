@@ -98,7 +98,10 @@ def person_mask(photo, model):
     return main_component(matte.resize(photo.size, Image.Resampling.BILINEAR))
 
 
-def prepare(path, mode, mask_path, key, tolerance, model, padding):
+ASPECTS = {"original": None, "1:1": 1, "4:5": 4 / 5, "3:2": 3 / 2, "16:9": 16 / 9, "9:16": 9 / 16}
+
+
+def prepare(path, mode, mask_path, key, tolerance, model, padding, *, aspect=None):
     with Image.open(path) as raw:
         photo = ImageOps.exif_transpose(raw).convert("RGBA")
     if mask_path:
@@ -107,6 +110,8 @@ def prepare(path, mode, mask_path, key, tolerance, model, padding):
         if mask.size != photo.size:
             raise ValueError(f"mask size {mask.size} must match oriented photo size {photo.size}")
         photo.putalpha(ImageChops.multiply(photo.getchannel("A"), mask))
+    original_ratio = photo.width / photo.height
+    ratio = (ASPECTS[aspect] or original_ratio) if aspect else 1
     photo.thumbnail((640, 640), Image.Resampling.LANCZOS)
     alpha = photo.getchannel("A")
     has_alpha = alpha.getextrema()[0] < 235
@@ -117,13 +122,21 @@ def prepare(path, mode, mask_path, key, tolerance, model, padding):
         if matte is None:
             matte = person_mask(photo, model)
         photo.putalpha(ImageChops.multiply(alpha, matte.resize(photo.size, Image.Resampling.BILINEAR)))
+    if mode == "keep" and not mask_path and aspect:
+        if aspect == "original":
+            return photo
+        width = min(photo.width, max(1, round(photo.height * ratio)))
+        height = min(photo.height, max(1, round(photo.width / ratio)))
+        left, top = (photo.width - width) // 2, (photo.height - height) // 2
+        return photo.crop((left, top, left + width, top + height))
     bounds = photo.getchannel("A").point(lambda value: 255 if value >= 24 else 0).getbbox()
     if bounds is None:
         raise ValueError("foreground mask is empty")
     subject = photo.crop(bounds)
-    side = max(subject.size)
-    border = round(side * padding / (1 - 2 * padding))
-    size = side + 2 * border
-    frame = Image.new("RGBA", (size, size))
-    frame.paste(subject, ((size - subject.width) // 2, (size - subject.height) // 2))
+    inner_width = max(subject.width, round(subject.height * ratio))
+    inner_height = max(subject.height, round(subject.width / ratio))
+    width = inner_width + 2 * round(inner_width * padding / (1 - 2 * padding))
+    height = inner_height + 2 * round(inner_height * padding / (1 - 2 * padding))
+    frame = Image.new("RGBA", (width, height))
+    frame.paste(subject, ((width - subject.width) // 2, (height - subject.height) // 2))
     return frame

@@ -1,475 +1,411 @@
+/* Coordinates the workspace components and owns the active photo and render state. */
 (() => {
   const get = id => document.getElementById(id);
   const controls = get("controls");
-  const result = get("portrait");
-  const status = get("status");
-  const maskStatus = get("mask-status");
   const download = get("download");
+  const resolution = get("export-resolution");
   const panel = get("mask-editor");
-  const editor = PortraitMaskEditor(panel);
-  const submit = controls.querySelector("button[type=submit]");
-  const presets = get("preset");
-  const background = get("bg");
-  const ink = get("ink");
+  const canvas = get("portrait");
+  const sourcePreview = get("source-preview");
   const photoInput = get("photo");
   const maskInput = get("mask");
+  const removeBackground = get("remove-background");
+  const edit = get("edit-crop");
   const matte = get("matte");
-  const key = get("key");
-  const projectInput = get("open-project");
-  const projectSave = get("save-project");
-  const styleInput = get("style");
-  const sizeInput = get("size");
+  const aspect = get("aspect");
+  const style = get("style");
   const density = get("density");
-  const autoDensity = get("density-auto");
-  const grid = PortraitContactSheet(get("contact-sheet"), styleInput, renderGridTiles, downloadPNG);
-  let serviceCheck;
-  let filename;
-  let loadedFile;
+  const densityAuto = get("density-auto");
+  const status = get("status");
+  const toast = PortraitUI.toaster(get("toasts"));
+  const editor = PortraitMaskEditor(panel);
+  const grid = PortraitContactSheet(get, toast, renderPreview);
+  const palette = PortraitPaletteControls(get, toast, settingsChanged);
+  const service = PortraitMaskService({
+    setRegistry: registry => palette.useRegistry(registry),
+    onAvailability: ready => { get("person-hint").hidden = ready; },
+  });
+
   let source;
   let revision = 0;
   let preparing = false;
+  let opening = false;
+  let busy = false;
   let maskingError = "";
-  let cutoutRequired = false;
+  let showEditor = false;
+  let mode = "single";
+  let view = "source";
+  let customSize;
+  let swatchTimer;
 
-  function paletteOptions() {
+  function currentRatio() {
+    return aspect.value === "original" && source ? source.width / source.height : aspect.value;
+  }
+
+  function exportSize() {
+    if (resolution.value === "original") return source ? Math.max(source.width, source.height) : 2000;
+    return resolution.value === "custom" ? customSize : Number(resolution.value);
+  }
+
+  function renderInput() {
+    const { pixels, crop } = editor.selection();
     return {
-      preset: presets.value || undefined,
-      background: background.value.trim(),
-      ink: ink.value.trim(),
-      accent: get("accent").value.trim(),
+      pixels, base: source.name.replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_") || "portrait",
+      styles: grid.styles(),
+      options: { ...palette.options(), style: style.value, crop, matte: "alpha",
+        columns: densityAuto.checked ? undefined : density.valueAsNumber },
     };
   }
 
-  function selectedColumns() {
-    return autoDensity.checked ? undefined : density.valueAsNumber;
+  function blockingMask() {
+    return Boolean(removeBackground.checked && maskingError);
+  }
+
+  function updateControls() {
+    const ready = Boolean(source && !preparing && !busy && !blockingMask() && palette.hasColors());
+    get("render-single").disabled = get("save-project").disabled = !ready;
+    grid.setReady(ready);
+    download.disabled = !ready || (mode === "grid" && !grid.styles().length);
+    edit.disabled = !source || preparing || busy;
+    removeBackground.disabled = opening;
+    panel.inert = preparing || busy;
+    controls.inert = busy;
+    resolution.disabled = busy;
+    get("mask-recovery").hidden = !blockingMask();
+    get("mask-settings").hidden = !removeBackground.checked;
+    get("key-field").hidden = matte.value !== "key";
+    controls.setAttribute("aria-busy", String(busy));
+  }
+
+  function show(next) {
+    view = next;
+    get("preview-placeholder").hidden = Boolean(source) || preparing;
+    panel.hidden = !source || next !== "editor";
+    sourcePreview.hidden = !source || next !== "source";
+    canvas.hidden = next !== "single";
+    if (next !== "combined") get("grid-image").hidden = true;
+    if (next !== "individual") get("grid-separate-results").hidden = true;
+    get("canvas-title").textContent = ({
+      source: source ? "Original photo" : "Canvas", editor: removeBackground.checked ? "Cutout and crop" : "Adjust crop",
+      single: "Preview", combined: "Style grid", individual: "Individual renders",
+    })[next];
+  }
+
+  function moveToCanvas() {
+    if (matchMedia("(max-width: 700px)").matches) {
+      get("canvas-title").scrollIntoView({ block: "start" });
+    }
   }
 
   function updateDensity() {
-    const limit = sizeInput.valueAsNumber >= 200 ? Math.min(320, sizeInput.valueAsNumber) : 320;
-    density.max = limit;
-    density.disabled = autoDensity.checked;
-    if (autoDensity.checked) density.value = Math.min(PortraitRenderer.styles[styleInput.value], limit);
-    get("density-value").textContent = `${density.value} columns`;
-    grid.invalidate();
+    density.disabled = densityAuto.checked;
+    if (densityAuto.checked) density.value = PortraitRenderer.styles[style.value];
+    get("density-value").textContent = densityAuto.checked && mode === "grid"
+      ? "Per style" : `${density.value} columns`;
   }
 
-  for (const field of [styleInput, sizeInput, density, autoDensity]) field.addEventListener("input", updateDensity);
-  updateDensity();
-
-  function updateSubmit() {
-    const hasPalette = presets.value || (background.value.trim() && ink.value.trim());
-    const ready = !preparing && !cutoutRequired && source &&
-      (!photoInput.files[0] || loadedFile === photoInput.files[0]) && hasPalette;
-    submit.disabled = projectSave.disabled = !ready;
-    grid.setReady(Boolean(ready));
-  }
-
-  function updateMaskStatus() {
-    cutoutRequired = Boolean(maskingError) && !editor.hasRemoval();
-    editor.setUnmasked(cutoutRequired);
-    get("mask-recovery").hidden = !cutoutRequired;
-    maskStatus.textContent = cutoutRequired ? maskingError : "";
-    updateSubmit();
-  }
-
-  panel.addEventListener("maskchange", updateMaskStatus);
-  panel.addEventListener("cropchange", grid.invalidate);
-
-  function updatePalette() {
-    updateSubmit();
+  function settingsChanged() {
+    updateControls();
+    if (["single", "combined", "individual"].includes(view)) status.textContent = "Settings changed · render to update";
     try {
-      const { background } = PortraitRenderer.resolvePalette(paletteOptions());
-      editor.setBackground(`rgb(${background.join(",")})`);
+      const colors = PortraitRenderer.resolvePalette(palette.options());
+      editor.setBackground(`rgb(${colors.background.join(",")})`);
     } catch {
       editor.setBackground("#f4f4f5");
     }
-  }
-
-  for (const field of [background, ink, get("accent")]) field.addEventListener("input", updatePalette);
-  presets.addEventListener("change", updatePalette);
-
-  function usePaletteRegistry(registry) {
-    PortraitRenderer.configure(registry);
-    const options = [new Option("Custom palette", ""), ...Object.entries(registry.presets)
-      .map(([name, preset]) => new Option(preset.label || name, name))];
-    presets.replaceChildren(...options);
-    presets.value = registry.default;
-    presets.disabled = false;
-    updatePalette();
-  }
-
-  get("palette-file").addEventListener("change", async event => {
-    try {
-      const file = event.target.files[0];
-      if (!file) return;
-      usePaletteRegistry(JSON.parse(await file.text()));
-      status.textContent = "";
-    } catch (error) {
-      status.textContent = error.message || "The palette registry could not be read.";
-    }
-  });
-
-  async function loadDefaultPalettes() {
-    try {
-      const response = await fetch("../palettes.yaml");
-      if (!response.ok) throw new Error("Palette registry unavailable.");
-      usePaletteRegistry(await response.json());
-    } catch {
-      get("palette-picker").hidden = false;
-      get("custom-palette").open = true;
-    }
-  }
-
-  async function decode(file) {
-    const url = URL.createObjectURL(file);
-    try {
-      const image = new Image();
-      image.src = url;
-      await image.decode();
-      return image;
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }
-
-  function sample(image, width, height) {
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    context.imageSmoothingQuality = "high";
-    context.drawImage(image, 0, 0, width, height);
-    return context.getImageData(0, 0, width, height);
-  }
-
-  async function localConnection() {
-    if (location.protocol !== "file:") return undefined;
-    const script = document.createElement("script");
-    script.src = "../../.ascii-portraitator-local.js";
-    await new Promise(resolve => {
-      script.addEventListener("load", resolve, { once: true });
-      script.addEventListener("error", resolve, { once: true });
-      document.head.append(script);
-    });
-    const connection = globalThis.PortraitatorLocalService;
-    delete globalThis.PortraitatorLocalService;
-    script.remove();
-    if (/^http:\/\/127\.0\.0\.1:[0-9]{1,5}$/.test(connection?.origin) &&
-        /^[A-Za-z0-9_-]{43}$/.test(connection.key)) return connection;
-    return undefined;
-  }
-
-  async function findMaskingService() {
-    const local = location.protocol === "file:";
-    if (!local && !["http:", "https:"].includes(location.protocol)) return undefined;
-    const connection = local ? await localConnection() : undefined;
-    if (local && !connection) return undefined;
-    const fetchAPI = (path, options = {}) => {
-      if (!connection) return fetch("../api/" + path, options);
-      return fetch(connection.origin + "/api/" + path, {
-        ...options,
-        credentials: "omit",
-        headers: { "X-Portraitator-Key": connection.key },
-      });
-    };
-    try {
-      const response = await fetchAPI("masking", { signal: AbortSignal.timeout(3500) });
-      if (!response.ok) return undefined;
-      const config = await response.json();
-      if (local && config.palettes && presets.disabled) {
-        try {
-          usePaletteRegistry(config.palettes);
-          get("palette-picker").hidden = true;
-        } catch {
-          // A custom palette still works if the shared registry cannot be read.
-        }
+    clearTimeout(swatchTimer);
+    swatchTimer = setTimeout(() => {
+      try {
+        palette.showSwatches(source && !blockingMask() ? () => editor.selection() : undefined);
+      } catch {
+        palette.showSwatches(undefined);
       }
-      if (!config.person) return undefined;
-      const option = matte.querySelector('[value="person"]');
-      option.hidden = option.disabled = false;
-      matte.querySelector('[value="auto"]').textContent = "Detect the person or use transparency";
-      get("person-hint").hidden = true;
-      return fetchAPI;
-    } catch {
-      return undefined;
-    }
+    }, 120);
   }
 
-  function maskingService() {
-    serviceCheck ??= findMaskingService().then(service => {
-      const state = get("masking-state");
-      state.textContent = service ? "Automatic masking ready" : "Automatic masking helper unavailable";
-      state.classList.toggle("masking-ready", Boolean(service));
-      get("person-hint").hidden = Boolean(service);
-      return service;
-    }).finally(() => { serviceCheck = undefined; });
-    return serviceCheck;
+  function configureEditor(frame = false) {
+    editor.configure({ masked: removeBackground.checked, ratio: currentRatio(), frame });
+    editor.setUnmasked(blockingMask());
   }
 
-  async function requestPersonMask(pixels, fetchAPI) {
-    const canvas = document.createElement("canvas");
-    canvas.width = pixels.width;
-    canvas.height = pixels.height;
-    canvas.getContext("2d").putImageData(pixels, 0, 0);
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
-    if (!blob) throw new Error("Could not encode the photo sample for person detection.");
-    const response = await fetchAPI("person-mask", { method: "POST", body: blob });
-    if (!response.ok) throw new Error(await response.text());
-    const image = await decode(await response.blob());
-    const { data } = sample(image, pixels.width, pixels.height);
+  function editorVisibility(open, frame = false) {
+    showEditor = open;
+    show(open ? "editor" : "source");
+    if (open) configureEditor(frame);
+    status.textContent = "";
+    if (open) moveToCanvas();
+  }
+
+  function setMode(next) {
+    mode = next;
+    get("export-label").textContent = next === "grid" ? "Export grid" : "Export PNG";
+    get("mode-single").setAttribute("aria-pressed", String(next === "single"));
+    get("mode-grid").setAttribute("aria-pressed", String(next === "grid"));
+    get("single-style").hidden = get("render-single").hidden = next !== "single";
+    get("grid-picker").hidden = get("grid-actions").hidden = next !== "grid";
+    if (!showEditor) show("source");
+    status.textContent = "";
+    updateDensity();
+    updateControls();
+  }
+
+  function opaqueMask(pixels) {
     const opacity = new ImageData(pixels.width, pixels.height);
-    let subject = false;
-    let backdrop = false;
-    for (let i = 0; i < data.length; i += 4) {
-      opacity.data[i + 3] = data[i];
-      subject ||= data[i] > 170;
-      backdrop ||= data[i] < 80;
-    }
-    if (!subject || !backdrop) throw new Error("Person detection didn't find a usable cutout. Edit the mask or supply an aligned mask.");
+    for (let i = 3; i < opacity.data.length; i += 4) opacity.data[i] = 255;
     return opacity;
   }
 
-  async function prepareMask(nextSource, file, mode, screenColor) {
-    const { pixels, width, height } = nextSource;
-    const opacity = new ImageData(pixels.width, pixels.height);
-    if (file) {
-      const image = await decode(file);
-      if (image.naturalWidth !== width || image.naturalHeight !== height) {
-        throw new Error("The mask must have the same dimensions as the photo.");
-      }
-      const { data } = sample(image, pixels.width, pixels.height);
-      for (let i = 0; i < data.length; i += 4) {
-        const gray = (.299 * data[i] + .587 * data[i + 1] + .114 * data[i + 2]) / 255;
-        opacity.data[i + 3] = gray * data[i + 3];
-      }
-      return { opacity, message: "" };
-    }
-    let cutout;
-    let message = "";
-    let blocked = false;
-    const transparent = pixels.data.some((value, i) => i % 4 === 3 && value < 235);
-    const fetchAPI = (mode === "person" || (mode === "auto" && !transparent)) && await maskingService();
-    if (fetchAPI) {
-      try {
-        return { opacity: await requestPersonMask(pixels, fetchAPI), message };
-      } catch (error) {
-        message = error.message || "Person detection failed.";
-        blocked = mode === "person";
-      }
-    } else if (mode === "person") {
-      message = "Start the local masking server and retry automatic person masking.";
-      blocked = true;
-    }
-    try {
-      cutout = PortraitRenderer.makeCutout(pixels, mode === "person" ? "keep" : mode, screenColor);
-    } catch (error) {
-      cutout = pixels;
-      blocked = true;
-      message ||= mode === "auto"
-        ? "This photo still includes its backdrop. Start the local masking server and retry, or edit the mask."
-        : error.message;
-    }
-    for (let i = 3; i < pixels.data.length; i += 4) {
-      opacity.data[i] = pixels.data[i] ? 255 * cutout.data[i] / pixels.data[i] : 255;
-    }
-    return { opacity, message, blocked };
+  function setSource(next, opacity) {
+    source = next;
+    sourcePreview.src = PortraitUI.paintPixels(next.pixels).toDataURL("image/png");
+    sourcePreview.alt = "Original photo: " + next.name;
+    get("upload-caption").textContent = next.name;
+    grid.clear();
+    configureEditor();
+    editor.load(next.pixels, opacity ?? opaqueMask(next.pixels), true);
   }
 
-  async function prepareEditor() {
+  async function loadPhoto(file) {
+    if (!file) return;
     const current = ++revision;
-    const file = photoInput.files[0];
-    const newPhoto = Boolean(file && file !== loadedFile);
-    const maskFile = maskInput.files[0];
-    const sourceMode = matte.value;
-    const screenColor = sourceMode === "key" ? key.value.trim() : "";
-    if (newPhoto) {
-      get("selected-project").hidden = true;
-      panel.hidden = true;
-      clearPreview();
-      status.textContent = "";
-    }
-    preparing = Boolean(file || source);
-    updateSubmit();
-    if (!preparing) return;
-
+    opening = preparing = true;
+    status.textContent = "Opening photo…";
+    updateControls();
     try {
-      let nextSource = source;
-      if (newPhoto) {
-        const image = await decode(file);
-        const width = image.naturalWidth;
-        const height = image.naturalHeight;
-        const scale = Math.min(1, 960 / Math.max(width, height));
-        nextSource = {
-          name: file.name,
-          width, height,
-          pixels: sample(image, Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))),
-        };
-      }
-      let nextMask;
-      if (newPhoto) status.textContent = "Preparing cutout…";
-      else maskStatus.textContent = "Preparing cutout…";
-      try {
-        nextMask = await prepareMask(nextSource, maskFile, sourceMode, screenColor);
-      } catch (error) {
-        if (!newPhoto) throw error;
-        nextMask = await prepareMask(nextSource, null, sourceMode, screenColor);
-        nextMask.message = error.message;
-      }
+      const image = await PortraitUI.decode(file);
       if (current !== revision) return;
-      editor.load(nextSource.pixels, nextMask.opacity, newPhoto);
-      source = nextSource;
-      loadedFile = file;
-      maskingError = nextMask.blocked ? nextMask.message : "";
-      updateMaskStatus();
-      if (!nextMask.blocked) maskStatus.textContent = nextMask.message;
-      if (newPhoto) status.textContent = "";
+      const { naturalWidth: width, naturalHeight: height } = image;
+      const scale = Math.min(1, 960 / Math.max(width, height));
+      maskingError = "";
+      maskInput.value = "";
+      setSource({
+        name: file.name, width, height, maskReady: false,
+        pixels: PortraitUI.sample(image, Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))),
+      });
+      opening = false;
+      toast.success("Photo opened", `${width} × ${height}`);
+      editorVisibility(removeBackground.checked);
+      if (removeBackground.checked) await applyMask();
     } catch (error) {
-      (newPhoto ? status : maskStatus).textContent = error.message || "The photo or mask could not be opened.";
+      if (current === revision) toast.error("Could not open photo", error);
+    } finally {
+      if (current === revision) {
+        opening = preparing = false;
+        status.textContent = "";
+        settingsChanged();
+      }
+    }
+  }
+
+  async function applyMask(force = false) {
+    if (!source || !removeBackground.checked || (source.maskReady && !force)) return;
+    const current = ++revision;
+    preparing = true;
+    maskingError = "";
+    status.textContent = "Preparing cutout…";
+    updateControls();
+    try {
+      const result = await service.prepare(source, maskInput.files[0], matte.value, get("key").value.trim());
+      if (current !== revision) return;
+      editor.load(source.pixels, result.opacity, false);
+      source.maskReady = !result.blocked;
+      maskingError = result.blocked ? result.message : "";
+      if (result.message) toast.error(result.blocked ? "Background removal needs attention" : "Automatic masking used a fallback", result.message);
+      else if (matte.value !== "keep" || maskInput.files[0]) toast.success("Cutout ready");
+    } catch (error) {
+      if (current !== revision) return;
+      if (!source.maskReady) maskingError = error.message;
+      toast.error("Could not apply the mask", error);
     } finally {
       if (current === revision) {
         preparing = false;
-        updateSubmit();
+        editor.setUnmasked(blockingMask());
+        status.textContent = "";
+        settingsChanged();
       }
     }
   }
 
-  for (const field of [photoInput, maskInput, matte]) field.addEventListener("change", prepareEditor);
-  key.addEventListener("change", () => {
-    if (matte.value === "key") prepareEditor();
-  });
-  get("mask-retry").addEventListener("click", prepareEditor);
-  loadDefaultPalettes();
-  maskingService();
-
-  function clearPreview() {
-    result.hidden = true;
-    download.disabled = true;
-    get("preview-placeholder").hidden = false;
-  }
-
-  function outputBase() {
-    return source.name.replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_") || "portrait";
-  }
-
-  function saveFile(blob, name) {
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  function downloadPNG(canvas, name, message) {
-    if (!name) return;
-    canvas.toBlob(blob => {
-      if (blob) saveFile(blob, name);
-      else message.textContent = "Could not encode the PNG.";
-    }, "image/png");
-  }
-
-  function renderGridTiles(styles, tiles, size, drawTile) {
-    const { pixels, crop } = editor.selection();
-    const options = { ...paletteOptions(), size, crop, matte: "alpha", columns: selectedColumns() };
-    for (const [index, style] of styles.entries()) {
-      PortraitRenderer.render(pixels, tiles, { ...options, style });
-      drawTile(style, index);
+  async function run(label, action, task, errorTitle) {
+    if (!source || busy || preparing) return;
+    busy = true;
+    status.textContent = label;
+    updateControls();
+    await PortraitUI.nextPaint();
+    try {
+      status.textContent = await task();
+    } catch (error) {
+      status.textContent = "";
+      toast.error(errorTitle, error);
+    } finally {
+      busy = false;
+      updateControls();
+      if (action?.isConnected && !action.disabled && !action.hidden) action.focus({ preventScroll: true });
     }
-    return outputBase() + "-3x2-4k.png";
   }
 
-  function rgbToHex(rgb) {
-    return rgb && "#" + rgb.map(channel => channel.toString(16).padStart(2, "0")).join("");
+  function renderPreview(variant) {
+    const action = get(variant === "combined" ? "grid-preview" : variant === "individual" ? "grid-separate" : "render-single");
+    run("Rendering…", action, async () => {
+      const input = renderInput();
+      const size = exportSize();
+      let summary;
+      if (variant === "single") {
+        PortraitRenderer.render(input.pixels, canvas, { ...input.options, size: Math.min(1400, size) });
+        summary = `${style.selectedOptions[0].textContent} · ${canvas.width} × ${canvas.height} preview`;
+      } else {
+        summary = await grid.preview(input, variant, variant === "combined" ? Math.min(1800, size) : size);
+      }
+      showEditor = false;
+      show(variant);
+      moveToCanvas();
+      toast.success(variant === "single" ? "Preview ready" : variant === "combined" ? "Grid preview ready" : "Individual PNGs ready");
+      return summary;
+    }, "Could not render");
   }
 
-  projectSave.addEventListener("click", () => {
+  download.addEventListener("click", () => run("Preparing PNG…", download, async () => {
+    const input = renderInput();
+    const size = exportSize();
+    if (size > 16384) throw new Error("The original is too large for the browser. Choose 4K or 2K.");
+    if (mode === "grid") {
+      await grid.exportGrid(input, size);
+      return "Export ready";
+    }
+    const output = PortraitUI.makeCanvas();
+    PortraitRenderer.render(input.pixels, output, { ...input.options, size });
+    PortraitUI.download(await PortraitUI.encode(output), `${input.base}-${style.value}.png`);
+    toast.success("PNG download started", `${output.width} × ${output.height}`);
+    return `Export · ${output.width} × ${output.height}`;
+  }, "Could not export"));
+
+  get("save-project").addEventListener("click", () => {
     try {
       const { pixels, name, width, height } = source;
-      const canvas = document.createElement("canvas");
-      canvas.width = pixels.width;
-      canvas.height = pixels.height;
-      canvas.getContext("2d").putImageData(pixels, 0, 0);
-      const colors = PortraitRenderer.resolvePalette(paletteOptions());
-      const palette = Object.fromEntries(Object.entries(colors).map(([name, rgb]) => [name, rgbToHex(rgb)]));
+      const input = renderInput();
+      const colors = PortraitRenderer.resolvePalette(input.options);
       const project = PortraitProject.save({
-        photo: { name, width, height, png: canvas.toDataURL("image/png") },
-        edit: editor.projectState(), palette,
-        style: styleInput.value, size: sizeInput.valueAsNumber,
-        grid: grid.styles(), columns: selectedColumns() ?? null,
+        photo: { name, width, height, png: PortraitUI.paintPixels(pixels).toDataURL("image/png") },
+        edit: editor.projectState(),
+        palette: Object.fromEntries(Object.entries(colors).map(([field, rgb]) => [field, PortraitUI.hex(rgb)])),
+        grid: input.styles,
+        style: style.value,
+        size: exportSize(), resolution: resolution.value,
+        columns: input.options.columns ?? null,
+        colorMode: input.options.colorMode, paletteSize: input.options.paletteSize,
+        aspect: aspect.value, maskEnabled: removeBackground.checked, mode,
       });
-      saveFile(project, outputBase() + ".portraitator");
-      status.textContent = "Project saved.";
+      PortraitUI.download(project, input.base + ".portraitator");
+      toast.success("Project download started");
     } catch (error) {
-      status.textContent = error.message || "Could not save the project.";
+      toast.error("Could not save project", error);
     }
   });
 
-  projectInput.addEventListener("change", async () => {
-    const file = projectInput.files[0];
+  get("open-project").addEventListener("change", async event => {
+    const file = event.target.files[0];
     if (!file) return;
     const current = ++revision;
-    preparing = true;
-    updateSubmit();
+    opening = preparing = true;
     status.textContent = "Opening project…";
+    updateControls();
     try {
       const project = await PortraitProject.open(file);
       if (current !== revision) return;
-      const { name, width, height } = project.photo;
-      source = { name, width, height, pixels: project.pixels };
-      loadedFile = undefined;
       photoInput.value = maskInput.value = "";
-      get("selected-project").textContent = "Project photo: " + name;
-      get("selected-project").hidden = false;
       maskingError = "";
-      presets.value = "";
-      background.value = project.palette.background;
-      ink.value = project.palette.ink;
-      get("accent").value = project.palette.accent || "";
-      get("custom-palette").open = true;
-      styleInput.value = project.style;
-      sizeInput.value = project.size;
-      autoDensity.checked = project.columns == null;
-      updateDensity();
-      if (!autoDensity.checked) density.value = project.columns;
-      updateDensity();
-      grid.setStyles(project.grid);
-      editor.load(project.pixels, project.opacity, true);
+      aspect.value = project.aspect ?? "1:1";
+      removeBackground.checked = project.maskEnabled ?? true;
+      setSource({ ...project.photo, pixels: project.pixels, maskReady: removeBackground.checked }, project.opacity);
       editor.restoreFrame(project.edit.frame);
-      clearPreview();
-      updatePalette();
-      updateMaskStatus();
-      status.textContent = "Project opened. Saved mask and palette restored.";
+      customSize = project.size;
+      resolution.value = project.resolution ?? (["2000", "4096"].includes(String(project.size)) ? String(project.size) : "custom");
+      resolution.querySelector('[value="custom"]').textContent = `${customSize} px`;
+      style.value = project.style === "dense" ? "ascii" : project.style;
+      const columns = project.columns ?? (project.style === "dense" ? PortraitRenderer.styles.dense : null);
+      densityAuto.checked = columns === null;
+      if (columns !== null) density.value = columns;
+      setMode(project.mode ?? "single");
+      grid.setStyles(project.grid);
+      palette.restore(project);
+      editorVisibility(false);
+      toast.success("Project opened");
     } catch (error) {
-      if (current === revision) status.textContent = error.message || "Could not open the project.";
+      if (current === revision) toast.error("Could not open project", error);
     } finally {
-      projectInput.value = "";
+      event.target.value = "";
       if (current === revision) {
-        preparing = false;
-        updateSubmit();
+        opening = preparing = false;
+        status.textContent = "";
+        settingsChanged();
       }
     }
   });
 
+  const upload = get("upload");
+  photoInput.addEventListener("change", () => {
+    loadPhoto(photoInput.files[0]);
+    photoInput.value = "";
+  });
+  upload.addEventListener("dragover", event => {
+    event.preventDefault();
+    upload.dataset.dragging = "true";
+  });
+  upload.addEventListener("dragleave", event => {
+    if (!upload.contains(event.relatedTarget)) delete upload.dataset.dragging;
+  });
+  upload.addEventListener("drop", event => {
+    event.preventDefault();
+    delete upload.dataset.dragging;
+    if (!busy) loadPhoto(event.dataTransfer.files[0]);
+  });
+  for (const id of ["single", "grid"]) get("mode-" + id).addEventListener("click", () => setMode(id));
+  for (const field of [style, density, densityAuto]) field.addEventListener("input", () => {
+    updateDensity();
+    settingsChanged();
+  });
+  for (const id of ["grid-styles", "grid-all", "grid-clear"]) get(id).addEventListener(id === "grid-styles" ? "change" : "click", settingsChanged);
+  aspect.addEventListener("change", () => {
+    if (source) configureEditor(showEditor);
+    settingsChanged();
+  });
+  removeBackground.addEventListener("change", () => {
+    if (!removeBackground.checked) {
+      ++revision;
+      preparing = false;
+    }
+    editorVisibility(removeBackground.checked);
+    configureEditor();
+    settingsChanged();
+    if (removeBackground.checked) applyMask();
+  });
+  for (const field of [maskInput, matte, get("key")]) field.addEventListener("change", () => {
+    updateControls();
+    applyMask(true);
+  });
+  get("mask-retry").addEventListener("click", () => applyMask(true));
+  edit.addEventListener("click", () => editorVisibility(true, true));
+  get("mask-done").addEventListener("click", () => {
+    editorVisibility(false);
+    edit.focus({ preventScroll: true });
+  });
+  panel.addEventListener("maskchange", () => {
+    if (editor.hasRemoval()) {
+      maskingError = "";
+      source.maskReady = true;
+      editor.setUnmasked(false);
+    }
+    settingsChanged();
+  });
+  panel.addEventListener("cropchange", settingsChanged);
   controls.addEventListener("submit", event => {
     event.preventDefault();
-    if (submit.disabled) return;
-    download.disabled = true;
-    status.textContent = "Rendering…";
-    try {
-      const { pixels, crop } = editor.selection();
-      const style = styleInput.value;
-      const size = sizeInput.valueAsNumber;
-      PortraitRenderer.render(pixels, result, { ...paletteOptions(), style, size, crop, matte: "alpha",
-        columns: selectedColumns() });
-      filename = outputBase() + "-" + style + ".png";
-      get("preview-placeholder").hidden = true;
-      result.hidden = false;
-      download.disabled = false;
-      status.textContent = `${size} × ${size} PNG ready.`;
-    } catch (error) {
-      status.textContent = error.message || "The photo could not be rendered.";
-    }
+    if (!get("render-single").disabled && mode === "single") renderPreview("single");
   });
 
-  download.addEventListener("click", () => downloadPNG(result, filename, status));
+  PortraitUI.mountIcons(document);
+  updateDensity();
+  updateControls();
+  palette.initialize();
+  if (location.protocol === "file:") service.check();
 })();

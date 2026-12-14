@@ -122,13 +122,30 @@ globalThis.PortraitRenderer = (() => {
     const { width, height } = pixels;
     const source = createCanvas(width, height);
     source.getContext("2d").putImageData(pixels, 0, 0);
-    const length = Math.max(1, Math.round(crop.size));
-    const square = createCanvas(length, length);
-    const scale = length / crop.size;
-    const context = square.getContext("2d");
+    const canvas = createCanvas(Math.max(1, Math.round(crop.width)), Math.max(1, Math.round(crop.height)));
+    const scaleX = canvas.width / crop.width;
+    const scaleY = canvas.height / crop.height;
+    const context = canvas.getContext("2d");
     context.imageSmoothingQuality = "high";
-    context.drawImage(source, -crop.x * scale, -crop.y * scale, width * scale, height * scale);
-    return square;
+    context.drawImage(source, -crop.x * scaleX, -crop.y * scaleY, width * scaleX, height * scaleY);
+    return canvas;
+  }
+
+  function framing(pixels, aspect, crop, keep = false) {
+    const { width, height } = pixels;
+    const ratio = typeof aspect === "number" ? aspect : aspect === "original" ? width / height : ({
+      "1:1": 1, "4:5": 4 / 5, "3:2": 3 / 2, "16:9": 16 / 9, "9:16": 9 / 16,
+    })[aspect] ?? 1;
+    if (!crop && keep) {
+      const w = Math.min(width, height * ratio);
+      const h = Math.min(height, width / ratio);
+      return { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h };
+    }
+    const square = crop ?? fitCrop(pixels);
+    if (square.width !== undefined) return square;
+    const w = square.size * (keep ? Math.min(1, ratio) : Math.max(1, ratio));
+    const h = square.size * (keep ? Math.min(1, 1 / ratio) : Math.max(1, 1 / ratio));
+    return { x: square.x + (square.size - w) / 2, y: square.y + (square.size - h) / 2, width: w, height: h };
   }
 
   function antialiasBlockColors(frame, samples, columns, rows) {
@@ -172,13 +189,14 @@ globalThis.PortraitRenderer = (() => {
 
   function resolvePalette(options = {}) {
     const presets = paletteRegistry?.presets;
-    const preset = options.preset ?? paletteRegistry?.default;
+    const usingPhoto = options.colorMode === "photo" || options.colorMode === "photo-palette";
+    const preset = options.preset ?? (usingPhoto ? undefined : paletteRegistry?.default);
     if (preset !== undefined && (!presets || !Object.hasOwn(presets, preset))) {
       throw new Error("Pick a known palette.");
     }
     const selected = presets?.[preset];
-    const backgroundValue = options.background || selected?.background;
-    const inkValue = options.ink || selected?.ink;
+    const backgroundValue = options.background || selected?.background || (usingPhoto ? "#18181b" : null);
+    const inkValue = options.ink || selected?.ink || (usingPhoto ? "#ffffff" : null);
     if (!backgroundValue || !inkValue) {
       throw new Error("Enter a background and ink color or load a palette preset.");
     }
@@ -191,35 +209,100 @@ globalThis.PortraitRenderer = (() => {
     };
   }
 
+  function detectSwatches(frame, count) {
+    const sample = createCanvas(64, 64).getContext("2d", { willReadFrequently: true });
+    sample.drawImage(frame, 0, 0, 64, 64);
+    const data = sample.getImageData(0, 0, 64, 64).data;
+    const colors = [];
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] >= 180) colors.push([data[i], data[i + 1], data[i + 2]]);
+    }
+    if (!colors.length) throw new Error("No visible subject colors to sample.");
+    const boxes = [colors];
+    while (boxes.length < count) {
+      let best = { index: 0, channel: 0, score: 0 };
+      for (const [index, box] of boxes.entries()) {
+        const low = [255, 255, 255], high = [0, 0, 0];
+        for (const rgb of box) {
+          for (let c = 0; c < 3; c++) {
+            low[c] = Math.min(low[c], rgb[c]);
+            high[c] = Math.max(high[c], rgb[c]);
+          }
+        }
+        for (let channel = 0; channel < 3; channel++) {
+          const score = (high[channel] - low[channel]) ** 2 * box.length;
+          if (score > best.score) best = { index, channel, score };
+        }
+      }
+      if (!best.score) break;
+      const box = boxes.splice(best.index, 1)[0].sort((a, b) => a[best.channel] - b[best.channel]);
+      const middle = Math.floor(box.length / 2);
+      boxes.push(box.slice(0, middle), box.slice(middle));
+    }
+    return boxes.map(box => [0, 1, 2].map(channel =>
+      Math.round(box.reduce((sum, rgb) => sum + rgb[channel], 0) / box.length)));
+  }
+
+  function closestSwatch(rgb, swatches) {
+    let best = rgb, bestDistance = Infinity;
+    for (const color of swatches) {
+      const distance = 2 * (rgb[0] - color[0]) ** 2 + 4 * (rgb[1] - color[1]) ** 2 + 3 * (rgb[2] - color[2]) ** 2;
+      if (distance < bestDistance) {
+        best = color;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
   function render(pixels, canvas, options = {}) {
     const style = options.style ?? "dither";
     const size = options.size ?? 2000;
-    const columns = options.columns ?? Math.min(styles[style], size);
     const matte = options.matte ?? "auto";
     const padding = options.padding ?? .045;
     const tolerance = options.tolerance ?? 55;
+    const colorMode = options.colorMode ?? "palette";
+    const paletteSize = options.paletteSize ?? 8;
     if (!Object.hasOwn(styles, style)) throw new Error("Pick a known style.");
-    if (!Number.isInteger(size) || size < 200 || size > 5000 ||
-        !Number.isInteger(columns) || columns < 24 || columns > 320 || columns > size ||
+    if (!Number.isInteger(size) || size < 1 || size > 16384 ||
         !Number.isFinite(tolerance) || tolerance < 1 || tolerance > 150 ||
         !Number.isFinite(padding) || padding < 0 || padding > .30 ||
         !["auto", "alpha", "key", "keep"].includes(matte)) throw new Error("Check the size, grid, padding, and matte settings.");
+    if (!["palette", "photo", "photo-palette"].includes(colorMode) ||
+        !Number.isInteger(paletteSize) || paletteSize < 2 || paletteSize > 16) {
+      throw new Error("Choose a color mode and a photo palette size of 2–16.");
+    }
     const { background, ink, accent } = resolvePalette(options);
     const cutout = makeCutout(pixels, matte, options.key, tolerance);
-    const crop = options.crop ?? fitCrop(cutout, padding);
-    if (![crop.x, crop.y, crop.size].every(Number.isFinite) || crop.size < 1 ||
-        crop.size > 4 * Math.max(pixels.width, pixels.height)) throw new Error("The crop is out of range.");
+    const keep = Boolean(options.aspect) && matte === "keep";
+    const crop = framing(cutout, options.aspect ?? "1:1",
+      options.crop ?? (keep ? undefined : fitCrop(cutout, padding)), keep);
+    if (![crop.x, crop.y, crop.width, crop.height].every(Number.isFinite) ||
+        Math.min(crop.width, crop.height) < 1 ||
+        Math.max(crop.width, crop.height) > 4 * Math.max(pixels.width, pixels.height)) throw new Error("The crop is out of range.");
+    const scale = size / Math.max(crop.width, crop.height);
+    const outputWidth = Math.max(1, Math.round(crop.width * scale));
+    const outputHeight = Math.max(1, Math.round(crop.height * scale));
+    if (outputWidth * outputHeight > 67108864) throw new Error("This export is too large for the browser. Choose 4K or 2K.");
+    const columns = Math.min(options.columns ?? styles[style], outputWidth);
+    if (options.columns != null && (!Number.isInteger(options.columns) || options.columns < 24 || options.columns > 320)) {
+      throw new Error("Cell density must be 24–320 columns.");
+    }
     const frame = frameImage(cutout, crop);
+    const photoColors = colorMode !== "palette";
+    const swatches = colorMode === "photo-palette" || (photoColors && style === "poster-ink")
+      ? detectSwatches(frame, colorMode === "photo-palette" ? paletteSize : 5) : [];
     const textStyle = style === "ascii" || style === "dense";
     const blockStyle = style === "half-block" || style === "full-block";
     const hexagonal = style === "hex-mosaic";
     const braille = style === "braille";
     const sampleColumns = hexagonal || braille ? columns * 2 : columns;
-    const rows = textStyle ? Math.round(columns * 2 / 3)
-      : style === "half-block" ? 2 * Math.round(columns / 2)
-      : braille ? 4 * Math.round(columns / 2)
-      : hexagonal ? Math.round(columns * 2 / Math.sqrt(3))
-      : style === "scanlines" ? Math.round(columns * .86) : columns;
+    const targetRows = columns * outputHeight / outputWidth;
+    const rows = Math.max(1, textStyle ? Math.round(targetRows * 2 / 3)
+      : style === "half-block" ? Math.max(2, 2 * Math.round(targetRows / 2))
+      : braille ? Math.max(4, 4 * Math.round(targetRows / 2))
+      : hexagonal ? Math.round(targetRows * 2 / Math.sqrt(3))
+      : style === "scanlines" ? Math.round(targetRows * .86) : Math.round(targetRows));
     const sample = createCanvas(sampleColumns, rows).getContext("2d", { willReadFrequently: true });
     sample.imageSmoothingQuality = "high";
     sample.drawImage(frame, 0, 0, sampleColumns, rows);
@@ -235,14 +318,15 @@ globalThis.PortraitRenderer = (() => {
     levels.sort((a, b) => a - b);
     const lower = Math.min(.30, levels[Math.floor((levels.length - 1) * .028)]);
     const upper = Math.max(lower + .23, .50, levels[Math.floor((levels.length - 1) * .965)]);
-    const lightInk = luma(ink) > luma(background);
-    const paint = strength => css(!accent ? blend(background, ink, strength)
+    const lightInk = photoColors ? luma(background) < .5 : luma(ink) > luma(background);
+    const palettePaint = strength => css(!accent ? blend(background, ink, strength)
       : strength <= .63 ? blend(background, accent, strength / .63) : blend(accent, ink, (strength - .63) / .37));
-    canvas.width = canvas.height = size;
+    canvas.width = outputWidth;
+    canvas.height = outputHeight;
     const out = canvas.getContext("2d", { alpha: false });
     out.fillStyle = css(background);
-    out.fillRect(0, 0, size, size);
-    const w = size / sampleColumns, h = size / rows;
+    out.fillRect(0, 0, outputWidth, outputHeight);
+    const w = outputWidth / sampleColumns, h = outputHeight / rows;
     out.font = `700 ${textStyle ? w / .602 : w * .72}px Menlo, Consolas, monospace`;
     out.textAlign = "center";
     out.textBaseline = "alphabetic";
@@ -270,25 +354,32 @@ globalThis.PortraitRenderer = (() => {
         const alpha = data[i + 3];
         if (alpha < 16 || (hexagonal && col % 2 !== row % 2)) continue;
         const coverage = (alpha / 255) ** .75;
-        const value = clamp((luma([data[i], data[i + 1], data[i + 2]]) - lower) / (upper - lower));
+        const rgb = [data[i], data[i + 1], data[i + 2]];
+        const color = photoColors ? closestSwatch(rgb, swatches) : null;
+        const paint = color ? (unused, tint = 0) => {
+          const toned = tint ? blend(color, tint > 0 ? [255, 255, 255] : [0, 0, 0], Math.abs(tint)) : color;
+          return css(blend(background, toned, coverage));
+        } : palettePaint;
+        const value = clamp((luma(rgb) - lower) / (upper - lower));
         const noise = (bayer[row % 4][col % 4] + .5) / 16;
         const strength = clamp((.155 + .845 * (lightInk ? value : 1 - value) ** .88)
           * coverage + .025 * (noise - .5) * coverage);
         const x = col * w, y = row * h;
         if (textStyle) {
           const glyph = ramp[Math.min(11, Math.floor(strength * 11 + noise))];
-          out.fillStyle = paint((.66 + .34 * strength) * coverage);
+          out.fillStyle = paint((.66 + .34 * strength) * coverage, .14);
           out.fillText(glyph, x + w / 2, y + h * .79);
         } else if (blockStyle) {
           cell(x, y, paint(strength));
         } else if (style === "dither") {
-          cell(x, y, paint(Math.min(3, Math.floor(strength * 3 + noise)) / 3));
+          const level = Math.min(3, Math.floor(strength * 3 + noise)) / 3;
+          cell(x, y, paint(level, .65 * (level - strength)));
         } else if (braille) {
-          if (strength > noise) dot(x + w / 2, y + h / 2, .32 * Math.min(w, h), paint(.65 + .35 * strength));
+          if (strength > noise) dot(x + w / 2, y + h / 2, .32 * Math.min(w, h), paint(.65 + .35 * strength, .12));
         } else if (style === "halftone") {
-          dot(x + w / 2, y + h / 2, .48 * w * Math.sqrt(strength), paint((.68 + .32 * strength) * coverage));
+          dot(x + w / 2, y + h / 2, .48 * w * Math.sqrt(strength), paint((.68 + .32 * strength) * coverage, .12));
         } else if (style === "crosshatch") {
-          cell(x, y, paint(.37 * strength));
+          cell(x, y, paint(.37 * strength, -.35));
           out.beginPath();
           out.moveTo(x + w*.09, y + h*.91);
           out.lineTo(x + w*.91, y + h*.09);
@@ -303,7 +394,7 @@ globalThis.PortraitRenderer = (() => {
             out.lineTo(x + w*.88, y + h*.88);
           }
           out.lineWidth = Math.max(1, w * (.055 + .11 * strength));
-          out.strokeStyle = paint((.40 + .60 * strength) * coverage);
+          out.strokeStyle = paint((.40 + .60 * strength) * coverage, .14);
           out.stroke();
         } else if (hexagonal) {
           const cx = x + w / 2, cy = y + h / 2;
@@ -314,19 +405,19 @@ globalThis.PortraitRenderer = (() => {
           cell(x, y, paint(Math.round(strength * 5) / 5));
         } else if (style === "scanlines") {
           const thickness = h * (.10 + .70 * strength);
-          out.fillStyle = paint((.52 + .48 * strength) * coverage);
+          out.fillStyle = paint((.52 + .48 * strength) * coverage, .10);
           out.fillRect(x, y + (h - thickness) / 2, w, thickness);
         } else if (style === "voxel") {
           polygon([[x + w*.69, y + w*.26], [x + w*.92, y + w*.055], [x + w*.92, y + w*.74],
-            [x + w*.69, y + w*.945]], paint(strength - .15 * coverage));
+            [x + w*.69, y + w*.945]], paint(strength - .15 * coverage, -.24));
           polygon([[x, y + w*.26], [x + w*.23, y + w*.055], [x + w*.92, y + w*.055],
-            [x + w*.69, y + w*.26]], paint(strength + .18 * coverage));
+            [x + w*.69, y + w*.26]], paint(strength + .18 * coverage, .22));
           out.fillStyle = paint(strength);
           out.fillRect(x, y + w*.26, w*.69, w*.685);
         } else {
-          out.fillStyle = paint(.09 * coverage + .65 * Math.round(strength * 5) / 5);
+          out.fillStyle = paint(.09 * coverage + .65 * Math.round(strength * 5) / 5, -.26);
           out.fillRect(Math.round(x), Math.round(y), Math.round(x + w) - Math.round(x), Math.round(y + h) - Math.round(y));
-          out.fillStyle = paint(.47 * coverage + .53 * strength);
+          out.fillStyle = paint(.47 * coverage + .53 * strength, .22);
           const stamp = pixelStamps[Math.min(11, 1 + Math.floor(strength * 9) + Number(noise > 13 / 16))];
           const unit = w / 9;
           stamp.forEach((bits, dy) => {
@@ -343,5 +434,9 @@ globalThis.PortraitRenderer = (() => {
     return canvas;
   }
 
-  return { styles: Object.freeze(styles), configure, fitCrop, makeCutout, resolvePalette, render };
+  function frameSwatches(pixels, rectangle, count) {
+    return detectSwatches(frameImage(pixels, rectangle), count);
+  }
+
+  return { styles: Object.freeze(styles), configure, fitCrop, framing, frameSwatches, makeCutout, resolvePalette, render };
 })();

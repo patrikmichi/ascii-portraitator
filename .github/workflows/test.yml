@@ -29,3 +29,15 @@ jobs:
       - run: node --check ${{ env.SKILL_DIR }}/assets/mask-editor.js
       - run: node --check ${{ env.SKILL_DIR }}/assets/portrait-project.js
       - run: node --check ${{ env.SKILL_DIR }}/assets/contact-sheet.js
+      - run: node --check ${{ env.SKILL_DIR }}/assets/ui.js
+      - run: node --check ${{ env.SKILL_DIR }}/assets/mask-service.js
+      - run: node --check ${{ env.SKILL_DIR }}/assets/palette-controls.js
+      - name: Test the Chrome workspace
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          uv run --locked --project mcp python "$SKILL_DIR/scripts/serve.py" &
+          helper=$!
+          trap 'kill "$helper" 2>/dev/null || true' EXIT
+          curl --retry 15 --retry-connrefused --retry-delay 1 --fail --silent http://127.0.0.1:8765/api/masking
+          node tests/browser-smoke.mjs

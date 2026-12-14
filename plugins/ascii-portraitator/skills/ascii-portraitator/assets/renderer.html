@@ -4,116 +4,67 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ASCII Portraitator</title>
-  <style>
-    :root {
-      color-scheme: light;
-      --background: #fafafa;
-      --card: #fff;
-      --ink: #171717;
-      --muted: #565656;
-      --border: #e4e4e7;
-      --focus: #7c6ba4;
-      color: var(--ink);
-      background: var(--background);
-      font: 0.9375rem/1.5 "Inter", ui-sans-serif, system-ui, sans-serif;
-    }
-    * { box-sizing: border-box; }
-    body { margin: 0; }
-    header { background: var(--card); border-bottom: 1px solid var(--border); }
-    .topbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 3.75rem; }
-    .wrap { max-width: 77rem; margin-inline: auto; padding-inline: clamp(1rem, 3.8vw, 2.8rem); }
-    .brand { display: flex; align-items: center; gap: .65rem; font-weight: 650; letter-spacing: -.025em; }
-    .brand-mark { display: grid; place-items: center; width: 1.65rem; height: 1.65rem; border-radius: .41rem; color: white; background: #18181b; font-family: monospace; }
-    .privacy { font-size: .75rem; color: var(--muted); white-space: nowrap; }
-    main.wrap { padding-block: clamp(1.75rem, 5vw, 4rem); }
-    h1 { margin: 0 0 .45rem; font-size: clamp(1.85rem, 4vw, 2.7rem); font-weight: 650; line-height: 1.12; letter-spacing: -.055em; }
-    .lede { max-width: 51ch; margin: 0 0 1.6rem; color: var(--muted); }
-    .layout { display: grid; grid-template-columns: minmax(17rem, 22rem) minmax(0, 1fr); align-items: start; gap: 1.1rem; }
-    .workspace { display: grid; gap: 1.1rem; min-width: 0; }
-    .card { min-width: 0; border: 1px solid var(--border); border-radius: .8rem; background: var(--card); box-shadow: 0 1px 2px #1515150a; }
-    .card-body { padding: clamp(1rem, 2.4vw, 1.5rem); }
-    .card-title { font-size: .875rem; font-weight: 650; margin: 0; }
-    form { display: grid; gap: .875rem; }
-    label { display: grid; gap: .35rem; font-weight: 550; font-size: .8125rem; }
-    input, select, button { font: inherit; }
-    input, select { width: 100%; min-width: 0; padding: .5rem .65rem; color: var(--ink); background: #fff; border: 1px solid #dcdce1; border-radius: .4rem; }
-    .select-wrap { position: relative; }
-    .select-wrap select { appearance: none; padding-inline-end: 2rem; }
-    .select-wrap::after { content: ""; position: absolute; inset-inline-end: .9rem; top: 50%; width: .44rem; height: .44rem; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none; }
-    input[type=file] { color: var(--muted); background: #fafafa; }
-    input[type=file]::file-selector-button { margin-right: .55rem; padding: .17rem .4rem; color: var(--ink); background: #f0eef2; border: 0; border-radius: .25rem; font: inherit; font-weight: 600; cursor: pointer; }
-    input::placeholder { color: #777; }
-    :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-    button { padding: .55rem .85rem; font-weight: 600; color: #fff; background: #18181b; border: 1px solid #18181b; border-radius: .42rem; cursor: pointer; }
-    button:hover:enabled { background: #333338; }
-    button:disabled { opacity: .46; cursor: default; }
-    details { border-top: 1px solid #eee; padding-top: .65rem; }
-    summary { cursor: pointer; font-size: .8125rem; font-weight: 550; }
-    details label { margin-top: .65rem; }
-    .preview-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .8rem 1rem; border-bottom: 1px solid var(--border); }
-    .preview-header button { padding: .35rem .65rem; color: var(--ink); background: #fff; border-color: var(--border); font-size: .8125rem; }
-    .preview-header button:hover:enabled { background: #f4f4f5; }
-    .stage { display: grid; place-items: center; min-height: 20rem; aspect-ratio: 1; background: #f4f4f5; border-radius: 0 0 .8rem .8rem; overflow: hidden; }
-    canvas { display: block; width: 100%; aspect-ratio: 1; }
-    .placeholder { display: grid; justify-items: center; gap: .55rem; padding: 1rem; text-align: center; color: var(--muted); }
-    .placeholder svg { color: #78717e; }
-    [hidden] { display: none !important; }
-    #status { margin: 0; min-height: 1.25rem; color: var(--muted); font-size: .8125rem; }
-    .hint { margin: 0; font-size: .75rem; color: var(--muted); font-weight: 400; }
-    .masking-ready { color: #176345; }
-    .grid-styles { display: flex; flex-wrap: wrap; gap: .55rem 1rem; margin-bottom: .85rem; }
-    .grid-styles input { margin-inline: 0; }
-    .density-controls { display: grid; gap: .45rem; }
-    .density-controls input[type=range] { padding: 0; accent-color: #18181b; }
-    .density-controls output { color: var(--muted); font-weight: 400; }
-    #grid-status { margin-top: .5rem; }
-    #grid-image { aspect-ratio: auto; margin-top: .85rem; border: 1px solid var(--border); border-radius: .4rem; }
-    .project-tools { margin-top: .65rem; }
-    .mask-controls { display: grid; gap: .75rem; margin-bottom: .85rem; }
-    .tool-row, .range-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-    .tool-row button, .range-row button { padding: .35rem .65rem; background: var(--card); color: var(--ink); border-color: var(--border); font-size: .8rem; }
-    .tool-row button:hover:enabled, .range-row button:hover:enabled { background: #f4f4f5; }
-    .tool-row button[aria-pressed=true] { border-color: #18181b; background: #18181b; color: white; }
-    .range-row label { flex: 1 1 7rem; }
-    .range-row input[type=range] { padding: 0; accent-color: #18181b; }
-    .check-label { display: flex; flex: 0 0 auto; align-items: center; }
-    .check-label input { width: auto; accent-color: #18181b; }
-    .cutout-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-    .cutout-grid figure { margin: 0; min-width: 0; }
-    .cutout-grid figcaption { margin-bottom: .35rem; font-size: .75rem; font-weight: 600; }
-    .cutout-grid canvas { height: auto; aspect-ratio: auto; border-radius: .4rem; background: #f4f4f5; }
-    #mask-preview[data-tool=erase], #mask-preview[data-tool=restore] { touch-action: none; cursor: crosshair; }
-    @media (max-width: 48rem) {
-      .layout { grid-template-columns: 1fr; }
-      .stage { min-height: 15rem; }
-    }
-  </style>
+  <link rel="stylesheet" href="./workspace.css">
   <script defer src="../scripts/renderer.js"></script>
+  <script defer src="./ui.js"></script>
   <script defer src="./mask-editor.js"></script>
+  <script defer src="./mask-service.js"></script>
+  <script defer src="./palette-controls.js"></script>
   <script defer src="./portrait-project.js"></script>
   <script defer src="./contact-sheet.js"></script>
   <script defer src="./browser.js"></script>
 </head>
 <body>
-  <header>
-    <div class="topbar wrap">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">#</span> ASCII Portraitator</div>
-      <span class="privacy">Local processing</span>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" data-icon="hash"></span><h1>ASCII Portraitator</h1></div>
+    <div class="export-group" aria-label="Export settings">
+      <label class="sr-only" for="export-resolution">Export resolution</label>
+      <span class="select"><select id="export-resolution" title="Export resolution">
+        <option value="2000">2K</option><option value="4096">4K</option><option value="original">Original</option>
+        <option value="custom" hidden>Saved size</option>
+      </select><i data-icon="chevron-down"></i></span>
+      <button class="button primary" id="download" type="button" disabled><i data-icon="download"></i> <span id="export-label">Export PNG</span></button>
     </div>
   </header>
-  <main class="wrap">
-    <h1>ASCII Portraitator</h1>
-    <p class="lede">Choose a photo, style, and palette to create a square portrait.</p>
-    <div class="layout">
-      <form id="controls" class="card card-body">
-        <label>Photo <input id="photo" type="file" accept="image/*" aria-describedby="masking-state"></label>
-        <p id="masking-state" class="hint" role="status">Checking automatic masking…</p>
-        <p id="selected-project" class="hint" hidden></p>
-        <label>Style
-          <span class="select-wrap"><select id="style">
+  <div class="layout">
+    <aside class="sidebar" aria-label="Portrait settings">
+      <form id="controls">
+        <section class="settings">
+          <h2>Source</h2>
+          <div class="upload" id="upload">
+            <label for="photo"><i data-icon="image-plus"></i><span>Choose photo<small id="upload-caption">or drop an image here</small></span></label>
+            <input id="photo" type="file" accept="image/*" class="sr-only">
+          </div>
+          <label for="aspect">Aspect ratio</label>
+          <span class="select"><select id="aspect">
+            <option value="original">Original</option><option value="1:1">Square · 1:1</option><option value="4:5">Portrait · 4:5</option>
+            <option value="3:2">Landscape · 3:2</option><option value="16:9">Wide · 16:9</option><option value="9:16">Vertical · 9:16</option>
+          </select><i data-icon="chevron-down"></i></span>
+          <label class="switch-row"><span>Remove background</span><input id="remove-background" type="checkbox" role="switch"></label>
+          <button class="button secondary" id="edit-crop" type="button" disabled><i data-icon="crop"></i><span>Adjust crop</span></button>
+          <details id="mask-settings" hidden>
+            <summary><i data-icon="chevron-right"></i> Mask settings</summary>
+            <label>Method
+              <span class="select"><select id="matte">
+                <option value="auto">Automatic</option><option value="person">Detect person</option><option value="key">Match screen color</option><option value="keep">Manual brush</option>
+              </select><i data-icon="chevron-down"></i></span>
+            </label>
+            <label id="key-field" hidden>Screen color <input id="key" type="text" placeholder="Hex or color name"></label>
+            <label>Import aligned mask <input id="mask" type="file" accept="image/*"></label>
+            <p class="hint" id="person-hint" hidden><a href="http://127.0.0.1:8765/" target="_blank" rel="noopener">Open local masking helper</a></p>
+          </details>
+        </section>
+        <section class="settings">
+          <h2>Styles</h2>
+          <div class="segmented" role="group" aria-label="Render mode">
+            <button type="button" id="mode-single" aria-pressed="true"><i data-icon="square"></i> Single</button>
+            <button type="button" id="mode-grid" aria-pressed="false"><i data-icon="grid-2x2"></i> Grid</button>
+          </div>
+          <div id="single-style">
+            <label for="style">Style</label>
+            <span class="select"><select id="style">
             <option value="dither">Retro dither</option>
             <option value="ascii">ASCII</option>
-            <option value="dense">Dense ASCII</option>
             <option value="voxel">Voxel cubes</option>
             <option value="pixel">Pixel punctuation</option>
             <option value="half-block">Half-block glyphs</option>
@@ -124,56 +75,75 @@
             <option value="hex-mosaic">Hex mosaic</option>
             <option value="poster-ink">Poster ink</option>
             <option value="scanlines">Scanline bands</option>
-          </select></span>
-        </label>
-        <div class="density-controls">
-          <label for="density">Cell density <output id="density-value" for="density"></output></label>
-          <input id="density" type="range" min="24" max="320" value="160" aria-describedby="density-value" disabled>
-          <label class="check-label"><input id="density-auto" type="checkbox" checked> Use the style default</label>
-        </div>
-        <label>Palette
-          <span class="select-wrap"><select id="preset" disabled><option value="">Custom palette</option></select></span>
-        </label>
-        <label id="palette-picker" hidden>Palette registry
-          <input id="palette-file" type="file" accept=".yaml,.yml,.json">
-          <span class="hint">Load presets from palettes.yaml or enter your own colors below.</span>
-        </label>
-        <details id="custom-palette">
-          <summary>Custom palette</summary>
-          <label>Background <input id="bg" type="text" placeholder="Hex or color name"></label>
-          <label>Ink <input id="ink" type="text" placeholder="Hex or color name"></label>
-          <label>Accent <input id="accent" type="text" placeholder="Hex or color name"></label>
-        </details>
-        <details>
-          <summary>Background and size</summary>
-          <label>Source background
-            <span class="select-wrap"><select id="matte">
-              <option value="auto">Detect a flat background or use transparency</option>
-              <option value="person" disabled hidden>Detect the person</option>
-              <option value="key">Match a solid screen color</option>
-              <option value="keep">Keep the photo background</option>
-            </select></span>
-          </label>
-          <p class="hint" id="person-hint"><a href="http://127.0.0.1:8765/" target="_blank" rel="noopener">Open automatic person masking</a></p>
-          <label>Screen color <input id="key" type="text" placeholder="Hex or color name"></label>
-          <label>Optional mask <input id="mask" type="file" accept="image/*"></label>
-          <label>Square export size <input id="size" type="number" value="2000" min="200" max="5000" step="1"></label>
-        </details>
-        <button type="submit" disabled>Render portrait</button>
-        <details>
-          <summary>Project</summary>
-          <label>Open saved project
-            <input id="open-project" type="file" accept=".portraitator,.json,application/json">
-          </label>
-          <div class="range-row project-tools">
-            <button type="button" id="save-project" disabled>Save project</button>
+          </select><i data-icon="chevron-down"></i></span>
           </div>
-        </details>
-        <p id="status" role="status" aria-live="polite"></p>
+          <div id="grid-picker" hidden>
+            <div class="grid-picker-header">
+              <strong id="grid-count">0 selected</strong>
+              <button type="button" class="text-button" id="grid-all">Select all</button>
+              <button type="button" class="text-button" id="grid-clear">Clear</button>
+            </div>
+            <div class="grid-styles" id="grid-styles" role="group" aria-label="Choose styles"></div>
+          </div>
+          <div class="density-controls">
+            <div class="field-heading"><label for="density">Cell density</label><output id="density-value" for="density"></output></div>
+            <input id="density" type="range" min="24" max="320" aria-describedby="density-value" disabled>
+            <label class="check-label"><input id="density-auto" type="checkbox" checked> Use style defaults</label>
+          </div>
+        </section>
+        <section class="settings">
+          <h2>Color</h2>
+          <label for="color-mode">Color source</label>
+          <span class="select"><select id="color-mode">
+            <option value="palette">Preset palette</option><option value="photo">Photo colors</option><option value="photo-palette">Detected palette</option>
+          </select><i data-icon="chevron-down"></i></span>
+          <label id="preset-field">Palette
+            <span class="select"><select id="preset"><option value="">Custom palette</option></select><i data-icon="chevron-down"></i></span>
+          </label>
+          <label id="palette-size-field" hidden>Number of colors
+            <span class="select"><select id="palette-size">
+              <option>4</option><option selected>6</option><option>8</option><option>12</option><option>16</option>
+            </select><i data-icon="chevron-down"></i></span>
+          </label>
+          <div id="palette-swatches" class="swatches" aria-label="Detected colors" hidden></div>
+          <details id="custom-palette">
+            <summary><i data-icon="chevron-right"></i> <span id="custom-palette-label">Custom palette</span></summary>
+            <label id="preset-bg-field">Background <input id="bg" type="text" placeholder="Hex or color name" autocomplete="off"></label>
+            <label id="photo-bg-field" hidden>Background <input id="photo-bg" type="text" placeholder="Charcoal by default" autocomplete="off"></label>
+            <label id="ink-field">Ink <input id="ink" type="text" placeholder="Hex or color name" autocomplete="off"></label>
+            <label id="accent-field">Accent <input id="accent" type="text" placeholder="Hex or color name" autocomplete="off"></label>
+            <label id="palette-picker" hidden>Import palette registry <input id="palette-file" type="file" accept=".yaml,.yml,.json"></label>
+          </details>
+        </section>
+        <section class="settings">
+          <details class="project">
+            <summary><i data-icon="chevron-right"></i> Project</summary>
+            <label>Open saved project <input id="open-project" type="file" accept=".portraitator,.json,application/json"></label>
+            <button class="button secondary" type="button" id="save-project" disabled><i data-icon="save"></i> Save project</button>
+          </details>
+        </section>
+        <div class="actions">
+          <button class="button primary" id="render-single" type="submit" disabled><i data-icon="play"></i> Render preview</button>
+          <div id="grid-actions" hidden>
+            <button class="button primary" id="grid-preview" type="button" disabled><i data-icon="grid-2x2"></i> Preview grid</button>
+            <button class="button secondary" id="grid-separate" type="button" disabled><i data-icon="images"></i> Generate individually</button>
+          </div>
+        </div>
       </form>
-      <div class="workspace">
+    </aside>
+    <main class="workspace" aria-label="Preview workspace">
+      <div class="workspace-bar"><h2 id="canvas-title">Canvas</h2><p id="status" role="status"></p></div>
+      <div class="stage">
+        <div class="placeholder" id="preview-placeholder">
+          <span data-icon="image"></span>
+          <p>Choose a photo to get started</p>
+        </div>
+        <img id="source-preview" alt="Selected photo" hidden>
+        <canvas id="portrait" role="img" aria-label="Rendered image preview" hidden></canvas>
+        <canvas id="grid-image" role="img" aria-label="Grid of rendered styles" hidden></canvas>
+        <div id="grid-separate-results" class="separate-results" aria-label="Individual renders" hidden></div>
       <section class="card" id="mask-editor" aria-labelledby="mask-title" hidden>
-        <div class="preview-header"><h2 class="card-title" id="mask-title">Cutout and crop</h2></div>
+        <div class="preview-header"><h2 id="mask-title">Cutout and crop</h2><button class="button secondary" type="button" id="mask-done">Done</button></div>
         <div class="card-body">
           <div class="mask-controls">
             <div class="tool-row" role="group" aria-label="Cutout tools">
@@ -206,37 +176,9 @@
           </div>
         </div>
       </section>
-      <section class="card" aria-labelledby="preview-title">
-        <div class="preview-header">
-          <h2 class="card-title" id="preview-title">Preview</h2>
-          <button id="download" type="button" disabled>Save PNG</button>
-        </div>
-        <div class="stage">
-          <div class="placeholder" id="preview-placeholder">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <rect x="3" y="3" width="18" height="18" rx="3"></rect>
-              <circle cx="8.5" cy="8.5" r="1.5"></circle>
-              <path d="m21 15-5-5L5 21"></path>
-            </svg>
-            <span>Your render appears here</span>
-          </div>
-          <canvas id="portrait" role="img" aria-label="Rendered portrait preview" hidden></canvas>
-        </div>
-      </section>
-      <section class="card" id="contact-sheet" aria-labelledby="grid-title">
-        <div class="preview-header">
-          <h2 class="card-title" id="grid-title">3 × 2 style grid</h2>
-          <button id="grid-download" type="button" disabled>Save 4K PNG</button>
-        </div>
-        <div class="card-body">
-          <div class="grid-styles" id="grid-styles" role="group" aria-label="Choose six styles"></div>
-          <button id="grid-preview" type="button" disabled>Preview grid</button>
-          <p id="grid-status" class="hint" role="status"></p>
-          <canvas id="grid-image" role="img" aria-label="Six portrait styles in a 3 by 2 grid" hidden></canvas>
-        </div>
-      </section>
       </div>
-    </div>
-  </main>
+    </main>
+  </div>
+  <div id="toasts" class="toasts" aria-label="Notifications"></div>
 </body>
 </html>

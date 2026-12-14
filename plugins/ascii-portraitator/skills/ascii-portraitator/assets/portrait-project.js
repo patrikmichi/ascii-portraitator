@@ -31,11 +31,19 @@ globalThis.PortraitProject = (() => {
         width !== maskWidth || height !== maskHeight) {
       throw new Error("The saved photo and mask sizes do not match.");
     }
-    if (!isIntegerIn(size, 200, 5000) || !Object.hasOwn(PortraitRenderer.styles, style) ||
-        (columns != null && !isIntegerIn(columns, 24, Math.min(320, size))) ||
+    if (!isIntegerIn(size, 1, 100000) || !Object.hasOwn(PortraitRenderer.styles, style) ||
+        (columns != null && !isIntegerIn(columns, 24, 320)) ||
         !Array.isArray(grid) || new Set(grid).size !== grid.length ||
         !grid.every(item => Object.hasOwn(PortraitRenderer.styles, item))) {
       throw new Error("The project contains invalid export settings.");
+    }
+    if ((project.aspect !== undefined && !["original", "1:1", "4:5", "3:2", "16:9", "9:16"].includes(project.aspect)) ||
+        (project.maskEnabled !== undefined && typeof project.maskEnabled !== "boolean") ||
+        (project.colorMode !== undefined && !["palette", "photo", "photo-palette"].includes(project.colorMode)) ||
+        (project.paletteSize !== undefined && ![4, 6, 8, 12, 16].includes(project.paletteSize)) ||
+        (project.mode !== undefined && !["single", "grid"].includes(project.mode)) ||
+        (project.resolution !== undefined && !["2000", "4096", "original", "custom"].includes(project.resolution))) {
+      throw new Error("The project contains unsupported workspace settings.");
     }
     const hex = color => typeof color === "string" && /^#[\da-f]{6}$/i.test(color);
     if (!hex(palette?.background) || !hex(palette.ink) || (palette.accent !== null && !hex(palette.accent))) {

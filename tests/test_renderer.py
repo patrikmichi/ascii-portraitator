@@ -15,8 +15,8 @@ SCRIPT = SCRIPTS / "render.py"
 sys.path.insert(0, str(SCRIPTS))
 
 from matte import edge_matte, main_component
-from palette import color
-from styles import STYLES, sample_grid
+from palette import color, detect_swatches
+from styles import STYLE_NAMES, render, sample_grid
 
 
 def subject(background):
@@ -88,11 +88,12 @@ class PortraitTests(unittest.TestCase):
             subprocess.run([sys.executable, str(SCRIPT), str(photo), "--palettes", str(registry),
                             "--style", "all", "--size", "200", "--out", str(root), "--text"],
                            check=True, capture_output=True, text=True)
-            for style in STYLES:
+            for style in STYLE_NAMES:
                 with Image.open(root / f"test portrait-{style}.png") as result:
                     self.assertEqual(result.size, (200, 200))
                     self.assertEqual(result.getpixel((0, 0)), (255, 255, 255))
                     self.assertLess(min(result.convert("L").getextrema()), 210)
+            self.assertFalse((root / "test portrait-dense.png").exists())
             half = (root / "test portrait-half-block.txt").read_text(encoding="utf-8")
             full = (root / "test portrait-full-block.txt").read_text(encoding="utf-8")
             braille = (root / "test portrait-braille.txt").read_text(encoding="utf-8")
@@ -100,11 +101,41 @@ class PortraitTests(unittest.TestCase):
             self.assertIn("█", full)
             self.assertRegex(braille, "[\u2801-\u28ff]")
 
+    def test_explicit_dense_alias_matches_ascii_at_the_same_density(self):
+        frame = subject((0, 0, 0, 0))
+        palette = ((44, 8, 66), (255, 255, 255), None)
+        ascii_image, ascii_text = render(frame, "ascii", palette, 240, 228)
+        dense_image, dense_text = render(frame, "dense", palette, 240, 228)
+        self.assertEqual(ascii_text, dense_text)
+        self.assertEqual(ascii_image.tobytes(), dense_image.tobytes())
+
     def test_invalid_density_is_rejected(self):
         output = subprocess.run([sys.executable, str(SCRIPT), "ignored.png", "--size", "200",
                                  "--columns", "320"], capture_output=True, text=True)
         self.assertNotEqual(output.returncode, 0)
         self.assertIn("--columns cannot exceed", output.stderr)
+
+    def test_cli_retains_scene_colors_and_original_ratio(self):
+        with tempfile.TemporaryDirectory() as output:
+            root = Path(output)
+            photo = root / "scene.png"
+            scene = Image.new("RGB", (240, 120), "#DA1E33")
+            ImageDraw.Draw(scene).rectangle((120, 0, 239, 119), fill="#F4CE3E")
+            scene.save(photo)
+            for mode in ("photo", "photo-palette"):
+                subprocess.run([sys.executable, str(SCRIPT), str(photo), "--matte", "keep",
+                                "--aspect", "original", "--style", "full-block",
+                                "--color-mode", mode, "--palette-size", "2", "--size", "240",
+                                "--out", str(root)], check=True, capture_output=True, text=True)
+                with Image.open(root / "scene-full-block.png") as image:
+                    self.assertEqual(image.size, (240, 120))
+                    self.assertEqual(image.getpixel((40, 60)), (218, 30, 51))
+                    self.assertEqual(image.getpixel((200, 60)), (244, 206, 62))
+
+    def test_detected_colors_exclude_erased_background(self):
+        image = Image.new("RGBA", (64, 64), (255, 0, 0, 0))
+        ImageDraw.Draw(image).rectangle((0, 0, 31, 63), fill=(0, 0, 255, 255))
+        self.assertEqual(detect_swatches(image, 6), ((0, 0, 255),))
 
     def test_grid_exports_one_4k_png(self):
         with tempfile.TemporaryDirectory() as output:

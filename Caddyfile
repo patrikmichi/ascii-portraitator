@@ -1,0 +1,9 @@
+{
+	admin off
+	persist_config off
+}
+
+http://ascii-portraitator.localhost:8787 {
+	bind 127.0.0.1 [::1]
+	reverse_proxy 127.0.0.1:8765
+}

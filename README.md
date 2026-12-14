@@ -1,6 +1,6 @@
 # ASCII Portraitator
 
-Turn a photo into a reusable portrait by sampling the original face, hair, and expression. Choose from thirteen ASCII, block, geometric, and print styles. Export a square PNG with a preset or custom palette. The default is 2000 × 2000.
+Turn a photo or an entire scene into ASCII art using twelve glyph, pixel, geometric, and print styles. Keep the photo colors, extract a palette, or apply your own. Render locally in the browser, from the command line, or through MCP.
 
 ## Use from a checkout
 
@@ -51,10 +51,26 @@ The local server offers two tools.
 
 | Tool | Output |
 |---|---|
-| `render_portrait` | One square PNG in a selected style |
+| `render_portrait` | One PNG in a selected style, size, and aspect ratio |
 | `render_grid` | One 4096 × 2833 PNG with six selected styles |
 
-Both tools take a path within the configured workspace, support preset and custom palettes, and return the full-resolution path, dimensions, and an optional inline preview. Set `options.preview` to `false` when the workflow only needs the file. Set `options.columns` to override the style's cell density.
+Both tools take a path within the configured workspace and return the full-resolution path, dimensions, and an optional inline preview. Set `options.preview` to `false` when you only need the file. Set `options.columns` to override the style’s cell density. Use `options.matte: "keep"` to include the whole photo, `options.aspect: "original"` to preserve its proportions, and `options.color_mode: "photo"` to use its colors. For quantized colors, set `options.color_mode` to `"photo-palette"` and choose a `palette_size` from 2 to 16.
+
+For example, pass the following arguments to `render_portrait`.
+
+```json
+{
+  "photo": "team/event.jpg",
+  "style": "pixel",
+  "size": 2000,
+  "options": {
+    "matte": "keep",
+    "aspect": "original",
+    "color_mode": "photo",
+    "columns": 144
+  }
+}
+```
 
 For Claude Code or Codex, run the relevant command from a checkout. Replace `/path/to/photos` with an existing folder.
 
@@ -87,22 +103,29 @@ python scripts/render.py headshot.jpg --grid --preset white-on-purple --matte pe
 
 ## Launch the editor
 
-Install Python 3.12 or 3.13, then double-click **Launch ASCII Portraitator.command** on macOS or **Launch ASCII Portraitator.cmd** on Windows from the repository root or the extracted skill folder. The launcher installs the masking dependencies on the first run, starts the local helper, and opens the editor. Keep the launcher window running while using automatic masking. The editor displays **Automatic masking ready** when the helper responds.
+Install Python 3.12 or 3.13, then double-click **Launch ASCII Portraitator.command** on macOS or **Launch ASCII Portraitator.cmd** on Windows. The launcher installs the optional masking dependencies and opens the editor. Keep the launcher running while using automatic background removal. The model downloads on the first person mask. Photos stay on your device.
 
-The equivalent command from the skill directory is `python scripts/launch.py`. For manual setup, run:
+For manual setup, run the following from the [bundled skill directory](plugins/ascii-portraitator/skills/ascii-portraitator).
 
 ```sh
 python -m pip install -r requirements-masking.txt
 python scripts/serve.py
 ```
 
-Open [ASCII Portraitator](http://127.0.0.1:8765) or open `assets/renderer.html` directly. Both can detect the person automatically while the local server is running. The first person mask downloads the same model the CLI uses for its higher-quality cutouts. Photos stay on this device.
+Open [the local editor](http://127.0.0.1:8765). You can also open `assets/renderer.html` directly for browser-only rendering, enter a custom palette or use the photo colors, and connect the helper when you need person detection.
 
-Use **Project → Save project** to keep an editable photo, mask, palette, and framing in a single `.portraitator` file. **Open saved project** restores those edits, along with style, size, and grid selections. The file includes the editor's working copy of the photo.
+### Use the workspace
 
-Use **3 × 2 style grid** to pick six styles and preview them with one shared cutout, crop, and palette. **Save 4K PNG** exports the entire 4096 × 2833 grid.
+1. **Source** accepts a photo or a drag and drop. Keep the whole scene by default, or turn on **Remove background** to detect the person. Use **Adjust crop** to set the aspect ratio and zoom. Erase, Restore, and Undo are available with background removal enabled. A locked crop applies to every style.
+2. **Styles** offers a single preview or a grid of any selected styles. Use **Select all**, then **Preview grid** for one contact sheet, or **Generate individually** for one downloadable PNG per style. **Cell density** defaults to what works for each style and can be set to 24–320 columns.
+3. **Color** offers preset and custom palettes, **Photo colors** to retain the scene’s local colors, or **Detected palette** to limit the art to swatches sampled from the current frame.
+4. **Export PNG** or **Export grid** in the top bar uses **2K**, **4K**, or **Original** on the output’s longest edge. With both aspect and resolution set to **Original**, the exported single image matches the photo’s dimensions. **Project** saves and reopens the working photo, mask, crop, and settings in a `.portraitator` file.
 
-Use **Cell density** to control how many characters or tiles fit across the image. Keep the style default, or adjust the slider from 24 to 320 columns. The manual setting applies to each grid tile and is saved with the project. The terminal equivalent is `--columns`.
+For the former Dense ASCII style, select ASCII at 228 columns. Existing `--style dense` commands and saved projects still work.
+
+### Open a stable local URL with Caddy
+
+With the Python helper running on port 8765, run `caddy run --config Caddyfile --adapter caddyfile` from the repository root. Open [ascii-portraitator.localhost:8787](http://ascii-portraitator.localhost:8787/). The shipped Caddy configuration listens only on loopback. [Install Caddy](https://caddyserver.com/docs/install)
 
 ## New styles
 
@@ -123,12 +146,14 @@ Print and geometric ideas drew on the [ASCII Magic style gallery](https://www.as
 
 - `plugins/ascii-portraitator/` holds both plugin manifests and the self-contained skill.
 - The Python CLI calls modules for palette loading, masking and framing, and drawing.
-- The JavaScript renderer has a Canvas API. The browser controls live separately in `assets/`.
+- The JavaScript Canvas renderer lives in `scripts/renderer.js`. The workspace, styling, palette controls, mask editor, contact sheet, project handling, and toast component live in `assets/`. The editor uses plain JavaScript with local Lucide icons and works without a frontend build.
 - Both renderers read the same editable `palettes.yaml`.
 - `mcp/` holds the desktop bundle manifest and locked server dependencies.
 - Project entry points live in `.claude/skills/` and `.agents/skills/`.
 
-Run `python -m unittest discover -s tests` from the repository root after installing the base requirements. The CI workflow runs the Python checks and JavaScript syntax checks on Ubuntu, macOS, and Windows. Test images are generated by the tests. Keep team photos and rendered exports outside the repository.
+Run `uv run --locked --project mcp python -m unittest discover -s tests` from the repository root. CI checks the renderer and MCP server on Ubuntu, macOS, and Windows, and runs an isolated Chrome workspace smoke test on Linux.
+
+With the local helper running, run `node tests/browser-smoke.mjs` to check the editor with a generated test image. Set `CHROME_BIN` if Chrome is installed at a different path, or `PORTRAITATOR_TEST_URL` to test through Caddy. To exercise automatic masking and undo, set `PORTRAITATOR_TEST_PHOTO` to a local portrait and run the helper with the masking dependencies. Set `PORTRAITATOR_TEST_ARTIFACTS` to keep screenshots and the generated grid in a directory of your choice.
 
 ## License
 

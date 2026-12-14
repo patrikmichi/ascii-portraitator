@@ -6,13 +6,13 @@
   "author": {
     "name": "Patrik Michalicka"
   },
-  "description": "ASCII Portraitator renders portraits from photos in thirteen ASCII, pixel, and print styles.",
+  "description": "ASCII Portraitator renders portraits from photos in twelve ASCII, pixel, and print styles.",
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "ASCII Portraitator",
         "shortDescription": "ASCII and pixel portraits",
-        "longDescription": "Choose from thirteen portrait styles, use a preset or custom color palette, and export a square PNG or editable glyph text.",
+        "longDescription": "Choose from twelve portrait styles, use a preset or custom color palette, and export a square PNG or editable glyph text.",
         "category": "Productivity",
         "defaultPrompt": [
           "Use ASCII Portraitator on my attached photo. Ask me which style and palette to use."

@@ -41,7 +41,7 @@ python scripts/render.py headshot.jpg --mask headshot-mask.png --style all --siz
 
 Use `--columns` for custom density, `--padding` for space around the subject, and `--size` to choose output resolution independently. The `--text` option adds ASCII or UTF-8 block text alongside the PNG. The PNG preserves all tonal colors, including both halves of each half-block cell.
 
-The `--grid` option produces one 4096 × 2833 PNG with the default six styles. To set the panel order, pass six different styles with `--grid-styles`, for example `--grid-styles ascii dense dither voxel pixel full-block`.
+The `--grid` option produces one 4096 × 2833 PNG with the default six styles. To set the panel order, pass six different styles with `--grid-styles`, for example `--grid-styles ascii braille dither voxel pixel full-block`.
 
 ## Palette registry
 
@@ -55,6 +55,8 @@ Start the local server from the skill directory. Open `assets/renderer.html` dir
 python scripts/serve.py
 ```
 
-The browser reads `palettes.yaml` at startup. When opening the HTML directly, enter your own background and ink colors or load the registry from the picker. Hex values may include or omit the leading `#`. Photos are processed locally. Use an existing transparent cutout or aligned mask for busy backgrounds, edit the cutout with the browser brushes, or use the Python CLI for automatic person masking. **Frame crop** shows head and chin guides. Adjusting it locks the crop across styles and exports. **Fit to cutout** restores automatic framing.
+Upload a photo and select **Photo colors** to draw the whole scene in its original colors, or use **Detected palette** for fewer colors. The CLI equivalent is `--matte keep --aspect original --color-mode photo`. Use `--color-mode photo-palette --palette-size 6` to quantize the colors.
 
-For website integration, load `scripts/renderer.js`, call `PortraitRenderer.configure(registry)` with the parsed palette registry, then call `PortraitRenderer.render(imageData, canvas, options)`. Pass an `ImageData` sampled at up to about 640 pixels on the longest edge. Options include `style`, `preset`, `size`, `background`, `ink`, `accent`, `matte`, `key`, `tolerance`, `padding`, and `columns`.
+Enable **Remove background** to detect the subject. Adjust the mask with Erase, Restore, and Undo. **Adjust crop** shows framing guides for masked portraits and locks the crop across styles when you move or zoom it. Pick **Grid** to preview selected styles together or generate each file individually. The export menu offers 2K, 4K, and the original size.
+
+For website integration, load `scripts/renderer.js`, call `PortraitRenderer.configure(registry)` with the parsed palette registry, then call `PortraitRenderer.render(imageData, canvas, options)`. Pass an `ImageData` sampled at up to about 960 pixels on the longest edge. Options include `style`, `preset`, `size`, `aspect`, `background`, `ink`, `accent`, `colorMode`, `paletteSize`, `matte`, `key`, `tolerance`, `padding`, and `columns`.

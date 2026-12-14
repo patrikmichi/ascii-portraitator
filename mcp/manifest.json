@@ -32,7 +32,7 @@
   "tools": [
     {
       "name": "render_portrait",
-      "description": "Turn one photo into a square PNG in one of thirteen portrait styles."
+      "description": "Turn one photo into a square PNG in one of twelve portrait styles."
     },
     {
       "name": "render_grid",

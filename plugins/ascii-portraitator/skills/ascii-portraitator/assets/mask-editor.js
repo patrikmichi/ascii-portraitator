@@ -1,4 +1,4 @@
-/* Local cutout brushes and a reusable square crop. */
+/* Local cutout brushes and a reusable crop. */
 globalThis.PortraitMaskEditor = function (panel) {
   const get = id => panel.querySelector("#" + id);
   const original = get("mask-original");
@@ -23,6 +23,8 @@ globalThis.PortraitMaskEditor = function (panel) {
   let background = "#f4f4f5";
   let pending = false;
   let unmasked = false;
+  let useMask = false;
+  let aspect = "original";
 
   function compose() {
     composite.clearRect(0, 0, cutout.width, cutout.height);
@@ -34,16 +36,21 @@ globalThis.PortraitMaskEditor = function (panel) {
   }
 
   function pixels() {
+    if (!useMask) return original.getContext("2d").getImageData(0, 0, original.width, original.height);
     compose();
     return composite.getImageData(0, 0, cutout.width, cutout.height);
   }
 
   function draw() {
     pending = false;
-    compose();
+    if (!baseCrop || panel.hidden) return;
+    if (useMask) compose();
+    const source = useMask ? cutout : original;
     const framing = tool === "frame";
-    const sourceWidth = framing ? 480 : cutout.width;
-    const sourceHeight = framing ? 480 : cutout.height;
+    const frame = framing ? selection().crop : null;
+    const scale = frame ? 520 / Math.max(frame.width, frame.height) : 1;
+    const sourceWidth = frame ? Math.max(1, Math.round(frame.width * scale)) : source.width;
+    const sourceHeight = frame ? Math.max(1, Math.round(frame.height * scale)) : source.height;
     if (preview.width !== sourceWidth) preview.width = sourceWidth;
     if (preview.height !== sourceHeight) preview.height = sourceHeight;
 
@@ -51,12 +58,12 @@ globalThis.PortraitMaskEditor = function (panel) {
     view.fillStyle = background;
     view.fillRect(0, 0, preview.width, preview.height);
     if (!framing) {
-      view.drawImage(cutout, 0, 0);
+      view.drawImage(source, 0, 0);
       return;
     }
-    const scale = preview.width / crop.size;
     view.imageSmoothingQuality = "high";
-    view.drawImage(cutout, -crop.x * scale, -crop.y * scale, cutout.width * scale, cutout.height * scale);
+    view.drawImage(source, -frame.x * scale, -frame.y * scale, source.width * scale, source.height * scale);
+    if (!useMask) return;
     for (const y of [.18, .72]) {
       view.beginPath();
       view.setLineDash([6, 6]);
@@ -80,7 +87,13 @@ globalThis.PortraitMaskEditor = function (panel) {
 
   function fit() {
     try {
-      baseCrop = PortraitRenderer.fitCrop(pixels());
+      const current = pixels();
+      if (useMask) baseCrop = PortraitRenderer.fitCrop(current);
+      else {
+        const frame = PortraitRenderer.framing(current, aspect, undefined, true);
+        const size = Math.max(frame.width, frame.height);
+        baseCrop = { x: frame.x + (frame.width - size) / 2, y: frame.y + (frame.height - size) / 2, size };
+      }
     } catch {
       const size = Math.max(layer.width, layer.height);
       baseCrop = { x: (layer.width - size) / 2, y: (layer.height - size) / 2, size };
@@ -93,10 +106,10 @@ globalThis.PortraitMaskEditor = function (panel) {
   function setTool(next) {
     tool = next;
     preview.dataset.tool = tool;
-    get("mask-caption").textContent = unmasked ? "Unmasked preview" : tool === "frame" ? "Framed cutout" : "Cutout";
-    preview.setAttribute("aria-label", tool === "frame" ? "Square crop preview" : "Editable cutout");
+    get("mask-caption").textContent = unmasked ? "Unmasked preview" : tool === "frame" ? "Framing" : "Cutout";
+    preview.setAttribute("aria-label", tool === "frame" ? "Crop preview" : "Editable cutout");
     for (const button of tools) button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
-    get("brush-controls").hidden = tool === "frame";
+    get("brush-controls").hidden = tool === "frame" || !useMask;
     get("crop-controls").hidden = tool !== "frame";
     paintSoon();
   }
@@ -153,7 +166,7 @@ globalThis.PortraitMaskEditor = function (panel) {
   }
 
   preview.addEventListener("pointerdown", event => {
-    if (!event.isPrimary || event.button !== 0 || tool === "frame") return;
+    if (!useMask || !event.isPrimary || event.button !== 0 || tool === "frame") return;
     event.preventDefault();
     remember();
     const radius = Number(brushSize.value) * Math.max(layer.width, layer.height) / 1280;
@@ -227,8 +240,7 @@ globalThis.PortraitMaskEditor = function (panel) {
     }
     mask.putImageData(opacity, 0, 0);
     if (!lock.checked) fit();
-    panel.hidden = false;
-    draw();
+    paintSoon();
   }
 
   function setBackground(color) {
@@ -238,7 +250,19 @@ globalThis.PortraitMaskEditor = function (panel) {
 
   function selection() {
     const cutoutPixels = pixels();
-    return { pixels: cutoutPixels, crop: lock.checked ? { ...crop } : PortraitRenderer.fitCrop(cutoutPixels) };
+    const chosen = lock.checked ? crop : useMask ? baseCrop : undefined;
+    return { pixels: cutoutPixels, crop: PortraitRenderer.framing(cutoutPixels, aspect, chosen, !useMask) };
+  }
+
+  function configure({ masked, ratio, frame = false }) {
+    useMask = masked;
+    aspect = ratio;
+    if (!lock.checked && baseCrop) fit();
+    for (const button of tools) button.hidden = !useMask && button.dataset.tool !== "frame";
+    undo.hidden = !useMask;
+    if (frame || !useMask) setTool("frame");
+    else setTool(tool === "frame" ? "erase" : tool);
+    get("crop-fit").textContent = useMask ? "Fit to cutout" : "Reset crop";
   }
 
   function hasRemoval() {
@@ -247,8 +271,8 @@ globalThis.PortraitMaskEditor = function (panel) {
 
   function setUnmasked(value) {
     unmasked = value;
-    get("mask-caption").textContent = value ? "Unmasked preview" : tool === "frame" ? "Framed cutout" : "Cutout";
+    get("mask-caption").textContent = value ? "Unmasked preview" : tool === "frame" ? "Framing" : "Cutout";
   }
 
-  return { load, setBackground, selection, hasRemoval, setUnmasked, projectState, restoreFrame };
+  return { load, setTool, setBackground, selection, hasRemoval, setUnmasked, projectState, restoreFrame, configure };
 };

@@ -4,16 +4,17 @@ import argparse
 from pathlib import Path
 
 from contact_sheet import DEFAULT_GRID_STYLES, render_grid
-from matte import prepare
-from palette import PALETTE_PATH, color, read_palettes, resolve_palette
-from styles import STYLES, render
+from matte import ASPECTS, prepare
+from palette import COLOR_MODES, PALETTE_PATH, color, read_palettes, resolve_palette
+from styles import STYLE_NAMES, STYLES, render
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("photo", type=Path)
     output = parser.add_mutually_exclusive_group()
-    output.add_argument("--style", choices=(*STYLES, "all"), default="dither")
+    output.add_argument("--style", choices=(*STYLES, "all"), default="dither",
+                        metavar="{" + ",".join((*STYLE_NAMES, "all")) + "}")
     output.add_argument("--grid", action="store_true", help="export one 4096 × 2833 PNG with six styles")
     parser.add_argument("--grid-styles", nargs=6, choices=STYLES, metavar="STYLE",
                         help="six distinct styles in panel order, used with --grid")
@@ -22,7 +23,10 @@ def main():
     parser.add_argument("--background")
     parser.add_argument("--ink")
     parser.add_argument("--accent")
-    parser.add_argument("--size", type=int, help="square PNG size, default 2000")
+    parser.add_argument("--size", type=int, help="PNG long edge, default 2000")
+    parser.add_argument("--aspect", choices=ASPECTS, help="preserve the original ratio or choose a crop")
+    parser.add_argument("--color-mode", choices=COLOR_MODES, default="palette")
+    parser.add_argument("--palette-size", type=int, choices=range(2, 17), default=8, metavar="2–16")
     parser.add_argument("--columns", type=int)
     parser.add_argument("--matte", choices=("auto", "alpha", "key", "person", "keep"), default="auto")
     parser.add_argument("--mask", type=Path, help="white foreground, black background")
@@ -49,16 +53,18 @@ def main():
         colors = resolve_palette(registry, args.preset, args.background, args.ink, args.accent)
         aliases = registry.get("aliases", {})
         frame = prepare(args.photo, args.matte, args.mask, color(args.key, aliases) if args.key else None,
-                        args.tolerance, args.model, args.padding)
+                        args.tolerance, args.model, args.padding, aspect=args.aspect)
+        paint_options = {"color_mode": args.color_mode, "palette_size": args.palette_size}
         args.out.mkdir(parents=True, exist_ok=True)
         if args.grid:
             png = args.out / f"{args.photo.stem}-3x2-4k.png"
-            render_grid(frame, colors, args.grid_styles or DEFAULT_GRID_STYLES, args.columns).save(png, optimize=True)
+            render_grid(frame, colors, args.grid_styles or DEFAULT_GRID_STYLES, args.columns,
+                        **paint_options).save(png, optimize=True)
             print(png)
             return
-        for style in STYLES if args.style == "all" else (args.style,):
+        for style in STYLE_NAMES if args.style == "all" else (args.style,):
             filename = args.out / f"{args.photo.stem}-{style}"
-            image, text = render(frame, style, colors, size, args.columns or min(STYLES[style], size))
+            image, text = render(frame, style, colors, size, args.columns or min(STYLES[style], size), **paint_options)
             png = filename.with_name(filename.name + ".png")
             image.save(png, optimize=True)
             print(png)

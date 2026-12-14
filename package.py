@@ -11,7 +11,7 @@ SKILL_FILES = (
     "SKILL.md", "palettes.yaml", "requirements.txt", "requirements-masking.txt",
     "Launch ASCII Portraitator.command", "Launch ASCII Portraitator.cmd",
 )
-SOURCE_SUFFIXES = {".html", ".js", ".md", ".py"}
+SOURCE_SUFFIXES = {".css", ".html", ".js", ".md", ".py", ".txt"}
 MCP_SCRIPTS = ("mcp_server.py", "contact_sheet.py", "matte.py", "palette.py", "styles.py")
 
 

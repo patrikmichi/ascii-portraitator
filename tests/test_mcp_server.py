@@ -29,6 +29,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             draw.polygon(((25, 62), (65, 62), (78, 87), (12, 87)), fill="#25252A")
             photo.save(workspace / "test photo.png")
             photo.save(root / "outside.png")
+            Image.new("RGB", (120, 60), (200, 50, 75)).save(workspace / "scene.png")
 
             params = StdioServerParameters(command=sys.executable,
                                            args=[str(SERVER), "--workspace", str(workspace)])
@@ -55,6 +56,15 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                     preview, = [item for item in portrait.content if item.type == "image"]
                     with Image.open(BytesIO(base64.b64decode(preview.data))) as thumbnail:
                         self.assertEqual(thumbnail.size, (240, 240))
+
+                    scene = await client.call_tool("render_portrait", {
+                        "photo": "scene.png", "style": "full-block", "size": 240,
+                        "options": {"matte": "keep", "aspect": "original", "color_mode": "photo", "preview": False},
+                    })
+                    self.assertFalse(scene.isError, scene.content)
+                    self.assert_output(scene.structuredContent, workspace, (240, 120), ["full-block"])
+                    with Image.open(scene.structuredContent["path"]) as image:
+                        self.assertEqual(image.getpixel((20, 20)), (200, 50, 75))
 
                     styles = ["braille", "halftone", "crosshatch", "hex-mosaic", "poster-ink", "scanlines"]
                     grid = await client.call_tool("render_grid", {

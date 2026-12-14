@@ -3,9 +3,10 @@ import json
 import re
 from pathlib import Path
 
-from PIL import ImageColor
+from PIL import Image, ImageColor
 
 PALETTE_PATH = Path(__file__).resolve().parents[1] / "palettes.yaml"
+COLOR_MODES = ("palette", "photo", "photo-palette")
 
 
 def clamp(value, lower=0., upper=1.):
@@ -56,6 +57,46 @@ def palette_at(palette, amount):
     if amount <= midpoint:
         return blend(bg, accent, amount / midpoint)
     return blend(accent, ink, (amount - midpoint) / (1 - midpoint))
+
+
+def detect_swatches(frame, count):
+    """Reduce opaque subject colors into a deterministic set of representative swatches."""
+    sampled = frame.resize((64, 64), Image.Resampling.BOX)
+    pixels = sampled.get_flattened_data() if hasattr(sampled, "get_flattened_data") else sampled.getdata()
+    colors = [pixel[:3] for pixel in pixels if pixel[3] >= 180]
+    if not colors:
+        raise ValueError("No visible subject colors to sample.")
+    boxes = [colors]
+    while len(boxes) < count:
+        def candidate(box):
+            ranges = [max(p[c] for p in box) - min(p[c] for p in box) for c in range(3)]
+            channel = max(range(3), key=ranges.__getitem__)
+            return (ranges[channel] ** 2 * len(box), channel)
+
+        scores = [candidate(box) for box in boxes]
+        index = max(range(len(boxes)), key=lambda i: scores[i][0])
+        score, channel = scores[index]
+        if not score:
+            break
+        ordered = sorted(boxes.pop(index), key=lambda pixel: pixel[channel])
+        middle = len(ordered) // 2
+        boxes.extend((ordered[:middle], ordered[middle:]))
+    return tuple(tuple(round(sum(p[c] for p in box) / len(box)) for c in range(3)) for box in boxes)
+
+
+def closest_swatch(rgb, swatches):
+    return min(swatches, key=lambda swatch: sum(
+        weight * (channel - target) ** 2
+        for channel, target, weight in zip(rgb, swatch, (2, 4, 3))
+    ))
+
+
+def cell_ink(palette, rgb, coverage, amount, tint=0):
+    if rgb is None:
+        return palette_at(palette, amount)
+    if tint:
+        rgb = blend(rgb, (255, 255, 255) if tint > 0 else (0, 0, 0), abs(tint))
+    return blend(palette[0], rgb, coverage)
 
 
 def resolve_palette(registry, preset=None, background=None, ink=None, accent=None):

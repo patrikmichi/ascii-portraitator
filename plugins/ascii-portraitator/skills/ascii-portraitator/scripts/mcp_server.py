@@ -15,15 +15,15 @@ from pydantic import AfterValidator, BaseModel, Field
 from contact_sheet import DEFAULT_GRID_STYLES, render_grid as render_grid_image
 from matte import prepare
 from palette import PALETTE_PATH, color, read_palettes, resolve_palette
-from styles import STYLES, render
+from styles import STYLE_NAMES, STYLES, render
 
 def check_style(value):
     if value not in STYLES:
-        raise ValueError(f"Unknown style. Choose from {', '.join(STYLES)}.")
+        raise ValueError(f"Unknown style. Choose from {', '.join(STYLE_NAMES)}.")
     return value
 
 
-Style = Annotated[str, AfterValidator(check_style), Field(json_schema_extra={"enum": list(STYLES)})]
+Style = Annotated[str, AfterValidator(check_style), Field(json_schema_extra={"enum": list(STYLE_NAMES)})]
 
 
 class RenderOptions(BaseModel):
@@ -37,6 +37,9 @@ class RenderOptions(BaseModel):
     model: Literal["u2netp", "isnet-general-use"] = "isnet-general-use"
     padding: float = Field(default=.045, ge=0, le=.30)
     columns: int | None = Field(default=None, ge=24, le=320, description="Override the number of cells per row.")
+    aspect: Literal["original", "1:1", "4:5", "3:2", "16:9", "9:16"] | None = None
+    color_mode: Literal["palette", "photo", "photo-palette"] = "palette"
+    palette_size: int = Field(default=8, ge=2, le=16, description="Number of swatches in photo-palette mode.")
     preview: bool = Field(default=True, description="Include a small image preview in the tool result.")
 
 
@@ -62,6 +65,7 @@ def frame_and_palette(workspace, photo, options):
         55,
         options.model,
         options.padding,
+        aspect=options.aspect,
     )
     return frame, palette, preset
 
@@ -109,12 +113,13 @@ def make_server(workspace):
         size: Annotated[int, Field(ge=200, le=5000)] = 2000,
         options: RenderOptions | None = None,
     ) -> CallToolResult:
-        """Save a square portrait PNG in the chosen ASCII or pixel style."""
+        """Save a portrait PNG in the chosen style and aspect ratio."""
         options = options or RenderOptions()
         if options.columns is not None and options.columns > size:
             raise ValueError("Cell density cannot exceed the PNG width in pixels.")
         frame, palette, preset = frame_and_palette(workspace, photo, options)
-        image, _ = render(frame, style, palette, size, options.columns or min(STYLES[style], size))
+        image, _ = render(frame, style, palette, size, options.columns or min(STYLES[style], size),
+                          color_mode=options.color_mode, palette_size=options.palette_size)
         return result_for(workspace, image, f"portrait-{style}.png", [style], preset, options.preview)
 
     @server.tool()
@@ -129,7 +134,8 @@ def make_server(workspace):
             raise ValueError("Choose six distinct styles.")
         options = options or RenderOptions()
         frame, palette, preset = frame_and_palette(workspace, photo, options)
-        image = render_grid_image(frame, palette, selected, columns=options.columns)
+        image = render_grid_image(frame, palette, selected, columns=options.columns,
+                                  color_mode=options.color_mode, palette_size=options.palette_size)
         return result_for(workspace, image, "portrait-3x2-4k.png", selected, preset, options.preview)
 
     return server

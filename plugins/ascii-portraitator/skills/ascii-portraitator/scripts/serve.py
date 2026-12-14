@@ -18,6 +18,7 @@ from matte import person_mask
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_CONFIG = ROOT.parent / ".ascii-portraitator-local.js"
 LOCAL_HEADER = "X-Portraitator-Key"
+LOCAL_ALIAS = "ascii-portraitator.localhost"
 API_METHODS = {"/api/masking": "GET", "/api/person-mask": "POST"}
 MODEL = "isnet-general-use"
 MAX_UPLOAD = 8 * 1024 * 1024
@@ -42,7 +43,7 @@ class PortraitRequest(SimpleHTTPRequestHandler):
 
     def local_host(self):
         port = self.server.server_port
-        return self.headers.get("Host") in {f"127.0.0.1:{port}", f"localhost:{port}"}
+        return self.headers.get("Host") in {f"127.0.0.1:{port}", f"localhost:{port}", LOCAL_ALIAS, f"{LOCAL_ALIAS}:8787"}
 
     def authorized(self):
         origin = self.headers.get("Origin")
