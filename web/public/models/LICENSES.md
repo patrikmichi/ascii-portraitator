@@ -25,9 +25,11 @@ What is not known:
 
 ## ONNX Runtime Web
 
-- Served with the app.
-- Source: <https://github.com/microsoft/onnxruntime>
-- License: [MIT](https://github.com/microsoft/onnxruntime/blob/main/LICENSE), Copyright (c) Microsoft Corporation.
+- ONNX Runtime Web 1.31.1, served with the app.
+- Source: <https://github.com/microsoft/onnxruntime/tree/v1.31.1>
+- License: [MIT](onnxruntime-LICENSE.txt), Copyright (c) Microsoft Corporation.
+- Its WebAssembly files contain third-party software, whose notices are in
+  [ThirdPartyNotices](onnxruntime-ThirdPartyNotices.txt), as published for that release.
 
 ## Other models
 
