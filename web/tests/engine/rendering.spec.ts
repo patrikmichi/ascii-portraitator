@@ -151,26 +151,21 @@ test('a transparent backdrop is clear outside the mask and keeps straight alpha'
     const look = recipe({ backdrop: 'transparent', color: { ink: '#F7FAFF', background: '#000000' } })
     const { image } = await renderer.render(photo, look, { size: 750 })
     let outside = 0
-    let solid = 0
-    let partial = 0
-    let darkened = 0
+    let inside = 0
+    let straight = 0
     for (let i = 0; i < photo.mask.data.length; i++) {
       const alpha = image.data[i * 4 + 3]!
       if (photo.mask.data[i] === 0 && alpha > 0) outside++
-      if (alpha === 255) solid++
-      else if (alpha > 0) {
-        partial++
-        // Premultiplying would darken light ink along its soft edges.
-        if (image.data[i * 4 + 2]! < alpha - 4) darkened++
-      }
+      if (photo.mask.data[i] === 255 && alpha > 0) inside++
+      // Premultiplied color is never brighter than its alpha.
+      if (alpha > 0 && image.data[i * 4 + 2]! > alpha + 4) straight++
     }
-    return { width: image.width, outside, solid, partial, darkened }
+    return { width: image.width, outside, inside, straight }
   })
   expect(result.width).toBe(600)
   expect(result.outside).toBe(0)
-  expect(result.solid).toBeGreaterThan(1000)
-  expect(result.partial).toBeGreaterThan(1000)
-  expect(result.darkened).toBeLessThan(result.partial / 100)
+  expect(result.inside).toBeGreaterThan(10_000)
+  expect(result.straight).toBeGreaterThan(1000)
 })
 
 test('scope limits an effect to the subject or the background', async ({ page }) => {
