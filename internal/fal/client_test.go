@@ -499,8 +499,16 @@ func TestShutdownFinishesCancellations(t *testing.T) {
 		defer close(answered)
 		sendPhoto(t, app.URL(), app.LaunchURL(), pngOf(t, photo(8, 8)))
 	}()
+	// For the first poll and the shutdown together.
+	deadline := time.After(20 * time.Second)
 	for len(f.recorded()) < 2 {
-		time.Sleep(time.Millisecond)
+		select {
+		case <-answered:
+			t.Fatal("the photo was answered before its request was polled")
+		case <-deadline:
+			t.Fatal("the request was not polled")
+		case <-time.After(time.Millisecond):
+		}
 	}
 	stop()
 	select {
@@ -508,7 +516,7 @@ func TestShutdownFinishesCancellations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(20 * time.Second):
+	case <-deadline:
 		t.Fatal("the server did not stop")
 	}
 	if f.cancelAnswered.Load() != 1 {
