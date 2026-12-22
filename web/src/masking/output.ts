@@ -8,8 +8,8 @@ export interface Tensor {
   data: unknown
 }
 
-/** Whether values cannot be opacities. A little past the ends is rounding. */
-export const looksLikeLogits = (data: Float32Array) => data.some((value) => value < -0.01 || value > 1.01)
+/** Whether values cannot be opacities. Resizing inside a model can overshoot 0 and 1 by a part of that range. */
+export const looksLikeLogits = (data: Float32Array) => data.some((value) => value < -0.5 || value > 1.5)
 
 /**
  * The mask in a one-channel output, or nothing when the output is not one. Without `output`,

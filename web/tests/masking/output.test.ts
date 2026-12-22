@@ -17,6 +17,10 @@ describe('a model output', () => {
     expect(row([-9, 0, 9])).toEqual([0, 128, 255])
   })
 
+  it('stays opacity when sharp edges overshoot a little', () => {
+    expect(row([-0.2, 0, 0.5, 1.2])).toEqual([0, 0, 128, 255])
+  })
+
   it('of a model with logits goes through a sigmoid, also when it lies within 0 and 1', () => {
     expect(row([-9, 0, 1], 'logits')).toEqual([0, 128, 186])
   })
