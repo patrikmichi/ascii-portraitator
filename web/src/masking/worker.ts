@@ -7,6 +7,7 @@ import plainBinary from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
 import * as plain from 'onnxruntime-web/wasm'
 import { resample } from '../engine'
 import { finishMask, matteSize } from './mask'
+import { readMask } from './output'
 import type { Mask } from './types'
 
 export type Backend = 'webgpu' | 'wasm'
@@ -91,22 +92,9 @@ async function run(request: Request): Promise<Mask> {
   const feeds = { [session.inputNames[0]!]: new ort.Tensor('float32', values, [1, 3, height, width]) }
   const outputs = await session.run(feeds)
   const output = outputs[session.outputNames[0]!]!
-  const { dims, data } = output
-  if (
-    output.type !== 'float32' ||
-    dims.length < 2 ||
-    !dims.slice(0, -2).every((dimension) => dimension === 1) ||
-    !(data instanceof Float32Array)
-  ) {
-    throw unsuitable(session, `[${dims.join(', ')}] ${output.type}`)
-  }
-  // Some models end in a sigmoid and some return logits.
-  const logits = data.some((value) => value < 0 || value > 1)
-  const bytes = new Uint8Array(data.length)
-  for (let i = 0; i < data.length; i++) {
-    bytes[i] = Math.round(255 * (logits ? 1 / (1 + Math.exp(-data[i]!)) : data[i]!))
-  }
-  return finishMask({ width: dims.at(-1)!, height: dims.at(-2)!, data: bytes }, image, matte)
+  const mask = readMask(output)
+  if (!mask) throw unsuitable(session, `[${output.dims.join(', ')}] ${output.type}`)
+  return finishMask(mask, image, matte)
 }
 
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
