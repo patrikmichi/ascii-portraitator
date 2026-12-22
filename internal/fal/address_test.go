@@ -35,7 +35,8 @@ func TestPublicAddresses(t *testing.T) {
 		"224.0.0.1": false, "255.255.255.255": false, "::1": false, "::": false, "fe80::1": false,
 		"fe80::1%eth0": false, "fd00:ec2::254": false, "ff02::1": false, "::ffff:127.0.0.1": false,
 		"::ffff:10.0.0.1": false, "::127.0.0.1": false, "64:ff9b::a00:1": false, "64:ff9b::7f00:1": false,
-		"2002:7f00:1::": false, "2001::1": false, "fec0::1": false,
+		"2002:7f00:1::": false, "2002:7f00:1::%eth0": false, "64:ff9b::a00:1%eth0": false,
+		"2001:db8::1%1": false, "2606:4700:4700::1111%eth0": false, "2001::1": false, "fec0::1": false,
 	} {
 		if got := public(netip.MustParseAddr(address)); got != want {
 			t.Errorf("public(%s) = %v", address, got)

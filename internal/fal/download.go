@@ -48,6 +48,10 @@ var reserved = []netip.Prefix{
 var translated = netip.MustParsePrefix("64:ff9b::/96")
 
 func public(address netip.Addr) bool {
+	// A zone names a link of this machine, and keeps a prefix from matching.
+	if address.Zone() != "" {
+		return false
+	}
 	address = address.Unmap()
 	if translated.Contains(address) {
 		bytes := address.As16()
