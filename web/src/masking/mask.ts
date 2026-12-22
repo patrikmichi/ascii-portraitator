@@ -147,11 +147,14 @@ export function mainSubject({ width, height, data }: Mask, matte = false): Mask 
     return { width, height, data: result }
   }
   for (const i of best) {
+    result[i] = data[i]!
     const x = i % width
     const y = (i - x) / width
     for (let ny = Math.max(0, y - 2); ny <= Math.min(height - 1, y + 2); ny++) {
       for (let nx = Math.max(0, x - 2); nx <= Math.min(width - 1, x + 2); nx++) {
-        result[ny * width + nx] = data[ny * width + nx]!
+        // A solid pixel here that does not touch the subject belongs to another one.
+        const near = ny * width + nx
+        if (data[near]! < subject) result[near] = data[near]!
       }
     }
   }

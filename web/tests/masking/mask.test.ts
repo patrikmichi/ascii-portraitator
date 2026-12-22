@@ -88,6 +88,13 @@ describe('main subject', () => {
   })
 })
 
+describe('the fringe of the main subject', () => {
+  it('takes no solid pixel of another subject near it', () => {
+    const data = new Uint8Array([255, 255, 0, 255, 0])
+    expect([...mainSubject({ width: 5, height: 1, data }).data]).toEqual([255, 255, 0, 0, 0])
+  })
+})
+
 describe('a soft matte', () => {
   it('keeps the faint pixels around the main subject, and not those of another', () => {
     const data = new Uint8Array(40)
