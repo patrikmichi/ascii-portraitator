@@ -6,7 +6,7 @@ import plainModule from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url'
 import plainBinary from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
 import * as plain from 'onnxruntime-web/wasm'
 import { resample } from '../engine'
-import { finishMask } from './mask'
+import { finishMask, matteSize } from './mask'
 import type { Mask } from './types'
 
 export type Backend = 'webgpu' | 'wasm'
@@ -18,6 +18,10 @@ export interface Request {
   model?: ArrayBuffer
   backend: Backend
   inputSize: number
+  /** The input has the photo's aspect, with `inputSize` as its short side, instead of being square. */
+  keepsAspect?: boolean
+  /** The output is a soft alpha matte, whose half-covered pixels are to be kept. */
+  matte?: boolean
   mean: readonly [number, number, number]
   std: readonly [number, number, number]
   image: ImageData
@@ -60,7 +64,8 @@ function unsuitable(session: plain.InferenceSession, found?: string): Error {
 
 async function run(request: Request): Promise<Mask> {
   const session = await load(request)
-  const { backend, image, inputSize, mean, std } = request
+  const { backend, image, inputSize, keepsAspect, matte, mean, std } = request
+  const { width, height } = keepsAspect ? matteSize(image, inputSize) : { width: inputSize, height: inputSize }
   const { ort } = runtimes[backend]
   const [input, ...others] = session.inputMetadata
   const fits = (dimension: number | string | undefined, size: number) => typeof dimension === 'string' || dimension === size
@@ -69,19 +74,19 @@ async function run(request: Request): Promise<Mask> {
     !input?.isTensor ||
     input.type !== 'float32' ||
     input.shape.length !== 4 ||
-    ![1, 3, inputSize, inputSize].every((size, i) => fits(input.shape[i], size))
+    ![1, 3, height, width].every((size, i) => fits(input.shape[i], size))
   ) {
     throw unsuitable(session)
   }
-  const pixels = resample(image, inputSize, inputSize).data
-  const area = inputSize * inputSize
+  const pixels = resample(image, width, height).data
+  const area = width * height
   const values = new Float32Array(3 * area)
   for (let channel = 0; channel < 3; channel++) {
     for (let i = 0; i < area; i++) {
       values[channel * area + i] = (pixels[i * 4 + channel]! / 255 - mean[channel]!) / std[channel]!
     }
   }
-  const feeds = { [session.inputNames[0]!]: new ort.Tensor('float32', values, [1, 3, inputSize, inputSize]) }
+  const feeds = { [session.inputNames[0]!]: new ort.Tensor('float32', values, [1, 3, height, width]) }
   const outputs = await session.run(feeds)
   const output = outputs[session.outputNames[0]!]!
   const { dims, data } = output
@@ -99,7 +104,7 @@ async function run(request: Request): Promise<Mask> {
   for (let i = 0; i < data.length; i++) {
     bytes[i] = Math.round(255 * (logits ? 1 / (1 + Math.exp(-data[i]!)) : data[i]!))
   }
-  return finishMask({ width: dims.at(-1)!, height: dims.at(-2)!, data: bytes }, image)
+  return finishMask({ width: dims.at(-1)!, height: dims.at(-2)!, data: bytes }, image, matte)
 }
 
 self.onmessage = async ({ data }: MessageEvent<Request>) => {

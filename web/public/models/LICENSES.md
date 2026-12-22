@@ -1,16 +1,27 @@
 # Cutout models and the runtime that runs them
 
-## Quality: BiRefNet lite
+## Portrait: MODNet
 
-- Downloaded by the browser when chosen, from the revision
-  [de15b22ba131738a16dff04aab8bdf8dc32e3ac1](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/tree/de15b22ba131738a16dff04aab8bdf8dc32e3ac1)
-  of `onnx-community/BiRefNet_lite-ONNX`, an ONNX conversion of
-  [ZhengPeng7/BiRefNet_lite](https://huggingface.co/ZhengPeng7/BiRefNet_lite).
-- Source: <https://github.com/ZhengPeng7/BiRefNet>
-- License: [MIT](https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE), Copyright (c) 2024 ZhengPeng.
-- The author states that the released weights may be used commercially under that license, and
-  marks this as an own assessment, not legal advice:
-  [Commercial use of the released weights](https://github.com/ZhengPeng7/BiRefNet#commercial-use-of-the-released-weights).
+- Served with the app as `modnet-fp16-fa2fa546.onnx`. It is `onnx/model_fp16.onnx`, unchanged, from
+  revision [fa2fa546052fba4c08921230a26cc69a333fca12](https://huggingface.co/Xenova/modnet/tree/fa2fa546052fba4c08921230a26cc69a333fca12)
+  of `Xenova/modnet`, an ONNX conversion of MODNet whose model card is tagged Apache-2.0.
+- Source: <https://github.com/ZHKKKe/MODNet>, by Zhanghan Ke, Jiayu Sun, Kaican Li, Qiong Yan and
+  Rynson W.H. Lau.
+- License: [Apache License 2.0](modnet-LICENSE.txt), a copy of the license file of the source
+  repository. Its README states: "The code, models, and demos in this repository (excluding GIF
+  files under the folder `doc/gif`) are released under the Apache License 2.0 license."
+- Notices: the source repository has no NOTICE file, and its license file names no copyright holder.
+  The conversion has neither.
+
+What is not known:
+
+- The conversion is by a third party, not by the authors. It does not say which of the authors'
+  files it was made from or what was changed in converting it.
+- The authors publish their pretrained weights on Google Drive, linked from the repository, rather
+  than in it.
+- No terms are stated for the training data. The [paper](https://arxiv.org/abs/2011.11961) describes
+  annotated photos collected from Flickr, backgrounds from Open Images and a backbone pretrained on
+  the Supervisely Person Segmentation dataset.
 
 ## ONNX Runtime Web
 

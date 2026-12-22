@@ -4,7 +4,7 @@ import type { Backend, Reply, Request } from './worker'
 
 export type { Backend } from './worker'
 
-export interface Model extends Omit<ModelDescription, 'id' | 'label'> {
+export interface Model extends Omit<ModelDescription, 'id' | 'label'>, Pick<Request, 'keepsAspect' | 'matte'> {
   key: string
   /** Tried in this order. */
   backends: readonly Backend[]
@@ -53,9 +53,9 @@ async function infer(model: Model, image: ImageData, signal: AbortSignal) {
     const key = `${backend}:${model.key}`
     const bytes = held === key ? undefined : await model.bytes(signal)
     signal.throwIfAborted()
-    const { inputSize, mean, std } = model
+    const { inputSize, keepsAspect, matte, mean, std } = model
     try {
-      const mask = await send({ key, model: bytes, backend, inputSize, mean, std, image }, signal)
+      const mask = await send({ key, model: bytes, backend, inputSize, keepsAspect, matte, mean, std, image }, signal)
       held = key
       return { mask, backend }
     } catch (error) {

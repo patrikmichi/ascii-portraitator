@@ -1,7 +1,7 @@
 export { falProvider, localApi, tokenHeader, tokenMeta, type LocalApi } from './api'
 export { latest } from './latest'
 export { hasTransparency, type ScreenOptions } from './mask'
-export { addUserModel, qualityProvider, userProviders, type ModelProvider, type QualityProvider } from './models'
+export { addUserModel, modnetProvider, userProviders, type ModelProvider } from './models'
 export { importedProvider, screenProvider } from './providers'
 export type { Backend } from './runner'
 export { removeUserModel, type ModelDescription, type Progress } from './store'

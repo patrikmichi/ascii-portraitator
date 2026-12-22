@@ -2,6 +2,7 @@ import * as masking from '../../src/masking'
 import { decodeImage } from '../../src/masking/providers'
 import { loadModelFile, sha256 } from '../../src/masking/store'
 import { brightnessModel, identityModel } from './onnx'
+import referenceUrl from './portrait-mask.png?url'
 import portraitUrl from './portrait.jpg?url'
 
 /** A white square in the middle of black. */
@@ -18,8 +19,20 @@ function square(side = 64): ImageData {
 
 const at = (mask: masking.Mask, x: number, y: number) => mask.data[y * mask.width + x]!
 
-async function portrait() {
-  return decodeImage(await (await fetch(portraitUrl)).blob())
+const load = async (url: string) => decodeImage(await (await fetch(url)).blob())
+const portrait = () => load(portraitUrl)
+
+/** How far a mask of the portrait is from the stored one, on average and in clearly differing pixels. */
+async function compare({ data }: masking.Mask) {
+  const reference = await load(referenceUrl)
+  let sum = 0
+  let far = 0
+  for (let i = 0; i < data.length; i++) {
+    const difference = Math.abs(data[i]! - reference.data[i * 4]!)
+    sum += difference
+    if (difference > 64) far++
+  }
+  return { mean: sum / data.length, far: far / data.length }
 }
 
 /** Adds a model of the given kind, for images of 8 × 8 pixels unless told otherwise. */
@@ -45,7 +58,7 @@ async function cacheEntries() {
   return entries
 }
 
-const harness = { masking, square, at, portrait, add, maskWithStored, cacheEntries, loadModelFile, sha256, brightnessModel }
+const harness = { masking, square, at, portrait, compare, add, maskWithStored, cacheEntries, loadModelFile, sha256, brightnessModel }
 
 declare global {
   interface Window {

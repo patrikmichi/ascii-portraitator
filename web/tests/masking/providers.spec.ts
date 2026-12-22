@@ -23,15 +23,46 @@ function watch(context: BrowserContext) {
   return requests
 }
 
-/** Only plain downloads of the app and of the pinned model, so nothing that could carry a photo. */
+/** Only plain downloads from the app itself, so nothing that could carry a photo. */
 function expectNoUploads(requests: ReturnType<typeof watch>, page: Page) {
   const app = new URL(page.url()).origin
-  const model = 'https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/de15b22ba131738a16dff04aab8bdf8dc32e3ac1/'
   for (const { method, url, body } of requests) {
     expect({ method, body }, url).toEqual({ method: 'GET', body: false })
-    expect(url.startsWith(`${app}/`) || url.startsWith(model) || url.startsWith('https://cdn-lfs') || /^https:\/\/[^/]+\.hf\.co\//.test(url), url).toBe(true)
-    expect(url.length, url).toBeLessThan(url.startsWith(app) ? 500 : 4000)
+    expect(url.startsWith(`${app}/`), url).toBe(true)
+    expect(url.length, url).toBeLessThan(500)
   }
+}
+
+/** Cuts out the portrait with the built-in model and compares it with the stored mask. */
+const cutPortrait = (page: Page) =>
+  page.evaluate(async () => {
+    const { masking, portrait, at, compare, cacheEntries } = window.masks
+    let downloaded = 0
+    const provider = masking.modnetProvider((received) => (downloaded = received))
+    const image = await portrait()
+    const start = performance.now()
+    const mask = await provider.mask(image, new AbortController().signal)
+    const seconds = (performance.now() - start) / 1000
+    return {
+      id: provider.id,
+      backend: provider.backend,
+      seconds,
+      downloaded,
+      entries: await cacheEntries(),
+      dimensions: [mask.width, mask.height],
+      subject: [at(mask, 165, 130), at(mask, 100, 320), at(mask, 165, 70)],
+      background: [at(mask, 30, 60), at(mask, 300, 20), at(mask, 250, 300)],
+      difference: await compare(mask),
+    }
+  })
+
+function expectPortrait(result: Awaited<ReturnType<typeof cutPortrait>>) {
+  expect(result.id).toBe('modnet')
+  expect(result.dimensions).toEqual([330, 412])
+  for (const value of result.subject) expect(value).toBeGreaterThan(230)
+  for (const value of result.background) expect(value).toBeLessThan(20)
+  expect(result.difference.mean).toBeLessThan(3)
+  expect(result.difference.far).toBeLessThan(0.01)
 }
 
 for (const webgpu of [true, false]) {
@@ -53,55 +84,71 @@ for (const webgpu of [true, false]) {
     expectNoUploads(requests, page)
   })
 
-  test(`the Quality cutout of a portrait, ${name}`, async ({ page, context }) => {
-    test.setTimeout(900_000)
+  test(`the built-in cutout of a portrait, ${name}`, async ({ page, context }) => {
     if (!webgpu) await hideWebgpu(context)
     const requests = watch(context)
+    // Everything but the app itself is unreachable, as it is for the local app when offline.
+    await context.route(/^https?:\/\/(?!127\.0\.0\.1:)/, (route) => route.abort())
     await open(page)
-    const result = await page.evaluate(async () => {
-      const { masking, portrait, at } = window.masks
-      let downloaded = 0
-      const provider = masking.qualityProvider((received) => (downloaded = received))
-      const available = await provider.available()
-      const image = await portrait()
-      const start = performance.now()
-      try {
-        const mask = await provider.mask(image, new AbortController().signal)
-        return {
-          available,
-          downloaded,
-          size: await provider.size(),
-          seconds: (performance.now() - start) / 1000,
-          backend: provider.backend,
-          dimensions: [mask.width, mask.height],
-          subject: [at(mask, 165, 130), at(mask, 100, 320), at(mask, 165, 70)],
-          background: [at(mask, 30, 60), at(mask, 300, 20), at(mask, 250, 300)],
-          coverage: mask.data.reduce((sum, value) => sum + value, 0) / mask.data.length / 255,
-        }
-      } catch (error) {
-        return { available, downloaded, error: (error as Error).message }
-      }
-    })
-    console.log(`Quality, ${name}: ${JSON.stringify(result)}`)
+    const result = await cutPortrait(page)
+    console.log(`Portrait, ${name}: ${result.backend}, ${result.seconds.toFixed(1)} s`)
+    expectPortrait(result)
+    // The macOS runner has a GPU, so this is where the model has to run on it.
+    if (!webgpu) expect(result.backend).toBe('wasm')
+    else if (process.platform === 'darwin') expect(result.backend).toBe('webgpu')
+    expect(result.downloaded).toBe(12_984_781)
+    expect(result.entries).toBe(1)
     expectNoUploads(requests, page)
-    if (!webgpu) expect(result.available).toBe(false)
-    // The macOS runner has a GPU, so this is where the model has to run.
-    if (webgpu && process.platform === 'darwin') expect(result.available).toBe(true)
-    if (!result.available) {
-      // Without WebGPU the model cannot run, which is found out before anything is downloaded.
-      expect(result).toEqual({ available: false, downloaded: 0, error: 'This device cannot run the model.' })
-      return
-    }
-    expect(result.error).toBeUndefined()
-    expect(result.backend).toBe('webgpu')
-    expect(result.downloaded).toBe(result.size)
-    expect(result.dimensions).toEqual([330, 412])
-    for (const value of result.subject!) expect(value).toBeGreaterThan(200)
-    for (const value of result.background!) expect(value).toBeLessThan(50)
-    expect(result.coverage).toBeGreaterThan(0.3)
-    expect(result.coverage).toBeLessThan(0.5)
+    // The stored revision is used from then on, also after a reload.
+    await page.reload()
+    await page.waitForFunction(() => window.masks !== undefined)
+    const again = await cutPortrait(page)
+    expectPortrait(again)
+    expect(again.downloaded).toBe(0)
   })
 }
+
+test('the built-in cutout falls back to WebAssembly when WebGPU fails', async ({ page, context }) => {
+  // A browser that claims to have WebGPU, and a runtime for it that cannot be loaded.
+  await context.addInitScript(() =>
+    Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({}) } }),
+  )
+  let refused = 0
+  await context.route(/jspi\.wasm$/, (route) => {
+    refused++
+    return route.abort()
+  })
+  await open(page)
+  const result = await cutPortrait(page)
+  expect(refused).toBeGreaterThan(0)
+  expect(result.backend).toBe('wasm')
+  expectPortrait(result)
+})
+
+test('cancelling the built-in model download stores nothing', async ({ page }) => {
+  let requested = () => {}
+  const started = new Promise<void>((resolve) => (requested = resolve))
+  await page.route('**/models/modnet-*.onnx', () => requested())
+  await open(page)
+  await page.evaluate(() => {
+    const cancel = new AbortController()
+    const job = window.masks.masking
+      .modnetProvider()
+      .mask(window.masks.square(), cancel.signal)
+      .then(
+        () => 'masked',
+        (error: Error) => error.name,
+      )
+    Object.assign(window, { cancel, job })
+  })
+  await started
+  const outcome = await page.evaluate(async () => {
+    const held = window as unknown as { cancel: AbortController; job: Promise<string> }
+    held.cancel.abort()
+    return { job: await held.job, entries: await window.masks.cacheEntries() }
+  })
+  expect(outcome).toEqual({ job: 'AbortError', entries: 0 })
+})
 
 test('models with unsuitable shapes are rejected with the shapes, and nothing is stored', async ({ page }) => {
   await open(page)

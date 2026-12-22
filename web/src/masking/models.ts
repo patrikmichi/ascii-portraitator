@@ -39,56 +39,30 @@ export function modelProvider(
   }
 }
 
-const host = 'https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/de15b22ba131738a16dff04aab8bdf8dc32e3ac1/onnx'
-
-/** BiRefNet lite in the two precisions published for it. */
-export const qualityFiles = {
-  half: {
-    url: `${host}/model_fp16.onnx`,
-    size: 114_538_221,
-    sha256: 'd39b897ceb16ae654c1731f3dba0cf9b368d9cae74b5a57459b455cc8bfec402',
-  },
-  full: {
-    url: `${host}/model.onnx`,
-    size: 224_005_088,
-    sha256: '5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333',
-  },
-} satisfies Record<string, ModelFile>
-
-async function qualityFile(): Promise<ModelFile> {
-  const adapter = await webgpuAdapter()
-  return adapter?.features.has('shader-f16') ? qualityFiles.half : qualityFiles.full
+/** MODNet in half precision, served by the app so that a cutout needs no other server. */
+export const modnetFile: ModelFile = {
+  url: `${import.meta.env.BASE_URL}models/modnet-fp16-fa2fa546.onnx`,
+  size: 12_984_781,
+  sha256: '25f165da9bfd30830a575f1f0490f1acd995975cb349bc02f3d79332e1fe5cf6',
 }
 
-export interface QualityProvider extends ModelProvider {
-  /** Bytes this device downloads, once. */
-  size(): Promise<number>
-}
-
-/**
- * The built-in high quality cutout. It needs WebGPU: at its input size the model takes more
- * memory than WebAssembly can address.
- */
-export function qualityProvider(onProgress?: Progress): QualityProvider {
-  const provider = modelProvider(
-    'quality',
-    'Quality',
-    async () => (await webgpuAdapter()) !== undefined,
-    async () => {
-      const file = await qualityFile()
-      return {
-        key: file.url,
-        inputSize: 1024,
-        mean: [0.485, 0.456, 0.406],
-        std: [0.229, 0.224, 0.225],
-        backends: (await webgpuAdapter()) ? ['webgpu'] : [],
-        bytes: (signal) => loadModelFile(file, signal, onProgress),
-      }
-    },
+/** The built-in cutout, trained on portraits. */
+export function modnetProvider(onProgress?: Progress): ModelProvider {
+  return modelProvider(
+    'modnet',
+    'Portrait',
+    async () => true,
+    async () => ({
+      key: modnetFile.url,
+      inputSize: 512,
+      keepsAspect: true,
+      matte: true,
+      mean: [0.5, 0.5, 0.5],
+      std: [0.5, 0.5, 0.5],
+      backends: await anyBackend(),
+      bytes: (signal) => loadModelFile(modnetFile, signal, onProgress),
+    }),
   )
-  return Object.defineProperty(provider, 'size', {
-    value: async () => (await qualityFile()).size,
-  }) as QualityProvider
 }
 
 /** WebGPU where the browser has it, and WebAssembly otherwise or when WebGPU fails. */
