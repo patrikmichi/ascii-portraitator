@@ -9,7 +9,7 @@ import type { CellGrid } from './grid'
 import { backdrops, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
 import { antialias, blur, premultiply, resample } from './sample'
 import { alphaShader, clipShader, composeShader, scopeShader } from './shaders'
-import { margin, margins, planTiles } from './tiles'
+import { margin, planTiles } from './tiles'
 
 /** The renderer keeps work on these objects between calls: pass new ones for changed pixels. */
 export interface Photo {
@@ -266,29 +266,49 @@ function drawImage(
     return gpu.texture('RGBA8', small.width, small.height, bytes(premultiply(image).data), { filter: gl.LINEAR })
   })
 
-  // Reaches add up along the whole chain: what a pass reads, the passes before it must have drawn.
+  // Reaches add up along the whole chain: what a pass reads, the passes before it must have
+  // drawn. These are in drawing order, the style's and then the post effects'.
   const reaches = [{ passes: style.passes, params: recipe.style.params }]
     .concat(posts.map(({ step, effect }) => ({ passes: effect.passes, params: step.params })))
     .flatMap(({ passes, params }) => passes.map((pass) => pass.reach?.(params) ?? 0))
-  const around = margins(width, height, tileSize, margin(reaches, unit))
-  const fboWidth = Math.min(tileSize, width) + 2 * around.x
-  const fboHeight = Math.min(tileSize, height) + 2 * around.y
-  if (Math.max(fboWidth, fboHeight) > gpu.maxTexture) {
+  /** Pixels around a tile that the passes after the first `count` still read. */
+  const beyond = (count: number) => margin(reaches.slice(count), unit)
+  const around = beyond(0)
+  // Smaller tiles where a tile and what is around it would not fit a texture.
+  const tooLarge = (size: number) => Math.min(tileSize + 2 * around, size) > gpu.maxTexture
+  const side = tooLarge(width) || tooLarge(height) ? gpu.maxTexture - 2 * around : tileSize
+  if (side < 1) {
     throw new Error('The effects read too far for this size. A long reach needs a reduced pass.')
   }
+  const fboWidth = Math.min(side + 2 * around, width)
+  const fboHeight = Math.min(side + 2 * around, height)
   const targets = [gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight)]
   const out = new ImageData(width, height)
 
-  for (const tile of planTiles(width, height, tileSize)) {
-    const place = placement([tile.x - around.x, tile.y - around.y], width, height, crop, photo)
-    const size = [tile.width + 2 * around.x, tile.height + 2 * around.y] as const
+  gl.enable(gl.SCISSOR_TEST)
+  for (const tile of planTiles(width, height, side)) {
+    const origin = [Math.max(0, tile.x - around), Math.max(0, tile.y - around)] as const
+    const place = {
+      ...placement(origin, width, height, crop, photo),
+      u_backdrop: backdrops.indexOf(recipe.backdrop),
+    }
+    let passed = 0
     const run = (shader: string, textures: { input?: Target; source?: Target; reduced?: WebGLTexture }, uniforms: Uniforms) => {
       const { input, source } = textures
       const into = targets.find((each) => each !== input && each !== source)!
+      // Only the tile and what the later passes read of it is drawn, within the image.
+      const more = beyond(passed)
+      const [left, top] = [Math.max(0, tile.x - more), Math.max(0, tile.y - more)]
+      gl.scissor(
+        left - origin[0],
+        top - origin[1],
+        Math.min(width, tile.x + tile.width + more) - left,
+        Math.min(height, tile.y + tile.height + more) - top,
+      )
       gpu.draw(
         shader,
         into,
-        size,
+        [fboWidth, fboHeight],
         {
           ...scene.textures,
           ...(input && { u_input: input.texture }),
@@ -302,12 +322,14 @@ function drawImage(
     }
     const chain = (passes: readonly Pass[], schema: readonly Param[], params: Params, source?: Target, small?: WebGLTexture) =>
       passes.reduce<Target | undefined>(
-        (input, pass) =>
-          run(
+        (input, pass) => {
+          passed++
+          return run(
             pass.shader,
             { input, source, reduced: small },
             { ...paramUniforms(schema, params), ...pass.uniforms?.({ params, frame }) },
-          ),
+          )
+        },
         source,
       )
 
@@ -316,7 +338,6 @@ function drawImage(
       composeShader,
       { input: layer },
       {
-        u_backdrop: backdrops.indexOf(recipe.backdrop),
         u_background: rgb(recipe.color.background).map((channel) => channel / 255),
       },
     )
@@ -338,13 +359,14 @@ function drawImage(
     gl.pixelStorei(gl.PACK_ROW_LENGTH, width)
     gl.pixelStorei(gl.PACK_SKIP_PIXELS, tile.x)
     gl.pixelStorei(gl.PACK_SKIP_ROWS, tile.y)
-    gl.readPixels(around.x, around.y, tile.width, tile.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(out.data))
+    gl.readPixels(tile.x - origin[0], tile.y - origin[1], tile.width, tile.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(out.data))
     gl.pixelStorei(gl.PACK_ROW_LENGTH, 0)
     gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0)
     gl.pixelStorei(gl.PACK_SKIP_ROWS, 0)
     gpu.check(`tile ${tile.x},${tile.y} of ${width}×${height}px`)
   }
 
+  gl.disable(gl.SCISSOR_TEST)
   gpu.release(targets, reduced)
   return out
 }

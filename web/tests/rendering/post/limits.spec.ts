@@ -4,7 +4,6 @@ import { open, save } from '../support'
 test.beforeEach(async ({ page }) => open(page))
 
 test('long reaches fit a small texture limit, the same as in one piece', async ({ page }) => {
-  test.fail()
   const differing = await page.evaluate(async () => {
     const { effects, engine, portrait, recipe, compare } = window.studio
     const photo = portrait()
