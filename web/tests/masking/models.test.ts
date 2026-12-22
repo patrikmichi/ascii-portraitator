@@ -34,6 +34,22 @@ describe('adding a user model', () => {
     expect(stored).toHaveLength(1)
   })
 
+  it('stores nothing when cancelled while the file is read again', async () => {
+    const cancel = new AbortController()
+    let reads = 0
+    const file = new Blob(['model'])
+    file.arrayBuffer = async () => {
+      if (++reads === 2) cancel.abort()
+      return new ArrayBuffer(5)
+    }
+    const added = addUserModel(file, settings, cancel.signal)
+    const rejected = expect(added).rejects.toThrow('abort')
+    await posted(1)
+    FakeWorker.all[0]!.answer(0)
+    await rejected
+    expect(stored).toHaveLength(0)
+  })
+
   it('takes what the caller says instead', async () => {
     expect((await add(true, 'opacity')).output).toBe('opacity')
     expect((await add(false, 'logits', 2)).output).toBe('logits')

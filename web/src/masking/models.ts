@@ -105,6 +105,8 @@ export async function addUserModel(
     signal,
   )
   const added: ModelDescription = { ...description, output: settings.output ?? (logits ? 'logits' : 'opacity') }
-  await saveUserModel(added, await file.arrayBuffer())
+  const bytes = await file.arrayBuffer()
+  signal.throwIfAborted()
+  await saveUserModel(added, bytes)
   return added
 }
