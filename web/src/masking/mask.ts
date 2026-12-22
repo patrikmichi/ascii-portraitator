@@ -162,7 +162,7 @@ export function mainSubject({ width, height, data }: Mask, matte = false): Mask 
 }
 
 /** The average over a square of `radius` around each value, cut off at the borders. */
-function boxMean(values: Float64Array, width: number, height: number, radius: number): Float64Array {
+function boxMean(values: Float32Array, width: number, height: number, radius: number): Float32Array {
   const stride = width + 1
   const sums = new Float64Array(stride * (height + 1))
   for (let y = 0; y < height; y++) {
@@ -172,7 +172,7 @@ function boxMean(values: Float64Array, width: number, height: number, radius: nu
       sums[(y + 1) * stride + x + 1] = sums[y * stride + x + 1]! + row
     }
   }
-  const result = new Float64Array(width * height)
+  const result = new Float32Array(width * height)
   for (let y = 0; y < height; y++) {
     const top = Math.max(0, y - radius)
     const bottom = Math.min(height, y + radius + 1)
@@ -202,10 +202,11 @@ export function refine(coarse: Mask, image: Bitmap, matte = false): Mask {
   const target = resample({ width: coarse.width, height: coarse.height, data: rgba }, width, height).data
 
   const size = width * height
-  const I = new Float64Array(size)
-  const p = new Float64Array(size)
-  const II = new Float64Array(size)
-  const Ip = new Float64Array(size)
+  // Single precision halves the memory, and only the running sums of the averages need double.
+  const I = new Float32Array(size)
+  const p = new Float32Array(size)
+  const II = new Float32Array(size)
+  const Ip = new Float32Array(size)
   for (let i = 0; i < size; i++) {
     I[i] = luminance(guide, i)
     p[i] = target[i * 4]! / 255
@@ -213,10 +214,10 @@ export function refine(coarse: Mask, image: Bitmap, matte = false): Mask {
     Ip[i] = I[i]! * p[i]!
   }
   const radius = Math.max(4, Math.round(Math.max(width, height) / 128))
-  const mean = (values: Float64Array) => boxMean(values, width, height, radius)
+  const mean = (values: Float32Array) => boxMean(values, width, height, radius)
   const [meanI, meanP, meanII, meanIp] = [mean(I), mean(p), mean(II), mean(Ip)]
-  const a = new Float64Array(size)
-  const b = new Float64Array(size)
+  const a = new Float32Array(size)
+  const b = new Float32Array(size)
   for (let i = 0; i < size; i++) {
     a[i] = (meanIp[i]! - meanI[i]! * meanP[i]!) / (meanII[i]! - meanI[i]! * meanI[i]! + 1e-3)
     b[i] = meanP[i]! - a[i]! * meanI[i]!
@@ -235,7 +236,7 @@ export function refine(coarse: Mask, image: Bitmap, matte = false): Mask {
       const left = Math.floor(u)
       const right = Math.min(width - 1, left + 1)
       const fx = u - left
-      const at = (values: Float64Array) =>
+      const at = (values: Float32Array) =>
         (values[top * width + left]! * (1 - fx) + values[top * width + right]! * fx) * (1 - fy) +
         (values[below * width + left]! * (1 - fx) + values[below * width + right]! * fx) * fy
       const i = y * image.width + x
