@@ -163,6 +163,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	header.Set("Cross-Origin-Embedder-Policy", "require-corp")
 	header.Set("Cross-Origin-Resource-Policy", "same-origin")
 	header.Set("X-Content-Type-Options", "nosniff")
+	// No other page may put the editor in a frame and steer clicks into it.
+	header.Set("Content-Security-Policy", "frame-ancestors 'none'")
+	header.Set("X-Frame-Options", "DENY")
 
 	// A foreign name that resolves to this machine arrives with that name as Host.
 	if r.Host != s.host {

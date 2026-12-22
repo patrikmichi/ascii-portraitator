@@ -152,6 +152,8 @@ func TestIsolationHeadersAndTypes(t *testing.T) {
 			"Cross-Origin-Embedder-Policy": "require-corp",
 			"Cross-Origin-Resource-Policy": "same-origin",
 			"X-Content-Type-Options":       "nosniff",
+			"Content-Security-Policy":      "frame-ancestors 'none'",
+			"X-Frame-Options":              "DENY",
 		} {
 			if got.header.Get(name) != want {
 				t.Errorf("%s: %s = %q, want %q", path, name, got.header.Get(name), want)
