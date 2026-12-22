@@ -44,6 +44,7 @@ type fake struct {
 	states       []string
 	statusCode   int
 	resultStatus int
+	resultDelay  time.Duration
 	// forgets makes a result unavailable when its submit asked for no history.
 	forgets bool
 	// image is the result address. Empty means the fake's own file.
@@ -118,6 +119,10 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		io.WriteString(w, state)
 	default:
+		select {
+		case <-time.After(f.resultDelay):
+		case <-r.Context().Done():
+		}
 		if f.forgets && f.submitted().Get("X-Fal-Store-IO") == "0" {
 			w.WriteHeader(http.StatusNotFound)
 			return

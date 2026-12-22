@@ -17,17 +17,20 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// FetchedResult records whether c got as far as asking the queue for a result.
-func FetchedResult(c *Client) *atomic.Bool {
-	fetched := &atomic.Bool{}
+// MissingResult records whether the queue answered c that a result it asked for
+// is not there.
+func MissingResult(c *Client) *atomic.Bool {
+	missing := &atomic.Bool{}
 	next := c.queue.Transport
 	c.queue.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		if r.Method == http.MethodGet && !strings.HasSuffix(r.URL.Path, "/status") {
-			fetched.Store(true)
+		response, err := next.RoundTrip(r)
+		asked := r.Method == http.MethodGet && !strings.HasSuffix(r.URL.Path, "/status")
+		if asked && err == nil && response.StatusCode == http.StatusNotFound {
+			missing.Store(true)
 		}
-		return next.RoundTrip(r)
+		return response, err
 	})
-	return fetched
+	return missing
 }
 
 // PointAt makes c use a fake fal.ai at base, the one loopback address that its
