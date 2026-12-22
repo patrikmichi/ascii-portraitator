@@ -1,0 +1,337 @@
+// Package server serves the web app and its local API on the loopback address.
+package server
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/patrikmichi/ascii-portraitator/internal/fal"
+	"github.com/patrikmichi/ascii-portraitator/internal/models"
+)
+
+const (
+	// DefaultPort is kept from one run to the next, because the browser stores
+	// presets and models by address and port.
+	DefaultPort = 47291
+
+	// The page names these in web/src/masking.
+	tokenMeta   = "portraitator-token"
+	tokenHeader = "X-Portraitator-Token"
+
+	maxImageBytes = 8 << 20
+	// Room for the other fields and the part headers around the image.
+	maxFormBytes = maxImageBytes + 64<<10
+
+	shutdownTimeout = 25 * time.Second
+)
+
+// The system's table of types can give scripts a type that browsers refuse.
+var contentTypes = map[string]string{
+	".css":  "text/css; charset=utf-8",
+	".js":   "text/javascript; charset=utf-8",
+	".mjs":  "text/javascript; charset=utf-8",
+	".wasm": "application/wasm",
+}
+
+// Config is what the server serves.
+type Config struct {
+	// Files is the web build, with index.html at its root.
+	Files  fs.FS
+	Models *models.Folder
+	Fal    *fal.Client
+	// Port to listen on. Zero means DefaultPort, or any free port when that one is taken.
+	Port int
+	// Log defaults to slog.Default.
+	Log *slog.Logger
+}
+
+// Server is a listening server.
+type Server struct {
+	config   Config
+	listener net.Listener
+	// host and origin are what requests for this server name.
+	host, origin string
+	token        string
+	page         []byte
+	mux          *http.ServeMux
+}
+
+// Listen binds the loopback address. Serve answers the requests.
+func Listen(config Config) (*Server, error) {
+	if config.Log == nil {
+		config.Log = slog.Default()
+	}
+	index, err := fs.ReadFile(config.Files, "index.html")
+	if err != nil {
+		return nil, errors.New("this binary has no web app: build web/ first, then the binary")
+	}
+	token := rand.Text()
+	// A meta tag, unlike an inline script, needs no exception in a content security policy.
+	head, tail, found := bytes.Cut(index, []byte("</head>"))
+	if !found {
+		return nil, errors.New("the web app's index.html has no </head>")
+	}
+	page := fmt.Appendf(nil, `%s<meta name="%s" content="%s" /></head>%s`, head, tokenMeta, token, tail)
+
+	port := config.Port
+	if port == 0 {
+		port = DefaultPort
+	}
+	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil && config.Port == 0 {
+		listener, err = net.Listen("tcp4", "127.0.0.1:0")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("listen on loopback: %w", err)
+	}
+
+	s := &Server{
+		config:   config,
+		listener: listener,
+		host:     listener.Addr().String(),
+		token:    token,
+		page:     page,
+		mux:      http.NewServeMux(),
+	}
+	s.origin = "http://" + s.host
+	s.routes()
+	return s, nil
+}
+
+// URL is the address of the editor.
+func (s *Server) URL() string { return s.origin + "/" }
+
+// Serve answers requests until ctx is done, which also cancels the requests in progress.
+func (s *Server) Serve(ctx context.Context) error {
+	server := &http.Server{
+		Handler:           s,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+		ErrorLog:          slog.NewLogLogger(s.config.Log.Handler(), slog.LevelWarn),
+	}
+	failed := make(chan error, 1)
+	go func() { failed <- server.Serve(s.listener) }()
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	// Requests in progress get time to cancel their work at fal.ai.
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		return server.Close()
+	}
+	return nil
+}
+
+// ServeHTTP refuses requests that another web page could have caused.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	header := w.Header()
+	// Threaded WebAssembly needs a cross-origin isolated page.
+	header.Set("Cross-Origin-Opener-Policy", "same-origin")
+	header.Set("Cross-Origin-Embedder-Policy", "require-corp")
+	header.Set("Cross-Origin-Resource-Policy", "same-origin")
+	header.Set("X-Content-Type-Options", "nosniff")
+
+	// A foreign name that resolves to this machine arrives with that name as Host.
+	if r.Host != s.host {
+		refuse(w, http.StatusForbidden, "Open the editor at "+s.URL())
+		return
+	}
+	// Browsers leave Origin out of same-origin reads and page loads, but send it
+	// with every other request.
+	origin := r.Header.Values("Origin")
+	read := r.Method == http.MethodGet || r.Method == http.MethodHead
+	if len(origin) == 0 && !read || len(origin) > 0 && (len(origin) > 1 || origin[0] != s.origin) {
+		refuse(w, http.StatusForbidden, "Requests from other pages are refused.")
+		return
+	}
+	s.mux.ServeHTTP(w, r)
+}
+
+func (s *Server) routes() {
+	api := func(pattern string, handle http.HandlerFunc) {
+		s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			if subtle.ConstantTimeCompare([]byte(r.Header.Get(tokenHeader)), []byte(s.token)) != 1 {
+				refuse(w, http.StatusForbidden, "Reload the page: it does not belong to this run of the app.")
+				return
+			}
+			handle(w, r)
+		})
+	}
+	api("GET /api/capabilities", s.capabilities)
+	api("GET /api/models", s.listModels)
+	api("GET /api/models/{id}/file", s.modelFile)
+	api("POST /api/fal/mask", s.falMask)
+	api("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		refuse(w, http.StatusNotFound, "There is no such API call.")
+	})
+	// A pattern with a method would conflict with the one for unknown API calls.
+	static := func(pattern string, handle http.HandlerFunc) {
+		s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.Header().Set("Allow", "GET, HEAD")
+				http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			handle(w, r)
+		})
+	}
+	static("/{$}", s.index)
+	static("/index.html", s.index)
+	static("/", s.file)
+}
+
+func (s *Server) index(w http.ResponseWriter, _ *http.Request) {
+	// A stored page would carry the token of an earlier run.
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(s.page) // the browser is gone
+}
+
+func (s *Server) file(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(r.URL.Path, "/")
+	if info, err := fs.Stat(s.config.Files, name); err != nil || info.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	if contentType, ok := contentTypes[path.Ext(name)]; ok {
+		w.Header().Set("Content-Type", contentType)
+	}
+	http.ServeFileFS(w, r, s.config.Files, name)
+}
+
+func reply(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body) // the browser is gone
+}
+
+func refuse(w http.ResponseWriter, status int, message string) {
+	reply(w, status, map[string]string{"error": message})
+}
+
+func (s *Server) capabilities(w http.ResponseWriter, _ *http.Request) {
+	reply(w, http.StatusOK, map[string]bool{
+		"models": s.config.Models != nil,
+		"fal":    s.config.Fal != nil && s.config.Fal.HasKey(),
+	})
+}
+
+func (s *Server) listModels(w http.ResponseWriter, _ *http.Request) {
+	list := []models.Description{}
+	if s.config.Models != nil {
+		found, broken, err := s.config.Models.List()
+		if err != nil {
+			s.config.Log.Error("list models", "error", err)
+			refuse(w, http.StatusInternalServerError, "The model folder cannot be read.")
+			return
+		}
+		for _, err := range broken {
+			s.config.Log.Warn("model left out", "error", err)
+		}
+		list = found
+	}
+	reply(w, http.StatusOK, list)
+}
+
+func (s *Server) modelFile(w http.ResponseWriter, r *http.Request) {
+	if s.config.Models == nil {
+		refuse(w, http.StatusNotFound, models.ErrNotFound.Error())
+		return
+	}
+	file, err := s.config.Models.Open(r.PathValue("id"))
+	if err != nil {
+		s.config.Log.Warn("open model", "error", err)
+		refuse(w, http.StatusNotFound, "This model is not in the model folder or cannot be used.")
+		return
+	}
+	defer file.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	http.ServeContent(w, r, "", time.Time{}, file)
+}
+
+func (s *Server) falMask(w http.ResponseWriter, r *http.Request) {
+	if s.config.Fal == nil {
+		refuse(w, http.StatusNotFound, "fal.ai is not available.")
+		return
+	}
+	tooLarge := fmt.Sprintf("The image is larger than %d MB.", maxImageBytes>>20)
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	// The limit on memory is above the limit on the body, so no photo reaches the disk.
+	if err := r.ParseMultipartForm(2 * maxFormBytes); err != nil {
+		var limit *http.MaxBytesError
+		if errors.As(err, &limit) {
+			refuse(w, http.StatusRequestEntityTooLarge, tooLarge)
+			return
+		}
+		refuse(w, http.StatusBadRequest, "The request is not a readable multipart form.")
+		return
+	}
+	// The server notices a browser that left only once the body is read to its end.
+	_, _ = io.Copy(io.Discard, r.Body)
+
+	files := r.MultipartForm.File["image"]
+	if len(files) != 1 {
+		refuse(w, http.StatusBadRequest, "The request needs one image.")
+		return
+	}
+	if files[0].Size > maxImageBytes {
+		refuse(w, http.StatusRequestEntityTooLarge, tooLarge)
+		return
+	}
+	file, err := files[0].Open()
+	if err != nil {
+		refuse(w, http.StatusBadRequest, "The image cannot be read.")
+		return
+	}
+	defer file.Close()
+	image, err := io.ReadAll(file)
+	if err != nil {
+		refuse(w, http.StatusBadRequest, "The image cannot be read.")
+		return
+	}
+
+	endpoint := r.PostFormValue("endpoint")
+	start := time.Now()
+	mask, err := s.config.Fal.Mask(r.Context(), fal.Request{
+		Image:    image,
+		Endpoint: endpoint,
+		Output:   fal.Output(r.PostFormValue("output")),
+	})
+	// An invalid ID could be anything that was pasted into the field.
+	if !fal.ValidEndpoint(endpoint) {
+		endpoint = "invalid"
+	}
+	log := s.config.Log.With("endpoint", endpoint, "duration", time.Since(start).Round(time.Millisecond))
+	var failure *fal.Error
+	switch {
+	case err == nil:
+		log.Info("fal mask")
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(mask) // the browser is gone
+	case errors.As(err, &failure):
+		log.Warn("fal mask failed", "status", failure.Status, "error", failure.Message)
+		refuse(w, failure.Status, failure.Message)
+	default:
+		log.Info("fal mask canceled")
+		refuse(w, http.StatusBadGateway, "The request was canceled.")
+	}
+}
