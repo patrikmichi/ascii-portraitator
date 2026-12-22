@@ -1,0 +1,314 @@
+// Package models manages the folder of a user's own cutout models: one
+// <id>.onnx with <id>.json for each.
+package models
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	maxModelBytes       = 1 << 30
+	maxDescriptionBytes = 64 << 10
+	maxLabelRunes       = 100
+	maxInputSize        = 4096
+
+	modelExt       = ".onnx"
+	descriptionExt = ".json"
+)
+
+var (
+	ErrNotFound = errors.New("there is no model with this ID")
+	ErrExists   = errors.New("a model with this ID already exists")
+)
+
+// Without dots and separators an ID is always a plain file name.
+var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
+// Description is what the editor needs to run a model.
+type Description struct {
+	ID        string     `json:"id"`
+	Label     string     `json:"label"`
+	InputSize int        `json:"inputSize"`
+	Mean      [3]float64 `json:"mean"`
+	Std       [3]float64 `json:"std"`
+}
+
+func (d Description) validate() error {
+	if !idPattern.MatchString(d.ID) {
+		return errors.New("the ID must be 1 to 64 letters, digits, - or _, starting with a letter or digit")
+	}
+	if strings.TrimSpace(d.Label) == "" || utf8.RuneCountInString(d.Label) > maxLabelRunes || strings.ContainsFunc(d.Label, unicode.IsControl) {
+		return fmt.Errorf("label must be 1 to %d printable characters", maxLabelRunes)
+	}
+	if d.InputSize < 1 || d.InputSize > maxInputSize {
+		return fmt.Errorf("inputSize must be from 1 to %d", maxInputSize)
+	}
+	for i := range 3 {
+		if math.IsNaN(d.Mean[i]) || math.IsInf(d.Mean[i], 0) {
+			return errors.New("mean must be three numbers")
+		}
+		if math.IsNaN(d.Std[i]) || math.IsInf(d.Std[i], 0) || d.Std[i] == 0 {
+			return errors.New("std must be three numbers other than zero")
+		}
+	}
+	return nil
+}
+
+// Folder is a model folder. It need not exist until a model is added. Every file
+// is reached through os.Root, so that no name or symbolic link leads outside it.
+type Folder struct {
+	dir      string
+	maxModel int64
+}
+
+// New returns the model folder at dir.
+func New(dir string) *Folder {
+	return &Folder{dir: dir, maxModel: maxModelBytes}
+}
+
+// DefaultDir is the model folder in the user's data directory.
+func DefaultDir() (string, error) {
+	data, err := dataDir()
+	if err != nil {
+		return "", fmt.Errorf("find the user data directory: %w", err)
+	}
+	return filepath.Join(data, "portraitator", "models"), nil
+}
+
+func dataDir() (string, error) {
+	switch runtime.GOOS {
+	case "windows":
+		// Models are large, so they stay out of the roaming profile.
+		return os.UserCacheDir()
+	case "darwin":
+		return os.UserConfigDir()
+	}
+	if dir := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(dir) {
+		return dir, nil
+	}
+	home, err := os.UserHomeDir()
+	return filepath.Join(home, ".local", "share"), err
+}
+
+// List returns the models in ID order. A model that cannot be used is left out
+// and reported in broken.
+func (f *Folder) List() (models []Description, broken []error, err error) {
+	models = []Description{}
+	root, err := os.OpenRoot(f.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return models, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
+
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, entry := range entries {
+		id, ok := strings.CutSuffix(entry.Name(), descriptionExt)
+		if !ok {
+			continue
+		}
+		model, err := f.describe(root, id)
+		if err != nil {
+			broken = append(broken, fmt.Errorf("model %q: %w", id, err))
+			continue
+		}
+		models = append(models, model)
+	}
+	return models, broken, nil
+}
+
+// describe reads the description of a model whose file is also usable.
+func (f *Folder) describe(root *os.Root, id string) (Description, error) {
+	if !idPattern.MatchString(id) {
+		return Description{}, ErrNotFound
+	}
+	file, err := openRegular(root, id+descriptionExt, maxDescriptionBytes)
+	if err != nil {
+		return Description{}, err
+	}
+	defer file.Close()
+
+	// Slices tell a missing or short list apart from zeros.
+	var read struct {
+		Label     string    `json:"label"`
+		InputSize int       `json:"inputSize"`
+		Mean      []float64 `json:"mean"`
+		Std       []float64 `json:"std"`
+	}
+	if err := json.NewDecoder(io.LimitReader(file, maxDescriptionBytes)).Decode(&read); err != nil {
+		return Description{}, fmt.Errorf("read %s: %w", id+descriptionExt, err)
+	}
+	if len(read.Mean) != 3 || len(read.Std) != 3 {
+		return Description{}, errors.New("mean and std must each have three numbers")
+	}
+	model := Description{ID: id, Label: read.Label, InputSize: read.InputSize, Mean: [3]float64(read.Mean), Std: [3]float64(read.Std)}
+	if err := model.validate(); err != nil {
+		return Description{}, err
+	}
+	info, err := statRegular(root, id+modelExt, f.maxModel)
+	if err != nil {
+		return Description{}, err
+	}
+	if info.Size() == 0 {
+		return Description{}, errors.New("the model file is empty")
+	}
+	return model, nil
+}
+
+func statRegular(root *os.Root, name string, limit int64) (fs.FileInfo, error) {
+	info, err := root.Stat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%s is missing: %w", name, ErrNotFound)
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Opening a pipe would wait for a writer.
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", name)
+	}
+	if info.Size() > limit {
+		return nil, fmt.Errorf("%s is larger than %d bytes", name, limit)
+	}
+	return info, nil
+}
+
+func openRegular(root *os.Root, name string, limit int64) (*os.File, error) {
+	if _, err := statRegular(root, name, limit); err != nil {
+		return nil, err
+	}
+	return root.Open(name)
+}
+
+// Open returns the ONNX file of a listed model. The caller closes it.
+func (f *Folder) Open(id string) (*os.File, error) {
+	root, err := os.OpenRoot(f.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+
+	if _, err := f.describe(root, id); err != nil {
+		return nil, err
+	}
+	return openRegular(root, id+modelExt, f.maxModel)
+}
+
+// Add copies an ONNX model into the folder under model.ID.
+func (f *Folder) Add(model Description, onnx io.Reader) error {
+	if err := model.validate(); err != nil {
+		return err
+	}
+	description, err := json.MarshalIndent(struct {
+		Label     string     `json:"label"`
+		InputSize int        `json:"inputSize"`
+		Mean      [3]float64 `json:"mean"`
+		Std       [3]float64 `json:"std"`
+	}{model.Label, model.InputSize, model.Mean, model.Std}, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(f.dir, 0o700); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(f.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	if _, err := root.Lstat(model.ID + descriptionExt); err == nil {
+		return ErrExists
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	// The description comes last: it is what makes the model appear.
+	if err := write(root, model.ID+modelExt, onnx, f.maxModel); err != nil {
+		return err
+	}
+	return write(root, model.ID+descriptionExt, strings.NewReader(string(description)), maxDescriptionBytes)
+}
+
+// write puts the whole of source at name, or nothing.
+func write(root *os.Root, name string, source io.Reader, limit int64) (err error) {
+	temporary := ".add-" + rand.Text() + ".tmp"
+	file, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = file.Close() // already closed when the rename failed
+			_ = root.Remove(temporary)
+		}
+	}()
+
+	written, err := io.Copy(file, io.LimitReader(source, limit+1))
+	switch {
+	case err != nil:
+		return err
+	case written > limit:
+		return fmt.Errorf("the model is larger than %d bytes", limit)
+	case written == 0:
+		return errors.New("the model file is empty")
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return root.Rename(temporary, name)
+}
+
+// Remove deletes a model, usable or not.
+func (f *Folder) Remove(id string) error {
+	if !idPattern.MatchString(id) {
+		return ErrNotFound
+	}
+	root, err := os.OpenRoot(f.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	found := false
+	// The description first: without it the model is no longer listed.
+	for _, name := range []string{id + descriptionExt, id + modelExt} {
+		switch err := root.Remove(name); {
+		case err == nil:
+			found = true
+		case !errors.Is(err, fs.ErrNotExist):
+			return err
+		}
+	}
+	if !found {
+		return ErrNotFound
+	}
+	return nil
+}
