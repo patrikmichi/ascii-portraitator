@@ -1,0 +1,115 @@
+import type { Bitmap } from './bitmap'
+import type { Painter } from './color'
+import type { CellGrid } from './grid'
+
+export type ParamValue = number | string | boolean
+export type Params = Readonly<Record<string, ParamValue>>
+
+/** One setting of an effect. Controls, validation, presets and the command line are built from it. */
+export type Param = {
+  id: string
+  label: string
+  /** Shown with the effect; the others are under "More settings". */
+  primary?: boolean
+} & (
+  | { type: 'number'; default: number; min: number; max: number; step?: number; integer?: boolean }
+  | { type: 'choice'; default: string; options: readonly { value: string; label: string }[] }
+  | { type: 'boolean'; default: boolean }
+  | { type: 'color'; default: string }
+  | { type: 'text'; default: string; maxLength: number }
+)
+
+export interface PassInput {
+  params: Params
+  /** The cropped photo. Adjustments see it before any of them has been applied. */
+  frame: Bitmap
+}
+
+/**
+ * One full-image draw. `shader` is GLSL that defines `vec4 effect(vec2 position)`, where
+ * position is in pixels of the whole image, and may use the declarations in `shaders.ts`.
+ * Number, boolean, choice and color params arrive as uniforms named `u_<id>`: a float, a
+ * float 0 or 1, the float index of the option, and a vec3.
+ */
+export interface Pass {
+  shader: string
+  /** The farthest distance the pass reads, as a share of the image's longest edge. */
+  reach?(params: Params): number
+  /** The pass reads `reducedPixel`, a small copy of the effect's whole input. Post effects only. */
+  reduced?: boolean
+  /** Further float or vector uniforms. */
+  uniforms?(input: PassInput): Record<string, number | readonly number[]>
+}
+
+interface Definition {
+  id: string
+  label: string
+  params: readonly Param[]
+  passes: readonly Pass[]
+}
+
+/**
+ * Changes the photo before the style samples it. A recipe holds the params of all adjustments
+ * in one object, so their ids are unique across adjustments. At its defaults an adjustment
+ * must not change the photo. Alpha is kept whatever the passes return.
+ */
+export interface AdjustEffect extends Definition {
+  kind: 'adjust'
+}
+
+export interface CellContext {
+  params: Params
+  columns: number
+  rows: number
+  seed: number
+  painter: Painter
+  /**
+   * Averages the adjusted photo over a grid of any size, for example several samples per
+   * cell. `antialias` also blends neighboring tones.
+   */
+  sample(columns: number, rows: number, antialias?: boolean): Bitmap
+}
+
+/** Draws the photo as a grid of cells. Its passes read the grid and draw the layer over the backdrop. */
+export interface StyleEffect extends Definition {
+  kind: 'style'
+  /** Grid size for an image whose height is `aspect` times its width. */
+  grid(params: Params, aspect: number): { columns: number; rows: number }
+  /** Characters that cell indices stand for. Empty or missing when cells hold tones. */
+  characters?(params: Params): string
+  /** Number of detected colors used in the "photo" color mode, which otherwise keeps each cell's own. */
+  swatches?: number
+  cells(context: CellContext): CellGrid
+}
+
+/** Changes the finished image. Post effects run in the order they are registered in. */
+export interface PostEffect extends Definition {
+  kind: 'post'
+  /** False when the effect cannot be limited to the subject or the background. */
+  scoped?: boolean
+}
+
+export type Effect = AdjustEffect | StyleEffect | PostEffect
+
+export interface Registry {
+  adjustments: readonly AdjustEffect[]
+  styles: readonly StyleEffect[]
+  post: readonly PostEffect[]
+}
+
+function unique(ids: readonly string[], what: string): void {
+  const repeated = ids.find((id, index) => ids.indexOf(id) !== index)
+  if (repeated !== undefined) throw new Error(`${what} "${repeated}" is registered twice`)
+}
+
+export function createRegistry(effects: readonly Effect[]): Registry {
+  const registry: Registry = {
+    adjustments: effects.filter((effect) => effect.kind === 'adjust'),
+    styles: effects.filter((effect) => effect.kind === 'style'),
+    post: effects.filter((effect) => effect.kind === 'post'),
+  }
+  unique(effects.map((effect) => effect.id), 'effect')
+  unique(registry.adjustments.flatMap((effect) => effect.params.map((param) => param.id)), 'adjustment param')
+  for (const effect of effects) unique(effect.params.map((param) => param.id), `${effect.id} param`)
+  return registry
+}

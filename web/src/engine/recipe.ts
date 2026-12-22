@@ -1,0 +1,161 @@
+import { normalizeColor, palettes, type ColorMode, type Colors } from './color'
+import type { Param, Params, ParamValue, Registry } from './effect'
+
+export type Backdrop = 'palette' | 'transparent' | 'original' | 'blurred'
+export type Scope = 'all' | 'subject' | 'background'
+
+export const colorModes: readonly ColorMode[] = ['palette', 'photo', 'photo-palette']
+export const backdrops: readonly Backdrop[] = ['palette', 'transparent', 'original', 'blurred']
+export const scopes: readonly Scope[] = ['all', 'subject', 'background']
+
+export interface PostStep {
+  id: string
+  scope: Scope
+  params: Params
+}
+
+/** A look without a photo. */
+export interface Recipe {
+  version: 1
+  adjust: Params
+  faceDetail: number
+  style: { id: string; params: Params }
+  color: Colors & { count: number }
+  backdrop: Backdrop
+  post: readonly PostStep[]
+  seed: number
+}
+
+export class RecipeError extends Error {
+  /** Path of the rejected value, for example `style.params.columns`. */
+  readonly field: string
+
+  constructor(field: string, problem: string) {
+    super(`${field}: ${problem}`)
+    this.name = 'RecipeError'
+    this.field = field
+  }
+}
+
+type Fields = Record<string, unknown>
+
+function object(value: unknown, field: string, keys: readonly string[]): Fields {
+  if (value === undefined) return {}
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new RecipeError(field, 'must be an object')
+  }
+  const unknown = Object.keys(value).find((key) => !keys.includes(key))
+  if (unknown !== undefined) {
+    throw new RecipeError(field === 'recipe' ? unknown : `${field}.${unknown}`, 'is not a known field')
+  }
+  return value as Fields
+}
+
+function number(value: unknown, field: string, min: number, max: number, integer = false): number {
+  if (typeof value !== 'number' || !(value >= min && value <= max) || (integer && !Number.isInteger(value))) {
+    throw new RecipeError(field, `must be ${integer ? 'a whole number' : 'a number'} from ${min} to ${max}`)
+  }
+  return value
+}
+
+function choice<T extends string>(value: unknown, field: string, choices: readonly T[]): T {
+  const found = choices.find((each) => each === value)
+  if (found === undefined) throw new RecipeError(field, `must be one of ${choices.join(', ')}`)
+  return found
+}
+
+function color(value: unknown, field: string): string {
+  const normalized = typeof value === 'string' ? normalizeColor(value) : undefined
+  if (normalized === undefined) throw new RecipeError(field, 'must be a hex color such as #2C0842')
+  return normalized
+}
+
+function paramValue(param: Param, value: unknown, field: string): ParamValue {
+  if (value === undefined) return param.default
+  switch (param.type) {
+    case 'number':
+      return number(value, field, param.min, param.max, param.integer)
+    case 'choice':
+      return choice(
+        value,
+        field,
+        param.options.map((option) => option.value),
+      )
+    case 'boolean':
+      if (typeof value !== 'boolean') throw new RecipeError(field, 'must be true or false')
+      return value
+    case 'color':
+      return color(value, field)
+    case 'text':
+      if (typeof value !== 'string' || [...value].length > param.maxLength) {
+        throw new RecipeError(field, `must be text of at most ${param.maxLength} characters`)
+      }
+      return value
+  }
+}
+
+function params(schema: readonly Param[], value: unknown, field: string): Params {
+  const given = object(
+    value,
+    field,
+    schema.map((param) => param.id),
+  )
+  return Object.fromEntries(schema.map((param) => [param.id, paramValue(param, given[param.id], `${field}.${param.id}`)]))
+}
+
+function colors(value: unknown): Recipe['color'] {
+  const given = object(value, 'color', ['mode', 'background', 'ink', 'accent', 'count'])
+  const mode = choice(given.mode ?? 'palette', 'color.mode', colorModes)
+  const preset =
+    mode === 'palette' ? palettes['white-on-purple'] : { background: '#18181B', ink: '#FFFFFF', accent: undefined }
+  // A preset's accent belongs to its own background and ink.
+  const own = given.background !== undefined || given.ink !== undefined
+  const accent = given.accent ?? (own ? undefined : preset.accent)
+  return {
+    mode,
+    background: color(given.background ?? preset.background, 'color.background'),
+    ink: color(given.ink ?? preset.ink, 'color.ink'),
+    ...(accent === undefined ? {} : { accent: color(accent, 'color.accent') }),
+    count: number(given.count ?? 8, 'color.count', 2, 16, true),
+  }
+}
+
+function postSteps(value: unknown, registry: Registry): PostStep[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) throw new RecipeError('post', 'must be a list')
+  const steps = new Map<string, PostStep>()
+  value.forEach((entry: unknown, i) => {
+    const field = `post[${i}]`
+    const given = object(entry, field, ['id', 'scope', 'params'])
+    const effect = registry.post.find((each) => each.id === given.id)
+    if (!effect) throw new RecipeError(`${field}.id`, `unknown post effect ${JSON.stringify(given.id)}`)
+    if (steps.has(effect.id)) throw new RecipeError(`${field}.id`, `${effect.id} is already listed`)
+    const scope = choice(given.scope ?? 'all', `${field}.scope`, effect.scoped === false ? ['all'] : scopes)
+    steps.set(effect.id, { id: effect.id, scope, params: params(effect.params, given.params, `${field}.params`) })
+  })
+  return registry.post.flatMap((effect) => steps.get(effect.id) ?? [])
+}
+
+/** Checks a recipe from outside and fills in everything it leaves out, except the style. */
+export function parseRecipe(input: unknown, registry: Registry): Recipe {
+  if (input === undefined) throw new RecipeError('recipe', 'is missing')
+  const recipe = object(input, 'recipe', ['version', 'adjust', 'faceDetail', 'style', 'color', 'backdrop', 'post', 'seed'])
+  if (recipe.version !== 1) throw new RecipeError('version', 'must be 1')
+  const style = object(recipe.style, 'style', ['id', 'params'])
+  const effect = registry.styles.find((each) => each.id === style.id)
+  if (!effect) throw new RecipeError('style.id', `unknown style ${JSON.stringify(style.id)}`)
+  return {
+    version: 1,
+    adjust: params(
+      registry.adjustments.flatMap((each) => each.params),
+      recipe.adjust,
+      'adjust',
+    ),
+    faceDetail: number(recipe.faceDetail ?? 0.5, 'faceDetail', 0, 1),
+    style: { id: effect.id, params: params(effect.params, style.params, 'style.params') },
+    color: colors(recipe.color),
+    backdrop: choice(recipe.backdrop ?? 'palette', 'backdrop', backdrops),
+    post: postSteps(recipe.post, registry),
+    seed: number(recipe.seed ?? 1, 'seed', 0, 0xffffffff, true),
+  }
+}

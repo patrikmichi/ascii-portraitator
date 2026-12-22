@@ -1,0 +1,38 @@
+import type { Rgb } from './color'
+
+/** What a style draws, cell by cell from the top left. Drawing, text and SVG all read it. */
+export interface CellGrid {
+  columns: number
+  rows: number
+  /** Characters the indices stand for, or empty when the indices are tones. */
+  glyphs: readonly string[]
+  /** Glyph or tone per cell. */
+  index: Uint16Array
+  /** How much of the cell the subject covers, 0 to 255. An empty cell is 0 and is not drawn. */
+  coverage: Uint8Array
+  /**
+   * RGB per cell, `planes` grids one after another. The first plane is the mark's color, the
+   * one text and SVG use; a style's passes may read more.
+   */
+  colors: Uint8Array
+  planes: number
+}
+
+export function createCellGrid(columns: number, rows: number, glyphs: readonly string[] = [], planes = 1): CellGrid {
+  const cells = columns * rows
+  return {
+    columns,
+    rows,
+    glyphs,
+    index: new Uint16Array(cells),
+    coverage: new Uint8Array(cells),
+    colors: new Uint8Array(cells * planes * 3),
+    planes,
+  }
+}
+
+export function setCell(grid: CellGrid, cell: number, index: number, coverage: number, ...colors: Rgb[]): void {
+  grid.index[cell] = index
+  grid.coverage[cell] = coverage
+  colors.forEach((color, plane) => grid.colors.set(color, (plane * grid.columns * grid.rows + cell) * 3))
+}

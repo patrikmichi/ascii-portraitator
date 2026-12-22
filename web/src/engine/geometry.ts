@@ -1,0 +1,65 @@
+import type { Bitmap, Rect } from './bitmap'
+
+export const maxSize = 8192
+
+export type Aspect = number | 'original' | '1:1' | '4:5' | '3:2' | '16:9' | '9:16'
+
+const ratios = { '1:1': 1, '4:5': 4 / 5, '3:2': 3 / 2, '16:9': 16 / 9, '9:16': 9 / 16 }
+
+/** The square around everything visible, with `padding` as a share of its side. */
+export function fitCrop({ data, width, height }: Bitmap, padding = 0.045): { x: number; y: number; size: number } {
+  let left = width
+  let top = height
+  let right = 0
+  let bottom = 0
+  for (let i = 0; i < width * height; i++) {
+    if (data[i * 4 + 3]! < 24) continue
+    const x = i % width
+    const y = Math.floor(i / width)
+    left = Math.min(left, x)
+    top = Math.min(top, y)
+    right = Math.max(right, x + 1)
+    bottom = Math.max(bottom, y + 1)
+  }
+  if (right <= left || bottom <= top) throw new Error('Foreground mask is empty.')
+  const span = Math.max(right - left, bottom - top)
+  const size = span + 2 * Math.round((span * padding) / (1 - 2 * padding))
+  return { x: (left + right - size) / 2, y: (top + bottom - size) / 2, size }
+}
+
+/**
+ * The crop of a cutout at an aspect ratio. By default it grows around the subject; with
+ * `keep` the photo has no cutout, and the crop stays inside it.
+ */
+export function framing(cutout: Bitmap, aspect: Aspect, keep = false, padding?: number): Rect {
+  const { width, height } = cutout
+  const ratio = typeof aspect === 'number' ? aspect : aspect === 'original' ? width / height : ratios[aspect]
+  if (keep) {
+    const w = Math.min(width, height * ratio)
+    const h = Math.min(height, width / ratio)
+    return { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h }
+  }
+  const square = fitCrop(cutout, padding)
+  const w = square.size * Math.max(1, ratio)
+  const h = square.size * Math.max(1, 1 / ratio)
+  return { x: square.x + (square.size - w) / 2, y: square.y + (square.size - h) / 2, width: w, height: h }
+}
+
+export function checkCrop(crop: Rect, photo: { width: number; height: number }): void {
+  if (
+    ![crop.x, crop.y, crop.width, crop.height].every(Number.isFinite) ||
+    Math.min(crop.width, crop.height) < 1 ||
+    Math.max(crop.width, crop.height) > 4 * Math.max(photo.width, photo.height)
+  ) {
+    throw new Error('The crop is out of range.')
+  }
+}
+
+/** Width and height of an image of the crop whose longest edge is `longest` pixels. */
+export function fitSize(crop: { width: number; height: number }, longest: number): { width: number; height: number } {
+  const scale = longest / Math.max(crop.width, crop.height)
+  return {
+    width: Math.max(1, Math.round(crop.width * scale)),
+    height: Math.max(1, Math.round(crop.height * scale)),
+  }
+}
