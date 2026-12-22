@@ -47,7 +47,9 @@ function send(request: Request, signal: AbortSignal): Promise<Result> {
 
 async function infer(model: Model, image: ImageData, signal: AbortSignal) {
   let failure: unknown = new Error('This device cannot run the model.')
-  for (const backend of model.backends) {
+  // A loaded model has already shown which backend works.
+  const loaded = model.backends.find((backend) => held === `${backend}:${model.key}`)
+  for (const backend of loaded ? new Set([loaded, ...model.backends]) : model.backends) {
     signal.throwIfAborted()
     const key = `${backend}:${model.key}`
     const bytes = held === key ? undefined : await model.bytes(signal)

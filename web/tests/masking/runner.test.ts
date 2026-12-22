@@ -58,6 +58,23 @@ describe('model runs', () => {
     expect(FakeWorker.all.flatMap((worker) => worker.requests)).toHaveLength(1)
   })
 
+  it('keeps the backend that worked while the model is loaded', async () => {
+    const signal = new AbortController().signal
+    const first = runModel(model, image, signal)
+    await requests(1)
+    FakeWorker.all[0]!.fail('no adapter')
+    await requests(2)
+    FakeWorker.all[1]!.answer(1)
+    await first
+    const second = runModel(model, image, signal)
+    await requests(3)
+    expect(FakeWorker.all).toHaveLength(2)
+    expect(FakeWorker.all[1]!.requests[1]).toMatchObject({ backend: 'wasm', model: undefined })
+    FakeWorker.all[1]!.answer(2)
+    expect((await second).backend).toBe('wasm')
+    expect(bytes).toHaveBeenCalledTimes(2)
+  })
+
   it('falls back to WebAssembly and reports the last failure when both fail', async () => {
     const run = runModel(model, image, new AbortController().signal)
     await requests(1)
