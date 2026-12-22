@@ -9,7 +9,7 @@ const slip = 0.006
 export const vhs: PostEffect = {
   kind: 'post',
   id: 'vhs',
-  label: 'VHS tape',
+  label: 'Video tape',
   params: [{ id: 'amount', label: 'Amount', type: 'number', default: 0.7, min: 0, max: 1, primary: true }],
   passes: [
     {
