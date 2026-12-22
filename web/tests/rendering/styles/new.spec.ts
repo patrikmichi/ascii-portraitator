@@ -21,7 +21,9 @@ for (const { name, style, params } of looks) {
         const { effects, engine, portrait, recipe, cellColors, compare, png } = window.studio
         const renderer = engine.createRenderer(effects.registry)
         const photo = portrait()
-        const look = recipe(style, { params, adjust: { auto: true } })
+        // Without automatic exposure, which the graphics card computes: error diffusion would
+        // carry its last bit of difference between systems across the whole image.
+        const look = recipe(style, { params })
         const whole = await renderer.render(photo, look, { size: 1400 })
         const tiled = await renderer.render(photo, look, { size: 1400, tileSize: 256 })
         const views = []
@@ -29,7 +31,7 @@ for (const { name, style, params } of looks) {
           { color: { background: '#FFFFFF', ink: '#2C0842', accent: '#9E75BD' } },
           { color: { mode: 'photo' } },
         ]) {
-          const other = recipe(style, { params, adjust: { auto: true }, ...changes })
+          const other = recipe(style, { params, ...changes })
           views.push(await png((await renderer.render(photo, other, { size: 1400 })).image))
         }
         return {

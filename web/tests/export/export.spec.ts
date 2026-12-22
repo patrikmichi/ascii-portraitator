@@ -63,16 +63,21 @@ for (const { name, style, changes } of svgLooks) {
         const { svg, omitted, notice } = await output.toSvg(renderer, photo, look, { size: 1400 })
         // What the SVG is to look like has no post effects.
         const { image, cells } = await renderer.render(photo, { ...look, post: [] }, { size: 1400 })
+        // Both are seen on gray, which shows what is clear.
+        const behind = new OffscreenCanvas(image.width, image.height).getContext('2d')!
+        behind.fillStyle = '#808080'
+        behind.fillRect(0, 0, image.width, image.height)
+        behind.drawImage(await createImageBitmap(image), 0, 0)
         if (omitted.join() !== 'grain' || notice !== output.postNotice) throw new Error('the SVG does not say what it lacks')
-        return { svg, columns: cells.columns, rows: cells.rows, width: image.width, height: image.height, drawn: await png(image) }
+        return { svg, columns: cells.columns, rows: cells.rows, width: image.width, height: image.height, drawn: await png(behind.getImageData(0, 0, image.width, image.height)) }
       },
       { style, changes },
     )
     const viewer = await context.newPage()
     await viewer.setViewportSize({ width, height })
-    await viewer.setContent(`<style>html,body{margin:0;background:transparent}svg{display:block}</style>${svg}`)
+    await viewer.setContent(`<style>html,body{margin:0;background:#808080}svg{display:block}</style>${svg}`)
     await viewer.evaluate(() => document.fonts.ready)
-    const shot = (await viewer.screenshot({ omitBackground: true })).toString('base64')
+    const shot = (await viewer.screenshot()).toString('base64')
     await viewer.close()
     const difference = await page.evaluate(
       async ({ shot, drawn, columns, rows }) => {
@@ -145,3 +150,41 @@ for (const [size, photoHeight] of [
     expect(result.size).toEqual(size === '4k' ? [3277, 4096] : [6554, 8192])
   })
 }
+
+test('probe: ways of drawing small text', async ({ page, context }) => {
+  const made = await page.evaluate(async () => {
+    const { effects, engine, output, portrait, recipe, png } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const look = recipe('ascii')
+    const { svg } = await output.toSvg(renderer, portrait(), look, { size: 1400 })
+    const { image, cells } = await renderer.render(portrait(), look, { size: 1400 })
+    return { svg, columns: cells.columns, rows: cells.rows, width: image.width, height: image.height, drawn: await png(image) }
+  })
+  const style = (css: string) => made.svg.replace('white-space:pre', `white-space:pre;${css}`)
+  const group = (attribute: string) => made.svg.replace('<g ', `<g ${attribute} `)
+  const variants = {
+    plain: made.svg,
+    precise: style('text-rendering:geometricPrecision'),
+    smooth: style('text-rendering:geometricPrecision;-webkit-font-smoothing:antialiased'),
+    rotated: group('transform="rotate(0.01)"'),
+    layer: group('opacity="0.996"'),
+    stroked: group('stroke="#000" stroke-opacity="0.004" stroke-width="0.01"'),
+  }
+  const viewer = await context.newPage()
+  await viewer.setViewportSize({ width: made.width, height: made.height })
+  for (const [name, svg] of [...Object.entries(variants), ['image', '']] as const) {
+    const source = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(variants.plain)}`
+    await viewer.setContent(`<style>html,body{margin:0}svg,img{display:block}</style>${svg || `<img src="${source}">`}`)
+    await viewer.evaluate(() => document.fonts.ready)
+    await viewer.waitForTimeout(200)
+    const shot = (await viewer.screenshot()).toString('base64')
+    const difference = await page.evaluate(
+      async ({ shot, drawn, columns, rows }) => {
+        const { load, cellColors, compare } = window.studio
+        return compare(cellColors(await load(shot), columns, rows), cellColors(await load(drawn), columns, rows), 16)
+      },
+      { shot, drawn: made.drawn, columns: made.columns, rows: made.rows },
+    )
+    console.log(`probe ${name}: ${JSON.stringify(difference)}`)
+  }
+})

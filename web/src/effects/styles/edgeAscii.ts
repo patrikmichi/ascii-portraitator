@@ -11,7 +11,7 @@ import {
 import { columnsParam, glyphsOf, invertParam, ratioParam, style } from './common'
 
 /** Tone under the contours, quieter than the lines. */
-const ramp = ' .,:;'
+const ramp = ' .:;+='
 /** By the direction of the line, clockwise from level. */
 const lines = ['-', '\\', '|', '/']
 /** Samples per cell and axis. */
@@ -115,7 +115,7 @@ export const edgeAscii: StyleEffect = style({
         } else {
           const last = first - 1
           const index = Math.min(last, Math.floor(strength * 0.9 * last + noise))
-          const paint = painter.paint(color, coverage, (0.2 + 0.4 * strength) * coverage)
+          const paint = painter.paint(color, coverage, (0.35 + 0.45 * strength) * coverage)
           setCell(grid, cell, Math.max(0, index), alpha, paint)
         }
       },

@@ -42,8 +42,10 @@ for (const id of effects.filter((each) => each !== 'outline')) {
       const draw = async (post: object[]) =>
         (await renderer.render(photo, recipe('full-block', { color: { mode: 'photo' }, post }), { size: 750 })).image
       const plain = await draw([])
+      // Bloom as strong and wide as it goes, so that light also reaches across the edge.
+      const params = id === 'bloom' ? { threshold: 0.2, radius: 0.05, strength: 1 } : {}
       const changed = async (scope: string) => {
-        const image = await draw([{ id, scope }])
+        const image = await draw([{ id, scope, params }])
         const counts = { subject: 0, background: 0 }
         // The photo and the image have one size, so pixels line up with the mask.
         for (let i = 0; i < photo.mask.data.length; i++) {
