@@ -89,18 +89,22 @@ export async function userProviders(): Promise<ModelProvider[]> {
   return (await listUserModels()).map(userProvider)
 }
 
-/** Stores a model the user chose, after it has produced a mask from a blank image. */
+/**
+ * Stores a model the user chose, after it has produced a mask from a blank image. Without an
+ * `output` in the settings, the returned description has the one that run suggests.
+ */
 export async function addUserModel(
   file: Blob,
   settings: Omit<ModelDescription, 'id'>,
   signal: AbortSignal,
 ): Promise<ModelDescription> {
   const description = { ...settings, id: crypto.randomUUID() }
-  await runModel(
+  const { logits } = await runModel(
     { ...description, key: `new:${description.id}`, backends: await anyBackend(), bytes: () => file.arrayBuffer() },
     new ImageData(8, 8),
     signal,
   )
-  await saveUserModel(description, await file.arrayBuffer())
-  return description
+  const added: ModelDescription = { ...description, output: settings.output ?? (logits ? 'logits' : 'opacity') }
+  await saveUserModel(added, await file.arrayBuffer())
+  return added
 }

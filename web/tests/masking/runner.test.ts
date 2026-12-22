@@ -1,30 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Model } from '../../src/masking/runner'
-import type { Reply, Request } from '../../src/masking/worker'
-
-/** Stands in for the model worker: the test decides when and how each run answers. */
-class FakeWorker {
-  static all: FakeWorker[] = []
-  requests: Request[] = []
-  terminated = false
-  onmessage: ((event: { data: Reply }) => void) | null = null
-  onerror = null
-  constructor() {
-    FakeWorker.all.push(this)
-  }
-  postMessage(request: Request) {
-    this.requests.push(request)
-  }
-  terminate() {
-    this.terminated = true
-  }
-  answer(value: number) {
-    this.onmessage!({ data: { mask: { width: 1, height: 1, data: new Uint8Array([value]) } } })
-  }
-  fail(error: string) {
-    this.onmessage!({ data: { error } })
-  }
-}
+import { FakeWorker } from './fake-worker'
 
 const image = {} as ImageData
 const bytes = vi.fn(async () => new ArrayBuffer(1))
@@ -87,7 +63,7 @@ describe('model runs', () => {
     await requests(1)
     FakeWorker.all[0]!.fail('no adapter')
     await requests(2)
-    expect(FakeWorker.all[1]!.requests[0]!.backend).toBe('wasm')
+    expect((FakeWorker.all[1]!.requests[0] as { backend: string }).backend).toBe('wasm')
     FakeWorker.all[1]!.fail('out of memory')
     await expect(run).rejects.toThrow('out of memory')
   })

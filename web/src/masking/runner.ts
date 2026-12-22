@@ -1,6 +1,5 @@
 import type { ModelDescription } from './store'
-import type { Mask } from './types'
-import type { Backend, Reply, Request } from './worker'
+import type { Backend, Reply, Request, Result } from './worker'
 
 export type { Backend } from './worker'
 
@@ -22,7 +21,7 @@ function stop() {
   held = undefined
 }
 
-function send(request: Request, signal: AbortSignal): Promise<Mask> {
+function send(request: Request, signal: AbortSignal): Promise<Result> {
   const current = (worker ??= new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }))
   return new Promise((resolve, reject) => {
     const settle = (finish: () => void) => {
@@ -40,7 +39,7 @@ function send(request: Request, signal: AbortSignal): Promise<Mask> {
     current.onerror = (event) => fail(new Error(event.message || 'The model worker stopped.'))
     current.onmessage = ({ data }: MessageEvent<Reply>) => {
       if ('error' in data) fail(new Error(data.error))
-      else settle(() => resolve(data.mask))
+      else settle(() => resolve(data))
     }
     current.postMessage(request, request.model ? [request.model] : [])
   })
@@ -53,11 +52,12 @@ async function infer(model: Model, image: ImageData, signal: AbortSignal) {
     const key = `${backend}:${model.key}`
     const bytes = held === key ? undefined : await model.bytes(signal)
     signal.throwIfAborted()
-    const { inputSize, keepsAspect, matte, mean, std } = model
+    const { inputSize, keepsAspect, matte, output, mean, std } = model
     try {
-      const mask = await send({ key, model: bytes, backend, inputSize, keepsAspect, matte, mean, std, image }, signal)
+      const request = { key, model: bytes, backend, inputSize, keepsAspect, matte, output, mean, std, image }
+      const result = await send(request, signal)
       held = key
-      return { mask, backend }
+      return { ...result, backend }
     } catch (error) {
       signal.throwIfAborted()
       failure = error
@@ -67,7 +67,7 @@ async function infer(model: Model, image: ImageData, signal: AbortSignal) {
 }
 
 /** Runs a model on the photo, one run after another. An aborted run rejects at once. */
-export function runModel(model: Model, image: ImageData, signal: AbortSignal): Promise<{ mask: Mask; backend: Backend }> {
+export function runModel(model: Model, image: ImageData, signal: AbortSignal): Promise<Result & { backend: Backend }> {
   const result = queue.then(() => infer(model, image, signal))
   queue = result.catch(() => {})
   return new Promise((resolve, reject) => {

@@ -1,0 +1,41 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { FakeWorker } from './fake-worker'
+
+const stored: Response[] = []
+const signal = () => new AbortController().signal
+const settings = { label: 'Mine', inputSize: 8, mean: [0, 0, 0], std: [1, 1, 1] } as const
+const posted = (count: number) => vi.waitFor(() => expect(FakeWorker.all[0]?.requests.length).toBe(count))
+
+describe('adding a user model', () => {
+  let addUserModel: typeof import('../../src/masking/models').addUserModel
+
+  beforeEach(async () => {
+    FakeWorker.all = []
+    stored.length = 0
+    vi.stubGlobal('Worker', FakeWorker)
+    vi.stubGlobal('ImageData', class {})
+    vi.stubGlobal('caches', { open: async () => ({ put: async (_: string, entry: Response) => void stored.push(entry) }) })
+    vi.resetModules()
+    addUserModel = (await import('../../src/masking/models')).addUserModel
+  })
+
+  async function add(logits: boolean, output?: 'opacity' | 'logits', run = 1) {
+    const added = addUserModel(new Blob(['model']), { ...settings, output }, signal())
+    await posted(run)
+    FakeWorker.all[0]!.answer(0, logits)
+    return added
+  }
+
+  it.each([
+    [false, 'opacity'],
+    [true, 'logits'],
+  ])('suggests what the output is from the trial run (logits: %o)', async (logits, output) => {
+    expect((await add(logits)).output).toBe(output)
+    expect(stored).toHaveLength(1)
+  })
+
+  it('takes what the caller says instead', async () => {
+    expect((await add(true, 'opacity')).output).toBe('opacity')
+    expect((await add(false, 'logits', 2)).output).toBe('logits')
+  })
+})

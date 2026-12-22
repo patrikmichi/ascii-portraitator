@@ -7,7 +7,8 @@ import plainBinary from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
 import * as plain from 'onnxruntime-web/wasm'
 import { resample } from '../engine'
 import { finishMask, matteSize } from './mask'
-import { readMask } from './output'
+import { looksLikeLogits, readMask } from './output'
+import type { Output } from './store'
 import type { Mask } from './types'
 
 export type Backend = 'webgpu' | 'wasm'
@@ -23,12 +24,19 @@ export interface Request {
   keepsAspect?: boolean
   /** The output is a soft alpha matte, whose half-covered pixels are to be kept. */
   matte?: boolean
+  output?: Output
   mean: readonly [number, number, number]
   std: readonly [number, number, number]
   image: ImageData
 }
 
-export type Reply = { mask: Mask } | { error: string }
+export interface Result {
+  mask: Mask
+  /** Whether the values the model returned look like logits. */
+  logits: boolean
+}
+
+export type Reply = Result | { error: string }
 
 // Both are served by the app. WebGPU needs the JSPI build, which fits the file limit of static hosts.
 const runtimes = {
@@ -65,9 +73,9 @@ function unsuitable(session: plain.InferenceSession, found?: string): Error {
   )
 }
 
-async function run(request: Request): Promise<Mask> {
+async function run(request: Request): Promise<Result> {
   const session = await load(request)
-  const { backend, image, inputSize, keepsAspect, matte, mean, std } = request
+  const { backend, image, inputSize, keepsAspect, matte, output: kind, mean, std } = request
   const { width, height } = keepsAspect ? matteSize(image, inputSize) : { width: inputSize, height: inputSize }
   const { ort } = runtimes[backend]
   const [input, ...others] = session.inputMetadata
@@ -92,15 +100,15 @@ async function run(request: Request): Promise<Mask> {
   const feeds = { [session.inputNames[0]!]: new ort.Tensor('float32', values, [1, 3, height, width]) }
   const outputs = await session.run(feeds)
   const output = outputs[session.outputNames[0]!]!
-  const mask = readMask(output)
+  const mask = readMask(output, kind)
   if (!mask) throw unsuitable(session, `[${output.dims.join(', ')}] ${output.type}`)
-  return finishMask(mask, image, matte)
+  return { mask: finishMask(mask, image, matte), logits: looksLikeLogits(output.data as Float32Array) }
 }
 
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
   try {
-    const mask = await run(data)
-    self.postMessage({ mask } satisfies Reply, { transfer: [mask.data.buffer as ArrayBuffer] })
+    const result = await run(data)
+    self.postMessage(result satisfies Reply, { transfer: [result.mask.data.buffer as ArrayBuffer] })
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : String(error) } satisfies Reply)
   }

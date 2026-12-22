@@ -4,6 +4,19 @@ import { readMask } from '../../src/masking/output'
 const tensor = (dims: number[], values: number[]) => ({ dims, type: 'float32', data: new Float32Array(values) })
 
 describe('a model output', () => {
+  const row = (values: number[], output?: 'opacity' | 'logits') => [
+    ...readMask(tensor([1, values.length], values), output)!.data,
+  ]
+
+  it('is opacity unless the model says otherwise, and never guessed from its values', () => {
+    expect(row([-0.5, 0, 0.5, 1.5])).toEqual([0, 0, 128, 255])
+    expect(row([-9, 0, 9])).toEqual([0, 0, 255])
+  })
+
+  it('of a model with logits goes through a sigmoid, also when it lies within 0 and 1', () => {
+    expect(row([-9, 0, 1], 'logits')).toEqual([0, 128, 186])
+  })
+
   it.each([[[1, 1, 2, 3]], [[1, 2, 3]], [[2, 3]], [[1, 2, 3, 1]]])('of shape %o is a mask', (dims) => {
     const mask = readMask(tensor(dims, [0, 1, 0, 1, 0, 1]))
     expect(mask).toEqual({ width: 3, height: 2, data: new Uint8Array([0, 255, 0, 255, 0, 255]) })

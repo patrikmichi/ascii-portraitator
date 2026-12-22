@@ -65,6 +65,9 @@ export async function loadModelFile(
   return bytes.buffer
 }
 
+/** Whether a model returns the opacity itself or what still has to go through a sigmoid. */
+export type Output = 'opacity' | 'logits'
+
 export interface ModelDescription {
   id: string
   label: string
@@ -73,6 +76,8 @@ export interface ModelDescription {
   /** Subtracted from and divided into each color channel, scaled to 0..1. */
   mean: readonly [number, number, number]
   std: readonly [number, number, number]
+  /** `opacity` when not given. */
+  output?: Output
 }
 
 const userPath = '/user-models/'
