@@ -1,5 +1,5 @@
 import type { Params, StyleEffect } from '../../engine'
-import { columnsParam, glyphsOf, invertParam, ratioParam, style, toneCells } from './common'
+import { columnsParam, glyphsOf, invertParam, level, ratioParam, style, toneCells } from './common'
 import { textGrid } from './textGrid'
 
 const usual = 'portrait'
@@ -25,6 +25,7 @@ export const wordFill: StyleEffect = style({
     ratioParam('weight', 'Weight by tone', 0.7, 0, 1),
     invertParam,
   ],
+  planes: 2,
   grid: textGrid,
   characters,
   // The words run through the subject in reading order. Strong tones get capitals.
@@ -32,12 +33,14 @@ export const wordFill: StyleEffect = style({
     const glyphs = glyphsOf({ characters }, context.params)
     const letters = run(context.params)
     let next = 0
-    return toneCells(context, { glyphs }, ({ color, coverage, strength }) => {
+    return toneCells(context, { glyphs, planes: 2 }, ({ color, coverage, strength }) => {
       const letter = cased(letters[next++ % letters.length]!, strength > 0.58)
-      return [glyphs.indexOf(letter), context.painter.paint(color, coverage, strength ** 1.5 * coverage, 0.12)]
+      const paint = context.painter.paint(color, coverage, strength ** 1.5 * coverage, 0.12)
+      // The second plane keeps the tone, which sets how heavy the letter is.
+      return [glyphs.indexOf(letter), paint, [level(strength), 0, 0]]
     })
   },
-  // Letters of strong tones are drawn heavier, those of weak tones thinner.
+  // Letters of strong tones are drawn heavier.
   shader: `
 uniform float u_weight;
 vec4 effect(vec2 position) {
@@ -45,9 +48,8 @@ vec4 effect(vec2 position) {
   if (cellCoverage(cell) == 0.0) return vec4(0.0);
   vec2 q = position / cellSize() - vec2(cell);
   vec3 color = cellColor(cell, 0);
-  float light = dot(color, vec3(0.2126, 0.7152, 0.0722));
   uint index = cellIndex(cell);
-  float heavy = clamp((abs(light - 0.5) - 0.1) * 2.5, 0.0, 1.0);
+  float heavy = clamp((cellColor(cell, 1).r - 0.6) * 2.5, 0.0, 1.0);
   float shift = (u_weight * heavy) * 0.06;
   float ink = crispGlyph(index, q);
   if (shift > 0.0) {

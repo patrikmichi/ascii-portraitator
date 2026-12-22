@@ -32,11 +32,9 @@ function measureShades(cellAspect: number): Tones {
 
 const round = (value: number) => Math.round(value * 1000) / 1000
 
-/** How far to each side word fill repeats a letter of a color, in cells. */
-function wordWeight([r, g, b]: Uint8Array, weight: number): number {
-  const light = (0.2126 * r! + 0.7152 * g! + 0.0722 * b!) / 255
-  return weight * Math.max(0, Math.min(1, (Math.abs(light - 0.5) - 0.1) * 2.5)) * 0.06
-}
+/** How far to each side word fill repeats a letter of a tone from 0 to 255, in cells. */
+const wordWeight = (tone: number, weight: number): number =>
+  weight * Math.max(0, Math.min(1, (tone / 255 - 0.6) * 2.5)) * 0.06
 
 /** A text element whose glyph fills a box of the image. */
 function shape(
@@ -113,7 +111,7 @@ export function buildSvg(input: SvgInput): string {
         marks.push(text(0, ` fill-opacity="${round(strength)}" filter="url(#glow)"`))
       }
       // Word fill draws strong tones heavier, as the letter a little to each side of itself.
-      const shift = style === 'word-fill' ? wordWeight(colors.subarray(cell * 3, cell * 3 + 3), Number(params.weight)) : 0
+      const shift = style === 'word-fill' ? wordWeight(colors[(columns * rows + cell) * 3]!, Number(params.weight)) : 0
       marks.push(text(0, ink < 1 ? ` fill-opacity="${round(ink)}"` : ''))
       if (shift > 0) marks.push(text(-shift), text(shift))
     } else if (style === 'braille') {

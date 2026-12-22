@@ -28,6 +28,24 @@ describe('text', () => {
     expect(() => toText(createCellGrid(2, 2, [' ', 'x'], 2), 'typewriter')).toThrow('no text form')
   })
 
+  it('draws word fill letters heavier by their tone, whatever their color', () => {
+    const grid = createCellGrid(2, 1, [' ', 'a'], 2)
+    // Strong tone painted dark, then weak tone painted light.
+    setCell(grid, 0, 1, 255, [0, 0, 0], [255, 0, 0])
+    setCell(grid, 1, 1, 255, [255, 255, 255], [40, 0, 0])
+    const svg = buildSvg({
+      cells: grid,
+      style: 'word-fill',
+      params: { weight: 1 },
+      width: 20,
+      height: 20,
+      tones: { '░': 0.25, '▒': 0.5, '▓': 0.75 },
+      fontData: '',
+    })
+    expect(svg.match(/fill="#000000"/g)).toHaveLength(3)
+    expect(svg.match(/fill="#ffffff"/g)).toHaveLength(1)
+  })
+
   it('writes the characters of the cells, and blanks for empty ones', () => {
     const grid = createCellGrid(3, 2, [' ', '.', '@'])
     setCell(grid, 0, 2, 255)
