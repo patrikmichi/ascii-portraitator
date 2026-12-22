@@ -209,7 +209,14 @@ func TestRenderWithoutWebGL2(t *testing.T) {
 	requireChrome(t)
 	before := chromeProcesses(t)
 
-	options := append(chromeOptions(), chromedp.Flag("disable-webgl2", true), chromedp.Flag("disable-3d-apis", true))
+	// Neither a GPU nor the software renderer: the machine on which WebGL cannot work.
+	options := append(chromeOptions(),
+		chromedp.Flag("enable-unsafe-swiftshader", false),
+		chromedp.Flag("enable-gpu", false),
+		chromedp.Flag("disable-gpu", true),
+		chromedp.Flag("disable-software-rasterizer", true),
+		chromedp.Flag("disable-3d-apis", true),
+	)
 	_, err := render(t.Context(), bytes.NewReader(photo(t)), 16, options)
 	if !errors.Is(err, ErrNoWebGL) {
 		t.Fatalf("error = %v, want %v", err, ErrNoWebGL)
