@@ -1,9 +1,9 @@
 import { createCellGrid, hash, setCell, type Rgb, type StyleEffect } from '../../engine'
 import { columnsParam, invertParam, level, ratioParam, squareGrid, style } from './common'
-import { colorAt, fields, gradient, plate, type Plate } from './field'
+import { colorAt, fields, gradient, plate, samplesAcross, type Plate } from './field'
 
-/** Samples across a facet. */
-const fine = 8
+/** Samples across a facet, at most. */
+const finest = 8
 
 type Point = readonly [number, number]
 
@@ -47,6 +47,9 @@ export const lowPoly: StyleEffect = style({
   // the colors of the two triangles of the four-cornered facet that starts there.
   cells: (context) => {
     const { columns, rows, seed, params, sample } = context
+    const fine = samplesAcross(columns, rows, finest)
+    // How far a corner looks for an edge, in samples.
+    const look = Math.round((fine * 3) / 8)
     const sheet = plate({
       ...context,
       columns: columns * fine,
@@ -60,8 +63,8 @@ export const lowPoly: StyleEffect = style({
       }
       let best: Point = [column * fine, row * fine]
       let steepest = 0.035
-      for (let dy = -3; dy <= 3; dy++) {
-        for (let dx = -3; dx <= 3; dx++) {
+      for (let dy = -look; dy <= look; dy++) {
+        for (let dx = -look; dx <= look; dx++) {
           const x = column * fine + dx
           const y = row * fine + dy
           const steep = Math.hypot(...gradient(sheet.light, sheet.columns, y * sheet.columns + x))

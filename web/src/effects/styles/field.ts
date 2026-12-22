@@ -15,6 +15,13 @@ import { level } from './common'
 // Styles drawn freely over the image, instead of mark by mark, read the grid as smooth fields
 // of tone, color and direction.
 
+/** More samples of the photo than this cost more memory than they add detail. */
+const mostSamples = 4_000_000
+
+/** Samples across a mark of a grid: `most`, or fewer where all of them together would be too many. */
+export const samplesAcross = (columns: number, rows: number, most: number): number =>
+  Math.max(1, Math.min(most, Math.floor(Math.sqrt(mostSamples / (columns * rows)))))
+
 /** A grid several times finer than the style's marks, but no larger than it needs to be. */
 export function fineGrid(columns: number, aspect: number, perColumn: number, most = 960) {
   const across = Math.max(1, Math.min(most, Math.round(columns * perColumn)))

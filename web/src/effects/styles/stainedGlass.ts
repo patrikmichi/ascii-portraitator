@@ -1,9 +1,9 @@
 import { createCellGrid, hash, setCell, type Rgb, type StyleEffect } from '../../engine'
 import { columnsParam, invertParam, ratioParam, squareGrid, style } from './common'
-import { colorAt, fields, gradient, plate } from './field'
+import { colorAt, fields, gradient, plate, samplesAcross } from './field'
 
-/** Samples across a pane. */
-const fine = 8
+/** Samples across a pane, at most. */
+const finest = 8
 
 export const stainedGlass: StyleEffect = style({
   id: 'stained-glass',
@@ -15,6 +15,7 @@ export const stainedGlass: StyleEffect = style({
   // to run along them, and it takes the color of what it covers.
   cells: (context) => {
     const { columns, rows, seed, sample } = context
+    const fine = samplesAcross(columns, rows, finest)
     const [wide, tall] = [columns * fine, rows * fine]
     const sheet = plate({ ...context, columns: wide, rows: tall, sample: () => sample(wide, tall) })
     const middles: [number, number][] = []
@@ -78,8 +79,8 @@ vec4 effect(vec2 position) {
   float nearest = 1e12;
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
-      vec2 middle = middleOf(home + ivec2(dx, dy));
       if (!inGrid(home + ivec2(dx, dy))) continue;
+      vec2 middle = middleOf(home + ivec2(dx, dy));
       float squared = dot(position - middle, position - middle);
       if (squared < nearest) {
         nearest = squared;

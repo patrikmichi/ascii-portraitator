@@ -25,6 +25,27 @@ function context(params: Params, columns: number, rows: number, asked: number[] 
   }
 }
 
+describe('samples of the photo', () => {
+  it.each(['stained-glass', 'low-poly'])('%s asks for no more than memory can take', (id) => {
+    const style = styleOf(id)
+    const params = paramsOf(id, { columns: 320 })
+    // Four times as high as wide.
+    const { columns, rows } = style.grid(params, 4)
+    const asked: number[] = []
+    style.cells(context(params, columns, rows, asked))
+    expect(Math.max(...asked)).toBeLessThanOrEqual(4_000_000)
+  }, 60_000)
+
+  it.each(['stained-glass', 'low-poly'])('%s keeps eight across a mark in the usual grid', (id) => {
+    const style = styleOf(id)
+    const params = paramsOf(id)
+    const { columns, rows } = style.grid(params, 1.25)
+    const asked: number[] = []
+    style.cells(context(params, columns, rows, asked))
+    expect(asked).toContain(columns * rows * 64)
+  })
+})
+
 describe('circle packing', () => {
   it('holds the middles of its circles on a grid taller than 4096 rows', () => {
     const [columns, rows] = [24, 6000]
