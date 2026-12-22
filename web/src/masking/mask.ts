@@ -1,0 +1,209 @@
+import { resample, type Bitmap } from '../engine'
+import type { Mask } from './types'
+
+/** Opacity from which a mask pixel counts as subject. */
+const subject = 105
+
+const luminance = (data: Uint8ClampedArray, i: number) =>
+  (0.299 * data[i * 4]! + 0.587 * data[i * 4 + 1]! + 0.114 * data[i * 4 + 2]!) / 255
+
+/** Whether the photo already carries a cutout in its alpha, which the engine draws without a mask. */
+export function hasTransparency(image: Bitmap): boolean {
+  for (let i = 3; i < image.data.length; i += 4) if (image.data[i]! < 235) return true
+  return false
+}
+
+/** A supplied mask: white is subject, black is background, and transparent counts as black. */
+export function importMask(image: Bitmap, mask: Bitmap): Mask {
+  if (mask.width !== image.width || mask.height !== image.height) {
+    throw new Error('The mask must have the same dimensions as the photo.')
+  }
+  const data = new Uint8Array(mask.width * mask.height)
+  for (let i = 0; i < data.length; i++) {
+    data[i] = Math.round(luminance(mask.data, i) * mask.data[i * 4 + 3]!)
+  }
+  return { width: image.width, height: image.height, data }
+}
+
+export interface ScreenOptions {
+  /** The screen color. Without one it is taken from the border of the photo. */
+  color?: readonly [number, number, number]
+  tolerance?: number
+}
+
+/** Removes a flat backdrop that reaches the edges of the photo, with a soft rim. */
+export function screenMask(image: Bitmap, { color, tolerance = 55 }: ScreenOptions = {}): Mask {
+  const { width, height, data } = image
+  const edges = Array.from({ length: width }, (_, x) => x)
+  for (let y = 1; y < height - 1; y++) edges.push(y * width, (y + 1) * width - 1)
+  for (let x = 0; x < width; x++) edges.push((height - 1) * width + x)
+  const stride = Math.max(1, Math.floor(edges.length / 420))
+  const picks = edges.filter((_, i) => i % stride === 0)
+  const target =
+    color ??
+    [0, 1, 2].map((channel) => {
+      const values = picks.map((i) => data[i * 4 + channel]!).sort((a, b) => a - b)
+      return values[values.length >> 1]!
+    })
+  const offset = (i: number, channel: number) => data[i * 4 + channel]! - target[channel]!
+  const colorDistance = (i: number) => Math.hypot(offset(i, 0), offset(i, 1), offset(i, 2))
+  if (picks.filter((i) => colorDistance(i) <= 0.62 * tolerance).length < 0.55 * picks.length) {
+    throw new Error('This background is not a flat screen. Use a transparent cutout or a separate mask.')
+  }
+  // Lighting on a studio backdrop changes brightness more than hue.
+  const distance = color
+    ? colorDistance
+    : (i: number) => {
+        const r = offset(i, 0)
+        const g = offset(i, 1)
+        const b = offset(i, 2)
+        const brightness = (r + g + b) / 3
+        return Math.sqrt(Math.max(0, r * r + g * g + b * b - 2 * brightness * brightness))
+      }
+  const clear = (color ? 0.57 : 0.67) * tolerance
+  const mask = new Uint8Array(width * height).fill(255)
+  const visited = new Uint8Array(width * height)
+  const queue = new Int32Array(width * height)
+  let length = 0
+  const add = (i: number) => {
+    if (!visited[i] && distance(i) <= tolerance) {
+      queue[length++] = i
+      visited[i] = 1
+    }
+  }
+  edges.forEach(add)
+  for (let head = 0; head < length; head++) {
+    const i = queue[head]!
+    mask[i] = Math.round(255 * Math.max(0, Math.min(1, (distance(i) - clear) / (tolerance - clear))))
+    if (i % width) add(i - 1)
+    if (i % width !== width - 1) add(i + 1)
+    if (i >= width) add(i - width)
+    if (i + width < mask.length) add(i + width)
+  }
+  if (!mask.some((value, i) => (value * data[i * 4 + 3]!) / 255 >= subject)) {
+    throw new Error('The screen color removed the whole image. Lower the tolerance or use a mask.')
+  }
+  return { width, height, data: mask }
+}
+
+/** Keeps the largest connected subject and a narrow soft fringe around it. */
+export function mainSubject({ width, height, data }: Mask): Mask {
+  const remaining = new Uint8Array(data.length)
+  for (let i = 0; i < data.length; i++) remaining[i] = Number(data[i]! >= subject)
+  const queue = new Int32Array(data.length)
+  let best: Int32Array | undefined
+  const take = (i: number, length: number) => {
+    if (!remaining[i]) return length
+    remaining[i] = 0
+    queue[length] = i
+    return length + 1
+  }
+  for (let seed = 0; seed < data.length; seed++) {
+    let length = take(seed, 0)
+    for (let head = 0; head < length; head++) {
+      const i = queue[head]!
+      if (i % width) length = take(i - 1, length)
+      if (i % width !== width - 1) length = take(i + 1, length)
+      if (i >= width) length = take(i - width, length)
+      if (i + width < data.length) length = take(i + width, length)
+    }
+    if (length > (best?.length ?? 0)) best = queue.slice(0, length)
+  }
+  if (!best) return { width, height, data }
+  const result = new Uint8Array(data.length)
+  for (const i of best) {
+    const x = i % width
+    const y = (i - x) / width
+    for (let ny = Math.max(0, y - 2); ny <= Math.min(height - 1, y + 2); ny++) {
+      for (let nx = Math.max(0, x - 2); nx <= Math.min(width - 1, x + 2); nx++) {
+        result[ny * width + nx] = data[ny * width + nx]!
+      }
+    }
+  }
+  return { width, height, data: result }
+}
+
+/** The average over a square of `radius` around each value, cut off at the borders. */
+function boxMean(values: Float64Array, width: number, height: number, radius: number): Float64Array {
+  const stride = width + 1
+  const sums = new Float64Array(stride * (height + 1))
+  for (let y = 0; y < height; y++) {
+    let row = 0
+    for (let x = 0; x < width; x++) {
+      row += values[y * width + x]!
+      sums[(y + 1) * stride + x + 1] = sums[y * stride + x + 1]! + row
+    }
+  }
+  const result = new Float64Array(width * height)
+  for (let y = 0; y < height; y++) {
+    const top = Math.max(0, y - radius)
+    const bottom = Math.min(height, y + radius + 1)
+    for (let x = 0; x < width; x++) {
+      const left = Math.max(0, x - radius)
+      const right = Math.min(width, x + radius + 1)
+      const total =
+        sums[bottom * stride + right]! - sums[top * stride + right]! - sums[bottom * stride + left]! + sums[top * stride + left]!
+      result[y * width + x] = total / ((bottom - top) * (right - left))
+    }
+  }
+  return result
+}
+
+/**
+ * Scales a coarse mask to the photo, moving its edges onto the edges of the photo with a
+ * guided filter. The filter is fitted at the mask's size and applied to every photo pixel.
+ */
+export function refine(coarse: Mask, image: Bitmap): Mask {
+  const width = Math.min(coarse.width, image.width)
+  const height = Math.min(coarse.height, image.height)
+  const guide = resample(image, width, height).data
+  const rgba = new Uint8ClampedArray(coarse.data.length * 4).fill(255)
+  for (let i = 0; i < coarse.data.length; i++) rgba[i * 4] = coarse.data[i]!
+  const target = resample({ width: coarse.width, height: coarse.height, data: rgba }, width, height).data
+
+  const size = width * height
+  const I = new Float64Array(size)
+  const p = new Float64Array(size)
+  const II = new Float64Array(size)
+  const Ip = new Float64Array(size)
+  for (let i = 0; i < size; i++) {
+    I[i] = luminance(guide, i)
+    p[i] = target[i * 4]! / 255
+    II[i] = I[i]! * I[i]!
+    Ip[i] = I[i]! * p[i]!
+  }
+  const radius = Math.max(4, Math.round(Math.max(width, height) / 128))
+  const mean = (values: Float64Array) => boxMean(values, width, height, radius)
+  const [meanI, meanP, meanII, meanIp] = [mean(I), mean(p), mean(II), mean(Ip)]
+  const a = new Float64Array(size)
+  const b = new Float64Array(size)
+  for (let i = 0; i < size; i++) {
+    a[i] = (meanIp[i]! - meanI[i]! * meanP[i]!) / (meanII[i]! - meanI[i]! * meanI[i]! + 1e-3)
+    b[i] = meanP[i]! - a[i]! * meanI[i]!
+  }
+  const slope = mean(a)
+  const shift = mean(b)
+
+  const data = new Uint8Array(image.width * image.height)
+  for (let y = 0; y < image.height; y++) {
+    const v = Math.max(0, Math.min(height - 1, ((y + 0.5) * height) / image.height - 0.5))
+    const top = Math.floor(v)
+    const below = Math.min(height - 1, top + 1)
+    const fy = v - top
+    for (let x = 0; x < image.width; x++) {
+      const u = Math.max(0, Math.min(width - 1, ((x + 0.5) * width) / image.width - 0.5))
+      const left = Math.floor(u)
+      const right = Math.min(width - 1, left + 1)
+      const fx = u - left
+      const at = (values: Float64Array) =>
+        (values[top * width + left]! * (1 - fx) + values[top * width + right]! * fx) * (1 - fy) +
+        (values[below * width + left]! * (1 - fx) + values[below * width + right]! * fx) * fy
+      const i = y * image.width + x
+      data[i] = Math.round(255 * Math.max(0, Math.min(1, at(slope) * luminance(image.data, i) + at(shift))))
+    }
+  }
+  return { width: image.width, height: image.height, data }
+}
+
+/** What every model's raw mask goes through before it is used on the photo. */
+export const finishMask = (coarse: Mask, image: Bitmap): Mask => refine(mainSubject(coarse), image)
