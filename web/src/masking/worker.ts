@@ -17,7 +17,6 @@ export interface Request {
   /** Sent when the worker does not hold the model yet. */
   model?: ArrayBuffer
   backend: Backend
-  cpuNodes?: readonly string[]
   inputSize: number
   mean: readonly [number, number, number]
   std: readonly [number, number, number]
@@ -34,7 +33,7 @@ const runtimes = {
 
 let loaded: { key: string; session: plain.InferenceSession } | undefined
 
-async function load({ key, model, backend, cpuNodes }: Request): Promise<plain.InferenceSession> {
+async function load({ key, model, backend }: Request): Promise<plain.InferenceSession> {
   if (loaded?.key === key) return loaded.session
   if (!model) throw new Error('The model was not sent to the worker.')
   const { ort, wasmPaths } = runtimes[backend]
@@ -43,8 +42,7 @@ async function load({ key, model, backend, cpuNodes }: Request): Promise<plain.I
   ort.env.wasm.numThreads = self.crossOriginIsolated ? 0 : 1
   await loaded?.session.release()
   loaded = undefined
-  const provider = backend === 'webgpu' ? { name: backend, forceCpuNodeNames: cpuNodes } : backend
-  const session = await ort.InferenceSession.create(new Uint8Array(model), { executionProviders: [provider] })
+  const session = await ort.InferenceSession.create(new Uint8Array(model), { executionProviders: [backend] })
   loaded = { key, session }
   return session
 }
