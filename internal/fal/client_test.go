@@ -420,3 +420,26 @@ func TestSentPhoto(t *testing.T) {
 		})
 	}
 }
+
+func TestCanceledBeforeSubmitSendsNothing(t *testing.T) {
+	// Large enough that preparing it takes far longer than the delay.
+	large := fal.Request{Image: pngOf(t, image.NewNRGBA(image.Rect(0, 0, 5000, 5000))), Endpoint: "fal-ai/imageutils/rembg"}
+	for name, delay := range map[string]time.Duration{"already canceled": 0, "during preparation": 20 * time.Millisecond} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if delay == 0 {
+				cancel()
+			} else {
+				time.AfterFunc(delay, cancel)
+			}
+			if _, err := f.client(nil).Mask(ctx, large); !errors.Is(err, context.Canceled) {
+				t.Fatalf("error = %v", err)
+			}
+			if calls := f.recorded(); len(calls) != 0 {
+				t.Errorf("%d requests reached fal, the first %s %s", len(calls), calls[0].method, calls[0].path)
+			}
+		})
+	}
+}

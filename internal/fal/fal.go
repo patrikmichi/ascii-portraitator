@@ -226,6 +226,11 @@ func (c *Client) run(ctx context.Context, key, endpoint string, input map[string
 		ResponseURL string `json:"response_url"`
 		CancelURL   string `json:"cancel_url"`
 	}
+	// The grace period below is only for a submission already on its way: the
+	// photo of a caller who has given up is not sent.
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	submitCtx, stop := outlive(ctx, submitGrace)
 	err = c.call(submitCtx, key, http.MethodPost, c.base.JoinPath(endpoint).String(), body, maxStatusBytes, &submitted)
 	stop()
