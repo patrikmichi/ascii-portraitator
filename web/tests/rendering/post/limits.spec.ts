@@ -41,7 +41,6 @@ test('all the post effects in small tiles are identical to one piece', async ({ 
 })
 
 test('the drop shadow lies under the soft edge of a transparent image', async ({ page }) => {
-  test.fail()
   const result = await page.evaluate(async () => {
     const { effects, engine, portrait, recipe, png } = window.studio
     const renderer = engine.createRenderer(effects.registry)

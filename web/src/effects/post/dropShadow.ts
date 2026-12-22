@@ -34,10 +34,13 @@ vec4 effect(vec2 position) {
     float turn = float(i) * 2.399963;
     shade += maskAt(from + vec2(cos(turn), sin(turn)) * sqrt((float(i) + 0.5) / 64.0) * u_softness * u_unit);
   }
-  float ink = shade / 64.0 * (1.0 - inside) * u_opacity;
-  float alpha = ink + color.a * (1.0 - ink);
+  vec4 shadow = vec4(u_color, shade / 64.0 * (1.0 - inside) * u_opacity);
+  // On a transparent image there is no backdrop for the shadow to fall on: it goes underneath.
+  vec4 top = u_backdrop == 1.0 ? color : shadow;
+  vec4 under = u_backdrop == 1.0 ? shadow : color;
+  float alpha = top.a + under.a * (1.0 - top.a);
   if (alpha <= 0.0) return vec4(0.0);
-  return vec4((u_color * ink + color.rgb * color.a * (1.0 - ink)) / alpha, alpha);
+  return vec4((top.rgb * top.a + under.rgb * under.a * (1.0 - top.a)) / alpha, alpha);
 }`,
     },
   ],
