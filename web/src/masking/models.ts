@@ -60,7 +60,7 @@ const qualityCpuNodes = Array.from({ length: 50 }, (_, i) => (i ? `/decoder/Spli
 
 async function qualityFile(): Promise<ModelFile> {
   const adapter = await webgpuAdapter()
-  return adapter?.features.has('shader-f16') ? qualityFiles.half : qualityFiles.full
+  return adapter?.features.has('shader-f16') && !qualityCpuNodes.length ? qualityFiles.half : qualityFiles.full
 }
 
 export interface QualityProvider extends ModelProvider {
