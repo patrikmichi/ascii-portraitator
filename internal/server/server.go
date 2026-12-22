@@ -17,6 +17,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/patrikmichi/ascii-portraitator/internal/fal"
@@ -36,7 +37,14 @@ const (
 	// Room for the other fields and the part headers around the image.
 	maxFormBytes = maxImageBytes + 64<<10
 
+	// How long the body of a request may take to arrive.
+	readTimeout   = 30 * time.Second
+	uploadTimeout = 2 * time.Minute
+
 	shutdownTimeout = 25 * time.Second
+	// How long a link from LaunchURL can be opened.
+	codeLife = time.Minute
+
 	// Longer than one cancellation at fal.ai may take.
 	cleanupTimeout = 15 * time.Second
 )
@@ -67,9 +75,18 @@ type Server struct {
 	listener net.Listener
 	// host and origin are what requests for this server name.
 	host, origin string
-	token        string
-	page         []byte
+	defaultTaken bool
 	mux          *http.ServeMux
+
+	// token opens the API. Only the page given to a browser that has the
+	// session cookie carries it.
+	token, cookie, session string
+	page, plainPage        []byte
+
+	mu sync.Mutex
+	// codes holds the unused codes of launch links and when each expires.
+	codes                                map[string]time.Time
+	codeLife, readTimeout, uploadTimeout time.Duration
 }
 
 // Listen binds the loopback address. Serve answers the requests.
@@ -94,7 +111,8 @@ func Listen(config Config) (*Server, error) {
 		port = DefaultPort
 	}
 	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-	if err != nil && config.Port == 0 {
+	defaultTaken := err != nil && config.Port == 0
+	if defaultTaken {
 		listener, err = net.Listen("tcp4", "127.0.0.1:0")
 	}
 	if err != nil {
@@ -102,20 +120,64 @@ func Listen(config Config) (*Server, error) {
 	}
 
 	s := &Server{
-		config:   config,
-		listener: listener,
-		host:     listener.Addr().String(),
-		token:    token,
-		page:     page,
-		mux:      http.NewServeMux(),
+		config:        config,
+		listener:      listener,
+		host:          listener.Addr().String(),
+		defaultTaken:  defaultTaken,
+		mux:           http.NewServeMux(),
+		token:         token,
+		session:       rand.Text(),
+		page:          page,
+		plainPage:     index,
+		codes:         map[string]time.Time{},
+		codeLife:      codeLife,
+		readTimeout:   readTimeout,
+		uploadTimeout: uploadTimeout,
 	}
 	s.origin = "http://" + s.host
+	// Browsers share cookies between the ports of an address, so each has a name of its own.
+	s.cookie = "portraitator-session-" + strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	s.routes()
 	return s, nil
 }
 
-// URL is the address of the editor.
+// DefaultPortTaken reports that the server listens elsewhere than on DefaultPort
+// although none was asked for, so the browser will not find what it stored.
+func (s *Server) DefaultPortTaken() bool { return s.defaultTaken }
+
+// URL is the address of the editor. A browser that has not opened a link from
+// LaunchURL gets the app without its local features.
 func (s *Server) URL() string { return s.origin + "/" }
+
+// LaunchURL returns a new link that gives the browser opening it access to the
+// local API. It works once and expires soon, so ask for one each time.
+func (s *Server) LaunchURL() string {
+	code := rand.Text()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for old, expires := range s.codes {
+		if time.Now().After(expires) {
+			delete(s.codes, old)
+		}
+	}
+	s.codes[code] = time.Now().Add(s.codeLife)
+	return s.URL() + "?code=" + code
+}
+
+// redeem uses up the code of a launch link.
+func (s *Server) redeem(code string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	found := ""
+	// Every code is compared, in constant time, so that timing tells nothing.
+	for known, expires := range s.codes {
+		if subtle.ConstantTimeCompare([]byte(known), []byte(code)) == 1 && time.Now().Before(expires) {
+			found = known
+		}
+	}
+	delete(s.codes, found)
+	return found != ""
+}
 
 // Serve answers requests until ctx is done, which also cancels the requests in
 // progress. It returns once their cancellations at fal.ai have been sent.
@@ -123,6 +185,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	server := &http.Server{
 		Handler:           s,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       s.readTimeout,
 		IdleTimeout:       2 * time.Minute,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ErrorLog:          slog.NewLogLogger(s.config.Log.Handler(), slog.LevelWarn),
@@ -188,7 +251,7 @@ func (s *Server) routes() {
 		s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			if subtle.ConstantTimeCompare([]byte(r.Header.Get(tokenHeader)), []byte(s.token)) != 1 {
-				refuse(w, http.StatusForbidden, "Reload the page: it does not belong to this run of the app.")
+				refuse(w, http.StatusForbidden, "This page has no access to this run of the app. Open the editor from the app again.")
 				return
 			}
 			handle(w, r)
@@ -217,11 +280,28 @@ func (s *Server) routes() {
 	static("/", s.file)
 }
 
-func (s *Server) index(w http.ResponseWriter, _ *http.Request) {
+// index serves the app, with the token for a browser that was given access. To
+// any other it looks like the public site.
+func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	// A stored page would carry the token of an earlier run.
 	w.Header().Set("Cache-Control", "no-store")
+	if query := r.URL.Query(); query.Has("code") {
+		if r.Method == http.MethodGet && s.redeem(query.Get("code")) {
+			http.SetCookie(w, &http.Cookie{
+				Name: s.cookie, Value: s.session, Path: "/",
+				HttpOnly: true, SameSite: http.SameSiteStrictMode,
+			})
+		}
+		// The code does not stay in the address bar or the history.
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	page := s.plainPage
+	if cookie, err := r.Cookie(s.cookie); err == nil && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(s.session)) == 1 {
+		page = s.page
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(s.page) // the browser is gone
+	_, _ = w.Write(page) // the browser is gone
 }
 
 func (s *Server) file(w http.ResponseWriter, r *http.Request) {
@@ -293,6 +373,9 @@ func (s *Server) falMask(w http.ResponseWriter, r *http.Request) {
 	}
 	tooLarge := fmt.Sprintf("The image is larger than %d MB.", maxImageBytes>>20)
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+	// This fails only for a writer without a connection, which has no deadline either.
+	deadline := http.NewResponseController(w)
+	_ = deadline.SetReadDeadline(time.Now().Add(s.uploadTimeout))
 	// The limit on memory is above the limit on the body, so no photo reaches the disk.
 	err := r.ParseMultipartForm(2 * maxFormBytes)
 	if err == nil {
@@ -308,6 +391,9 @@ func (s *Server) falMask(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "The request is not a readable multipart form.")
 		return
 	}
+
+	// The wait for fal.ai that follows is not a slow body.
+	_ = deadline.SetReadDeadline(time.Time{})
 
 	files := r.MultipartForm.File["image"]
 	if len(files) != 1 {

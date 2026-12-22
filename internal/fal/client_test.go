@@ -494,7 +494,7 @@ func TestShutdownFinishesCancellations(t *testing.T) {
 	answered := make(chan struct{})
 	go func() {
 		defer close(answered)
-		sendPhoto(t, app.URL(), pngOf(t, photo(8, 8)))
+		sendPhoto(t, app.URL(), app.LaunchURL(), pngOf(t, photo(8, 8)))
 	}()
 	for len(f.recorded()) < 2 {
 		time.Sleep(time.Millisecond)
@@ -515,8 +515,8 @@ func TestShutdownFinishesCancellations(t *testing.T) {
 }
 
 // sendPhoto posts to the app as the editor would, whatever becomes of it.
-func sendPhoto(t *testing.T, app string, image []byte) {
-	response, err := http.Get(app)
+func sendPhoto(t *testing.T, app, launch string, image []byte) {
+	response, err := newBrowser(t).Get(launch)
 	if err != nil {
 		t.Error(err)
 		return

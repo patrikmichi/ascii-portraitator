@@ -54,18 +54,18 @@ func TestBuiltAppInChrome(t *testing.T) {
 	defer func() { _ = chromedp.Cancel(browser) }()
 
 	// The heading is drawn by the app's module script.
-	if err := chromedp.Do(browser, chromedp.Navigate(s.URL()), chromedp.WaitVisible("#root h1")); err != nil {
+	if err := chromedp.Do(browser, chromedp.Navigate(s.LaunchURL()), chromedp.WaitVisible("#root h1")); err != nil {
 		t.Fatal(err)
 	}
 	result, err := chromedp.Run(browser, chromedp.Evaluate[string](`(async () => {
 		const token = document.querySelector('meta[name="portraitator-token"]').content
 		const response = await fetch('/api/capabilities', { headers: { 'X-Portraitator-Token': token } })
-		return [crossOriginIsolated, typeof SharedArrayBuffer, response.status, await response.text()].join(' ')
+		return [location.href === location.origin + '/', document.cookie === '', crossOriginIsolated, typeof SharedArrayBuffer, response.status, await response.text()].join(' ')
 	})()`, chromedp.EvalAwaitPromise))
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "true function 200 {\"fal\":false,\"models\":false}\n"
+	const want = "true true true function 200 {\"fal\":false,\"models\":false}\n"
 	if result != want {
 		t.Errorf("in the page: %q, want %q", result, want)
 	}

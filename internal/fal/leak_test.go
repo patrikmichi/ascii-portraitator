@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"regexp"
 	"strings"
@@ -20,6 +21,14 @@ import (
 	"github.com/patrikmichi/ascii-portraitator/internal/fal"
 	"github.com/patrikmichi/ascii-portraitator/internal/server"
 )
+
+func newBrowser(t *testing.T) *http.Client {
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Error(err)
+	}
+	return &http.Client{Jar: jar}
+}
 
 type lockedBuffer struct {
 	mu sync.Mutex
@@ -87,7 +96,7 @@ func TestNothingSecretLeaves(t *testing.T) {
 			seen.Write(body)
 			return body
 		}
-		response, err := http.Get(app.URL())
+		response, err := newBrowser(t).Get(app.LaunchURL())
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -4,16 +4,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/patrikmichi/ascii-portraitator/internal/fal"
 	"github.com/patrikmichi/ascii-portraitator/internal/models"
@@ -26,7 +30,7 @@ var files = fstest.MapFS{
 	"assets/ort.wasm": {Data: []byte("\x00asm")},
 }
 
-func start(t *testing.T, config Config) *Server {
+func start(t *testing.T, config Config, adjust ...func(*Server)) *Server {
 	t.Helper()
 	config.Log = slog.New(slog.DiscardHandler)
 	if config.Files == nil {
@@ -35,6 +39,9 @@ func start(t *testing.T, config Config) *Server {
 	s, err := Listen(config)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, change := range adjust {
+		change(s)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -97,15 +104,25 @@ func TestListensOnLoopbackOnly(t *testing.T) {
 }
 
 func TestPort(t *testing.T) {
-	first := start(t, Config{})
-	// The default port is taken, by the first server or by something else.
-	second := start(t, Config{})
-	if first.URL() == second.URL() {
-		t.Fatal("two servers on one port")
+	// Hold the default port. Servers of tests in other packages give it up soon,
+	// and anything else that has it keeps it, which serves as well.
+	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(DefaultPort))
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if holder, err := net.Listen("tcp4", address); err == nil {
+			defer func() { _ = holder.Close() }()
+			break
+		}
 	}
-	port := second.listener.Addr().(*net.TCPAddr).Port
+	s := start(t, Config{})
+	port := s.listener.Addr().(*net.TCPAddr).Port
+	if port == DefaultPort || !s.DefaultPortTaken() {
+		t.Errorf("port %d, taken %v", port, s.DefaultPortTaken())
+	}
 	if _, err := Listen(Config{Files: files, Port: port}); err == nil {
 		t.Errorf("port %d was given out twice", port)
+	}
+	if _, err := Listen(Config{Files: files, Port: DefaultPort}); err == nil {
+		t.Error("a port that was asked for was replaced")
 	}
 }
 
@@ -117,21 +134,124 @@ func TestListenNeedsTheWebApp(t *testing.T) {
 	}
 }
 
-func TestPageAndToken(t *testing.T) {
+// visit loads an address as a browser does, following redirects with its cookies.
+func visit(t *testing.T, browser *http.Client, address string) response {
+	t.Helper()
+	answer, err := browser.Get(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer answer.Body.Close()
+	body, err := io.ReadAll(answer.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer.Request.URL.RawQuery != "" {
+		t.Errorf("the code stayed in the address %s", answer.Request.URL)
+	}
+	if answer.Header.Get("Cache-Control") != "no-store" {
+		t.Errorf("Cache-Control = %q", answer.Header.Get("Cache-Control"))
+	}
+	return response{answer.StatusCode, answer.Header, string(body)}
+}
+
+func browser(t *testing.T) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Jar: jar}
+}
+
+func TestOnlyAnOpenedBrowserGetsTheToken(t *testing.T) {
 	s := start(t, Config{})
-	for _, path := range []string{"/", "/index.html"} {
-		page := do(t, s, "GET", path, nil, func(r *http.Request) { r.Header.Del(tokenHeader) })
-		meta := `<meta name="portraitator-token" content="` + s.token + `" /></head>`
-		if page.status != 200 || !strings.Contains(page.body, meta) || strings.Contains(page.body, "<script") {
-			t.Errorf("%s: %d %s", path, page.status, page.body)
-		}
-		if page.header.Get("Cache-Control") != "no-store" {
-			t.Errorf("%s: Cache-Control = %q", path, page.header.Get("Cache-Control"))
+	meta := `<meta name="portraitator-token" content="` + s.token + `" /></head>`
+	plain := string(files["index.html"].Data)
+	without := func(name string, got response) {
+		t.Helper()
+		if got.status != 200 || got.body != plain {
+			t.Errorf("%s: %d %s", name, got.status, got.body)
 		}
 	}
-	if other := start(t, Config{}); other.token == s.token || len(s.token) < 26 {
-		t.Error("the token is not random")
+	with := func(name string, got response) {
+		t.Helper()
+		if got.status != 200 || !strings.Contains(got.body, meta) || strings.Contains(got.body, "<script") {
+			t.Errorf("%s: %d %s", name, got.status, got.body)
+		}
 	}
+	if strings.Contains(s.URL(), "code") {
+		t.Errorf("URL() = %s", s.URL())
+	}
+	for _, path := range []string{"", "index.html", "?code=", "?code=guess"} {
+		without(path, visit(t, browser(t), s.URL()+path))
+	}
+
+	first, link := browser(t), s.LaunchURL()
+	with("the link", visit(t, first, link))
+	with("a reload", visit(t, first, s.URL()))
+	with("index.html", visit(t, first, s.URL()+"index.html"))
+	without("a used link", visit(t, browser(t), link))
+	// An old link does not take the session away.
+	with("a used link again", visit(t, first, link))
+
+	second := browser(t)
+	with("a new link", visit(t, second, s.LaunchURL()))
+
+	s.codeLife = time.Millisecond
+	late := s.LaunchURL()
+	time.Sleep(20 * time.Millisecond)
+	without("an expired link", visit(t, browser(t), late))
+
+	cookies := first.Jar.Cookies(mustParse(t, s.URL()))
+	if len(cookies) != 1 || cookies[0].Value == s.token || len(cookies[0].Value) < 26 {
+		t.Fatalf("cookies = %v", cookies)
+	}
+	// The attributes a jar does not give back.
+	s.codeLife = time.Minute
+	exchange, err := http.NewRequestWithContext(t.Context(), "GET", s.LaunchURL(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := http.DefaultTransport.RoundTrip(exchange)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer.Body.Close()
+	set := answer.Cookies()
+	if answer.StatusCode != http.StatusSeeOther || answer.Header.Get("Location") != "/" || len(set) != 1 ||
+		!set[0].HttpOnly || set[0].SameSite != http.SameSiteStrictMode || set[0].Path != "/" {
+		t.Errorf("exchange: %d %v", answer.StatusCode, set)
+	}
+
+	// Another run gives the cookie no worth, and overwrites no other port's.
+	other := start(t, Config{})
+	request, err := http.NewRequestWithContext(t.Context(), "GET", other.URL(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.AddCookie(cookies[0])
+	got, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer got.Body.Close()
+	body, err := io.ReadAll(got.Body)
+	if err != nil || strings.Contains(string(body), "portraitator-token") {
+		t.Errorf("another run accepted the cookie: %s %v", body, err)
+	}
+	if other.cookie == s.cookie || other.token == s.token {
+		t.Error("two runs share a name or a token")
+	}
+}
+
+func mustParse(t *testing.T, address string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
 }
 
 func TestIsolationHeadersAndTypes(t *testing.T) {
@@ -318,5 +438,51 @@ func TestMaskRequests(t *testing.T) {
 	got := do(t, s, "POST", "/api/fal/mask", strings.NewReader("{}"), nil)
 	if got.status != 400 {
 		t.Errorf("not multipart: %d", got.status)
+	}
+}
+
+// stall announces a body, sends a little of it and waits for the server to give up.
+func stall(t *testing.T, s *Server, path string) string {
+	t.Helper()
+	connection, err := net.Dial("tcp", s.host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	fmt.Fprintf(connection, "POST %s HTTP/1.1\r\nHost: %s\r\nOrigin: %s\r\n%s: %s\r\n"+
+		"Content-Type: multipart/form-data; boundary=b\r\nContent-Length: 1000\r\n\r\n--b\r\n",
+		path, s.host, s.origin, tokenHeader, s.token)
+	if err := connection.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := io.ReadAll(connection)
+	if err != nil {
+		t.Fatalf("%s: the server is still waiting: %v", path, err)
+	}
+	return string(answer)
+}
+
+func TestSlowBodies(t *testing.T) {
+	key := func() (string, error) {
+		// Longer than a body may take, which by now is read.
+		time.Sleep(time.Second)
+		return "", nil
+	}
+	s := start(t, Config{Fal: fal.New(key)}, func(s *Server) {
+		s.readTimeout, s.uploadTimeout = 300*time.Millisecond, 600*time.Millisecond
+	})
+	// An upload gets longer than other bodies.
+	began := time.Now()
+	if answer := stall(t, s, "/api/fal/mask"); !strings.HasPrefix(answer, "HTTP/1.1 400") {
+		t.Errorf("upload: %q", answer)
+	}
+	if took := time.Since(began); took < 500*time.Millisecond {
+		t.Errorf("the upload was cut off after %v", took)
+	}
+	stall(t, s, "/api/nothing")
+
+	body, typed := form(t, []byte("image"))
+	if got := do(t, s, "POST", "/api/fal/mask", body, typed); got.status != http.StatusUnauthorized {
+		t.Errorf("after the upload: %d %s", got.status, got.body)
 	}
 }
