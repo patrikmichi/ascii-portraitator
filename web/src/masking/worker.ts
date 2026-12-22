@@ -46,7 +46,9 @@ async function load({ key, model, backend }: Request): Promise<plain.InferenceSe
   ort.env.wasm.numThreads = self.crossOriginIsolated ? 0 : 1
   await loaded?.session.release()
   loaded = undefined
-  const session = await ort.InferenceSession.create(new Uint8Array(model), { executionProviders: [backend] })
+  // In its default NHWC layout WebGPU returns wrong masks for some convolutional models without failing.
+  const provider = backend === 'webgpu' ? { name: backend, preferredLayout: 'NCHW' as const } : backend
+  const session = await ort.InferenceSession.create(new Uint8Array(model), { executionProviders: [provider] })
   loaded = { key, session }
   return session
 }
