@@ -91,7 +91,7 @@ for (const webgpu of [true, false]) {
     await context.route(/^https?:\/\/(?!127\.0\.0\.1:)/, (route) => route.abort())
     await open(page)
     const result = await cutPortrait(page)
-    console.log(`Portrait, ${name}: ${result.backend}, ${result.seconds.toFixed(1)} s`)
+    console.log(`Portrait, ${name}: ${JSON.stringify(result)}`)
     expectPortrait(result)
     // The macOS runner has a GPU, so this is where the model has to run on it.
     if (!webgpu) expect(result.backend).toBe('wasm')
