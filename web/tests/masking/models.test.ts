@@ -27,9 +27,10 @@ describe('adding a user model', () => {
   }
 
   it.each([
-    [false, 'opacity'],
+    // Logits of a blank image can also lie within 0 and 1.
+    [false, undefined],
     [true, 'logits'],
-  ])('suggests what the output is from the trial run (logits: %o)', async (logits, output) => {
+  ])('says what the output is only when the trial run shows it (logits: %o)', async (logits, output) => {
     expect((await add(logits)).output).toBe(output)
     expect(stored).toHaveLength(1)
   })

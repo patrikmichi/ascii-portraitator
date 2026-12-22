@@ -10,7 +10,8 @@ export interface ModelCache {
   keys(): Promise<readonly Request[]>
 }
 
-export const openCache = (): Promise<ModelCache> => caches.open(cacheName)
+/** Rejects, rather than throws, in a browser without the Cache API. */
+export const openCache = async (): Promise<ModelCache> => caches.open(cacheName)
 
 export interface ModelFile {
   /** Names the revision, so another revision is another cache entry. */
@@ -78,7 +79,7 @@ export interface ModelDescription {
   /** Subtracted from and divided into each color channel, scaled to 0..1. */
   mean: readonly [number, number, number]
   std: readonly [number, number, number]
-  /** `opacity` when not given. */
+  /** Told by the values of each mask when not given. */
   output?: Output
 }
 

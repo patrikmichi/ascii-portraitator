@@ -13,8 +13,10 @@ export function hasTransparency(image: Bitmap): boolean {
   return false
 }
 
+export type Size = Pick<Bitmap, 'width' | 'height'>
+
 /** A supplied mask: white is subject, black is background, and transparent counts as black. */
-export function importMask(image: Bitmap, mask: Bitmap): Mask {
+export function importMask(image: Size, mask: Bitmap): Mask {
   if (mask.width !== image.width || mask.height !== image.height) {
     throw new Error('The mask must have the same dimensions as the photo.')
   }

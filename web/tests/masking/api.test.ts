@@ -4,6 +4,7 @@ import { FakeWorker } from './fake-worker'
 
 const answers: Record<string, () => Response> = {}
 const fetched: string[] = []
+const tokens: (string | undefined)[] = []
 const listing = (model: object) => () =>
   Response.json([{ id: 'mine', label: 'Mine', inputSize: 8, mean: [0, 0, 0], std: [1, 1, 1], ...model }])
 
@@ -12,15 +13,16 @@ describe('the local API', () => {
 
   beforeEach(async () => {
     FakeWorker.all = []
-    fetched.length = 0
+    fetched.length = tokens.length = 0
     answers['/api/capabilities'] = () => Response.json({ models: true, fal: true })
     answers['/api/models'] = listing({})
     answers['/api/models/mine/file'] = () => new Response('model')
     vi.stubGlobal('Worker', FakeWorker)
-    vi.stubGlobal('document', { querySelector: () => null })
+    vi.stubGlobal('sessionStorage', { getItem: (key: string) => (key === 'portraitator-token' ? 'secret' : null) })
     vi.stubGlobal('navigator', {})
-    vi.stubGlobal('fetch', async (path: string) => {
+    vi.stubGlobal('fetch', async (path: string, { headers }: { headers: Record<string, string> }) => {
       fetched.push(path)
+      tokens.push(headers['X-Portraitator-Token'])
       return answers[path]!()
     })
     vi.resetModules()
@@ -39,6 +41,20 @@ describe('the local API', () => {
     await mask
     return requests().at(-1)!
   }
+
+  it('sends the token that the launch link left in this tab', async () => {
+    await localApi()
+    expect(tokens).toEqual(['secret', 'secret'])
+  })
+
+  it('offers nothing in a tab that may not read its storage', async () => {
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => {
+        throw new DOMException('denied', 'SecurityError')
+      },
+    })
+    expect(await localApi()).toEqual({ fal: false, providers: [] })
+  })
 
   it('offers fal.ai and reports the error when the model folder cannot be listed', async () => {
     answers['/api/models'] = () => Response.json({ error: 'The model folder cannot be read.' }, { status: 500 })

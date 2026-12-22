@@ -17,6 +17,6 @@ export function importedProvider(file: Blob): MaskProvider {
     id: 'imported',
     label: 'Imported mask',
     available: async () => true,
-    mask: async (image, signal) => runJob({ kind: 'import', image, file }, signal),
+    mask: async ({ width, height }, signal) => runJob({ kind: 'import', size: { width, height }, file }, signal),
   }
 }

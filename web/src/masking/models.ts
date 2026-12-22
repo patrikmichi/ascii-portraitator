@@ -91,7 +91,7 @@ export async function userProviders(): Promise<ModelProvider[]> {
 
 /**
  * Stores a model the user chose, after it has produced a mask from a blank image. Without an
- * `output` in the settings, the returned description has the one that run suggests.
+ * `output` in the settings, the returned description has one only if that run shows it.
  */
 export async function addUserModel(
   file: Blob,
@@ -104,7 +104,7 @@ export async function addUserModel(
     new ImageData(8, 8),
     signal,
   )
-  const added: ModelDescription = { ...description, output: settings.output ?? (logits ? 'logits' : 'opacity') }
+  const added: ModelDescription = { ...description, output: settings.output ?? (logits ? 'logits' : undefined) }
   const bytes = await file.arrayBuffer()
   signal.throwIfAborted()
   await saveUserModel(added, bytes)

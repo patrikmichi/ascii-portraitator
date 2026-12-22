@@ -1,4 +1,4 @@
-export { falProvider, localApi, tokenHeader, tokenMeta, type LocalApi } from './api'
+export { falProvider, localApi, tokenHeader, tokenKey, type LocalApi } from './api'
 export { latest } from './latest'
 export { hasTransparency, type ScreenOptions } from './mask'
 export { addUserModel, modnetProvider, userProviders, type ModelProvider } from './models'

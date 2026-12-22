@@ -13,7 +13,7 @@ describe('mask work that needs no model', () => {
   beforeEach(async () => {
     FakeWorker.all = []
     vi.stubGlobal('Worker', FakeWorker)
-    vi.stubGlobal('document', { querySelector: () => null })
+    vi.stubGlobal('sessionStorage', { getItem: () => null })
     vi.stubGlobal('ImageData', class {})
     vi.stubGlobal(
       'OffscreenCanvas',
@@ -29,7 +29,7 @@ describe('mask work that needs no model', () => {
 
   const providers: [string, () => MaskProvider, object][] = [
     ['screen color', () => masking.screenProvider({ tolerance: 9 }), { kind: 'screen', options: { tolerance: 9 } }],
-    ['an imported mask', () => masking.importedProvider(reply), { kind: 'import' }],
+    ['an imported mask', () => masking.importedProvider(reply), { kind: 'import', size: { width: 1, height: 1 } }],
     ['a fal.ai result', () => masking.falProvider('custom/model', 'mask'), { kind: 'finish' }],
   ]
 
@@ -52,6 +52,12 @@ describe('mask work that needs no model', () => {
     cancel.abort()
     await rejected
     expect(FakeWorker.all[0]!.terminated).toBe(true)
+  })
+
+  it('does not copy the photo to read an imported mask', async () => {
+    void masking.importedProvider(reply).mask(image, new AbortController().signal)
+    await posted()
+    expect(FakeWorker.all[0]!.requests[0]).not.toHaveProperty('image')
   })
 
   it('reports why it failed', async () => {

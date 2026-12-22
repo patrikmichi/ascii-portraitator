@@ -8,9 +8,13 @@ describe('a model output', () => {
     ...readMask(tensor([1, values.length], values), output)!.data,
   ]
 
-  it('is opacity unless the model says otherwise, and never guessed from its values', () => {
-    expect(row([-0.5, 0, 0.5, 1.5])).toEqual([0, 0, 128, 255])
-    expect(row([-9, 0, 9])).toEqual([0, 0, 255])
+  it('is opacity when the model says so, whatever its values', () => {
+    expect(row([-9, 0, 0.5, 9], 'opacity')).toEqual([0, 0, 128, 255])
+  })
+
+  it('is told by its values when the model says nothing', () => {
+    expect(row([0, 0.5, 1])).toEqual([0, 128, 255])
+    expect(row([-9, 0, 9])).toEqual([0, 128, 255])
   })
 
   it('of a model with logits goes through a sigmoid, also when it lies within 0 and 1', () => {

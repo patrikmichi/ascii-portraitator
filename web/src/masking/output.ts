@@ -11,16 +11,20 @@ export interface Tensor {
 /** Whether values cannot be opacities. A little past the ends is rounding. */
 export const looksLikeLogits = (data: Float32Array) => data.some((value) => value < -0.01 || value > 1.01)
 
-/** The mask in a one-channel output, or nothing when the output is not one. */
-export function readMask({ dims, type, data }: Tensor, output: Output = 'opacity'): Mask | undefined {
+/**
+ * The mask in a one-channel output, or nothing when the output is not one. Without `output`,
+ * the values tell whether they are logits, which can differ between photos.
+ */
+export function readMask({ dims, type, data }: Tensor, output?: Output): Mask | undefined {
   if (type !== 'float32' || !(data instanceof Float32Array) || dims.length < 2) return undefined
   const channelFirst = dims.slice(0, -2).every((dimension) => dimension === 1)
   const channelLast = dims.length === 4 && dims[0] === 1 && dims[3] === 1
   if (!channelFirst && !channelLast) return undefined
   const [height, width] = channelFirst ? dims.slice(-2) : dims.slice(1, 3)
+  const logits = output ? output === 'logits' : looksLikeLogits(data)
   const bytes = new Uint8Array(data.length)
   for (let i = 0; i < data.length; i++) {
-    const value = output === 'logits' ? 1 / (1 + Math.exp(-data[i]!)) : Math.max(0, Math.min(1, data[i]!))
+    const value = logits ? 1 / (1 + Math.exp(-data[i]!)) : Math.max(0, Math.min(1, data[i]!))
     bytes[i] = Math.round(255 * value)
   }
   return { width: width!, height: height!, data: bytes }

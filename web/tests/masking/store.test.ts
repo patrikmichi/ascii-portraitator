@@ -80,6 +80,7 @@ describe('model downloads', () => {
   const unreadable = new Response(new ReadableStream({ start: (c) => c.error(new Error('unreadable')) }))
 
   it.each([
+    ['does not exist', () => vi.stubGlobal('caches', undefined), undefined],
     ['cannot be opened', () => vi.stubGlobal('caches', { open: denied }), undefined],
     ['cannot be searched', () => {}, { ...memoryCache(), match: denied, put: denied }],
     ['has an entry that cannot be read', () => {}, { ...memoryCache(), match: async () => unreadable }],

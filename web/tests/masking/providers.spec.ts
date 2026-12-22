@@ -312,7 +312,7 @@ test('folder models and fal.ai go through the local API with its token', async (
   })
   await open(page)
   const made = await page.evaluate(async () => {
-    document.head.insertAdjacentHTML('beforeend', '<meta name="portraitator-token" content="secret">')
+    sessionStorage.setItem('portraitator-token', 'secret')
     const { square, brightnessModel } = window.masks
     const canvas = new OffscreenCanvas(64, 64)
     canvas.getContext('2d')!.putImageData(square(), 0, 0)

@@ -5,12 +5,12 @@ import { anyBackend, modelProvider } from './models'
 import type { ModelDescription } from './store'
 import type { MaskProvider } from './types'
 
-/** The server puts its token in the served page, and every API call sends it back. */
-export const tokenMeta = 'portraitator-token'
+/** The app's launch link leaves the server's token in the tab under this key, and every API call sends it back. */
+export const tokenKey = 'portraitator-token'
 export const tokenHeader = 'X-Portraitator-Token'
 
 async function call(path: string, init: RequestInit = {}): Promise<Response> {
-  const token = document.querySelector<HTMLMetaElement>(`meta[name="${tokenMeta}"]`)?.content
+  const token = sessionStorage.getItem(tokenKey)
   const response = await fetch(path, { ...init, headers: token ? { [tokenHeader]: token } : {} })
   if (response.ok) return response
   const body = (await response.json().catch(() => ({}))) as { error?: string }
