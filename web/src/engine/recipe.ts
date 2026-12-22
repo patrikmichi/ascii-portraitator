@@ -51,6 +51,9 @@ function object(value: unknown, field: string, keys: readonly string[]): Fields 
   return value as Fields
 }
 
+/** The default stands in for a field that is left out, never for one that is null. */
+const or = (value: unknown, fallback: unknown): unknown => (value === undefined ? fallback : value)
+
 function number(value: unknown, field: string, min: number, max: number, integer = false): number {
   if (typeof value !== 'number' || !(value >= min && value <= max) || (integer && !Number.isInteger(value))) {
     throw new RecipeError(field, `must be ${integer ? 'a whole number' : 'a number'} from ${min} to ${max}`)
@@ -105,18 +108,18 @@ function params(schema: readonly Param[], value: unknown, field: string): Params
 
 function colors(value: unknown): Recipe['color'] {
   const given = object(value, 'color', ['mode', 'background', 'ink', 'accent', 'count'])
-  const mode = choice(given.mode ?? 'palette', 'color.mode', colorModes)
+  const mode = choice(or(given.mode, 'palette'), 'color.mode', colorModes)
   const preset =
     mode === 'palette' ? palettes['white-on-purple'] : { background: '#18181B', ink: '#FFFFFF', accent: undefined }
   // A preset's accent belongs to its own background and ink.
   const own = given.background !== undefined || given.ink !== undefined
-  const accent = given.accent ?? (own ? undefined : preset.accent)
+  const accent = or(given.accent, own ? undefined : preset.accent)
   return {
     mode,
-    background: color(given.background ?? preset.background, 'color.background'),
-    ink: color(given.ink ?? preset.ink, 'color.ink'),
+    background: color(or(given.background, preset.background), 'color.background'),
+    ink: color(or(given.ink, preset.ink), 'color.ink'),
     ...(accent === undefined ? {} : { accent: color(accent, 'color.accent') }),
-    count: number(given.count ?? 8, 'color.count', 2, 16, true),
+    count: number(or(given.count, 8), 'color.count', 2, 16, true),
   }
 }
 
@@ -130,7 +133,7 @@ function postSteps(value: unknown, registry: Registry): PostStep[] {
     const effect = registry.post.find((each) => each.id === given.id)
     if (!effect) throw new RecipeError(`${field}.id`, `unknown post effect ${JSON.stringify(given.id)}`)
     if (steps.has(effect.id)) throw new RecipeError(`${field}.id`, `${effect.id} is already listed`)
-    const scope = choice(given.scope ?? 'all', `${field}.scope`, effect.scoped === false ? ['all'] : scopes)
+    const scope = choice(or(given.scope, 'all'), `${field}.scope`, effect.scoped === false ? ['all'] : scopes)
     steps.set(effect.id, { id: effect.id, scope, params: params(effect.params, given.params, `${field}.params`) })
   })
   return registry.post.flatMap((effect) => steps.get(effect.id) ?? [])
@@ -151,11 +154,11 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
       recipe.adjust,
       'adjust',
     ),
-    faceDetail: number(recipe.faceDetail ?? 0.5, 'faceDetail', 0, 1),
+    faceDetail: number(or(recipe.faceDetail, 0.5), 'faceDetail', 0, 1),
     style: { id: effect.id, params: params(effect.params, style.params, 'style.params') },
     color: colors(recipe.color),
-    backdrop: choice(recipe.backdrop ?? 'palette', 'backdrop', backdrops),
+    backdrop: choice(or(recipe.backdrop, 'palette'), 'backdrop', backdrops),
     post: postSteps(recipe.post, registry),
-    seed: number(recipe.seed ?? 1, 'seed', 0, 0xffffffff, true),
+    seed: number(or(recipe.seed, 1), 'seed', 0, 0xffffffff, true),
   }
 }

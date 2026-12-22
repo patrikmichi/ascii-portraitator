@@ -83,6 +83,29 @@ describe('recipes', () => {
   })
 })
 
+describe('explicit null', () => {
+  it.each([
+    ['adjust', { adjust: null }],
+    ['adjust.lift', { adjust: { lift: null } }],
+    ['faceDetail', { faceDetail: null }],
+    ['style.params', { style: { id: 'tone', params: null } }],
+    ['style.params.columns', { style: { id: 'tone', params: { columns: null } } }],
+    ['color', { color: null }],
+    ['color.mode', { color: { mode: null } }],
+    ['color.background', { color: { background: null } }],
+    ['color.ink', { color: { ink: null } }],
+    ['color.accent', { color: { accent: null } }],
+    ['color.count', { color: { count: null } }],
+    ['backdrop', { backdrop: null }],
+    ['post', { post: null }],
+    ['post[0].scope', { post: [{ id: 'grain', scope: null }] }],
+    ['post[0].params', { post: [{ id: 'grain', params: null }] }],
+    ['seed', { seed: null }],
+  ])('is not a default for %s', (field, changes) => {
+    expect(rejected(changes).field).toBe(field)
+  })
+})
+
 describe('registry', () => {
   it('refuses an id used twice', () => {
     expect(() => createRegistry([toneStyle, toneStyle])).toThrow('tone')
