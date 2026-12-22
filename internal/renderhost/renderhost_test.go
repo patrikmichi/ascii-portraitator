@@ -19,10 +19,6 @@ import (
 )
 
 var (
-	red     = color.NRGBA{255, 0, 0, 255}
-	green   = color.NRGBA{0, 255, 0, 255}
-	blue    = color.NRGBA{0, 0, 255, 255}
-	white   = color.NRGBA{255, 255, 255, 255}
 	cyan    = color.NRGBA{0, 255, 255, 255}
 	magenta = color.NRGBA{255, 0, 255, 255}
 	yellow  = color.NRGBA{255, 255, 0, 255}
@@ -125,41 +121,70 @@ func expectNoneLeft(t *testing.T, before map[string]string) {
 	}
 }
 
-func TestRenderPixels(t *testing.T) {
+// expected is the color of one pixel of the pattern around photo.
+func expected(x, y, size int) color.NRGBA {
+	left, top := x < size/2, y < size/2
+	insetStart, cell := size*3/8, size/8
+	if x >= insetStart && x < insetStart+2*cell && y >= insetStart && y < insetStart+2*cell {
+		return [2][2]color.NRGBA{{cyan, magenta}, {yellow, gray}}[(y-insetStart)/cell][(x-insetStart)/cell]
+	}
+	ramp := uint8(x*7 + y*13)
+	switch {
+	case top && left:
+		return color.NRGBA{255, ramp, 0, 255}
+	case top:
+		return color.NRGBA{ramp, 255, 0, 255}
+	case left:
+		return color.NRGBA{0, ramp, 255, 255}
+	default:
+		return color.NRGBA{255, 255, ramp, 255}
+	}
+}
+
+// checkRender renders the pattern and compares every pixel, which includes both
+// sides of each border between the tiles it was drawn in.
+func checkRender(t *testing.T, size int) {
+	t.Helper()
 	requireChrome(t)
 	before := chromeProcesses(t)
 
 	start := time.Now()
-	result, err := Render(t.Context(), bytes.NewReader(photo(t)), 4096)
+	result, err := Render(t.Context(), bytes.NewReader(photo(t)), size)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("4096px render: %v in the page, %v with Chrome start and exit, drawn by %s",
-		result.Duration, time.Since(start).Round(time.Millisecond), result.Renderer)
+	t.Logf("%dpx render: %v in the page, %v with Chrome start and exit, drawn by %s",
+		size, result.Duration, time.Since(start).Round(time.Millisecond), result.Renderer)
 	expectNoneLeft(t, before)
 
 	img, err := png.Decode(bytes.NewReader(result.PNG))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if size := img.Bounds().Size(); size != image.Pt(4096, 4096) {
-		t.Fatalf("size = %v", size)
+	if got := img.Bounds().Size(); got != image.Pt(size, size) {
+		t.Fatalf("size = %v", got)
 	}
-	for _, check := range []struct {
-		x, y int
-		want color.NRGBA
-	}{
-		{0, 0, red}, {4095, 0, green}, {0, 4095, blue}, {4095, 4095, white},
-		{2047, 512, red}, {2048, 512, green}, {512, 2047, red}, {512, 2048, blue},
-		{1792, 1792, cyan}, {2304, 1792, magenta}, {1792, 2304, yellow}, {2304, 2304, gray},
-		{1535, 1536, red}, {1536, 1536, cyan}, {2559, 2559, gray}, {2560, 2559, white},
-	} {
-		got := color.NRGBAModel.Convert(img.At(check.x, check.y)).(color.NRGBA)
-		if !near(got, check.want) {
-			t.Errorf("pixel (%d, %d) = %v, want %v", check.x, check.y, got, check.want)
+	wrong := 0
+	for y := range size {
+		for x := range size {
+			got := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+			if want := expected(x, y, size); !near(got, want) {
+				if wrong < 10 {
+					t.Errorf("pixel (%d, %d) = %v, want %v", x, y, got, want)
+				}
+				wrong++
+			}
 		}
 	}
+	if wrong > 0 {
+		t.Errorf("%d wrong pixels", wrong)
+	}
 }
+
+func TestRender4096(t *testing.T) { checkRender(t, 4096) }
+
+// The largest export size.
+func TestRender8192(t *testing.T) { checkRender(t, 8192) }
 
 func near(a, b color.NRGBA) bool {
 	close := func(x, y uint8) bool { return max(x, y)-min(x, y) <= 2 }

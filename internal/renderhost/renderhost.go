@@ -10,7 +10,9 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -118,8 +120,6 @@ func Render(ctx context.Context, photo io.Reader, size int) (Result, error) {
 
 func chromeOptions() []chromedp.ExecAllocatorOption {
 	options := append(chromedp.DefaultExecAllocatorOptions[:],
-		// Headless Chrome draws in software unless the GPU is asked for.
-		chromedp.Flag("enable-gpu", true),
 		// Without a usable GPU, Chrome has no WebGL unless software drawing is allowed.
 		chromedp.Flag("enable-unsafe-swiftshader", true),
 		// chromedp turns the Chrome sandbox off for root. Keep it on.
@@ -131,6 +131,18 @@ func chromeOptions() []chromedp.ExecAllocatorOption {
 		if path, err := exec.LookPath("google-chrome"); err == nil {
 			options = append(options, chromedp.ExecPath(path))
 		}
+		// Headless Chrome on Linux has to be asked to use the GPU. Asking on a
+		// machine without one makes the GPU process exit after it started, and
+		// WebGL contexts are lost with it.
+		if hasGPU() {
+			options = append(options, chromedp.Flag("enable-gpu", true))
+		}
 	}
 	return options
+}
+
+// hasGPU reports whether there is a render device and a display to reach it by.
+func hasGPU() bool {
+	devices, err := filepath.Glob("/dev/dri/renderD*")
+	return err == nil && len(devices) > 0 && (os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "")
 }

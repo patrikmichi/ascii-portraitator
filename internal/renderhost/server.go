@@ -8,7 +8,8 @@ import (
 	"sync/atomic"
 )
 
-const maxResultBytes = 256 << 20
+// An 8192px image that does not compress is just over 256 MiB.
+const maxResultBytes = 300 << 20
 
 // jobHandler serves the web build and one job: the photo can be read once and
 // the result written once, each at a path that cannot be guessed.

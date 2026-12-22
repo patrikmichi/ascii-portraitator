@@ -28,8 +28,11 @@ async function run({ photo, result, size }: Job): Promise<Report> {
   })
 
   const start = performance.now()
+  // The full image is assembled and encoded in main memory, not on the GPU.
   const canvas = new OffscreenCanvas(size, size)
-  const renderer = drawTestPattern(canvas, image)
+  const target = canvas.getContext('2d', { willReadFrequently: true })
+  if (!target) throw new Error(`cannot create a ${size}px canvas`)
+  const renderer = drawTestPattern(target, image)
   const png = await canvas.convertToBlob({ type: 'image/png' })
   const milliseconds = Math.round(performance.now() - start)
 
