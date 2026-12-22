@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createCellGrid, setCell } from '../../src/engine'
-import { buildSvg, postNotice, textStyles, toText } from '../../src/export'
+import { buildSvg, isTextStyle, postNotice, textStyles, toText } from '../../src/export'
 
 const lines = (text: string) => text.split('\n').slice(0, -1).map((line) => [...line])
 
@@ -11,12 +11,21 @@ describe('text', () => {
     ['full-block', 1, 1],
     ['half-block', 1, 2],
     ['braille', 2, 4],
+    ['word-fill', 1, 1],
+    ['falling-code', 1, 1],
+    ['typewriter', 1, 1],
   ] as const)('%s keeps the grid: %i by %i cells a character', (style, wide, high) => {
     const grid = createCellGrid(6, 8, [' ', '@'])
     setCell(grid, 0, 1, 255)
     const text = lines(toText(grid, style))
     expect(text).toHaveLength(8 / high)
     for (const line of text) expect(line).toHaveLength(6 / wide)
+  })
+
+  it('has no text for letters typed over one another', () => {
+    expect(isTextStyle('typewriter', { strikes: 1 })).toBe(true)
+    expect(isTextStyle('typewriter', { strikes: 2 })).toBe(false)
+    expect(() => toText(createCellGrid(2, 2, [' ', 'x'], 2), 'typewriter')).toThrow('no text form')
   })
 
   it('writes the characters of the cells, and blanks for empty ones', () => {
