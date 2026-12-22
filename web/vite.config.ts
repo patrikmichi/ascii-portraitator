@@ -12,6 +12,8 @@ export default defineConfig({
       },
     },
   ],
+  // Only the model worker imports these, which the dev server would otherwise find late and reload for.
+  optimizeDeps: { include: ['onnxruntime-web/jspi', 'onnxruntime-web/wasm'] },
   build: {
     outDir: '../internal/webui/dist',
     emptyOutDir: true,

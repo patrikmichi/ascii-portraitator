@@ -6,6 +6,8 @@ export type { Backend } from './worker'
 
 export interface Model extends Omit<ModelDescription, 'id' | 'label'> {
   key: string
+  /** Nodes that WebGPU leaves to the CPU. */
+  cpuNodes?: readonly string[]
   /** Tried in this order. */
   backends: readonly Backend[]
   bytes(signal: AbortSignal): Promise<ArrayBuffer>
@@ -53,9 +55,9 @@ async function infer(model: Model, image: ImageData, signal: AbortSignal) {
     const key = `${backend}:${model.key}`
     const bytes = held === key ? undefined : await model.bytes(signal)
     signal.throwIfAborted()
-    const { inputSize, mean, std } = model
+    const { inputSize, mean, std, cpuNodes } = model
     try {
-      const mask = await send({ key, model: bytes, backend, inputSize, mean, std, image }, signal)
+      const mask = await send({ key, model: bytes, backend, cpuNodes, inputSize, mean, std, image }, signal)
       held = key
       return { mask, backend }
     } catch (error) {

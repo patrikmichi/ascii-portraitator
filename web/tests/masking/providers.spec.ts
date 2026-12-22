@@ -1,4 +1,6 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { createServer } from 'vite'
 import type {} from './harness'
 
 const harness = '/tests/masking/harness.html'
@@ -83,6 +85,8 @@ for (const webgpu of [true, false]) {
     console.log(`Quality, ${name}: ${JSON.stringify(result)}`)
     expectNoUploads(requests, page)
     if (!webgpu) expect(result.available).toBe(false)
+    // The macOS runner has a GPU, so this is where the model has to run.
+    if (webgpu && process.platform === 'darwin') expect(result.available).toBe(true)
     if (!result.available) {
       // Without WebGPU the model cannot run, which is found out before anything is downloaded.
       expect(result).toEqual({ available: false, downloaded: 0, error: 'This device cannot run the model.' })
@@ -276,22 +280,26 @@ test('folder models and fal.ai go through the local API with its token', async (
   await expect(refused).rejects.toThrow('fal.ai refused the key.')
 })
 
-test('models run with threads on a cross-origin isolated page', async ({ page, context, baseURL }) => {
-  const app = new URL(baseURL!).origin
-  await context.route(`${app}/**`, async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({
-      response,
-      headers: {
-        ...response.headers(),
-        'Cross-Origin-Opener-Policy': 'same-origin',
-        'Cross-Origin-Embedder-Policy': 'require-corp',
-      },
-    })
+test('models run with threads on a cross-origin isolated page', async ({ page, context }) => {
+  // A server of its own, as the headers have to reach the workers that workers start.
+  const server = await createServer({
+    root: fileURLToPath(new URL('../..', import.meta.url)),
+    cacheDir: 'node_modules/.vite-isolated',
+    server: {
+      host: '127.0.0.1',
+      port: 5198,
+      headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' },
+    },
   })
-  await hideWebgpu(context)
-  await open(page)
-  expect(await page.evaluate(() => crossOriginIsolated)).toBe(true)
-  await page.evaluate(() => window.masks.add('brightness'))
-  expect((await page.evaluate(() => window.masks.maskWithStored())).middle).toBeGreaterThan(230)
+  await server.listen()
+  try {
+    await hideWebgpu(context)
+    await page.goto(`http://127.0.0.1:5198${harness}`)
+    await page.waitForFunction(() => window.masks !== undefined)
+    expect(await page.evaluate(() => crossOriginIsolated)).toBe(true)
+    await page.evaluate(() => window.masks.add('brightness'))
+    expect((await page.evaluate(() => window.masks.maskWithStored())).middle).toBeGreaterThan(230)
+  } finally {
+    await server.close()
+  }
 })

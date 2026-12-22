@@ -55,6 +55,12 @@ export const qualityFiles = {
   },
 } satisfies Record<string, ModelFile>
 
+// These take or give more tensors at once than a WebGPU shader can bind.
+const qualityCpuNodes = [
+  ...Array.from({ length: 50 }, (_, i) => (i ? `/decoder/Split_${i}` : '/decoder/Split')),
+  ...['', '_7', '_14', '_21'].map((suffix) => `/decoder/Concat${suffix}`),
+]
+
 async function qualityFile(): Promise<ModelFile> {
   const adapter = await webgpuAdapter()
   return adapter?.features.has('shader-f16') ? qualityFiles.half : qualityFiles.full
@@ -82,6 +88,7 @@ export function qualityProvider(onProgress?: Progress): QualityProvider {
         mean: [0.485, 0.456, 0.406],
         std: [0.229, 0.224, 0.225],
         backends: (await webgpuAdapter()) ? ['webgpu'] : [],
+        cpuNodes: qualityCpuNodes,
         bytes: (signal) => loadModelFile(file, signal, onProgress),
       }
     },
