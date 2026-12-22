@@ -16,7 +16,10 @@ vec4 effect(vec2 position) {
   for (int i = -20; i <= 20; i++) {
     float share = float(i) / 20.0;
     float weight = exp(-3.0 * share * share);
-    sum += between(position + ${across} * share * radius) * weight;
+    // Along one axis there are only two pixels to read between.
+    float at = share * radius;
+    vec2 low = position + ${across} * floor(at);
+    sum += mix(weighted(low), weighted(low + ${across}), fract(at)) * weight;
     total += weight;
   }
   return straight(sum / total);
