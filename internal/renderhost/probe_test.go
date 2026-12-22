@@ -13,6 +13,7 @@ import (
 )
 
 const probeScript = `(async (size, mode, tile) => {
+  const born = performance.now()
   const out = {size, mode, tile, ua: navigator.userAgent.split(' ').filter(s => s.includes('Chrome'))[0]}
   let gl, stage = 'context'
   const now = () => Math.round(performance.now())
@@ -23,7 +24,7 @@ const probeScript = `(async (size, mode, tile) => {
     const c = new OffscreenCanvas(side, side)
     gl = c.getContext('webgl2')
     if (!gl) throw new Error('no webgl2')
-    c.addEventListener('webglcontextlost', e => out.lostEvent = e.statusMessage || 'yes')
+    c.addEventListener('webglcontextlost', e => out.lostEvent = (e.statusMessage || 'yes') + ' at ' + Math.round(performance.now() - born) + 'ms')
     const info = gl.getExtension('WEBGL_debug_renderer_info')
     out.renderer = gl.getParameter(info.UNMASKED_RENDERER_WEBGL)
     out.limits = [gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS)].join(',')
@@ -56,7 +57,7 @@ const probeScript = `(async (size, mode, tile) => {
       blob = await full.convertToBlob({type: 'image/png'})
       out.pixel = d.getImageData(size - 1, size - 1, 1, 1).data.join(',')
     } else {
-      if (mode === 'clear') { gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT) } else gl.drawArrays(gl.TRIANGLES, 0, 3)
+      if (mode === 'clear' || mode === 'idle') { gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT) } else gl.drawArrays(gl.TRIANGLES, 0, 3)
       out.drawMs = now() - t; out.afterDraw = state()
       t = now(); stage = 'sync'
       gl.readPixels(side - 1, side - 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
@@ -71,7 +72,7 @@ const probeScript = `(async (size, mode, tile) => {
     out.readbackMs = now() - t
     if (blob) out.bytes = blob.size
   } catch (e) { out.failed = stage + ': ' + e.message }
-  await new Promise(r => setTimeout(r, 200))
+  await new Promise(r => setTimeout(r, mode === 'idle' ? 3000 : 500))
   if (gl) out.after = state()
   return JSON.stringify(out)
 })`
@@ -91,15 +92,20 @@ func TestProbe(t *testing.T) {
 	if os.Getenv("PORTRAITATOR_REQUIRE_CHROME") == "" {
 		t.Skip("CI only")
 	}
-	for _, v := range []struct {
+	type variant struct {
 		args string
 		gpu  bool
-	}{
-		{"4096,'blob',0", true}, {"4096,'blob',0", false}, {"4096,'clear',0", true}, {"4096,'readpixels',0", true},
-		{"2048,'blob',0", true}, {"3072,'blob',0", true},
-		{"4096,'tiles',512", true}, {"4096,'tiles',1024", true}, {"4096,'tiles',2048", true},
-		{"8192,'tiles',512", true}, {"8192,'tiles',1024", true}, {"8192,'tiles',2048", true}, {"8192,'blob',0", true},
-	} {
+	}
+	var variants []variant
+	for range 4 {
+		variants = append(variants,
+			variant{"16,'idle',0", true}, variant{"16,'idle',0", false},
+			variant{"4096,'blob',0", true}, variant{"4096,'blob',0", false},
+			variant{"4096,'tiles',1024", true}, variant{"4096,'tiles',1024", false},
+			variant{"8192,'tiles',1024", false})
+	}
+	printed := 0
+	for _, v := range variants {
 		log := &lockedBuffer{}
 		options := append(chromeOptions(), chromedp.Flag("enable-logging", "stderr"), chromedp.CombinedOutput(log))
 		if !v.gpu {
@@ -118,12 +124,15 @@ func TestProbe(t *testing.T) {
 		cancelBrowser()
 		cancelAlloc()
 		t.Logf("PROBE gpu=%v %s total=%v err=%v", v.gpu, out, time.Since(start).Round(time.Millisecond), err)
-		shown := 0
-		for _, line := range strings.Split(log.b.String(), "\n") {
-			low := strings.ToLower(line)
-			if shown < 8 && (strings.Contains(low, "error") || strings.Contains(low, "lost") || strings.Contains(low, "memory") || strings.Contains(low, "watchdog")) && !strings.Contains(low, "dbus") {
-				t.Logf("  CHROME %.300s", line)
-				shown++
+		if strings.Contains(out, "lostEvent") && printed < 3 {
+			printed++
+			shown := 0
+			for _, line := range strings.Split(log.b.String(), "\n") {
+				low := strings.ToLower(line)
+				if shown < 40 && !strings.Contains(low, "display") && !strings.Contains(low, "egl") && !strings.Contains(low, "dbus") {
+					t.Logf("  CHROME %.400s", line)
+					shown++
+				}
 			}
 		}
 	}
