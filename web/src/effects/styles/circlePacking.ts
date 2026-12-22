@@ -63,8 +63,9 @@ export const circlePacking: StyleEffect = style({
   params: [columnsParam(62), ratioParam('gap', 'Gap', 0.08, 0, 0.3), invertParam],
   planes: 3,
   grid: ({ columns }, aspect) => fineGrid(columns as number, aspect, fine),
-  // Each cell holds the circle nearest to it: its color, then its middle and radius in
-  // sixteenths of a cell, two channels each.
+  // Each cell holds the circle nearest to it: its color, then where its middle is from the cell
+  // and its radius, in sixteenths of a cell, two channels each. From the cell, the numbers stay
+  // small however tall the grid is.
   cells: (context) => {
     const sheet = plate(context)
     const { columns, rows } = sheet
@@ -99,7 +100,10 @@ export const circlePacking: StyleEffect = style({
       const id = own[cell]!
       if (id < 0) continue
       const { x, y, radius } = circles[id]!
-      const [cx, cy, r] = [x, y, radius].map((value) => Math.round(value * 16))
+      const column = cell % columns
+      const row = (cell - column) / columns
+      const [cx, cy] = [x - column, y - row].map((value) => Math.round(value * 16) + 32768)
+      const r = Math.round(radius * 16)
       setCell(grid, cell, 0, 255, colors[id]!, [cx! >> 8, cx! & 255, cy! >> 8], [cy! & 255, r! >> 8, r! & 255])
     }
     return grid
@@ -119,7 +123,7 @@ vec4 effect(vec2 position) {
       if (!inGrid(cell) || cellCoverage(cell) == 0.0) continue;
       ivec3 a = ivec3(cellColor(cell, 1) * 255.0 + 0.5);
       ivec3 b = ivec3(cellColor(cell, 2) * 255.0 + 0.5);
-      vec2 middle = vec2(a.r * 256 + a.g, a.b * 256 + b.r) / 16.0 * unit;
+      vec2 middle = (vec2(cell) + (vec2(a.r * 256 + a.g, a.b * 256 + b.r) - 32768.0) / 16.0) * unit;
       float radius = float(b.g * 256 + b.b) / 16.0 * unit * (1.0 - u_gap);
       float ink = disc(position, middle, radius);
       if (ink <= layer.a) continue;
