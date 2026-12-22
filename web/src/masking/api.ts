@@ -18,14 +18,19 @@ async function call(path: string, init: RequestInit = {}): Promise<Response> {
   throw new Error(body.error ?? `The local server answered with status ${response.status}.`)
 }
 
-function folderProvider(model: ModelDescription): MaskProvider {
+interface FolderModel extends ModelDescription {
+  /** Changes when the file under this ID does. */
+  revision?: string
+}
+
+function folderProvider(model: FolderModel): MaskProvider {
   return modelProvider(
     `folder:${model.id}`,
     model.label,
     async () => true,
     async () => ({
       ...model,
-      key: `folder:${model.id}`,
+      key: `folder:${model.id}:${model.revision ?? ''}`,
       backends: await anyBackend(),
       bytes: async (signal) => (await call(`/api/models/${encodeURIComponent(model.id)}/file`, { signal })).arrayBuffer(),
     }),
@@ -87,7 +92,7 @@ export async function localApi(): Promise<LocalApi> {
   } catch {
     return { fal: false, providers: [] }
   }
-  const models = capabilities.models === true ? ((await (await call('/api/models')).json()) as ModelDescription[]) : []
+  const models = capabilities.models === true ? ((await (await call('/api/models')).json()) as FolderModel[]) : []
   const fal = capabilities.fal === true
   return { fal, providers: [...models.map(folderProvider), ...(fal ? falProviders() : [])] }
 }
