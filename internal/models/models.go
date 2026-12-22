@@ -62,8 +62,9 @@ func (d Description) validate() error {
 		if math.IsNaN(d.Mean[i]) || math.IsInf(d.Mean[i], 0) {
 			return errors.New("mean must be three numbers")
 		}
-		if math.IsNaN(d.Std[i]) || math.IsInf(d.Std[i], 0) || d.Std[i] == 0 {
-			return errors.New("std must be three numbers other than zero")
+		// The comparison also refuses NaN.
+		if !(d.Std[i] > 0) || math.IsInf(d.Std[i], 0) {
+			return errors.New("std must be three numbers above zero")
 		}
 	}
 	return nil
@@ -148,20 +149,26 @@ func (f *Folder) describe(root *os.Root, id string) (Description, error) {
 	}
 	defer file.Close()
 
-	// Slices tell a missing or short list apart from zeros.
+	// Slices of pointers tell a missing number or a null apart from zero.
 	var read struct {
-		Label     string    `json:"label"`
-		InputSize int       `json:"inputSize"`
-		Mean      []float64 `json:"mean"`
-		Std       []float64 `json:"std"`
+		Label     string     `json:"label"`
+		InputSize int        `json:"inputSize"`
+		Mean      []*float64 `json:"mean"`
+		Std       []*float64 `json:"std"`
 	}
-	if err := json.NewDecoder(io.LimitReader(file, maxDescriptionBytes)).Decode(&read); err != nil {
+	decoder := json.NewDecoder(io.LimitReader(file, maxDescriptionBytes))
+	if err := decoder.Decode(&read); err != nil {
 		return Description{}, fmt.Errorf("read %s: %w", id+descriptionExt, err)
 	}
-	if len(read.Mean) != 3 || len(read.Std) != 3 {
+	if _, err := decoder.Token(); err != io.EOF {
+		return Description{}, fmt.Errorf("%s has content after its object", id+descriptionExt)
+	}
+	mean, meanOK := three(read.Mean)
+	std, stdOK := three(read.Std)
+	if !meanOK || !stdOK {
 		return Description{}, errors.New("mean and std must each have three numbers")
 	}
-	model := Description{ID: id, Label: read.Label, InputSize: read.InputSize, Mean: [3]float64(read.Mean), Std: [3]float64(read.Std)}
+	model := Description{ID: id, Label: read.Label, InputSize: read.InputSize, Mean: mean, Std: std}
 	if err := model.validate(); err != nil {
 		return Description{}, err
 	}
@@ -173,6 +180,19 @@ func (f *Folder) describe(root *os.Root, id string) (Description, error) {
 		return Description{}, errors.New("the model file is empty")
 	}
 	return model, nil
+}
+
+func three(values []*float64) (numbers [3]float64, ok bool) {
+	if len(values) != len(numbers) {
+		return numbers, false
+	}
+	for i, value := range values {
+		if value == nil {
+			return numbers, false
+		}
+		numbers[i] = *value
+	}
+	return numbers, true
 }
 
 func statRegular(root *os.Root, name string, limit int64) (fs.FileInfo, error) {

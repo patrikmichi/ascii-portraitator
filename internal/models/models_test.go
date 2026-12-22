@@ -360,3 +360,32 @@ func TestLockEndsWithItsProcess(t *testing.T) {
 		t.Fatal("the lock outlived its process")
 	}
 }
+
+func TestStrictDescriptions(t *testing.T) {
+	dir := t.TempDir()
+	const good = `{"label":"a","inputSize":1,"mean":[0,0,0],"std":[1,1,1]}`
+	for id, description := range map[string]string{
+		"nullmean":     `{"label":"a","inputSize":1,"mean":[null,0.5,0.5],"std":[1,1,1]}`,
+		"nullstd":      `{"label":"a","inputSize":1,"mean":[0,0,0],"std":[1,null,1]}`,
+		"negativestd":  `{"label":"a","inputSize":1,"mean":[0,0,0],"std":[1,-1,1]}`,
+		"infinite":     `{"label":"a","inputSize":1,"mean":[0,0,0],"std":[1,1e999,1]}`,
+		"text":         good + " x",
+		"secondobject": good + good,
+		"bracket":      good + "]",
+	} {
+		put(t, dir, id+".json", description)
+		put(t, dir, id+".onnx", "x")
+	}
+	put(t, dir, "spaced.json", good+"\n\n  ")
+	put(t, dir, "spaced.onnx", "x")
+
+	f := New(dir)
+	if listed, broken := ids(t, f); len(listed) != 1 || listed[0] != "spaced" || broken != 7 {
+		t.Errorf("listed %v, %d broken", listed, broken)
+	}
+	model := valid("negative")
+	model.Std[2] = -0.5
+	if err := f.Add(model, strings.NewReader("x")); err == nil {
+		t.Error("a std below zero was added")
+	}
+}
