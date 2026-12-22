@@ -31,6 +31,10 @@ const (
 	// A result can be a data URI, which base64 makes a third larger.
 	maxResponseBytes = maxResultBytes/3*4 + maxStatusBytes
 
+	// A job holds up to a few hundred MB while it decodes and scales its
+	// images, so together with the limits on their size this bounds the memory.
+	maxJobs = 2
+
 	// Result files are public by default and kept for good.
 	lifecycle = `{"expiration_duration_seconds":3600}`
 )
@@ -100,6 +104,11 @@ type Client struct {
 	allowed func(netip.AddrPort) bool
 	timeout time.Duration
 	poll    time.Duration
+	// noHistory asks fal.ai not to keep the inputs and outputs of requests.
+	noHistory bool
+
+	// jobs has a place for each mask that may be worked on at once.
+	jobs chan struct{}
 
 	mu sync.Mutex
 	// busy counts the calls of Mask and the cancellations still running.
@@ -152,7 +161,7 @@ func New(key func() (string, error)) *Client {
 	if err != nil {
 		panic(err) // the URL is a constant
 	}
-	c := &Client{key: key, base: base, timeout: timeout, poll: 500 * time.Millisecond}
+	c := &Client{key: key, base: base, timeout: timeout, poll: 500 * time.Millisecond, jobs: make(chan struct{}, maxJobs)}
 	c.allowed = func(address netip.AddrPort) bool { return public(address.Addr()) }
 	c.connect(nil)
 	return c
@@ -232,6 +241,13 @@ func (c *Client) mask(ctx context.Context, request Request) ([]byte, error) {
 
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
+
+	select {
+	case c.jobs <- struct{}{}:
+		defer func() { <-c.jobs }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 
 	photo, err := prepare(request.Image)
 	if err != nil {
@@ -421,6 +437,9 @@ func (c *Client) call(ctx context.Context, key, method, address string, body []b
 	if method == http.MethodPost {
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("X-Fal-Object-Lifecycle-Preference", lifecycle)
+		if c.noHistory {
+			request.Header.Set("X-Fal-Store-IO", "0")
+		}
 	}
 	response, err := c.queue.Do(request)
 	if err != nil {

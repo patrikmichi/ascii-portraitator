@@ -18,7 +18,14 @@ const (
 	sendSide = 2048
 	// The pixels of the largest project photo.
 	maxPixels = 8192 * 8192
+	// Decoders need memory for each row, so a long thin image is as costly as a
+	// huge one while having few pixels.
+	maxSide = 16384
 )
+
+func oversized(config image.Config) bool {
+	return max(config.Width, config.Height) > maxSide || int64(config.Width)*int64(config.Height) > maxPixels
+}
 
 type prepared struct {
 	dataURI string
@@ -34,8 +41,9 @@ func prepare(data []byte) (prepared, error) {
 	if err != nil || format != "png" && format != "jpeg" {
 		return prepared{}, unreadable
 	}
-	if int64(config.Width)*int64(config.Height) > maxPixels {
-		return prepared{}, fail(http.StatusRequestEntityTooLarge, "The photo has more than %d megapixels.", maxPixels/1_000_000)
+	if oversized(config) {
+		return prepared{}, fail(http.StatusRequestEntityTooLarge,
+			"The photo may have %d megapixels and %d pixels on a side at most.", maxPixels/1_000_000, maxSide)
 	}
 	source, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -212,7 +220,7 @@ func upright(source *image.NRGBA, orientation int) *image.NRGBA {
 func grayMask(data []byte, output Output, width, height int) ([]byte, error) {
 	unreadable := fail(http.StatusBadGateway, "The result from fal.ai is not a readable image.")
 	config, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || int64(config.Width)*int64(config.Height) > maxPixels {
+	if err != nil || oversized(config) {
 		return nil, unreadable
 	}
 	source, _, err := image.Decode(bytes.NewReader(data))

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"hash/crc32"
 	"image"
@@ -547,4 +548,88 @@ func sendPhoto(t *testing.T, app string, image []byte) {
 	if response, err := http.DefaultClient.Do(request); err == nil {
 		response.Body.Close()
 	}
+}
+
+// header is a PNG that announces a size and holds nothing.
+func header(width, height uint32) []byte {
+	chunk := binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32([]byte("IHDR"), width), height)
+	chunk = append(chunk, 8, 0, 0, 0, 0)
+	png := append([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0d"), chunk...)
+	return binary.BigEndian.AppendUint32(png, crc32.ChecksumIEEE(chunk))
+}
+
+// A long thin image stays within the pixels allowed and takes gigabytes to decode.
+func TestSideLimit(t *testing.T) {
+	for _, image := range [][]byte{header(1, 1<<26), header(1<<26, 1), header(16385, 1), pngOf(t, photo(20000, 1))} {
+		f := newFake(t)
+		req := request(t)
+		req.Image = image
+		failure(t, f.client(nil), req, http.StatusRequestEntityTooLarge)
+		if len(f.recorded()) != 0 {
+			t.Error("a refused photo was sent")
+		}
+	}
+	f := newFake(t)
+	req := request(t)
+	req.Image = pngOf(t, photo(16384, 2))
+	if _, err := f.client(nil).Mask(t.Context(), req); err != nil {
+		t.Errorf("a side at the limit: %v", err)
+	}
+	f.file = serve(pngOf(t, cutout(20000, 1)))
+	failure(t, f.client(nil), request(t), http.StatusBadGateway)
+}
+
+func TestTwoMasksAtATime(t *testing.T) {
+	f := newFake(t)
+	f.states = []string{`{"status":"IN_PROGRESS"}`}
+	client := f.client(nil)
+	submitted := func() int {
+		n := 0
+		for _, c := range f.recorded() {
+			if c.method == http.MethodPost {
+				n++
+			}
+		}
+		return n
+	}
+	req := request(t)
+	start := func() (context.CancelFunc, <-chan error) {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			_, err := client.Mask(ctx, req)
+			done <- err
+		}()
+		return cancel, done
+	}
+	waitFor := func(n int) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); submitted() < n; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%d submitted, want %d", submitted(), n)
+			}
+		}
+	}
+	first, firstDone := start()
+	second, secondDone := start()
+	waitFor(2)
+	third, thirdDone := start()
+	fourth, fourthDone := start()
+	time.Sleep(200 * time.Millisecond)
+	if n := submitted(); n != 2 {
+		t.Fatalf("%d jobs at once", n)
+	}
+	// One that waits can give up.
+	fourth()
+	if err := <-fourthDone; !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v", err)
+	}
+	first()
+	<-firstDone
+	waitFor(3)
+	second()
+	third()
+	<-secondDone
+	<-thirdDone
+	settle(t, client)
 }
