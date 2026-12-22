@@ -106,7 +106,6 @@ const svgLooks = [
 ]
 
 test('SVG reads a recipe with params left out as the renderer does', async ({ page }) => {
-  test.fail()
   const result = await page.evaluate(async () => {
     const { effects, engine, output, portrait, recipe } = window.studio
     const renderer = engine.createRenderer(effects.registry)

@@ -440,6 +440,9 @@ export function createRenderer(registry: Registry) {
       return context().gl
     },
 
+    /** The recipe with every setting filled in, as a rendering reads it. */
+    parse: (input: Recipe): Recipe => parseRecipe(input, registry),
+
     /** The cell grid alone, for text output. */
     cells(photo: Photo, recipe: Recipe): Promise<CellGrid> {
       return draw(photo, recipe, ({ cells }) => cells)

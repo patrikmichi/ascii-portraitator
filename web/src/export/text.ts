@@ -16,7 +16,7 @@ export type TextStyle = (typeof textStyles)[number]
 
 /** Whether a look can be text: letters typed over one another cannot. */
 export const isTextStyle = (style: string, params?: Params): style is TextStyle =>
-  (textStyles as readonly string[]).includes(style) && !(style === 'typewriter' && Number(params?.strikes) > 1)
+  (textStyles as readonly string[]).includes(style) && !(style === 'typewriter' && params?.strikes !== 1)
 
 const shades = ' ░▒▓█'
 /** Thresholds for marks that are only on or off, so that middle tones become a pattern. */

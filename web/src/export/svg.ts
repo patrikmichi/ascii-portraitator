@@ -208,15 +208,16 @@ export interface Svg {
 }
 
 export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { size }: { size: number }): Promise<Svg> {
-  const style = recipe.style.id
-  if (!isTextStyle(style, recipe.style.params)) throw new Error(`This ${style} look has no SVG form.`)
-  const cells = await renderer.cells(photo, recipe)
+  const look = renderer.parse(recipe)
+  const { id: style, params } = look.style
+  if (!isTextStyle(style, params)) throw new Error(`This ${style} look has no SVG form.`)
+  const cells = await renderer.cells(photo, look)
   const crop = photo.crop ?? { x: 0, y: 0, width: photo.image.width, height: photo.image.height }
   const { width, height } = fitSize(crop, size)
   const response = await fetch(import.meta.env.BASE_URL + font.file)
   if (!response.ok) throw new Error(`The font could not be loaded: ${response.status}`)
 
-  const { backdrop } = recipe
+  const { backdrop } = look
   // Scaled by the viewer from the photo's own pixels, as the renderer does.
   const native = fitSize(crop, Math.min(embedded, Math.round(Math.max(crop.width, crop.height))))
   const copy = (longest: number) => {
@@ -235,17 +236,17 @@ export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { 
     }
   }
 
-  const omitted = recipe.post.map((step) => step.id)
+  const omitted = look.post.map((step) => step.id)
   return {
     svg: buildSvg({
       cells,
       style,
-      params: recipe.style.params,
+      params,
       width,
       height,
       tones: measureShades((height * cells.columns) / (width * cells.rows)),
       fontData: base64(new Uint8Array(await response.arrayBuffer())),
-      ...(backdrop !== 'transparent' && { background: recipe.color.background }),
+      ...(backdrop !== 'transparent' && { background: look.color.background }),
       ...(behind && { photo: behind }),
       ...(backdrop === 'transparent' && { mask: await dataUrl(subjectMask(photo, crop, native.width, native.height)) }),
     }),

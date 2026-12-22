@@ -25,6 +25,8 @@ describe('text', () => {
   it('has no text for letters typed over one another', () => {
     expect(isTextStyle('typewriter', { strikes: 1 })).toBe(true)
     expect(isTextStyle('typewriter', { strikes: 2 })).toBe(false)
+    // Left out, the strikes are the usual three.
+    expect(isTextStyle('typewriter', {})).toBe(false)
     expect(() => toText(createCellGrid(2, 2, [' ', 'x'], 2), 'typewriter')).toThrow('no text form')
   })
 
