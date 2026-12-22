@@ -106,8 +106,11 @@ export const edgeAscii: StyleEffect = style({
       ({ cell, color, alpha, coverage, strength, noise }) => {
         const edge = edges[cell]!
         const step = edge.steep ? 1 : columns
+        const column = cell % columns
+        const before = edge.steep && column === 0 ? undefined : edges[cell - step]
+        const after = edge.steep && column === columns - 1 ? undefined : edges[cell + step]
         // A contour two cells wide keeps the stronger of them, unless they are alike.
-        const beside = Math.max(edges[cell - step]?.strength ?? 0, edges[cell + step]?.strength ?? 0)
+        const beside = Math.max(before?.strength ?? 0, after?.strength ?? 0)
         if (edge.strength > threshold && edge.strength * 1.6 >= beside) {
           // In the photo colors the line stands out from its own surroundings.
           const tint = painter.lightInk ? 0.5 : -0.35

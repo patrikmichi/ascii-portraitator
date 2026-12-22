@@ -9,7 +9,8 @@ export const posterInk: StyleEffect = style({
     { id: 'tones', label: 'Tones', type: 'number', default: 6, min: 2, max: 10, step: 1, integer: true, primary: true },
     invertParam,
   ],
-  swatches: 5,
+  // As many colors as there are tones above the background.
+  swatches: ({ tones }) => Math.max(2, (tones as number) - 1),
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
   cells: (context) => {
     const steps = (context.params.tones as number) - 1

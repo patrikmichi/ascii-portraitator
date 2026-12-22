@@ -43,6 +43,7 @@ test('a transparent PNG has no alpha outside the mask', async ({ page }) => {
 const svgLooks = [
   { name: 'ascii', style: 'ascii' },
   { name: 'ascii on light', style: 'ascii', changes: { color: { background: '#FFFFFF', ink: '#2C0842', accent: '#9E75BD' } } },
+  { name: 'shades', style: 'ascii', changes: { params: { set: 'blocks' } } },
   { name: 'edge-ascii', style: 'edge-ascii' },
   { name: 'half-block', style: 'half-block' },
   { name: 'full-block with gaps', style: 'full-block', changes: { params: { gap: 0.2 } } },

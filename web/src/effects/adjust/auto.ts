@@ -2,6 +2,7 @@ import { clamp, luma, type AdjustEffect, type Bitmap } from '../../engine'
 
 /** Where the median brightness of the subject goes. */
 const middle = 0.45
+const mostGain = 3
 
 interface Levels {
   black: number
@@ -14,6 +15,8 @@ const measured = new WeakMap<Bitmap, Levels>()
  * The black point and gain that put the darkest tones at black and the median at middle
  * brightness. Pixels count by their alpha, which the mask has set, so only the subject is
  * measured. Both follow the exposure of the photo, and the median holds when highlights clip.
+ * In a photo with little contrast the black point stays far enough below the median for the
+ * gain to lift the median to the middle.
  */
 export function autoLevels(frame: Bitmap): Levels {
   const known = measured.get(frame)
@@ -34,9 +37,10 @@ export function autoLevels(frame: Bitmap): Levels {
     while (bin < 255 && (sum += histogram[bin]!) < total * share) bin++
     return bin / 255
   }
-  const black = total ? percentile(0.02) : 0
-  const gain = total ? Math.min(3, Math.max(0.4, middle / Math.max(0.05, percentile(0.5) - black))) : 1
-  const levels = { black: clamp(black), gain }
+  const median = percentile(0.5)
+  const black = total ? clamp(Math.min(percentile(0.02), median - middle / mostGain)) : 0
+  const gain = total ? Math.min(mostGain, Math.max(0.4, middle / (median - black))) : 1
+  const levels = { black, gain }
   measured.set(frame, levels)
   return levels
 }

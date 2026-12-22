@@ -78,7 +78,7 @@ export interface StyleEffect extends Definition {
   /** Characters that cell indices stand for. Empty or missing when cells hold tones. */
   characters?(params: Params): string
   /** Number of detected colors used in the "photo" color mode, which otherwise keeps each cell's own. */
-  swatches?: number
+  swatches?(params: Params): number
   cells(context: CellContext): CellGrid
 }
 

@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest'
+import { createPainter, resample, type Bitmap, type CellContext } from '../../src/engine'
+import { autoLevels } from '../../src/effects/adjust/auto'
+import { parseRecipe, registry } from '../../src/effects'
+import { edgeAscii } from '../../src/effects/styles/edgeAscii'
+
+/** An opaque gray image from the brightness, 0 to 255, at each pixel. */
+function gray(width: number, height: number, value: (x: number, y: number) => number): Bitmap {
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let i = 0; i < width * height; i++) data.set([...Array<number>(3).fill(value(i % width, Math.floor(i / width))), 255], i * 4)
+  return { width, height, data }
+}
+
+describe('the dense alias', () => {
+  const dense = (style: object) => parseRecipe({ version: 1, style: { id: 'dense', ...style } }).style
+
+  it('is ASCII at 228 columns, which params can change', () => {
+    expect(dense({})).toMatchObject({ id: 'ascii', params: { columns: 228, set: 'standard' } })
+    expect(dense({ params: { columns: 100 } }).params.columns).toBe(100)
+  })
+
+  it.each([
+    ['null params', { params: null }, 'style.params'],
+    ['a list of params', { params: [] }, 'style.params'],
+    ['an unknown field', { size: 3 }, 'style.size'],
+    ['an unknown param', { params: { dots: 3 } }, 'style.params.dots'],
+  ])('refuses %s', (_, style, field) => {
+    expect(() => dense(style)).toThrow(expect.objectContaining({ field }))
+  })
+})
+
+describe('automatic exposure', () => {
+  it.each([
+    ['one light gray', () => 190],
+    ['light grays close together', (x: number) => 180 + (x % 21)],
+    ['a full range', (x: number) => x],
+  ])('brings the median of %s to the middle', (_, value) => {
+    const { black, gain } = autoLevels(gray(256, 4, value))
+    const values = Array.from({ length: 256 }, (_, x) => value(x) / 255).sort((a, b) => a - b)
+    expect((values[128]! - black) * gain).toBeCloseTo(0.45, 1)
+  })
+})
+
+describe('grids', () => {
+  it.each(registry.styles)('$id fits a texture for a crop twenty times as high as wide', (style) => {
+    const params = { ...parseRecipe({ version: 1, style: { id: style.id } }).style.params, columns: 320 }
+    const { columns, rows } = style.grid(params, 20)
+    const usual = style.grid(params, 1)
+    expect(rows * 3).toBeLessThanOrEqual(8192)
+    // The cells keep their shape.
+    expect(rows / columns / 20 / (usual.rows / usual.columns)).toBeCloseTo(1, 1)
+  })
+})
+
+it('a contour at one side does not hide one at the other side', () => {
+  // A weak step along the left border, and a strong one along the right.
+  const photo = gray(80, 60, (x) => (x < 2 ? 100 : x < 78 ? 150 : 255))
+  const params = { columns: 20, edges: 1, fill: false, invert: false }
+  const context: CellContext = {
+    params,
+    columns: 20,
+    rows: 10,
+    seed: 1,
+    painter: createPainter({ mode: 'palette', background: '#000000', ink: '#FFFFFF' }, []),
+    sample: (columns, rows) => resample(photo, columns, rows),
+  }
+  const { glyphs, index } = edgeAscii.cells(context)
+  const first = Array.from({ length: 10 }, (_, row) => glyphs[index[row * 20]!])
+  expect(first).toEqual(Array(10).fill('|'))
+})

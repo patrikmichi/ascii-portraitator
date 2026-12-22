@@ -39,3 +39,19 @@ for (const id of ported) {
     expect(result.detected).toBeGreaterThan(1000)
   })
 }
+
+test('poster ink has more photo colors with more tones', async ({ page }) => {
+  const [few, usual, many] = await page.evaluate(async () => {
+    const { effects, engine, portrait, recipe } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const counts: number[] = []
+    for (const tones of [3, 6, 10]) {
+      const { colors, coverage } = await renderer.cells(portrait(), recipe('poster-ink', { params: { tones }, color: { mode: 'photo' } }))
+      const seen = new Set<string>()
+      for (let i = 0; i < coverage.length; i++) if (coverage[i] === 255) seen.add(String(colors.subarray(i * 3, i * 3 + 3)))
+      counts.push(seen.size)
+    }
+    return counts
+  })
+  expect([few, usual, many]).toEqual([2, 5, 9])
+})

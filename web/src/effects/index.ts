@@ -19,6 +19,9 @@ export function parseRecipe(input: unknown): Recipe {
   const style = (input as { style?: Fields } | null | undefined)?.style
   const alias = styleAliases[style?.id as string]
   if (!alias) return parse(input, registry)
-  const params = style!.params as Fields | undefined
-  return parse({ ...(input as Fields), style: { id: alias.id, params: { ...alias.params, ...params } } }, registry)
+  const { params = {} } = style!
+  // Anything that is not an object of params goes through as it is, for the checks to refuse.
+  const valid = typeof params === 'object' && params !== null && !Array.isArray(params)
+  const merged = valid ? { ...alias.params, ...params } : params
+  return parse({ ...(input as Fields), style: { ...style, id: alias.id, params: merged } }, registry)
 }

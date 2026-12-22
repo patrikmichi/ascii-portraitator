@@ -53,9 +53,10 @@ export function buildSvg({ cells, style, params, width, height, fontData, backgr
   const cellWidth = width / columns
   const cellHeight = height / rows
   const characters = style === 'ascii' || style === 'edge-ascii'
-  const marks: string[] = []
+  const lines: string[][] = Array.from({ length: rows }, () => [])
   for (let cell = 0; cell < columns * rows; cell++) {
     if (!coverage[cell]) continue
+    const marks = lines[Math.floor(cell / columns)]!
     const x = (cell % columns) * cellWidth
     const y = Math.floor(cell / columns) * cellHeight
     const color = `#${[...colors.subarray(cell * 3, cell * 3 + 3)].map((c) => c.toString(16).padStart(2, '0')).join('')}`
@@ -79,6 +80,17 @@ export function buildSvg({ cells, style, params, width, height, fontData, backgr
 
   const image = (href: string, [left, top]: readonly [number, number] = [0, 0], extra = '') =>
     `<image href="${href}" x="${round(-left * width)}" y="${round(-top * height)}" width="${round(width * (1 + 2 * left))}" height="${round(height * (1 + 2 * top))}" preserveAspectRatio="none"${extra}/>`
+  // Tall characters end at their row, as they do in the renderer's atlas.
+  const content = lines
+    .map((marks, row) =>
+      characters && marks.length ? `<g clip-path="url(#row${row})">\n${marks.join('\n')}\n</g>` : marks.join('\n'),
+    )
+    .filter(Boolean)
+  const clips = lines.map((marks, row) =>
+    characters && marks.length
+      ? `<clipPath id="row${row}"><path d="M0 ${round(row * cellHeight)}H${width}V${round((row + 1) * cellHeight)}H0z"/></clipPath>`
+      : '',
+  )
   const size = characters ? cellWidth / font.advance : em
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
 <desc>${postNotice}</desc>
@@ -86,9 +98,10 @@ export function buildSvg({ cells, style, params, width, height, fontData, backgr
 ${background ? `<rect width="${width}" height="${height}" fill="${background}"/>` : ''}
 ${photo?.blur ? `<filter id="blur" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${round(photo.blur)}"/></filter>` : ''}
 ${photo ? image(photo.href, photo.bleed, photo.blur ? ' filter="url(#blur)"' : '') : ''}
+${clips.join('')}
 ${mask ? `<mask id="subject" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}">${image(mask)}</mask>` : ''}
 <g font-size="${round(size)}"${characters ? ' text-anchor="middle"' : ''}${mask ? ' mask="url(#subject)"' : ''}>
-${marks.join('\n')}
+${content.join('\n')}
 </g>
 </svg>
 `

@@ -64,6 +64,16 @@ describe('svg', () => {
     expect(svg).toContain('<rect width="20" height="15" fill="#2C0842"/>')
   })
 
+  it('ends characters at their row, and leaves shapes made to fit alone', () => {
+    const tall = createCellGrid(1, 3, [' ', '█'])
+    setCell(tall, 0, 1, 255)
+    setCell(tall, 2, 1, 255)
+    const svg = buildSvg({ ...input, cells: tall, style: 'ascii', width: 10, height: 45 })
+    expect(svg).toContain('<clipPath id="row2"><path d="M0 30H10V45H0z"/></clipPath>')
+    expect(svg.match(/<g clip-path="url\(#row\d\)">/g)).toEqual(['<g clip-path="url(#row0)">', '<g clip-path="url(#row2)">'])
+    expect(buildSvg({ ...input, cells: tall, style: 'full-block', width: 10, height: 45 })).not.toContain('clip-path')
+  })
+
   it('has no background when it is transparent', () => {
     expect(buildSvg({ ...input, style: 'ascii', mask: 'data:,' })).not.toContain('<rect')
   })

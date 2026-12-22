@@ -159,7 +159,7 @@ function styleCells(style: StyleEffect, recipe: Recipe, crop: Rect, frame: Bitma
     throw new RecipeError('style.params', `the font has no character ${JSON.stringify(missing)}`)
   }
   const { mode, count } = recipe.color
-  const swatchCount = mode === 'photo-palette' ? count : mode === 'photo' ? style.swatches : undefined
+  const swatchCount = mode === 'photo-palette' ? count : mode === 'photo' ? style.swatches?.(params) : undefined
   const { columns, rows } = style.grid(params, crop.height / crop.width)
   return style.cells({
     params,

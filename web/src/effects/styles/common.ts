@@ -117,10 +117,20 @@ float quad(vec2 point, vec2 a, vec2 b, vec2 c, vec2 d) {
 }
 `
 
+/** Rows of the longest grid: three color planes of it, one above the other, fit a texture of 8192. */
+const mostRows = 2700
+
 export type Style = Omit<StyleEffect, 'kind' | 'passes'> & { shader: string }
 
 export const style = ({ shader, ...definition }: Style): StyleEffect => ({
   kind: 'style',
   ...definition,
+  // A tall narrow crop gets fewer columns, so that its cells keep their shape.
+  grid: (params, aspect) => {
+    const grid = definition.grid(params, aspect)
+    if (grid.rows <= mostRows) return grid
+    const columns = Math.max(1, Math.floor(((params.columns as number) * mostRows) / grid.rows))
+    return definition.grid({ ...params, columns }, aspect)
+  },
   passes: [{ shader: shapes + shader }],
 })
