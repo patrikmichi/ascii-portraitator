@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -432,17 +434,24 @@ func TestMaskRequests(t *testing.T) {
 	}
 }
 
-// stall announces a body, sends a little of it and waits for the server to give up.
-func stall(t *testing.T, s *Server, path string) string {
+// announce sends the headers of a request and only the start of its body.
+func announce(t *testing.T, s *Server, path string) net.Conn {
 	t.Helper()
 	connection, err := net.Dial("tcp", s.host)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer connection.Close()
+	t.Cleanup(func() { _ = connection.Close() })
 	fmt.Fprintf(connection, "POST %s HTTP/1.1\r\nHost: %s\r\nOrigin: %s\r\n%s: %s\r\n"+
 		"Content-Type: multipart/form-data; boundary=b\r\nContent-Length: 1000\r\n\r\n--b\r\n",
 		path, s.host, s.origin, tokenHeader, s.token)
+	return connection
+}
+
+// stall announces a body, sends a little of it and waits for the server to give up.
+func stall(t *testing.T, s *Server, path string) string {
+	t.Helper()
+	connection := announce(t, s, path)
 	if err := connection.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -475,5 +484,107 @@ func TestSlowBodies(t *testing.T) {
 	body, typed := form(t, []byte("image"))
 	if got := do(t, s, "POST", "/api/fal/mask", body, typed); got.status != http.StatusUnauthorized {
 		t.Errorf("after the upload: %d %s", got.status, got.body)
+	}
+}
+
+// refusedAsBusy sends photos that the server has no place for: one that never
+// arrives, so the answer cannot depend on reading it, and one sent in full.
+func refusedAsBusy(t *testing.T, s *Server) {
+	t.Helper()
+	connection := announce(t, s, "/api/fal/mask")
+	if err := connection.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := http.ReadResponse(bufio.NewReader(connection), nil)
+	if err != nil {
+		t.Fatalf("with every place taken: %v", err)
+	}
+	defer answer.Body.Close()
+	data, err := io.ReadAll(answer.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = connection.Close()
+
+	body, typed := form(t, make([]byte, maxImageBytes))
+	for _, got := range []response{
+		{answer.StatusCode, answer.Header, string(data)},
+		do(t, s, "POST", "/api/fal/mask", body, typed),
+	} {
+		if got.status != http.StatusServiceUnavailable || !strings.HasPrefix(errorOf(t, got), "The app is busy") {
+			t.Errorf("with every place taken: %d %s", got.status, got.body)
+		}
+	}
+}
+
+// maskStatus sends a photo and returns the status of the answer.
+func maskStatus(t *testing.T, s *Server) int {
+	t.Helper()
+	body, typed := form(t, []byte("image"))
+	return do(t, s, "POST", "/api/fal/mask", body, typed).status
+}
+
+// Every photo being worked on or waiting is held in memory.
+func TestMaskAdmission(t *testing.T) {
+	const places = 4
+	var waiting atomic.Int32
+	release := make(chan struct{})
+	// The key is asked for once the photo has been read, and without one the
+	// request then fails with 401.
+	s := start(t, Config{Fal: fal.New(func() (string, error) {
+		waiting.Add(1)
+		<-release
+		return "", nil
+	})})
+	statuses := make(chan int, places)
+	for range places {
+		body, typed := form(t, []byte("image"))
+		go func() { statuses <- do(t, s, "POST", "/api/fal/mask", body, typed).status }()
+	}
+	for deadline := time.Now().Add(10 * time.Second); waiting.Load() < places; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d requests were let in, want %d", waiting.Load(), places)
+		}
+	}
+	refusedAsBusy(t, s)
+	close(release)
+	for range places {
+		if status := <-statuses; status != http.StatusUnauthorized {
+			t.Errorf("a request that was let in: %d", status)
+		}
+	}
+
+	// Requests that fail give their places back.
+	for range places + 1 {
+		if got := do(t, s, "POST", "/api/fal/mask", strings.NewReader("{}"), nil); got.status != 400 {
+			t.Fatalf("not multipart: %d %s", got.status, got.body)
+		}
+		if status := maskStatus(t, s); status != http.StatusUnauthorized {
+			t.Fatalf("after a failure: %d", status)
+		}
+	}
+
+	// So do requests that are canceled while their photos arrive.
+	var uploads []net.Conn
+	for range places {
+		uploads = append(uploads, announce(t, s, "/api/fal/mask"))
+	}
+	for deadline := time.Now().Add(10 * time.Second); len(s.masks) < places; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d uploads were let in", len(s.masks))
+		}
+	}
+	refusedAsBusy(t, s)
+	for _, upload := range uploads {
+		_ = upload.Close()
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		status := maskStatus(t, s)
+		if status == http.StatusUnauthorized && len(s.masks) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("places were not given back: %d, %d taken", status, len(s.masks))
+		}
 	}
 }

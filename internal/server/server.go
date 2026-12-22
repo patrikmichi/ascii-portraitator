@@ -35,6 +35,9 @@ const (
 	tokenHeader = "X-Portraitator-Token"
 
 	maxImageBytes = 8 << 20
+	// Photos that may wait for fal.ai while others are worked on. Each is held in
+	// memory, so there is no line without an end.
+	maxWaitingMasks = 2
 	// Room for the other fields and the part headers around the image.
 	maxFormBytes = maxImageBytes + 64<<10
 
@@ -86,6 +89,9 @@ type Server struct {
 	launchPage, launchPolicy string
 	page                     []byte
 
+	// masks has a place for each photo that may be in memory for fal.ai.
+	masks chan struct{}
+
 	mu sync.Mutex
 	// codes holds the unused codes of launch links and when each expires.
 	codes                                map[string]time.Time
@@ -135,6 +141,7 @@ func Listen(config Config) (*Server, error) {
 		launchPolicy: "default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) +
 			"'; frame-ancestors 'none'",
 		page:          index,
+		masks:         make(chan struct{}, fal.MaxJobs+maxWaitingMasks),
 		codes:         map[string]time.Time{},
 		codeLife:      codeLife,
 		readTimeout:   readTimeout,
@@ -369,6 +376,17 @@ func (s *Server) modelFile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) falMask(w http.ResponseWriter, r *http.Request) {
 	if s.config.Fal == nil {
 		refuse(w, http.StatusNotFound, "fal.ai is not available.")
+		return
+	}
+	// A place is taken before the body is read, and given back however the
+	// request ends.
+	select {
+	case s.masks <- struct{}{}:
+		defer func() { <-s.masks }()
+	default:
+		// The body is left unread, which the connection does not survive.
+		w.Header().Set("Connection", "close")
+		refuse(w, http.StatusServiceUnavailable, "The app is busy with other photos. Try again in a moment.")
 		return
 	}
 	tooLarge := fmt.Sprintf("The image is larger than %d MB.", maxImageBytes>>20)

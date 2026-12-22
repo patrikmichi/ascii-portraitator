@@ -31,9 +31,9 @@ const (
 	// A result can be a data URI, which base64 makes a third larger.
 	maxResponseBytes = maxResultBytes/3*4 + maxStatusBytes
 
-	// A job holds up to a few hundred MB while it decodes and scales its
+	// MaxJobs is how many masks are worked on at once. A job holds up to a few hundred MB while it decodes and scales its
 	// images, so together with the limits on their size this bounds the memory.
-	maxJobs = 2
+	MaxJobs = 2
 
 	// Result files are public by default and kept for good.
 	lifecycle = `{"expiration_duration_seconds":3600}`
@@ -161,7 +161,7 @@ func New(key func() (string, error)) *Client {
 	if err != nil {
 		panic(err) // the URL is a constant
 	}
-	c := &Client{key: key, base: base, timeout: timeout, poll: 500 * time.Millisecond, jobs: make(chan struct{}, maxJobs)}
+	c := &Client{key: key, base: base, timeout: timeout, poll: 500 * time.Millisecond, jobs: make(chan struct{}, MaxJobs)}
 	c.allowed = func(address netip.AddrPort) bool { return public(address.Addr()) }
 	c.connect(nil)
 	return c
