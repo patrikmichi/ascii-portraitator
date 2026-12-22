@@ -26,13 +26,13 @@ function shape(
   outline: typeof block,
   [x, y, width, height]: readonly [number, number, number, number],
   color: string,
-  opacity = 1,
+  attributes = '',
 ): string {
   const scaleX = width / (((outline.right - outline.left) * em) / units)
   const scaleY = height / (((outline.top - outline.bottom) * em) / units)
   const left = x - ((outline.left * em) / units) * scaleX
   const baseline = y + ((outline.top * em) / units) * scaleY
-  return `<text transform="matrix(${round(scaleX)} 0 0 ${round(scaleY)} ${round(left)} ${round(baseline)})" fill="${color}"${opacity < 1 ? ` fill-opacity="${opacity}"` : ''}>${glyph}</text>`
+  return `<text transform="matrix(${round(scaleX)} 0 0 ${round(scaleY)} ${round(left)} ${round(baseline)})" fill="${color}"${attributes}>${glyph}</text>`
 }
 
 export interface SvgInput {
@@ -61,6 +61,7 @@ export function buildSvg({ cells, style, params, width, height, fontData, backgr
   const cellWidth = width / columns
   const cellHeight = height / rows
   const characters = style === 'ascii' || style === 'edge-ascii'
+  const blocks: string[] = []
   const lines: string[][] = Array.from({ length: rows }, () => [])
   for (let cell = 0; cell < columns * rows; cell++) {
     if (!coverage[cell]) continue
@@ -75,7 +76,10 @@ export function buildSvg({ cells, style, params, width, height, fontData, backgr
       if (shade !== undefined) {
         // Tones that let the background through would show where they overlap.
         const out = shade === 1 ? overlap : 0
-        marks.push(shape('█', block, [x - out, y - out, cellWidth + 2 * out, cellHeight + 2 * out], color, shade))
+        const box = [x - out, y - out, cellWidth + 2 * out, cellHeight + 2 * out] as const
+        // The group around the marks is set up for characters.
+        const own = ` font-size="${em}" text-anchor="start"${shade < 1 ? ` fill-opacity="${shade}"` : ''}`
+        blocks.push(shape('█', block, box, color, own))
         continue
       }
       marks.push(
@@ -95,14 +99,12 @@ export function buildSvg({ cells, style, params, width, height, fontData, backgr
   const image = (href: string, [left, top]: readonly [number, number] = [0, 0], extra = '') =>
     `<image href="${href}" x="${round(-left * width)}" y="${round(-top * height)}" width="${round(width * (1 + 2 * left))}" height="${round(height * (1 + 2 * top))}" preserveAspectRatio="none"${extra}/>`
   // Tall characters end at their row, as they do in the renderer's atlas.
-  const content = lines
-    .map((marks, row) =>
-      characters && marks.length ? `<g clip-path="url(#row${row})">\n${marks.join('\n')}\n</g>` : marks.join('\n'),
-    )
-    .filter(Boolean)
+  const content = lines.map((marks, row) =>
+    characters && marks.length ? `<g clip-path="url(#row${row})">\n${marks.join('\n')}\n</g>` : marks.join('\n'),
+  )
   const clips = lines.map((marks, row) =>
     characters && marks.length
-      ? `<clipPath id="row${row}"><path d="M0 ${round(row * cellHeight - overlap)}H${width}V${round((row + 1) * cellHeight + overlap)}H0z"/></clipPath>`
+      ? `<clipPath id="row${row}"><path d="M0 ${round(row * cellHeight)}H${width}V${round((row + 1) * cellHeight)}H0z"/></clipPath>`
       : '',
   )
   const size = characters ? cellWidth / font.advance : em
@@ -115,7 +117,7 @@ ${photo ? image(photo.href, photo.bleed, photo.blur ? ' filter="url(#blur)"' : '
 ${clips.join('')}
 ${mask ? `<mask id="subject" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}">${image(mask)}</mask>` : ''}
 <g font-size="${round(size)}"${characters ? ' text-anchor="middle"' : ''}${mask ? ' mask="url(#subject)"' : ''}>
-${content.join('\n')}
+${[...blocks, ...content].filter(Boolean).join('\n')}
 </g>
 </svg>
 `

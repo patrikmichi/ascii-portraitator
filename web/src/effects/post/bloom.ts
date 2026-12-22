@@ -5,7 +5,7 @@ export const bloom: PostEffect = {
   kind: 'post',
   id: 'bloom',
   label: 'Bloom',
-  spills: true,
+  spills: ({ strength }) => (strength as number) > 0,
   params: [
     { id: 'strength', label: 'Strength', type: 'number', default: 0.5, min: 0, max: 1, primary: true },
     { id: 'radius', label: 'Radius', type: 'number', default: 0.018, min: 0.004, max: 0.05, primary: true },

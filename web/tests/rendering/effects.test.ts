@@ -46,7 +46,7 @@ describe('grids', () => {
 
   it.each(registry.styles)('$id fits a texture for a crop thirty times as high as wide', (style) => {
     const params = paramsOf(style.id)
-    const { columns, rows } = style.grid(params, 30)
+    const { columns, rows } = style.grid(params, 30, 4096)
     const usual = style.grid(params, 1)
     const small: CellContext = {
       params,
@@ -56,14 +56,14 @@ describe('grids', () => {
       painter: createPainter({ mode: 'palette', background: '#000000', ink: '#FFFFFF' }, []),
       sample: (width, height) => gray(width, height, (x) => (x * 255) / width),
     }
-    expect(rows * style.cells(small).planes).toBeLessThanOrEqual(8192)
+    expect(rows * style.cells(small).planes).toBeLessThanOrEqual(4096)
     // The cells keep their shape.
     expect(rows / columns / 30 / (usual.rows / usual.columns)).toBeCloseTo(1, 1)
   })
 
   it('keeps every column of a tall crop that fits', () => {
     const braille = registry.styles.find((each) => each.id === 'braille')!
-    expect(braille.grid(paramsOf('braille'), 10)).toEqual({ columns: 640, rows: 6400 })
+    expect(braille.grid(paramsOf('braille'), 10, 8192)).toEqual({ columns: 640, rows: 6400 })
   })
 })
 

@@ -3,42 +3,50 @@ import { open, save } from '../rendering/support'
 
 test.beforeEach(({ page }) => open(page))
 
-test('a transparent PNG has no alpha outside the mask', async ({ page }) => {
-  const result = await page.evaluate(async () => {
-    const { effects, engine, output, portrait, recipe, decode, png } = window.studio
-    const renderer = engine.createRenderer(effects.registry)
-    const photo = portrait()
-    const look = recipe('ascii', { post: [{ id: 'glitch' }, { id: 'chromatic-aberration' }] })
-    const { blob, width, height } = await output.renderPng(renderer, photo, look, { size: '2k', transparent: true })
-    const image = await decode(blob)
-    const { mask: subject } = photo
-    let outside = 0
-    let inside = 0
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        // The mask's pixels around the place in the photo: the soft edge reaches one further.
-        const column = Math.floor(((x + 0.5) * subject.width) / width)
-        const row = Math.floor(((y + 0.5) * subject.height) / height)
-        const around: number[] = []
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            const atX = Math.max(0, Math.min(subject.width - 1, column + dx))
-            const atY = Math.max(0, Math.min(subject.height - 1, row + dy))
-            around.push(subject.data[atY * subject.width + atX]!)
+for (const [name, post] of [
+  ['with effects that move it', [{ id: 'glitch' }, { id: 'chromatic-aberration' }]],
+  [
+    'with a glow and an outline set to nothing',
+    [{ id: 'bloom', params: { strength: 0 } }, { id: 'outline', params: { opacity: 0 } }, { id: 'glitch' }],
+  ],
+] as const) {
+  test(`a transparent PNG has no alpha outside the mask, ${name}`, async ({ page }) => {
+    const result = await page.evaluate(async (post) => {
+      const { effects, engine, output, portrait, recipe, decode, png } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const look = recipe('ascii', { post })
+      const { blob, width, height } = await output.renderPng(renderer, photo, look, { size: '2k', transparent: true })
+      const image = await decode(blob)
+      const { mask: subject } = photo
+      let outside = 0
+      let inside = 0
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          // The mask's pixels around the place in the photo: the soft edge reaches one further.
+          const column = Math.floor(((x + 0.5) * subject.width) / width)
+          const row = Math.floor(((y + 0.5) * subject.height) / height)
+          const around: number[] = []
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const atX = Math.max(0, Math.min(subject.width - 1, column + dx))
+              const atY = Math.max(0, Math.min(subject.height - 1, row + dy))
+              around.push(subject.data[atY * subject.width + atX]!)
+            }
           }
+          const alpha = image.data[(y * width + x) * 4 + 3]!
+          if (alpha > 0 && around.every((value) => value === 0)) outside++
+          if (alpha > 0 && around.every((value) => value === 255)) inside++
         }
-        const alpha = image.data[(y * width + x) * 4 + 3]!
-        if (alpha > 0 && around.every((value) => value === 0)) outside++
-        if (alpha > 0 && around.every((value) => value === 255)) inside++
       }
-    }
-    return { width, height, outside, inside, full: await png(image) }
+      return { width, height, outside, inside, full: await png(image) }
+    }, post)
+    save('export/transparent.png', result.full)
+    expect([result.width, result.height]).toEqual([1600, 2000])
+    expect(result.outside).toBe(0)
+    expect(result.inside).toBeGreaterThan(100_000)
   })
-  save('export/transparent.png', result.full)
-  expect([result.width, result.height]).toEqual([1600, 2000])
-  expect(result.outside).toBe(0)
-  expect(result.inside).toBeGreaterThan(100_000)
-})
+}
 
 test('a transparent PNG keeps the outline and the glow around the subject', async ({ page }) => {
   const result = await page.evaluate(async () => {

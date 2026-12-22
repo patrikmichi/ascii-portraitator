@@ -117,9 +117,6 @@ float quad(vec2 point, vec2 a, vec2 b, vec2 c, vec2 d) {
 }
 `
 
-/** Rows of the texture that holds a grid's color planes one above the other, which every system can make. */
-const mostTexels = 8192
-
 export type Style = Omit<StyleEffect, 'kind' | 'passes'> & {
   shader: string
   /** Color planes its cells have, when more than one. */
@@ -130,8 +127,8 @@ export const style = ({ shader, planes = 1, ...definition }: Style): StyleEffect
   kind: 'style',
   ...definition,
   // A tall narrow crop gets fewer columns, so that its cells keep their shape.
-  grid: (params, aspect) => {
-    const most = Math.floor(mostTexels / planes)
+  grid: (params, aspect, limit = Infinity) => {
+    const most = Math.floor(limit / planes)
     let columns = params.columns as number
     let grid = definition.grid(params, aspect)
     while (grid.rows > most && columns > 1) {

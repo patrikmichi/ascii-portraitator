@@ -73,8 +73,11 @@ export interface CellContext {
 /** Draws the photo as a grid of cells. Its passes read the grid and draw the layer over the backdrop. */
 export interface StyleEffect extends Definition {
   kind: 'style'
-  /** Grid size for an image whose height is `aspect` times its width. */
-  grid(params: Params, aspect: number): { columns: number; rows: number }
+  /**
+   * Grid size for an image whose height is `aspect` times its width. The color planes one above
+   * the other may have at most `limit` rows, the largest texture there is.
+   */
+  grid(params: Params, aspect: number, limit?: number): { columns: number; rows: number }
   /** Characters that cell indices stand for. Empty or missing when cells hold tones. */
   characters?(params: Params): string
   /** Number of detected colors used in the "photo" color mode, which otherwise keeps each cell's own. */
@@ -87,8 +90,8 @@ export interface PostEffect extends Definition {
   kind: 'post'
   /** False when the effect cannot be limited to the subject or the background. */
   scoped?: boolean
-  /** The effect draws around the subject, which a transparent image then keeps. */
-  spills?: boolean
+  /** Whether the effect draws around the subject, which a transparent image then keeps. */
+  spills?(params: Params): boolean
 }
 
 export type Effect = AdjustEffect | StyleEffect | PostEffect

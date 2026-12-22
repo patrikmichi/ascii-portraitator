@@ -151,7 +151,14 @@ function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, pho
   return { width, height, data }
 }
 
-function styleCells(style: StyleEffect, recipe: Recipe, crop: Rect, frame: Bitmap, font: LoadedFont): CellGrid {
+function styleCells(
+  style: StyleEffect,
+  recipe: Recipe,
+  crop: Rect,
+  frame: Bitmap,
+  font: LoadedFont,
+  limit: number,
+): CellGrid {
   const { params } = recipe.style
   const characters = [...(style.characters?.(params) ?? '')]
   const missing = characters.find((character) => !font.has(character.codePointAt(0)!))
@@ -160,7 +167,7 @@ function styleCells(style: StyleEffect, recipe: Recipe, crop: Rect, frame: Bitma
   }
   const { mode, count } = recipe.color
   const swatchCount = mode === 'photo-palette' ? count : mode === 'photo' ? style.swatches?.(params) : undefined
-  const { columns, rows } = style.grid(params, crop.height / crop.width)
+  const { columns, rows } = style.grid(params, crop.height / crop.width, limit)
   return style.cells({
     params,
     columns,
@@ -322,7 +329,7 @@ function drawImage(
     })
     // Only the finished image is clipped: the effects in between read it whole. After an effect
     // that draws around the subject, the mask is no longer where the image ends.
-    const spills = posts.some(({ step, effect }) => effect.spills && step.scope !== 'subject')
+    const spills = posts.some(({ step, effect }) => step.scope !== 'subject' && effect.spills?.(step.params))
     if (recipe.backdrop === 'transparent' && posts.length && !spills && postCount === recipe.post.length) {
       image = run(clipShader, { input: image }, {})
     }
@@ -393,7 +400,7 @@ export function createRenderer(registry: Registry) {
       try {
         const held = upload(current, ready.photo)
         const frame = adjust(current, registry, recipe, ready, held.mask)
-        const cells = styleCells(style, recipe, ready.crop, frame, font)
+        const cells = styleCells(style, recipe, ready.crop, frame, font, current.maxTexture)
         return work({ gpu: current, recipe, style, cells, frame, ready, upload: held })
       } catch (error) {
         const lost = current.gl.isContextLost()
