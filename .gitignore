@@ -4,7 +4,15 @@ __pycache__/
 .venv/
 .pytest_cache/
 portraits/
+!/web/tests/portraits/
 outputs/
 dist/
 .ascii-portraitator-local.js
 *.portraitator
+node_modules/
+# The web build is embedded in the binary. Only the placeholder is tracked.
+!internal/webui/dist/
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
+/portraitator
+/portraitator.exe

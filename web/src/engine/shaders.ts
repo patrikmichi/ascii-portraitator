@@ -1,0 +1,161 @@
+export const vertexShader = `#version 300 es
+void main() {
+  gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0);
+}`
+
+/** Texture unit of every sampler below. Samplers of different types cannot share a unit. */
+export const units = {
+  u_input: 0,
+  u_source: 1,
+  u_reduced: 2,
+  u_mask: 3,
+  u_cells: 4,
+  u_colors: 5,
+  u_atlas: 6,
+  u_photo: 7,
+  u_blurred: 8,
+} as const
+
+// Positions are in pixels of the whole image, row 0 at the top, so a tile draws what the
+// whole image would. Framebuffer row 0 is the image's top row, and readPixels needs no flip.
+const header = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp usampler2D;
+precision highp sampler2DArray;
+
+uniform vec2 u_origin;
+uniform vec2 u_size;
+uniform float u_unit;
+uniform uint u_seed;
+uniform vec4 u_crop;
+uniform vec2 u_photoSize;
+uniform ivec2 u_grid;
+
+uniform sampler2D u_input;
+uniform sampler2D u_source;
+uniform sampler2D u_reduced;
+uniform sampler2D u_mask;
+uniform usampler2D u_cells;
+uniform usampler2D u_colors;
+uniform sampler2DArray u_atlas;
+
+out vec4 outColor;
+
+// Nearest pixel of the tile's copy, clamped to the image and then to the tile.
+vec4 tileTexel(sampler2D image, vec2 position) {
+  vec2 inside = clamp(position, vec2(0.5), u_size - 0.5);
+  // Whole numbers are subtracted as integers, so rounding cannot differ between tiles.
+  return texelFetch(image, clamp(ivec2(floor(inside)) - ivec2(u_origin), ivec2(0), textureSize(image, 0) - 1), 0);
+}
+/** The previous pass's result. */
+vec4 pixel(vec2 position) { return tileTexel(u_input, position); }
+/** The image as it entered this effect. */
+vec4 sourcePixel(vec2 position) { return tileTexel(u_source, position); }
+/** A small copy of the whole image as it entered this effect. */
+vec4 reducedPixel(vec2 position) {
+  // The copy is premultiplied, so that filtering it does not mix in the color of clear pixels.
+  vec4 color = textureLod(u_reduced, position / u_size, 0.0);
+  return color.a > 0.0 ? vec4(color.rgb / color.a, color.a) : vec4(0.0);
+}
+
+vec2 photoCoordinate(vec2 position) {
+  return (u_crop.xy + position / u_size * u_crop.zw) / u_photoSize;
+}
+float photoLevel(sampler2D image) {
+  vec2 texels = u_crop.zw / u_size * vec2(textureSize(image, 0)) / u_photoSize;
+  return max(0.0, log2(max(texels.x, texels.y)));
+}
+bool inPhoto(vec2 uv) { return all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0))); }
+/** How much of the subject is at a position, 0 to 1. */
+float maskAt(vec2 position) {
+  vec2 uv = photoCoordinate(position);
+  return inPhoto(uv) ? textureLod(u_mask, uv, photoLevel(u_mask)).r : 0.0;
+}
+
+uint cellIndex(ivec2 cell) {
+  uvec4 value = texelFetch(u_cells, cell, 0);
+  return value.r + value.g * 256u;
+}
+float cellCoverage(ivec2 cell) { return float(texelFetch(u_cells, cell, 0).b) / 255.0; }
+vec3 cellColor(ivec2 cell, int plane) {
+  return vec3(texelFetch(u_colors, cell + ivec2(0, plane * u_grid.y), 0).rgb) / 255.0;
+}
+/** Coverage of a glyph at a point of its cell, both axes 0 to 1. */
+float glyph(uint index, vec2 inCell) {
+  float level = max(0.0, log2(float(textureSize(u_atlas, 0).x) * float(u_grid.x) / u_size.x));
+  return textureLod(u_atlas, vec3(inCell, float(index)), level).r;
+}
+
+/** A seeded random number from 0 to below 1, the same for the same whole numbers. */
+float hash(ivec2 at) {
+  uvec3 v = uvec3(uvec2(at), u_seed) * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return float(v.x >> 8u) / 16777216.0;
+}
+`
+
+export function fragmentShader(body: string): string {
+  return `${header}${body}
+void main() { outColor = effect(u_origin + gl_FragCoord.xy); }`
+}
+
+/** Lays the style's layer over the backdrop. Photos are premultiplied, output alpha is straight. */
+export const composeShader = `
+uniform float u_backdrop;
+uniform vec3 u_background;
+uniform sampler2D u_photo;
+uniform sampler2D u_blurred;
+vec4 effect(vec2 position) {
+  vec4 layer = pixel(position);
+  vec4 back = vec4(u_background, 1.0);
+  if (u_backdrop == 1.0) {
+    back = vec4(0.0);
+    // Cells overlap the subject's edge; a transparent image ends at the mask.
+    layer.a *= maskAt(position);
+  } else if (u_backdrop == 2.0) {
+    vec2 uv = photoCoordinate(position);
+    if (inPhoto(uv)) {
+      vec4 photo = textureLod(u_photo, uv, photoLevel(u_photo));
+      back.rgb = back.rgb * (1.0 - photo.a) + photo.rgb;
+    }
+  } else if (u_backdrop == 3.0) {
+    vec4 photo = textureLod(u_blurred, position / u_size, 0.0);
+    back.rgb = back.rgb * (1.0 - photo.a) + photo.rgb;
+  }
+  float alpha = layer.a + back.a * (1.0 - layer.a);
+  if (alpha <= 0.0) return vec4(0.0);
+  return vec4((layer.rgb * layer.a + back.rgb * back.a * (1.0 - layer.a)) / alpha, alpha);
+}`
+
+/** Keeps a post effect's result only inside its scope. */
+export const scopeShader = `
+uniform float u_scope;
+vec4 effect(vec2 position) {
+  float weight = maskAt(position);
+  if (u_scope == 2.0) weight = 1.0 - weight;
+  vec4 before = sourcePixel(position);
+  if (weight <= 0.0) return before;
+  vec4 after = pixel(position);
+  float alpha = mix(before.a, after.a, weight);
+  if (alpha <= 0.0) return vec4(0.0);
+  return vec4(mix(before.rgb * before.a, after.rgb * after.a, weight) / alpha, alpha);
+}`
+
+/** Ends a transparent image at the mask, whatever the effects drew outside it. */
+export const clipShader = `
+vec4 effect(vec2 position) {
+  vec4 color = pixel(position);
+  // A limit, not a factor, so the mask's soft edge is not applied a second time.
+  color.a = min(color.a, maskAt(position));
+  return color.a > 0.0 ? color : vec4(0.0);
+}`
+
+/** Gives an adjustment's result the alpha of the frame it started from. */
+export const alphaShader = `
+vec4 effect(vec2 position) {
+  return vec4(pixel(position).rgb, sourcePixel(position).a);
+}`
