@@ -1,0 +1,3 @@
+# Its install script only prints a version-range warning.
+allowBuilds:
+  protobufjs: false

@@ -29,8 +29,7 @@ jobs:
         run: go build ./cmd/portraitator
         env:
           CGO_ENABLED: "0"
-      # The one skipped script, of protobufjs, only checks version ranges.
-      - run: pnpm -C web install --frozen-lockfile --config.strict-dep-builds=false
+      - run: pnpm -C web install --frozen-lockfile
       - run: pnpm -C web run test
       - run: pnpm -C web run build
       - run: go build ./cmd/portraitator
