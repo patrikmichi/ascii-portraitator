@@ -1,0 +1,43 @@
+name: Studio
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.x"
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Build the binary without a web build
+        run: go build ./cmd/portraitator
+        env:
+          CGO_ENABLED: "0"
+      # The one skipped script, of protobufjs, only checks version ranges.
+      - run: pnpm -C web install --frozen-lockfile --config.strict-dep-builds=false
+      - run: pnpm -C web run test
+      - run: pnpm -C web run build
+      - run: go build ./cmd/portraitator
+        env:
+          CGO_ENABLED: "0"
+      - run: go vet ./...
+      - name: Test with Chrome
+        run: go test -v -count=1 ./...
+        env:
+          PORTRAITATOR_REQUIRE_CHROME: "1"

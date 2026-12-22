@@ -1,0 +1,20 @@
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+  plugins: [
+    react(),
+    {
+      // Emptying the output folder removes the tracked file that lets the Go binary build without a web build.
+      name: 'keep-embed-placeholder',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: '.gitkeep', source: '' })
+      },
+    },
+  ],
+  build: {
+    outDir: '../internal/webui/dist',
+    emptyOutDir: true,
+    rolldownOptions: { input: ['index.html', 'headless.html'] },
+  },
+})
