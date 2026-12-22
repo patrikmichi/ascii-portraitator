@@ -67,8 +67,7 @@ uniform float u_lead;
 uniform float u_glow;
 
 vec2 middleOf(ivec2 cell) {
-  vec2 at = inGrid(cell) ? cellColor(cell, 1).rg : vec2(0.5);
-  return (vec2(cell) + at) * cellSize();
+  return (vec2(cell) + cellColor(cell, 1).rg) * cellSize();
 }
 vec4 effect(vec2 position) {
   float alpha = subjectAt(position);
@@ -80,6 +79,7 @@ vec4 effect(vec2 position) {
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       vec2 middle = middleOf(home + ivec2(dx, dy));
+      if (!inGrid(home + ivec2(dx, dy))) continue;
       float squared = dot(position - middle, position - middle);
       if (squared < nearest) {
         nearest = squared;
@@ -92,7 +92,7 @@ vec4 effect(vec2 position) {
   float border = 1e6;
   for (int dy = -2; dy <= 2; dy++) {
     for (int dx = -2; dx <= 2; dx++) {
-      if (dx == 0 && dy == 0) continue;
+      if ((dx == 0 && dy == 0) || !inGrid(pane + ivec2(dx, dy))) continue;
       vec2 middle = middleOf(pane + ivec2(dx, dy));
       vec2 between = middle - own;
       border = min(border, dot((own + middle) * 0.5 - position, normalize(between)));

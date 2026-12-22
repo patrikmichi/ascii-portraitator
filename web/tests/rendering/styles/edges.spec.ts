@@ -30,7 +30,6 @@ test('every style applies the mask once on a transparent backdrop', async ({ pag
 })
 
 test('stained glass draws no lead along the edges of the crop', async ({ page }) => {
-  test.fail()
   const result = await page.evaluate(async () => {
     const { effects, engine, portrait, recipe, png } = window.studio
     const renderer = engine.createRenderer(effects.registry)
