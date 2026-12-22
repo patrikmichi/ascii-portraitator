@@ -53,8 +53,9 @@ describe('grids', () => {
 })
 
 it('a contour at one side does not hide one at the other side', () => {
-  // A weak step along the left border, and a strong one along the right.
-  const photo = gray(80, 60, (x) => (x < 2 ? 100 : x < 78 ? 150 : 255))
+  // A weak step along the left border, and a strong one along the right. The rows below
+  // hold the full range of tones, so that neither step is stretched or clipped.
+  const photo = gray(80, 60, (x, y) => (y >= 48 ? (x < 40 ? 0 : 255) : x < 2 ? 70 : x < 78 ? 120 : 255))
   const params = { columns: 20, edges: 1, fill: false, invert: false }
   const context: CellContext = {
     params,
@@ -65,6 +66,6 @@ it('a contour at one side does not hide one at the other side', () => {
     sample: (columns, rows) => resample(photo, columns, rows),
   }
   const { glyphs, index } = edgeAscii.cells(context)
-  const first = Array.from({ length: 10 }, (_, row) => glyphs[index[row * 20]!])
-  expect(first).toEqual(Array(10).fill('|'))
+  const first = Array.from({ length: 7 }, (_, row) => glyphs[index[row * 20]!])
+  expect(first).toEqual(Array(7).fill('|'))
 })
