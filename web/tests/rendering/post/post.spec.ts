@@ -142,7 +142,7 @@ test('a transparent image keeps the drop shadow around the subject', async ({ pa
 
 test('all the effects together render at 4096px', async ({ page }) => {
   // Twenty passes over sixteen million pixels, without a graphics card on some systems.
-  test.setTimeout(900_000)
+  test.setTimeout(480_000)
   const result = await page.evaluate(async (ids) => {
     const { effects, engine, portrait, recipe, png } = window.studio
     const renderer = engine.createRenderer(effects.registry)
