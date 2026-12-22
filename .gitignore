@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 portraits/
+!/web/tests/portraits/
 outputs/
 dist/
 .ascii-portraitator-local.js
