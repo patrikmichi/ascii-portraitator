@@ -1,0 +1,84 @@
+import { expect, test } from '@playwright/test'
+import { matches, open, save } from '../support'
+
+test.beforeEach(({ page }) => open(page))
+
+const effects = ['outline', 'bloom', 'glitch', 'chromatic-aberration', 'crt', 'vignette', 'grain']
+
+for (const id of effects) {
+  test(`${id} has its stored look, the same in tiles as in one piece`, async ({ page }) => {
+    const drawn = await page.evaluate(async (id) => {
+      const { effects, engine, portrait, recipe, cellColors, compare, png, row } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const look = (changes: object) =>
+        recipe('full-block', { params: { columns: 150 }, color: { mode: 'photo' }, ...changes })
+      const post = [{ id }]
+      const plain = await renderer.render(photo, look({}), { size: 1000 })
+      const whole = await renderer.render(photo, look({ post }), { size: 1000 })
+      const tiled = await renderer.render(photo, look({ post }), { size: 1000, tileSize: 256 })
+      const ascii = await renderer.render(photo, recipe('ascii', { post }), { size: 1000 })
+      return {
+        changed: compare(plain.image, whole.image).differing,
+        tiled: compare(whole.image, tiled.image).differing,
+        cells: await png(cellColors(whole.image, 100, 125)),
+        full: await png(row([whole.image, ascii.image], 1000)),
+      }
+    }, id)
+    save(`post/${id}.png`, drawn.full)
+    expect(drawn.tiled).toBe(0)
+    expect(drawn.changed).toBeGreaterThan(1000)
+    await matches(page, new URL('./references/', import.meta.url), id, drawn.cells, { mean: 4, outliers: { limit: 16, share: 0.01 } })
+  })
+}
+
+// The outline is around the subject by nature, and has no scope.
+for (const id of effects.filter((each) => each !== 'outline')) {
+  test(`${id} keeps to the subject or the background`, async ({ page }) => {
+    const result = await page.evaluate(async (id) => {
+      const { effects, engine, portrait, recipe } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const draw = async (post: object[]) =>
+        (await renderer.render(photo, recipe('full-block', { color: { mode: 'photo' }, post }), { size: 750 })).image
+      const plain = await draw([])
+      // Bloom as strong and wide as it goes, so that light also reaches across the edge.
+      const params = id === 'bloom' ? { threshold: 0.2, radius: 0.05, strength: 1 } : {}
+      const changed = async (scope: string) => {
+        const image = await draw([{ id, scope, params }])
+        const counts = { subject: 0, background: 0 }
+        // The photo and the image have one size, so pixels line up with the mask.
+        for (let i = 0; i < photo.mask.data.length; i++) {
+          if ([0, 1, 2, 3].every((c) => image.data[i * 4 + c] === plain.data[i * 4 + c])) continue
+          if (photo.mask.data[i] === 0) counts.background++
+          if (photo.mask.data[i] === 255) counts.subject++
+        }
+        return counts
+      }
+      return { width: plain.width, subject: await changed('subject'), background: await changed('background') }
+    }, id)
+    expect(result.width).toBe(600)
+    expect(result.subject.background).toBe(0)
+    expect(result.subject.subject).toBeGreaterThan(100)
+    expect(result.background.subject).toBe(0)
+    expect(result.background.background).toBeGreaterThan(100)
+  })
+}
+
+test('all the effects together render at 4096px', async ({ page }) => {
+  const result = await page.evaluate(async (ids) => {
+    const { effects, engine, portrait, recipe, png } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const look = recipe('ascii', { post: ids.map((id) => ({ id })) })
+    const start = performance.now()
+    const { image } = await renderer.render(portrait(), look, { size: 4096 })
+    const seconds = (performance.now() - start) / 1000
+    const order = look.post.map((step) => step.id)
+    return { seconds, order, size: [image.width, image.height], full: await png(engine.resample(image, 800, 1000)) }
+  }, [...effects].reverse())
+  save('post/all.png', result.full)
+  console.log(`seven post effects at 4096px: ${result.seconds.toFixed(1)}s`)
+  expect(result.size).toEqual([3277, 4096])
+  // Whatever order a recipe lists them in.
+  expect(result.order).toEqual(effects)
+})

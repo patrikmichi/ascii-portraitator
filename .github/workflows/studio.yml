@@ -34,6 +34,14 @@ jobs:
       - run: pnpm -C web run build
       - name: Test rendering in Chrome
         run: pnpm -C web run test:browser
+      - name: Keep the renderings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: renderings-${{ matrix.os }}
+          path: web/node_modules/.cache/rendering
+          include-hidden-files: true
+          if-no-files-found: ignore
       - run: go build ./cmd/portraitator
         env:
           CGO_ENABLED: "0"
