@@ -32,6 +32,8 @@ jobs:
       - run: pnpm -C web install --frozen-lockfile
       - run: pnpm -C web run test
       - run: pnpm -C web run build
+      - name: Test rendering in Chrome
+        run: pnpm -C web run test:browser
       - run: go build ./cmd/portraitator
         env:
           CGO_ENABLED: "0"
