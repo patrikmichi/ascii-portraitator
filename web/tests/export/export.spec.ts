@@ -1,0 +1,140 @@
+import { expect, test } from '@playwright/test'
+import { open, save } from '../rendering/support'
+
+test.beforeEach(({ page }) => open(page))
+
+test('a transparent PNG has no alpha outside the mask', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { effects, engine, output, portrait, recipe, decode, png } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const photo = portrait()
+    const look = recipe('ascii', { post: [{ id: 'bloom' }, { id: 'glitch' }] })
+    const { blob, width, height } = await output.renderPng(renderer, photo, look, { size: '2k', transparent: true })
+    const image = await decode(blob)
+    const mask = engine.resample(
+      { width: photo.mask.width, height: photo.mask.height, data: new Uint8ClampedArray(photo.image.data).map((v, i) => (i % 4 === 3 ? photo.mask.data[(i - 3) / 4]! : v)) },
+      width,
+      height,
+    )
+    let outside = 0
+    let inside = 0
+    for (let i = 3; i < image.data.length; i += 4) {
+      // Well clear of the mask's soft edge.
+      if (mask.data[i] === 0 && image.data[i]! > 0) outside++
+      if (mask.data[i] === 255 && image.data[i]! > 0) inside++
+    }
+    return { width, height, outside, inside, full: await png(image) }
+  })
+  save('export/transparent.png', result.full)
+  expect([result.width, result.height]).toEqual([1600, 2000])
+  expect(result.outside).toBe(0)
+  expect(result.inside).toBeGreaterThan(100_000)
+})
+
+const svgLooks = [
+  { name: 'ascii', style: 'ascii' },
+  { name: 'ascii on light', style: 'ascii', changes: { color: { background: '#FFFFFF', ink: '#2C0842', accent: '#9E75BD' } } },
+  { name: 'edge-ascii', style: 'edge-ascii' },
+  { name: 'half-block', style: 'half-block' },
+  { name: 'full-block with gaps', style: 'full-block', changes: { params: { gap: 0.2 } } },
+  { name: 'braille', style: 'braille' },
+  { name: 'transparent', style: 'ascii', changes: { backdrop: 'transparent' } },
+  { name: 'original', style: 'ascii', changes: { backdrop: 'original' } },
+  { name: 'blurred', style: 'braille', changes: { backdrop: 'blurred' } },
+]
+
+for (const { name, style, changes } of svgLooks) {
+  test(`an SVG opened in Chrome looks like the PNG, ${name}`, async ({ page, context }) => {
+    const { svg, columns, rows, width, height, drawn } = await page.evaluate(
+      async ({ style, changes }) => {
+        const { effects, engine, output, portrait, recipe, png } = window.studio
+        const renderer = engine.createRenderer(effects.registry)
+        const photo = portrait()
+        const look = recipe(style, { post: [{ id: 'grain' }], ...changes })
+        const { svg, omitted, notice } = await output.toSvg(renderer, photo, look, { size: 1400 })
+        // What the SVG is to look like has no post effects.
+        const { image, cells } = await renderer.render(photo, { ...look, post: [] }, { size: 1400 })
+        if (omitted.join() !== 'grain' || notice !== output.postNotice) throw new Error('the SVG does not say what it lacks')
+        return { svg, columns: cells.columns, rows: cells.rows, width: image.width, height: image.height, drawn: await png(image) }
+      },
+      { style, changes },
+    )
+    const viewer = await context.newPage()
+    await viewer.setViewportSize({ width, height })
+    await viewer.setContent(`<style>html,body{margin:0;background:transparent}svg{display:block}</style>${svg}`)
+    await viewer.evaluate(() => document.fonts.ready)
+    const shot = (await viewer.screenshot({ omitBackground: true })).toString('base64')
+    await viewer.close()
+    const difference = await page.evaluate(
+      async ({ shot, drawn, columns, rows }) => {
+        const { load, cellColors, compare } = window.studio
+        return compare(cellColors(await load(shot), columns, rows), cellColors(await load(drawn), columns, rows))
+      },
+      { shot, drawn, columns, rows },
+    )
+    const file = `export/svg-${name.replaceAll(' ', '-')}`
+    save(`${file}.png`, shot)
+    save(`${file}-drawn.png`, drawn)
+    console.log(`svg ${name}: ${JSON.stringify(difference)}`)
+    expect(difference.mean).toBeLessThanOrEqual(4)
+    expect(difference.p99).toBeLessThanOrEqual(16)
+    expect(difference.max).toBeLessThanOrEqual(16)
+  })
+}
+
+test('the grid is 4096 × 2833 with the styles in the order asked for', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { effects, engine, output, portrait, recipe, compare, png } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const photo = portrait()
+    const look = recipe('dither')
+    const order = ['voxel', 'ascii', 'dense', 'halftone', 'led', 'mosaic']
+    const grid = await output.renderGrid(renderer, photo, look, order)
+    const wrong: string[] = []
+    for (const [i, id] of order.entries()) {
+      const { image } = await renderer.render(photo, recipe(id), { size: 1280 })
+      // Where the image of the style sits in its square of the grid.
+      const left = 43 + (i % 3) * 1365 + Math.floor((1280 - image.width) / 2)
+      const top = 38 + Math.floor(i / 3) * 1417
+      const data = new Uint8ClampedArray(image.width * image.height * 4)
+      for (let y = 0; y < image.height; y++) {
+        const start = ((top + y) * grid.width + left) * 4
+        data.set(grid.data.subarray(start, start + image.width * 4), y * image.width * 4)
+      }
+      if (compare(image, { width: image.width, height: image.height, data }).max > 1) wrong.push(id)
+    }
+    const usual = await output.renderGrid(renderer, photo, look)
+    return { size: [grid.width, grid.height], wrong, full: await png(engine.resample(usual, 1365, 944)) }
+  })
+  save('export/grid.png', result.full)
+  expect(result.size).toEqual([4096, 2833])
+  expect(result.wrong).toEqual([])
+})
+
+for (const [size, photoHeight] of [
+  ['4k', 750],
+  ['original', 2048],
+] as const) {
+  test(`exports a PNG at ${size === '4k' ? 4096 : 8192}px`, async ({ page }) => {
+    test.setTimeout(600_000)
+    const result = await page.evaluate(
+      async ({ size, photoHeight }) => {
+        const { effects, engine, output, portrait, recipe } = window.studio
+        const renderer = engine.createRenderer(effects.registry)
+        const photo = portrait(Math.round(photoHeight * 0.8), photoHeight)
+        // A crop four times the photo is the way to the largest size without the largest photo.
+        const crop =
+          size === 'original' ? { x: -2000, y: -3072, width: 6554, height: 8192 } : undefined
+        const look = recipe('ascii', { backdrop: 'transparent', adjust: { auto: true } })
+        const start = performance.now()
+        const made = await output.renderPng(renderer, { ...photo, ...(crop && { crop }) }, look, { size })
+        const seconds = (performance.now() - start) / 1000
+        const header = new DataView(await made.blob.slice(16, 24).arrayBuffer())
+        return { seconds, bytes: made.blob.size, size: [header.getUint32(0), header.getUint32(4)] }
+      },
+      { size, photoHeight },
+    )
+    console.log(`PNG export ${result.size.join('×')}: ${result.seconds.toFixed(1)}s, ${(result.bytes / 1e6).toFixed(1)} MB`)
+    expect(result.size).toEqual(size === '4k' ? [3277, 4096] : [6554, 8192])
+  })
+}

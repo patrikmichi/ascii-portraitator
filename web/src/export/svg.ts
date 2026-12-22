@@ -1,0 +1,171 @@
+import { fitSize, font, resample, type Bitmap, type CellGrid, type Photo, type Recipe, type Renderer } from '../engine'
+import { isTextStyle, type TextStyle } from './text'
+
+export const postNotice = 'Post effects are not part of SVG.'
+
+/** Glyph outlines of the bundled font that shapes are made from, in its units of 2048 an em. */
+const units = 2048
+const block = { left: -20, right: 1253, top: 1921, bottom: -512 }
+const disc = { left: 6, right: 1227, top: 1148, bottom: -84 }
+/** Font size the shapes are laid out at before they are scaled to their cells. */
+const em = 100
+
+const escape = (text: string) => text.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'))
+const round = (value: number) => Math.round(value * 1000) / 1000
+
+/** A text element whose glyph fills a box of the image. */
+function shape(
+  glyph: string,
+  outline: typeof block,
+  [x, y, width, height]: readonly [number, number, number, number],
+  color: string,
+): string {
+  const scaleX = width / (((outline.right - outline.left) * em) / units)
+  const scaleY = height / (((outline.top - outline.bottom) * em) / units)
+  const left = x - ((outline.left * em) / units) * scaleX
+  const baseline = y + ((outline.top * em) / units) * scaleY
+  return `<text transform="matrix(${round(scaleX)} 0 0 ${round(scaleY)} ${round(left)} ${round(baseline)})" fill="${color}">${glyph}</text>`
+}
+
+export interface SvgInput {
+  cells: CellGrid
+  style: TextStyle
+  /** `gap` of the block styles and `dot` of braille. */
+  params: Recipe['style']['params']
+  width: number
+  height: number
+  /** The bundled font, as base64. */
+  fontData: string
+  /** Color behind everything, left out for a transparent image. */
+  background?: string
+  /** Photo behind the marks, as a data URL over the whole image, and how far to blur it in pixels. */
+  photo?: { href: string; blur: number }
+  /** Grayscale data URL over the whole image; the marks show where it is white. */
+  mask?: string
+}
+
+/** The cell grid as SVG, each mark a text element in the embedded font. */
+export function buildSvg({ cells, style, params, width, height, fontData, background, photo, mask }: SvgInput): string {
+  const { columns, rows, glyphs, index, coverage, colors } = cells
+  const cellWidth = width / columns
+  const cellHeight = height / rows
+  const characters = style === 'ascii' || style === 'edge-ascii'
+  const marks: string[] = []
+  for (let cell = 0; cell < columns * rows; cell++) {
+    if (!coverage[cell]) continue
+    const x = (cell % columns) * cellWidth
+    const y = Math.floor(cell / columns) * cellHeight
+    const color = `#${[...colors.subarray(cell * 3, cell * 3 + 3)].map((c) => c.toString(16).padStart(2, '0')).join('')}`
+    if (characters) {
+      const glyph = glyphs[index[cell]!]!
+      if (glyph === ' ') continue
+      marks.push(
+        `<text x="${round(x + cellWidth / 2)}" y="${round(y + cellHeight * font.baseline)}" fill="${color}">${escape(glyph)}</text>`,
+      )
+    } else if (style === 'braille') {
+      if (!index[cell]) continue
+      const radius = (params.dot as number) * Math.min(cellWidth, cellHeight)
+      const box = [x + cellWidth / 2 - radius, y + cellHeight / 2 - radius, radius * 2, radius * 2] as const
+      marks.push(shape('●', disc, box, color))
+    } else {
+      // Without a gap, neighbors overlap a little, so that no seam shows between them.
+      const inset = (Math.min(cellWidth, cellHeight) * (params.gap as number)) / 2 || -0.2
+      marks.push(shape('█', block, [x + inset, y + inset, cellWidth - 2 * inset, cellHeight - 2 * inset], color))
+    }
+  }
+
+  const image = (href: string, extra = '') =>
+    `<image href="${href}" width="${width}" height="${height}" preserveAspectRatio="none"${extra}/>`
+  const size = characters ? cellWidth / font.advance : em
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+<desc>${postNotice}</desc>
+<style>@font-face{font-family:'${font.family}';font-weight:700;src:url(data:font/ttf;base64,${fontData}) format('truetype')}text{font-family:'${font.family}';font-weight:700;white-space:pre}</style>
+${background ? `<rect width="${width}" height="${height}" fill="${background}"/>` : ''}
+${photo?.blur ? `<filter id="blur" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${round(photo.blur)}" edgeMode="duplicate"/></filter>` : ''}
+${photo ? image(photo.href, photo.blur ? ' filter="url(#blur)"' : '') : ''}
+${mask ? `<mask id="subject" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}">${image(mask)}</mask>` : ''}
+<g font-size="${round(size)}"${characters ? ' text-anchor="middle"' : ''}${mask ? ' mask="url(#subject)"' : ''}>
+${marks.join('\n')}
+</g>
+</svg>
+`
+}
+
+function base64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(binary)
+}
+
+/** Longest edge of the photo or mask embedded in an SVG. */
+const embedded = 1024
+/** Longest edge of the copy behind a blurred backdrop, and its blur in those pixels, as the renderer draws it. */
+const blurredSize = 96
+const blurredSigma = 2.45
+
+async function dataUrl(pixels: Bitmap): Promise<string> {
+  const canvas = new OffscreenCanvas(pixels.width, pixels.height)
+  canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0)
+  const blob = await canvas.convertToBlob()
+  return `data:image/png;base64,${base64(new Uint8Array(await blob.arrayBuffer()))}`
+}
+
+/** Where the subject is in the crop, white on black. */
+function subjectMask({ image, mask }: Photo, crop: NonNullable<Photo['crop']>, width: number, height: number): Bitmap {
+  const data = new Uint8ClampedArray(image.data)
+  if (mask) for (let i = 0; i < mask.data.length; i++) data[i * 4 + 3] = (data[i * 4 + 3]! * mask.data[i]!) / 255
+  const scaled = resample({ width: image.width, height: image.height, data }, width, height, crop)
+  for (let i = 0; i < scaled.data.length; i += 4) {
+    scaled.data.fill(scaled.data[i + 3]!, i, i + 3)
+    scaled.data[i + 3] = 255
+  }
+  return scaled
+}
+
+export interface Svg {
+  svg: string
+  /** Post effects of the recipe that the SVG does not have. */
+  omitted: string[]
+  /** What to tell the person exporting, when something was left out. */
+  notice?: string
+}
+
+export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { size }: { size: number }): Promise<Svg> {
+  const style = recipe.style.id
+  if (!isTextStyle(style)) throw new Error(`The ${style} style has no SVG form.`)
+  const cells = await renderer.cells(photo, recipe)
+  const crop = photo.crop ?? { x: 0, y: 0, width: photo.image.width, height: photo.image.height }
+  const { width, height } = fitSize(crop, size)
+  const response = await fetch(import.meta.env.BASE_URL + font.file)
+  if (!response.ok) throw new Error(`The font could not be loaded: ${response.status}`)
+
+  const { backdrop } = recipe
+  const copy = async (longest: number) => {
+    const small = fitSize(crop, Math.min(longest, size))
+    return dataUrl(resample(photo.image, small.width, small.height, crop))
+  }
+  const behind =
+    backdrop === 'original'
+      ? { href: await copy(embedded), blur: 0 }
+      : backdrop === 'blurred'
+        ? { href: await copy(blurredSize), blur: (blurredSigma * Math.max(width, height)) / blurredSize }
+        : undefined
+  const small = fitSize(crop, Math.min(embedded, size))
+
+  const omitted = recipe.post.map((step) => step.id)
+  return {
+    svg: buildSvg({
+      cells,
+      style,
+      params: recipe.style.params,
+      width,
+      height,
+      fontData: base64(new Uint8Array(await response.arrayBuffer())),
+      ...(backdrop !== 'transparent' && { background: recipe.color.background }),
+      ...(behind && { photo: behind }),
+      ...(backdrop === 'transparent' && { mask: await dataUrl(subjectMask(photo, crop, small.width, small.height)) }),
+    }),
+    omitted,
+    ...(omitted.length && { notice: postNotice }),
+  }
+}

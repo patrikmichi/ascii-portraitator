@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest'
+import { createCellGrid, setCell } from '../../src/engine'
+import { buildSvg, postNotice, textStyles, toText } from '../../src/export'
+
+const lines = (text: string) => text.split('\n').slice(0, -1).map((line) => [...line])
+
+describe('text', () => {
+  it.each([
+    ['ascii', 1, 1],
+    ['edge-ascii', 1, 1],
+    ['full-block', 1, 1],
+    ['half-block', 1, 2],
+    ['braille', 2, 4],
+  ] as const)('%s keeps the grid: %i by %i cells a character', (style, wide, high) => {
+    const grid = createCellGrid(6, 8, [' ', '@'])
+    setCell(grid, 0, 1, 255)
+    const text = lines(toText(grid, style))
+    expect(text).toHaveLength(8 / high)
+    for (const line of text) expect(line).toHaveLength(6 / wide)
+  })
+
+  it('writes the characters of the cells, and blanks for empty ones', () => {
+    const grid = createCellGrid(3, 2, [' ', '.', '@'])
+    setCell(grid, 0, 2, 255)
+    setCell(grid, 4, 1, 40)
+    // A glyph index without coverage is not drawn.
+    grid.index[5] = 2
+    expect(toText(grid, 'ascii')).toBe('@  \n . \n')
+  })
+
+  it('shades full blocks by tone', () => {
+    const grid = createCellGrid(5, 1)
+    ;[0, 64, 128, 191, 255].forEach((value, i) => setCell(grid, i, value, 255))
+    expect(toText(grid, 'full-block')).toBe(' ░▒▓█\n')
+  })
+
+  it('puts two cells into a half block', () => {
+    const grid = createCellGrid(4, 2)
+    ;[255, 255, 0, 0].forEach((value, i) => setCell(grid, i, value, 255))
+    ;[255, 0, 255, 0].forEach((value, i) => setCell(grid, 4 + i, value, 255))
+    expect(toText(grid, 'half-block')).toBe('█▀▄ \n')
+  })
+
+  it('puts eight dots into a braille character', () => {
+    const grid = createCellGrid(4, 4)
+    setCell(grid, 0, 255, 255)
+    setCell(grid, 13, 255, 255)
+    for (let row = 0; row < 4; row++) for (const column of [2, 3]) setCell(grid, row * 4 + column, 255, 255)
+    expect(toText(grid, 'braille')).toBe('⢁⣿\n')
+  })
+})
+
+describe('svg', () => {
+  const grid = createCellGrid(2, 1, [' ', '<'])
+  setCell(grid, 1, 1, 255, [255, 0, 16])
+  const input = { cells: grid, params: { gap: 0, dot: 0.3 }, width: 20, height: 15, fontData: 'AAAA' }
+
+  it('holds a text element per mark, the font and the note on post effects', () => {
+    const svg = buildSvg({ ...input, style: 'ascii', background: '#2C0842' })
+    expect(svg).toContain('<text x="15" y="11.85" fill="#ff0010">&lt;</text>')
+    expect(svg.match(/<text /g)).toHaveLength(1)
+    expect(svg).toContain('data:font/ttf;base64,AAAA')
+    expect(svg).toContain(postNotice)
+    expect(svg).toContain('<rect width="20" height="15" fill="#2C0842"/>')
+  })
+
+  it('has no background when it is transparent', () => {
+    expect(buildSvg({ ...input, style: 'ascii', mask: 'data:,' })).not.toContain('<rect')
+  })
+
+  it.each(textStyles)('writes %s with text elements', (style) => {
+    expect(buildSvg({ ...input, style })).toContain('<text ')
+  })
+})
