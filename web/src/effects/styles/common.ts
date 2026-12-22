@@ -117,6 +117,9 @@ float quad(vec2 point, vec2 a, vec2 b, vec2 c, vec2 d) {
 }
 `
 
+/** More rows than this add nothing at the largest size, and make text and SVG output huge. */
+const mostRows = 8192
+
 export type Style = Omit<StyleEffect, 'kind' | 'passes'> & {
   shader: string
   /** Color planes its cells have, when more than one. */
@@ -128,7 +131,7 @@ export const style = ({ shader, planes = 1, ...definition }: Style): StyleEffect
   ...definition,
   // A tall narrow crop gets fewer columns, so that its cells keep their shape.
   grid: (params, aspect, limit = Infinity) => {
-    const most = Math.floor(limit / planes)
+    const most = Math.min(mostRows, Math.floor(limit / planes))
     let columns = params.columns as number
     let grid = definition.grid(params, aspect)
     while (grid.rows > most && columns > 1) {

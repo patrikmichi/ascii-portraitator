@@ -78,7 +78,8 @@ describe('svg', () => {
     const grid = createCellGrid(1, 2, [' ', '▒', '█'])
     setCell(grid, 0, 1, 255)
     setCell(grid, 1, 2, 255)
-    const marks = buildSvg({ ...input, cells: grid, style: 'ascii', width: 10, height: 31 }).match(/<text [^>]*>.<\/text>/gu)!
+    const svg = buildSvg({ ...input, cells: grid, style: 'ascii', width: 10, height: 31, tones: { '▒': 0.54 } })
+    const marks = svg.match(/<text [^>]*>.<\/text>/gu)!
     expect(marks).toHaveLength(2)
     expect(marks[0]).toContain('fill-opacity="0.54"')
     expect(marks[1]).not.toContain('fill-opacity')

@@ -65,6 +65,13 @@ describe('grids', () => {
     const braille = registry.styles.find((each) => each.id === 'braille')!
     expect(braille.grid(paramsOf('braille'), 10, 8192)).toEqual({ columns: 640, rows: 6400 })
   })
+
+  it('counts color planes against the texture only, and rows against the cap of all grids', () => {
+    const [voxel, braille] = ['voxel', 'braille'].map((id) => registry.styles.find((each) => each.id === id)!)
+    expect(voxel!.grid(paramsOf('voxel'), 16, 16384)).toEqual(voxel!.grid(paramsOf('voxel'), 16, 1e6))
+    expect(voxel!.grid(paramsOf('voxel'), 16, 16384).columns).toBe(320)
+    expect(braille!.grid(paramsOf('braille'), 30, 16384).rows).toBeLessThanOrEqual(8192)
+  })
 })
 
 it('a contour at one side does not hide one at the other side', () => {

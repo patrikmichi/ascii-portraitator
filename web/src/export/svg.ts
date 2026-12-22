@@ -1,4 +1,4 @@
-import { fitSize, font, resample, type Bitmap, type CellGrid, type Photo, type Recipe, type Renderer } from '../engine'
+import { drawAtlas, fitSize, font, resample, type Bitmap, type CellGrid, type Photo, type Recipe, type Renderer } from '../engine'
 import { isTextStyle, type TextStyle } from './text'
 
 export const postNotice = 'Post effects are not part of SVG.'
@@ -13,11 +13,23 @@ const em = 100
 const escape = (text: string) => text.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'))
 /** How far neighbors reach into each other, in pixels, so that no seam shows between them. */
 const overlap = 0.35
+const shades = ['░', '▒', '▓']
+
 /**
- * How much of its cell each shade covers in the renderer, between what the systems draw. They
- * become even tones, because the systems give their fine dots different weights as text.
+ * How much of its cell each shade covers in the renderer. They become even tones, because systems
+ * give their fine dots different weights as text, and in the atlas too.
  */
-const shades: Readonly<Record<string, number>> = { '░': 0.2, '▒': 0.54, '▓': 0.857, '█': 1 }
+function measureShades(cellAspect: number): Record<string, number> {
+  const { width, height, data } = drawAtlas(shades, cellAspect)
+  const size = width * height
+  return Object.fromEntries(
+    shades.map((glyph, layer) => {
+      const pixels = data.subarray(layer * size, (layer + 1) * size)
+      return [glyph, pixels.reduce((sum, value) => sum + value, 0) / (255 * size)]
+    }),
+  )
+}
+
 const round = (value: number) => Math.round(value * 1000) / 1000
 
 /** A text element whose glyph fills a box of the image. */
@@ -42,6 +54,8 @@ export interface SvgInput {
   params: Recipe['style']['params']
   width: number
   height: number
+  /** How much of its cell each shade character covers, for `ascii` and `edge-ascii`. */
+  tones?: Readonly<Record<string, number>>
   /** The bundled font, as base64. */
   fontData: string
   /** Color behind everything, left out for a transparent image. */
@@ -56,7 +70,8 @@ export interface SvgInput {
 }
 
 /** The cell grid as SVG, each mark a text element in the embedded font. */
-export function buildSvg({ cells, style, params, width, height, fontData, background, photo, mask }: SvgInput): string {
+export function buildSvg(input: SvgInput): string {
+  const { cells, style, params, width, height, tones = {}, fontData, background, photo, mask } = input
   const { columns, rows, glyphs, index, coverage, colors } = cells
   const cellWidth = width / columns
   const cellHeight = height / rows
@@ -72,13 +87,13 @@ export function buildSvg({ cells, style, params, width, height, fontData, backgr
     if (characters) {
       const glyph = glyphs[index[cell]!]!
       if (glyph === ' ') continue
-      const shade = shades[glyph]
+      const shade = glyph === '█' ? 1 : tones[glyph]
       if (shade !== undefined) {
         // Tones that let the background through would show where they overlap.
         const out = shade === 1 ? overlap : 0
         const box = [x - out, y - out, cellWidth + 2 * out, cellHeight + 2 * out] as const
         // The group around the marks is set up for characters.
-        const own = ` font-size="${em}" text-anchor="start"${shade < 1 ? ` fill-opacity="${shade}"` : ''}`
+        const own = ` font-size="${em}" text-anchor="start"${shade < 1 ? ` fill-opacity="${round(shade)}"` : ''}`
         blocks.push(shape('█', block, box, color, own))
         continue
       }
@@ -213,6 +228,7 @@ export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { 
       params: recipe.style.params,
       width,
       height,
+      tones: measureShades((height * cells.columns) / (width * cells.rows)),
       fontData: base64(new Uint8Array(await response.arrayBuffer())),
       ...(backdrop !== 'transparent' && { background: recipe.color.background }),
       ...(behind && { photo: behind }),
