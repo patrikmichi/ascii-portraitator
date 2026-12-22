@@ -6,9 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
 	"github.com/patrikmichi/ascii-portraitator/internal/webui"
@@ -53,20 +56,41 @@ func TestBuiltAppInChrome(t *testing.T) {
 	}
 	defer func() { _ = chromedp.Cancel(browser) }()
 
-	// The heading is drawn by the app's module script.
+	// The link's page moves on to the app, whose heading its module script draws.
 	if err := chromedp.Do(browser, chromedp.Navigate(s.LaunchURL()), chromedp.WaitVisible("#root h1")); err != nil {
 		t.Fatal(err)
 	}
-	result, err := chromedp.Run(browser, chromedp.Evaluate[string](`(async () => {
-		const token = document.querySelector('meta[name="portraitator-token"]').content
+	const inPage = `(async () => {
+		const token = sessionStorage.getItem('portraitator-token')
 		const response = await fetch('/api/capabilities', { headers: { 'X-Portraitator-Token': token } })
-		return [location.href === location.origin + '/', document.cookie === '', crossOriginIsolated, typeof SharedArrayBuffer, response.status, await response.text()].join(' ')
-	})()`, chromedp.EvalAwaitPromise))
+		return [location.href === location.origin + '/', document.cookie === '', token, crossOriginIsolated, typeof SharedArrayBuffer, response.status, await response.text()].join(' ')
+	})()`
+	want := "true true " + s.token + " true function 200 {\"fal\":false,\"models\":false}\n"
+	check := func(when string) {
+		t.Helper()
+		result, err := chromedp.Run(browser, chromedp.Evaluate[string](inPage, chromedp.EvalAwaitPromise))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result != want {
+			t.Errorf("%s: %q, want %q", when, result, want)
+		}
+	}
+	check("from the link")
+	// Going back must not lead to the code.
+	history, err := chromedp.Run(browser, func(ctx context.Context, _ *chromedp.Target) (page.GetNavigationHistoryResult, error) {
+		return chromedp.Call(ctx, page.GetNavigationHistory, cdp.Empty{})
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "true true true function 200 {\"fal\":false,\"models\":false}\n"
-	if result != want {
-		t.Errorf("in the page: %q, want %q", result, want)
+	for _, entry := range history.Entries {
+		if strings.Contains(entry.URL, "code=") {
+			t.Errorf("the history has %s", entry.URL)
+		}
 	}
+	if err := chromedp.Do(browser, chromedp.Reload(), chromedp.WaitVisible("#root h1")); err != nil {
+		t.Fatal(err)
+	}
+	check("after a reload")
 }

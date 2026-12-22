@@ -100,7 +100,7 @@ func TestNothingSecretLeaves(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		token := regexp.MustCompile(`content="([^"]+)"`).FindSubmatch(record(response))[1]
+		token := regexp.MustCompile(`setItem\("portraitator-token","([^"]+)"\)`).FindSubmatch(record(response))[1]
 
 		var body bytes.Buffer
 		writer := multipart.NewWriter(&body)

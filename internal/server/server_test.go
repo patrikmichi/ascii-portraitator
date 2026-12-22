@@ -3,6 +3,8 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,8 +12,6 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
-	"net/http/cookiejar"
-	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -84,6 +84,10 @@ func do(t *testing.T, s *Server, method, path string, body io.Reader, change fun
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Browsers would send a cookie to every port of the address.
+	if cookies := answer.Header.Values("Set-Cookie"); len(cookies) != 0 {
+		t.Errorf("%s %s sets a cookie: %v", method, path, cookies)
+	}
 	return response{answer.StatusCode, answer.Header, string(data)}
 }
 
@@ -127,131 +131,114 @@ func TestPort(t *testing.T) {
 }
 
 func TestListenNeedsTheWebApp(t *testing.T) {
-	for _, build := range []fstest.MapFS{{}, {"index.html": {Data: []byte("no head")}}} {
-		if _, err := Listen(Config{Files: build}); err == nil {
-			t.Error("listening without a usable page")
+	if _, err := Listen(Config{Files: fstest.MapFS{}}); err == nil {
+		t.Error("listening without a page")
+	}
+}
+
+// open sends a request for an address, as typed or as followed from a link.
+func open(t *testing.T, s *Server, address string) response {
+	t.Helper()
+	path, ours := strings.CutPrefix(address, s.origin)
+	if !ours {
+		t.Fatalf("%s is not an address of this server", address)
+	}
+	return do(t, s, "GET", path, nil, func(r *http.Request) { r.Header.Del(tokenHeader) })
+}
+
+// without reports an answer to path that carries the token or is not the one
+// everyone gets.
+func without(t *testing.T, s *Server, path string, got response) {
+	t.Helper()
+	if strings.Contains(fmt.Sprint(got.header, got.body), s.token) {
+		t.Errorf("%s: the token is in %d %v %s", path, got.status, got.header, got.body)
+	}
+	if strings.Contains(path, "code=") {
+		if got.status != http.StatusSeeOther || got.header.Get("Location") != "/" {
+			t.Errorf("%s: %d to %q", path, got.status, got.header.Get("Location"))
 		}
+	} else if got.status != http.StatusOK || got.body != string(files["index.html"].Data) {
+		t.Errorf("%s: %d %s", path, got.status, got.body)
+	}
+	if got.header.Get("Cache-Control") != "no-store" {
+		t.Errorf("%s: Cache-Control = %q", path, got.header.Get("Cache-Control"))
 	}
 }
 
-// visit loads an address as a browser does, following redirects with its cookies.
-func visit(t *testing.T, browser *http.Client, address string) response {
+func codeOf(t *testing.T, s *Server) string {
 	t.Helper()
-	answer, err := browser.Get(address)
-	if err != nil {
-		t.Fatal(err)
+	path, found := strings.CutPrefix(s.LaunchURL(), s.URL()+"?code=")
+	if !found {
+		t.Fatal("a launch link has no code")
 	}
-	defer answer.Body.Close()
-	body, err := io.ReadAll(answer.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if answer.Request.URL.RawQuery != "" {
-		t.Errorf("the code stayed in the address %s", answer.Request.URL)
-	}
-	if answer.Header.Get("Cache-Control") != "no-store" {
-		t.Errorf("Cache-Control = %q", answer.Header.Get("Cache-Control"))
-	}
-	return response{answer.StatusCode, answer.Header, string(body)}
+	return path
 }
 
-func browser(t *testing.T) *http.Client {
-	t.Helper()
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &http.Client{Jar: jar}
-}
-
-func TestOnlyAnOpenedBrowserGetsTheToken(t *testing.T) {
+func TestALaunchLinkStoresTheToken(t *testing.T) {
 	s := start(t, Config{})
-	meta := `<meta name="portraitator-token" content="` + s.token + `" /></head>`
-	plain := string(files["index.html"].Data)
-	without := func(name string, got response) {
-		t.Helper()
-		if got.status != 200 || got.body != plain {
-			t.Errorf("%s: %d %s", name, got.status, got.body)
+	got := open(t, s, s.LaunchURL())
+	script := `sessionStorage.setItem("portraitator-token","` + s.token + `");location.replace("/")`
+	if got.status != http.StatusOK || !strings.HasSuffix(got.body, "<script>"+script+"</script>") || strings.Count(got.body, "<script") != 1 {
+		t.Errorf("%d %s", got.status, got.body)
+	}
+	sum := sha256.Sum256([]byte(script))
+	for name, want := range map[string]string{
+		"Content-Type":                 "text/html; charset=utf-8",
+		"Content-Security-Policy":      "default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'; frame-ancestors 'none'",
+		"Cache-Control":                "no-store",
+		"Referrer-Policy":              "no-referrer",
+		"Cross-Origin-Opener-Policy":   "same-origin",
+		"Cross-Origin-Embedder-Policy": "require-corp",
+		"Cross-Origin-Resource-Policy": "same-origin",
+		"X-Content-Type-Options":       "nosniff",
+		"X-Frame-Options":              "DENY",
+	} {
+		if got.header.Get(name) != want {
+			t.Errorf("%s = %q, want %q", name, got.header.Get(name), want)
 		}
 	}
-	with := func(name string, got response) {
-		t.Helper()
-		if got.status != 200 || !strings.Contains(got.body, meta) || strings.Contains(got.body, "<script") {
-			t.Errorf("%s: %d %s", name, got.status, got.body)
-		}
-	}
+}
+
+func TestOnlyAValidCodeGetsTheToken(t *testing.T) {
+	s := start(t, Config{})
 	if strings.Contains(s.URL(), "code") {
 		t.Errorf("URL() = %s", s.URL())
 	}
-	for _, path := range []string{"", "index.html", "?code=", "?code=guess"} {
-		without(path, visit(t, browser(t), s.URL()+path))
+	answersWithout := func(path string) {
+		t.Helper()
+		without(t, s, path, open(t, s, s.URL()+path))
+	}
+	for _, path := range []string{"", "index.html", "?code=", "?code=guess", "index.html?code=guess"} {
+		answersWithout(path)
 	}
 
-	first, link := browser(t), s.LaunchURL()
-	with("the link", visit(t, first, link))
-	with("a reload", visit(t, first, s.URL()))
-	with("index.html", visit(t, first, s.URL()+"index.html"))
-	without("a used link", visit(t, browser(t), link))
-	// An old link does not take the session away.
-	with("a used link again", visit(t, first, link))
+	used := codeOf(t, s)
+	unused := codeOf(t, s)
+	// Only reading the page uses up a code.
+	head := do(t, s, "HEAD", "/?code="+used, nil, nil)
+	if head.status != http.StatusSeeOther {
+		t.Errorf("HEAD: %d", head.status)
+	}
+	if got := open(t, s, s.URL()+"?code="+used); !strings.Contains(got.body, s.token) {
+		t.Errorf("the link: %d %s", got.status, got.body)
+	}
+	answersWithout("?code=" + used)
+	answersWithout("")
+	answersWithout("index.html")
+	if got := open(t, s, s.URL()+"?code="+unused); !strings.Contains(got.body, s.token) {
+		t.Errorf("another link: %d %s", got.status, got.body)
+	}
 
-	second := browser(t)
-	with("a new link", visit(t, second, s.LaunchURL()))
+	other := start(t, Config{})
+	answersWithout("?code=" + codeOf(t, other))
+	if other.token == s.token {
+		t.Error("two runs share a token")
+	}
 
 	s.codeLife = time.Millisecond
-	late := s.LaunchURL()
+	late := codeOf(t, s)
 	time.Sleep(20 * time.Millisecond)
-	without("an expired link", visit(t, browser(t), late))
-
-	cookies := first.Jar.Cookies(mustParse(t, s.URL()))
-	if len(cookies) != 1 || cookies[0].Value == s.token || len(cookies[0].Value) < 26 {
-		t.Fatalf("cookies = %v", cookies)
-	}
-	// The attributes a jar does not give back.
-	s.codeLife = time.Minute
-	exchange, err := http.NewRequestWithContext(t.Context(), "GET", s.LaunchURL(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	answer, err := http.DefaultTransport.RoundTrip(exchange)
-	if err != nil {
-		t.Fatal(err)
-	}
-	answer.Body.Close()
-	set := answer.Cookies()
-	if answer.StatusCode != http.StatusSeeOther || answer.Header.Get("Location") != "/" || len(set) != 1 ||
-		!set[0].HttpOnly || set[0].SameSite != http.SameSiteStrictMode || set[0].Path != "/" {
-		t.Errorf("exchange: %d %v", answer.StatusCode, set)
-	}
-
-	// Another run gives the cookie no worth, and overwrites no other port's.
-	other := start(t, Config{})
-	request, err := http.NewRequestWithContext(t.Context(), "GET", other.URL(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.AddCookie(cookies[0])
-	got, err := http.DefaultClient.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer got.Body.Close()
-	body, err := io.ReadAll(got.Body)
-	if err != nil || strings.Contains(string(body), "portraitator-token") {
-		t.Errorf("another run accepted the cookie: %s %v", body, err)
-	}
-	if other.cookie == s.cookie || other.token == s.token {
-		t.Error("two runs share a name or a token")
-	}
-}
-
-func mustParse(t *testing.T, address string) *url.URL {
-	t.Helper()
-	u, err := url.Parse(address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return u
+	answersWithout("?code=" + late)
 }
 
 func TestIsolationHeadersAndTypes(t *testing.T) {

@@ -2,10 +2,11 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,7 +31,7 @@ const (
 	DefaultPort = 47291
 
 	// The page names these in web/src/masking.
-	tokenMeta   = "portraitator-token"
+	tokenKey    = "portraitator-token"
 	tokenHeader = "X-Portraitator-Token"
 
 	maxImageBytes = 8 << 20
@@ -78,10 +79,12 @@ type Server struct {
 	defaultTaken bool
 	mux          *http.ServeMux
 
-	// token opens the API. Only the page given to a browser that has the
-	// session cookie carries it.
-	token, cookie, session string
-	page, plainPage        []byte
+	// token opens the API. Only the answer to a launch link carries it.
+	token string
+	// launchPage stores the token in the tab, and launchPolicy lets only its
+	// script run.
+	launchPage, launchPolicy string
+	page                     []byte
 
 	mu sync.Mutex
 	// codes holds the unused codes of launch links and when each expires.
@@ -99,13 +102,15 @@ func Listen(config Config) (*Server, error) {
 		return nil, errors.New("this binary has no web app: build web/ first, then the binary")
 	}
 	token := rand.Text()
-	// A meta tag, unlike an inline script, needs no exception in a content security policy.
-	head, tail, found := bytes.Cut(index, []byte("</head>"))
-	if !found {
-		return nil, errors.New("the web app's index.html has no </head>")
+	// Marshalling escapes whatever could end the script element.
+	quoted, err := json.Marshal(token)
+	if err != nil {
+		return nil, fmt.Errorf("encode the API token: %w", err)
 	}
-	page := fmt.Appendf(nil, `%s<meta name="%s" content="%s" /></head>%s`, head, tokenMeta, token, tail)
-
+	// Session storage belongs to one origin, port included. A cookie would go to
+	// every port of the address.
+	script := fmt.Sprintf(`sessionStorage.setItem("%s",%s);location.replace("/")`, tokenKey, quoted)
+	sum := sha256.Sum256([]byte(script))
 	port := config.Port
 	if port == 0 {
 		port = DefaultPort
@@ -120,23 +125,22 @@ func Listen(config Config) (*Server, error) {
 	}
 
 	s := &Server{
-		config:        config,
-		listener:      listener,
-		host:          listener.Addr().String(),
-		defaultTaken:  defaultTaken,
-		mux:           http.NewServeMux(),
-		token:         token,
-		session:       rand.Text(),
-		page:          page,
-		plainPage:     index,
+		config:       config,
+		listener:     listener,
+		host:         listener.Addr().String(),
+		defaultTaken: defaultTaken,
+		mux:          http.NewServeMux(),
+		token:        token,
+		launchPage:   `<!doctype html><meta charset="utf-8"><title>ASCII Portraitator</title><script>` + script + `</script>`,
+		launchPolicy: "default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) +
+			"'; frame-ancestors 'none'",
+		page:          index,
 		codes:         map[string]time.Time{},
 		codeLife:      codeLife,
 		readTimeout:   readTimeout,
 		uploadTimeout: uploadTimeout,
 	}
 	s.origin = "http://" + s.host
-	// Browsers share cookies between the ports of an address, so each has a name of its own.
-	s.cookie = "portraitator-session-" + strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	s.routes()
 	return s, nil
 }
@@ -145,11 +149,11 @@ func Listen(config Config) (*Server, error) {
 // although none was asked for, so the browser will not find what it stored.
 func (s *Server) DefaultPortTaken() bool { return s.defaultTaken }
 
-// URL is the address of the editor. A browser that has not opened a link from
+// URL is the address of the editor. A tab that has not opened a link from
 // LaunchURL gets the app without its local features.
 func (s *Server) URL() string { return s.origin + "/" }
 
-// LaunchURL returns a new link that gives the browser opening it access to the
+// LaunchURL returns a new link that gives the tab opening it access to the
 // local API. It works once and expires soon, so ask for one each time.
 func (s *Server) LaunchURL() string {
 	code := rand.Text()
@@ -280,28 +284,24 @@ func (s *Server) routes() {
 	static("/", s.file)
 }
 
-// index serves the app, with the token for a browser that was given access. To
-// any other it looks like the public site.
+// index serves the app, which is the same for everyone. A launch link gets the
+// page that stores the token and moves on to the app.
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
-	// A stored page would carry the token of an earlier run.
-	w.Header().Set("Cache-Control", "no-store")
+	header := w.Header()
+	header.Set("Cache-Control", "no-store")
+	body := s.page
 	if query := r.URL.Query(); query.Has("code") {
-		if r.Method == http.MethodGet && s.redeem(query.Get("code")) {
-			http.SetCookie(w, &http.Cookie{
-				Name: s.cookie, Value: s.session, Path: "/",
-				HttpOnly: true, SameSite: http.SameSiteStrictMode,
-			})
+		if r.Method != http.MethodGet || !s.redeem(query.Get("code")) {
+			// The code does not stay in the address bar or the history.
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
 		}
-		// The code does not stay in the address bar or the history.
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
+		header.Set("Content-Security-Policy", s.launchPolicy)
+		header.Set("Referrer-Policy", "no-referrer")
+		body = []byte(s.launchPage)
 	}
-	page := s.plainPage
-	if cookie, err := r.Cookie(s.cookie); err == nil && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(s.session)) == 1 {
-		page = s.page
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(page) // the browser is gone
+	header.Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(body) // the browser is gone
 }
 
 func (s *Server) file(w http.ResponseWriter, r *http.Request) {

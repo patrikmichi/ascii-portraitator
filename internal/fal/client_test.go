@@ -546,7 +546,7 @@ func sendPhoto(t *testing.T, app, launch string, image []byte) {
 		return
 	}
 	request.Header.Set("Content-Type", writer.FormDataContentType())
-	request.Header.Set("X-Portraitator-Token", string(regexp.MustCompile(`content="([^"]+)"`).FindSubmatch(page)[1]))
+	request.Header.Set("X-Portraitator-Token", string(regexp.MustCompile(`setItem\("portraitator-token","([^"]+)"\)`).FindSubmatch(page)[1]))
 	request.Header.Set("Origin", strings.TrimSuffix(app, "/"))
 	if response, err := http.DefaultClient.Do(request); err == nil {
 		response.Body.Close()
