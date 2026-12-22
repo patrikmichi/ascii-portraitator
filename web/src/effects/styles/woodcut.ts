@@ -61,8 +61,7 @@ vec4 effect(vec2 position) {
   carved = max(carved * smoothstep(0.03, 0.14, light), smoothstep(0.86, 0.98, light));
   carved *= 1.0 - u_contour * smoothstep(0.5, 0.85, fieldAt(position, 1).b);
   float rim = u_unit * 0.005 * u_contour;
-  float around = min(min(maskAt(position + vec2(rim, 0.0)), maskAt(position - vec2(rim, 0.0))),
-    min(maskAt(position + vec2(0.0, rim)), maskAt(position - vec2(0.0, rim))));
+  float around = maskAround(position, rim);
   carved *= mix(1.0, step(0.5, around), step(0.001, u_contour));
   vec3 color = fieldAt(position, 0);
   vec3 hue = color / max(0.1, max(color.r, max(color.g, color.b)));

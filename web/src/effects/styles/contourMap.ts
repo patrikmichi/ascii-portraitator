@@ -38,8 +38,7 @@ vec4 effect(vec2 position) {
   float line = clamp(width * 0.5 - away + 0.5, 0.0, 1.0);
   // The outline of the subject is the coast.
   float rim = max(1.0, u_unit * 0.003 * u_weight);
-  float around = min(min(maskAt(position + vec2(rim, 0.0)), maskAt(position - vec2(rim, 0.0))),
-    min(maskAt(position + vec2(0.0, rim)), maskAt(position - vec2(0.0, rim))));
+  float around = maskAround(position, rim);
   line = max(line, clamp((0.5 - around) * 4.0, 0.0, 1.0));
   float shade = floor(height) / u_levels;
   vec3 color = fieldAt(position, 0);

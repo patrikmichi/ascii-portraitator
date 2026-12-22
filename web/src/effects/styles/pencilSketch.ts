@@ -66,8 +66,7 @@ vec4 effect(vec2 position) {
   );
   float rim = max(1.0, u_unit * 0.0035);
   vec2 loose = position + shake;
-  float around = min(min(maskAt(loose + vec2(rim, 0.0)), maskAt(loose - vec2(rim, 0.0))),
-    min(maskAt(loose + vec2(0.0, rim)), maskAt(loose - vec2(0.0, rim))));
+  float around = maskAround(loose, rim);
   line = max(line, clamp((0.6 - around) * 2.0, 0.0, 1.0));
   ink = max(ink, line * u_contour);
   // Graphite catches on the tooth of the paper.

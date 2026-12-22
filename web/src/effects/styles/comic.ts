@@ -46,8 +46,7 @@ vec4 effect(vec2 position) {
   float line = smoothstep(0.78 - 0.45 * u_contour, 0.98 - 0.35 * u_contour, fieldAt(position, 1).r);
   // The silhouette is inked too.
   float rim = u_unit * 0.007 * u_contour;
-  float around = min(min(maskAt(position + vec2(rim, 0.0)), maskAt(position - vec2(rim, 0.0))),
-    min(maskAt(position + vec2(0.0, rim)), maskAt(position - vec2(0.0, rim))));
+  float around = maskAround(position, rim);
   line = max(line, (1.0 - around) * step(0.001, u_contour));
   return vec4(mix(color, vec3(0.07, 0.05, 0.08), line), alpha);
 }`,

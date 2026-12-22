@@ -9,6 +9,7 @@ import {
   type Painter,
   type Rgb,
 } from '../../engine'
+import { noise } from '../post/glsl'
 import { level } from './common'
 
 // Styles drawn freely over the image, instead of mark by mark, read the grid as smooth fields
@@ -232,14 +233,12 @@ vec3 fieldAt(vec2 position, int plane) {
   vec3 bottom = mix(cellColor(inside(low + ivec2(0, 1)), plane), cellColor(inside(low + ivec2(1, 1)), plane), part.x);
   return mix(top, bottom, part.y);
 }
-/** Smooth random values from 0 to 1, a whole step apart. */
-float noise(vec2 at) {
-  ivec2 whole = ivec2(floor(at));
-  vec2 part = at - vec2(whole);
-  part = part * part * (3.0 - 2.0 * part);
-  float top = mix(hash(whole), hash(whole + ivec2(1, 0)), part.x);
-  float bottom = mix(hash(whole + ivec2(0, 1)), hash(whole + ivec2(1, 1)), part.x);
-  return mix(top, bottom, part.y);
+${noise}/** The least of the subject that is a distance to the left, right, top or bottom. */
+float maskAround(vec2 position, float by) {
+  return min(
+    min(maskAt(position + vec2(by, 0.0)), maskAt(position - vec2(by, 0.0))),
+    min(maskAt(position + vec2(0.0, by)), maskAt(position - vec2(0.0, by)))
+  );
 }
 vec3 saturated(vec3 color, float amount) {
   return clamp(mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, amount), 0.0, 1.0);

@@ -1,6 +1,6 @@
 import { createCellGrid, hash, setCell, type Rgb, type StyleEffect } from '../../engine'
 import { columnsParam, invertParam, ratioParam, squareGrid, style } from './common'
-import { colorAt, gradient, plate } from './field'
+import { colorAt, fields, gradient, plate } from './field'
 
 /** Samples across a pane. */
 const fine = 8
@@ -62,20 +62,13 @@ export const stainedGlass: StyleEffect = style({
     }
     return grid
   },
-  shader: `
+  shader: `${fields}
 uniform float u_lead;
 uniform float u_glow;
 
 vec2 middleOf(ivec2 cell) {
   vec2 at = inGrid(cell) ? cellColor(cell, 1).rg : vec2(0.5);
   return (vec2(cell) + at) * cellSize();
-}
-float noise(vec2 at) {
-  ivec2 whole = ivec2(floor(at));
-  vec2 part = fract(at);
-  float top = mix(hash(whole), hash(whole + ivec2(1, 0)), part.x);
-  float bottom = mix(hash(whole + ivec2(0, 1)), hash(whole + ivec2(1, 1)), part.x);
-  return mix(top, bottom, part.y);
 }
 vec4 effect(vec2 position) {
   float alpha = maskAt(position);
