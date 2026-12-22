@@ -7,19 +7,21 @@ test('every style applies the mask once on a transparent backdrop', async ({ pag
   const alphas = await page.evaluate(async () => {
     const { effects, engine, portrait, recipe } = window.studio
     const renderer = engine.createRenderer(effects.registry)
-    const covered = (value: number) => {
-      const photo = portrait()
-      photo.mask.data.fill(value)
-      return photo
-    }
-    const [full, half] = [covered(255), covered(128)]
+    // The subject is whole in the upper half and half covering in the lower one.
+    const photo = portrait()
+    photo.mask.data.fill(255).fill(128, photo.mask.data.length / 2)
     const found: { id: string; full: number; half: number }[] = []
     for (const { id } of effects.registry.styles) {
-      const strongest = async (photo: typeof full) => {
-        const { image } = await renderer.render(photo, recipe(id, { backdrop: 'transparent' }), { size: 500 })
-        return image.data.reduce((most, value, i) => (i % 4 === 3 ? Math.max(most, value) : most), 0)
+      const { image } = await renderer.render(photo, recipe(id, { backdrop: 'transparent' }), { size: 500 })
+      /** The strongest alpha in the rows between two shares of the height. */
+      const strongest = (from: number, to: number) => {
+        let most = 0
+        for (let y = Math.round(from * image.height); y < Math.round(to * image.height); y++) {
+          for (let x = 0; x < image.width; x++) most = Math.max(most, image.data[(y * image.width + x) * 4 + 3]!)
+        }
+        return most
       }
-      found.push({ id, full: await strongest(full), half: await strongest(half) })
+      found.push({ id, full: strongest(0, 0.45), half: strongest(0.55, 1) })
     }
     return found
   })
