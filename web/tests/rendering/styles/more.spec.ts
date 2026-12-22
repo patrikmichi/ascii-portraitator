@@ -41,8 +41,10 @@ for (const id of styles) {
       const tiled = await draw(1400, 'palette', 256)
       const photoColors = await draw(1400, 'photo')
       const detected = await draw(1400, 'photo-palette')
+      const start = performance.now()
       const large = await draw(4096)
       return {
+        seconds: (performance.now() - start) / 1000,
         tiled: compare(whole, tiled).differing,
         photo: compare(whole, photoColors).mean,
         detected: compare(photoColors, detected).differing,
@@ -52,6 +54,7 @@ for (const id of styles) {
         views: [await png(photoColors), await png(detected)],
       }
     }, id)
+    console.log(`${id} at 4096px: ${drawn.seconds.toFixed(1)}s`)
     save(`more/${id}.png`, drawn.full)
     save(`more/${id}-photo.png`, drawn.views[0]!)
     save(`more/${id}-detected.png`, drawn.views[1]!)
