@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -99,6 +100,49 @@ type Client struct {
 	allowed func(netip.AddrPort) bool
 	timeout time.Duration
 	poll    time.Duration
+
+	mu sync.Mutex
+	// busy counts the calls of Mask and the cancellations still running.
+	busy int
+	// idle is closed when busy drops to zero, for those who wait for that.
+	idle chan struct{}
+}
+
+func (c *Client) begin() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.busy++
+}
+
+func (c *Client) end() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.busy--
+	if c.busy == 0 && c.idle != nil {
+		close(c.idle)
+		c.idle = nil
+	}
+}
+
+// Wait blocks until no request is running and every cancellation at fal.ai has
+// been sent, so that a program does not end with a job still running there.
+func (c *Client) Wait(ctx context.Context) error {
+	c.mu.Lock()
+	if c.busy == 0 {
+		c.mu.Unlock()
+		return nil
+	}
+	if c.idle == nil {
+		c.idle = make(chan struct{})
+	}
+	idle := c.idle
+	c.mu.Unlock()
+	select {
+	case <-idle:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // New returns a client that asks key for the API key before every use, so that a
@@ -148,8 +192,11 @@ func (c *Client) apiKey() (string, error) {
 
 // Mask returns a grayscale PNG of the size of the photo, white where the subject
 // is. It takes at most two minutes and cancels the request at fal.ai when it
-// gives up. It returns an *Error, or ctx.Err when the caller gave up.
+// gives up, without making the caller wait for that: see Wait. It returns an
+// *Error, or ctx.Err when the caller gave up.
 func (c *Client) Mask(ctx context.Context, request Request) ([]byte, error) {
+	c.begin()
+	defer c.end()
 	mask, err := c.mask(ctx, request)
 	switch {
 	case err == nil:
@@ -246,7 +293,11 @@ func (c *Client) run(ctx context.Context, key, endpoint string, input map[string
 	if c.onQueue(submitted.CancelURL) {
 		defer func() {
 			if !finished {
-				c.cancel(key, submitted.CancelURL)
+				c.begin()
+				go func() {
+					defer c.end()
+					c.cancel(key, submitted.CancelURL)
+				}()
 			}
 		}()
 	}

@@ -2,6 +2,7 @@ package fal_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"image"
@@ -13,6 +14,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +36,9 @@ type fake struct {
 
 	submitStatus int
 	submitDelay  time.Duration
+	cancelDelay  time.Duration
+	// cancelAnswered counts cancellations that the client waited out.
+	cancelAnswered atomic.Int32
 	// urls replaces one of the addresses in the answer to a submit.
 	urls         map[string]string
 	states       []string
@@ -89,6 +94,11 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(answer)
 	case r.Method == http.MethodPut:
+		select {
+		case <-time.After(f.cancelDelay):
+			f.cancelAnswered.Add(1)
+		case <-r.Context().Done():
+		}
 		w.WriteHeader(http.StatusAccepted)
 	case strings.HasSuffix(r.URL.Path, "/status"):
 		if f.statusCode != 0 {
@@ -123,6 +133,16 @@ func (f *fake) recorded() []call {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]call(nil), f.calls...)
+}
+
+// settle waits for the cancellations that follow an answer.
+func settle(t *testing.T, client *fal.Client) {
+	t.Helper()
+	ctx, stop := context.WithTimeout(context.Background(), 30*time.Second)
+	defer stop()
+	if err := client.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // cancelled reports whether the request was cancelled with the key.

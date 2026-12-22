@@ -37,6 +37,8 @@ const (
 	maxFormBytes = maxImageBytes + 64<<10
 
 	shutdownTimeout = 25 * time.Second
+	// Longer than one cancellation at fal.ai may take.
+	cleanupTimeout = 15 * time.Second
 )
 
 // The system's table of types can give scripts a type that browsers refuse.
@@ -115,7 +117,8 @@ func Listen(config Config) (*Server, error) {
 // URL is the address of the editor.
 func (s *Server) URL() string { return s.origin + "/" }
 
-// Serve answers requests until ctx is done, which also cancels the requests in progress.
+// Serve answers requests until ctx is done, which also cancels the requests in
+// progress. It returns once their cancellations at fal.ai have been sent.
 func (s *Server) Serve(ctx context.Context) error {
 	server := &http.Server{
 		Handler:           s,
@@ -124,6 +127,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ErrorLog:          slog.NewLogLogger(s.config.Log.Handler(), slog.LevelWarn),
 	}
+	defer s.finish(context.WithoutCancel(ctx))
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(s.listener) }()
 	select {
@@ -138,6 +142,17 @@ func (s *Server) Serve(ctx context.Context) error {
 		return server.Close()
 	}
 	return nil
+}
+
+func (s *Server) finish(ctx context.Context) {
+	if s.config.Fal == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
+	defer cancel()
+	if err := s.config.Fal.Wait(ctx); err != nil {
+		s.config.Log.Warn("stopped while a request to fal.ai was still being cancelled", "error", err)
+	}
 }
 
 // ServeHTTP refuses requests that another web page could have caused.

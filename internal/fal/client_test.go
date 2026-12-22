@@ -8,15 +8,21 @@ import (
 	"hash/crc32"
 	"image"
 	"image/color"
+	"io"
+	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/patrikmichi/ascii-portraitator/internal/fal"
+	"github.com/patrikmichi/ascii-portraitator/internal/server"
 )
 
 func request(t *testing.T) fal.Request {
@@ -208,6 +214,7 @@ func TestTimeout(t *testing.T) {
 	client := f.client(nil)
 	fal.PointAt(client, f.URL, f.Client().Transport.(*http.Transport).TLSClientConfig, time.Second)
 	failure(t, client, request(t), http.StatusGatewayTimeout)
+	settle(t, client)
 	if !f.cancelled() {
 		t.Error("the request was not cancelled at fal")
 	}
@@ -232,6 +239,7 @@ func TestCancel(t *testing.T) {
 			if _, err := client.Mask(ctx, request(t)); !errors.Is(err, context.Canceled) {
 				t.Fatalf("error = %v", err)
 			}
+			settle(t, client)
 			if !f.cancelled() {
 				t.Error("the request was not cancelled at fal")
 			}
@@ -267,7 +275,9 @@ func TestKeyStaysOnTheQueue(t *testing.T) {
 		} {
 			f := newFake(t)
 			f.urls = map[string]string{name: strings.ReplaceAll(address, host.Host, strings.TrimPrefix(f.URL, "https://"))}
-			failure(t, f.client(nil), request(t), http.StatusBadGateway)
+			client := f.client(nil)
+			failure(t, client, request(t), http.StatusBadGateway)
+			settle(t, client)
 			// A request that was accepted is still cancelled, unless its cancel address is the bad one.
 			if name != "cancel_url" && !f.cancelled() {
 				t.Errorf("%s %q: not cancelled", name, address)
@@ -441,5 +451,100 @@ func TestCanceledBeforeSubmitSendsNothing(t *testing.T) {
 				t.Errorf("%d requests reached fal, the first %s %s", len(calls), calls[0].method, calls[0].path)
 			}
 		})
+	}
+}
+
+func TestSlowCancelDoesNotDelayTheAnswer(t *testing.T) {
+	f := newFake(t)
+	f.states = []string{`{"status":"IN_PROGRESS"}`}
+	f.cancelDelay = 4 * time.Second
+	client := f.client(nil)
+	fal.PointAt(client, f.URL, f.Client().Transport.(*http.Transport).TLSClientConfig, time.Second)
+
+	start := time.Now()
+	failure(t, client, request(t), http.StatusGatewayTimeout)
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("the answer took %v", took)
+	}
+	// The cancellation goes on, and Wait covers it.
+	settle(t, client)
+	if f.cancelAnswered.Load() != 1 {
+		t.Error("Wait returned before the cancellation was answered")
+	}
+}
+
+func TestShutdownFinishesCancellations(t *testing.T) {
+	f := newFake(t)
+	f.states = []string{`{"status":"IN_PROGRESS"}`}
+	f.cancelDelay = time.Second
+	app, err := server.Listen(server.Config{
+		Files: fstest.MapFS{"index.html": {Data: []byte("<head></head>")}},
+		Fal:   f.client(nil),
+		Log:   slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	served := make(chan error, 1)
+	go func() { served <- app.Serve(ctx) }()
+
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		sendPhoto(t, app.URL(), pngOf(t, photo(8, 8)))
+	}()
+	for len(f.recorded()) < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	stop()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the server did not stop")
+	}
+	if f.cancelAnswered.Load() != 1 {
+		t.Error("the server stopped before the request at fal was cancelled")
+	}
+	<-answered
+}
+
+// sendPhoto posts to the app as the editor would, whatever becomes of it.
+func sendPhoto(t *testing.T, app string, image []byte) {
+	response, err := http.Get(app)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	page, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("image", "me.png")
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	part.Write(image)
+	writer.WriteField("endpoint", "fal-ai/imageutils/rembg")
+	writer.Close()
+	request, err := http.NewRequest("POST", app+"api/fal/mask", &body)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	request.Header.Set("X-Portraitator-Token", string(regexp.MustCompile(`content="([^"]+)"`).FindSubmatch(page)[1]))
+	request.Header.Set("Origin", strings.TrimSuffix(app, "/"))
+	if response, err := http.DefaultClient.Do(request); err == nil {
+		response.Body.Close()
 	}
 }
