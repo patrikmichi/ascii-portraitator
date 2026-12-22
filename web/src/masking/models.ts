@@ -55,8 +55,8 @@ export const qualityFiles = {
   },
 } satisfies Record<string, ModelFile>
 
-// The decoder splits that give 16 tensors, more than a WebGPU shader can bind alongside its input.
-const qualityCpuNodes = Array.from({ length: 17 }, (_, i) => `/decoder/Split_${33 + i}`)
+// The decoder splits, which give more tensors at once than a WebGPU shader can bind.
+const qualityCpuNodes = Array.from({ length: 50 }, (_, i) => (i ? `/decoder/Split_${i}` : '/decoder/Split'))
 
 async function qualityFile(): Promise<ModelFile> {
   const adapter = await webgpuAdapter()
