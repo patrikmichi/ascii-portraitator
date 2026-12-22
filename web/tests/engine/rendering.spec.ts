@@ -193,6 +193,72 @@ test('the reduced copy has no dark edge next to transparency', async ({ page }) 
   expect(result.darkest).toBeGreaterThanOrEqual(250)
 })
 
+test('the whole photo is uploaded only for the original backdrop, and follows the photo', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { engine, registry, recipe, compare, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const first = portrait()
+    const second = portrait()
+    second.image.data.forEach((value, i) => i % 4 !== 3 && (second.image.data[i] = 255 - value))
+    const palette = recipe()
+    const original = recipe({ backdrop: 'original' })
+
+    const gl = renderer.context
+    // Only the photo's own textures are two-dimensional and have mipmaps: its mask and itself.
+    let uploads = 0
+    let textures = 0
+    const mipmaps = gl.generateMipmap.bind(gl)
+    gl.generateMipmap = (target) => {
+      if (target === gl.TEXTURE_2D) uploads++
+      mipmaps(target)
+    }
+    const create = gl.createTexture.bind(gl)
+    gl.createTexture = () => {
+      textures++
+      return create()
+    }
+    const remove = gl.deleteTexture.bind(gl)
+    gl.deleteTexture = (texture) => {
+      textures--
+      remove(texture)
+    }
+
+    const draw = async (photo: typeof first, look: typeof palette) =>
+      (await renderer.render(photo, look, { size: 750 })).image
+    /** The same rendering by a renderer that holds nothing yet. */
+    const fresh = async (photo: typeof first, look: typeof palette) => {
+      const other = engine.createRenderer(registry)
+      const { image } = await other.render(photo, look, { size: 750 })
+      other.dispose()
+      return image
+    }
+    const differing = async (photo: typeof first, look: typeof palette) =>
+      compare(await draw(photo, look), await fresh(photo, look)).differing
+
+    await renderer.cells(first, original)
+    const same = [await differing(first, palette)]
+    const without = uploads
+    same.push(await differing(first, original), await differing(first, palette), await differing(first, original))
+    const once = uploads
+    const held = textures
+    // A new photo while the original backdrop is shown, then back to the palette and again.
+    same.push(await differing(second, original))
+    const replaced = textures - held
+    same.push(await differing(second, palette), await differing(first, palette), await differing(first, original))
+    const changed = compare(await draw(first, original), await draw(second, original)).differing
+
+    renderer.context.getExtension('WEBGL_lose_context')!.loseContext()
+    same.push(await differing(second, original))
+    return { same, without, once, replaced, changed }
+  })
+  expect(result.same).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0])
+  // The mask alone, then the mask and the photo.
+  expect(result.without).toBe(1)
+  expect(result.once).toBe(2)
+  expect(result.replaced).toBe(0)
+  expect(result.changed).toBeGreaterThan(10_000)
+})
+
 test('scope blends color by its alpha', async ({ page }) => {
   const pixel = await page.evaluate(async () => {
     const { engine, registry, recipe, portrait } = window.harness

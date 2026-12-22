@@ -200,21 +200,38 @@ function cellTextures(gpu: Gpu, cells: CellGrid, aspect: number): Textures {
   return textures
 }
 
-/** The whole photo and its subject, for the backdrops and `maskAt`. */
-function photoTextures(gpu: Gpu, photo: Photo): Textures & { u_mask: WebGLTexture } {
-  const subject = cutout(photo)
-  const scale = Math.min(1, gpu.maxTexture / Math.max(subject.width, subject.height))
-  const width = Math.max(1, Math.floor(subject.width * scale))
-  const height = Math.max(1, Math.floor(subject.height * scale))
-  const fit = (image: Bitmap) => (scale < 1 ? resample(image, width, height) : image)
-  const alpha = fit(subject).data
+/** The size at which the whole photo fits a texture, and the scaling of its pixels to it. */
+function textureSize(gpu: Gpu, image: Bitmap) {
+  const scale = Math.min(1, gpu.maxTexture / Math.max(image.width, image.height))
+  const width = Math.max(1, Math.floor(image.width * scale))
+  const height = Math.max(1, Math.floor(image.height * scale))
+  const fit = (pixels: Bitmap) => (scale < 1 ? resample(pixels, width, height) : pixels)
+  return { width, height, fit }
+}
+
+/** The subject in the whole photo, for `maskAt`. */
+function maskTexture(gpu: Gpu, photo: Photo): WebGLTexture {
+  const { width, height, fit } = textureSize(gpu, photo.image)
+  const alpha = fit(cutout(photo)).data
   const mask = new Uint8Array(width * height)
   for (let i = 0; i < mask.length; i++) mask[i] = alpha[i * 4 + 3]!
-  const options = { filter: gpu.gl.LINEAR, mipmaps: true }
-  return {
-    u_mask: gpu.texture('R8', width, height, mask, options),
-    u_photo: gpu.texture('RGBA8', width, height, bytes(premultiply(fit(photo.image)).data), options),
-  }
+  return gpu.texture('R8', width, height, mask, { filter: gpu.gl.LINEAR, mipmaps: true })
+}
+
+/** The whole photo, premultiplied, for the original backdrop. */
+function photoTexture(gpu: Gpu, image: Bitmap): WebGLTexture {
+  const { width, height, fit } = textureSize(gpu, image)
+  const data = bytes(premultiply(fit(image)).data)
+  return gpu.texture('RGBA8', width, height, data, { filter: gpu.gl.LINEAR, mipmaps: true })
+}
+
+/** What one context holds of a photo. */
+interface Upload {
+  gpu: Gpu
+  photo: Photo
+  mask: WebGLTexture
+  /** Made when a backdrop first needs it: it is the largest of the textures. */
+  original?: WebGLTexture
 }
 
 /** Draws the style, the backdrop and the first `postCount` post effects, tile by tile. */
@@ -330,13 +347,13 @@ interface Drawing {
   cells: CellGrid
   frame: Bitmap
   ready: Prepared
-  textures: Textures
+  upload: Upload
 }
 
 export function createRenderer(registry: Registry) {
   let gpu: Gpu | undefined
   let prepared: Prepared | undefined
-  let uploaded: { gpu: Gpu; photo: Photo; textures: ReturnType<typeof photoTextures> } | undefined
+  let uploaded: Upload | undefined
 
   function context(): Gpu {
     if (!gpu || gpu.gl.isContextLost()) gpu = createGpu()
@@ -355,12 +372,12 @@ export function createRenderer(registry: Registry) {
     return prepared
   }
 
-  function upload(current: Gpu, photo: Photo) {
+  function upload(current: Gpu, photo: Photo): Upload {
     if (uploaded?.gpu !== current || uploaded.photo.image !== photo.image || uploaded.photo.mask !== photo.mask) {
-      if (uploaded?.gpu === current) current.release([], Object.values(uploaded.textures))
-      uploaded = { gpu: current, photo, textures: photoTextures(current, photo) }
+      if (uploaded?.gpu === current) current.release([], [uploaded.mask, uploaded.original])
+      uploaded = { gpu: current, photo, mask: maskTexture(current, photo) }
     }
-    return uploaded.textures
+    return uploaded
   }
 
   /** Runs `work`, and again on a new context when the graphics context is lost during it. */
@@ -372,10 +389,10 @@ export function createRenderer(registry: Registry) {
     for (let attempt = 1; ; attempt++) {
       const current = context()
       try {
-        const textures = upload(current, ready.photo)
-        const frame = adjust(current, registry, recipe, ready, textures.u_mask)
+        const held = upload(current, ready.photo)
+        const frame = adjust(current, registry, recipe, ready, held.mask)
         const cells = styleCells(style, recipe, ready.crop, frame, font)
-        return work({ gpu: current, recipe, style, cells, frame, ready, textures })
+        return work({ gpu: current, recipe, style, cells, frame, ready, upload: held })
       } catch (error) {
         const lost = current.gl.isContextLost()
         // What a failed rendering made is freed with its context.
@@ -404,13 +421,17 @@ export function createRenderer(registry: Registry) {
       if (!Number.isInteger(tileSize) || tileSize < 1) {
         throw new Error('The tile size must be a positive whole number.')
       }
-      return draw(photo, input, ({ gpu, recipe, style, cells, frame, ready, textures }) => {
+      return draw(photo, input, ({ gpu, recipe, style, cells, frame, ready, upload }) => {
         const { width, height } = fitSize(ready.crop, size)
         const own: Textures = cellTextures(gpu, cells, height / width)
         if (recipe.backdrop === 'blurred') {
           const small = fitSize(ready.crop, blurredSize)
           const image = blur(premultiply(resample(ready.photo.image, small.width, small.height, ready.crop)))
           own.u_blurred = gpu.texture('RGBA8', small.width, small.height, bytes(image.data), { filter: gpu.gl.LINEAR })
+        }
+        const textures: Textures = { u_mask: upload.mask, ...own }
+        if (recipe.backdrop === 'original') {
+          textures.u_photo = upload.original ??= photoTexture(gpu, ready.photo.image)
         }
         const scene: Scene = {
           gpu,
@@ -420,7 +441,7 @@ export function createRenderer(registry: Registry) {
           frame,
           crop: ready.crop,
           photo: ready.photo.image,
-          textures: { ...textures, ...own },
+          textures,
         }
         const image = drawImage(registry, scene, width, height, recipe.post.length, tileSize)
         gpu.release([], Object.values(own))
