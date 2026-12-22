@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest'
+import type { Bitmap } from '../../src/engine'
+import { enhanceFaces } from '../../src/portrait/detail'
+import type { Face } from '../../src/portrait/types'
+
+const face: Face = {
+  box: { x: 60, y: 60, width: 80, height: 80 },
+  eyes: [
+    { x: 80, y: 85 },
+    { x: 120, y: 85 },
+  ],
+  mouth: { x: 100, y: 125 },
+  score: 1,
+}
+
+/** Faint vertical stripes, everywhere opaque. */
+function stripes(width: number, height: number): Bitmap {
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let i = 0; i < width * height; i++) {
+    const value = (i % width) % 8 < 4 ? 110 : 140
+    data.set([value, value, value, 255], i * 4)
+  }
+  return { width, height, data }
+}
+
+const whole = { x: 0, y: 0, width: 200, height: 200 }
+const step = (image: Bitmap, x: number, y: number) =>
+  Math.abs(image.data[(y * image.width + x) * 4]! - image.data[(y * image.width + x - 1) * 4]!)
+
+describe('face detail', () => {
+  const frame = stripes(200, 200)
+
+  it.each([
+    ['at strength 0', [face], 0],
+    ['without a face', [], 0.5],
+    ['with a face outside the frame', [{ ...face, box: { x: 900, y: 900, width: 80, height: 80 }, eyes: [{ x: 920, y: 925 }, { x: 960, y: 925 }] as const, mouth: { x: 940, y: 965 } }], 0.5],
+  ])('leaves the frame as it is %s', (_, faces, strength) => {
+    expect(enhanceFaces(frame, faces, whole, strength)).toBe(frame)
+  })
+
+  it('raises contrast at the eyes and mouth, more so when stronger, and nowhere far from the face', () => {
+    const half = enhanceFaces(frame, [face], whole, 0.5)
+    const full = enhanceFaces(frame, [face], whole, 1)
+    for (const { x, y } of [...face.eyes, face.mouth]) {
+      expect(step(half, x, y)).toBeGreaterThan(1.5 * step(frame, x, y))
+      expect(step(full, x, y)).toBeGreaterThan(step(half, x, y))
+    }
+    for (const row of [0, 199]) {
+      expect(half.data.subarray(row * 800, (row + 1) * 800)).toEqual(frame.data.subarray(row * 800, (row + 1) * 800))
+    }
+  })
+
+  it('places the face by the crop that the frame shows', () => {
+    const half = enhanceFaces(stripes(100, 100), [face], { x: 50, y: 50, width: 100, height: 100 }, 0.5)
+    expect(step(half, 32, 35)).toBeGreaterThan(30)
+    expect(step(half, 96, 96)).toBe(step(stripes(100, 100), 96, 96))
+  })
+})
