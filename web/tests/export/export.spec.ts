@@ -142,10 +142,11 @@ for (const { name, style, changes } of svgLooks) {
     console.log(`svg ${name}: ${JSON.stringify(difference)}`)
     // Every cell is within the tolerance where Chrome draws text as it draws the atlas. On macOS
     // and Windows it gives small text the system's heavier strokes, which no SVG can turn off,
-    // so there the tolerance is on the average over cells, with few of them far off.
+    // so there the tolerance is on the average over cells, with few of them far off. Shades are
+    // even tones in the SVG and dots in the atlas, so single cells differ on every system.
     expect(difference.mean).toBeLessThanOrEqual(8)
     expect(difference.beyond).toBeLessThanOrEqual(0.12)
-    if (process.platform === 'linux') expect(difference.max).toBeLessThanOrEqual(16)
+    if (process.platform === 'linux' && name !== 'shades') expect(difference.max).toBeLessThanOrEqual(16)
   })
 }
 

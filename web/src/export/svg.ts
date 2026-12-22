@@ -13,21 +13,21 @@ const em = 100
 const escape = (text: string) => text.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'))
 /** How far neighbors reach into each other, in pixels, so that no seam shows between them. */
 const overlap = 0.35
-const shades = ['░', '▒', '▓']
+const shades = ['░', '▒', '▓'] as const
+type Tones = SvgInput['tones']
 
 /**
  * How much of its cell each shade covers in the renderer. They become even tones, because systems
  * give their fine dots different weights as text, and in the atlas too.
  */
-function measureShades(cellAspect: number): Record<string, number> {
+function measureShades(cellAspect: number): Tones {
   const { width, height, data } = drawAtlas(shades, cellAspect)
   const size = width * height
-  return Object.fromEntries(
-    shades.map((glyph, layer) => {
-      const pixels = data.subarray(layer * size, (layer + 1) * size)
-      return [glyph, pixels.reduce((sum, value) => sum + value, 0) / (255 * size)]
-    }),
-  )
+  const [light, medium, dark] = shades.map((_, layer) => {
+    const pixels = data.subarray(layer * size, (layer + 1) * size)
+    return pixels.reduce((sum, value) => sum + value, 0) / (255 * size)
+  })
+  return { '░': light!, '▒': medium!, '▓': dark! }
 }
 
 const round = (value: number) => Math.round(value * 1000) / 1000
@@ -54,8 +54,8 @@ export interface SvgInput {
   params: Recipe['style']['params']
   width: number
   height: number
-  /** How much of its cell each shade character covers, for `ascii` and `edge-ascii`. */
-  tones?: Readonly<Record<string, number>>
+  /** How much of its cell each shade character covers, which are drawn as even tones. */
+  tones: Readonly<Record<'░' | '▒' | '▓', number>>
   /** The bundled font, as base64. */
   fontData: string
   /** Color behind everything, left out for a transparent image. */
@@ -71,7 +71,7 @@ export interface SvgInput {
 
 /** The cell grid as SVG, each mark a text element in the embedded font. */
 export function buildSvg(input: SvgInput): string {
-  const { cells, style, params, width, height, tones = {}, fontData, background, photo, mask } = input
+  const { cells, style, params, width, height, tones, fontData, background, photo, mask } = input
   const { columns, rows, glyphs, index, coverage, colors } = cells
   const cellWidth = width / columns
   const cellHeight = height / rows
@@ -87,7 +87,7 @@ export function buildSvg(input: SvgInput): string {
     if (characters) {
       const glyph = glyphs[index[cell]!]!
       if (glyph === ' ') continue
-      const shade = glyph === '█' ? 1 : tones[glyph]
+      const shade = glyph === '█' ? 1 : tones[glyph as keyof Tones]
       if (shade !== undefined) {
         // Tones that let the background through would show where they overlap.
         const out = shade === 1 ? overlap : 0
