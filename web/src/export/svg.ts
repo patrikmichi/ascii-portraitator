@@ -11,6 +11,13 @@ const disc = { left: 6, right: 1227, top: 1148, bottom: -84 }
 const em = 100
 
 const escape = (text: string) => text.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'))
+/** How far neighbors reach into each other, in pixels, so that no seam shows between them. */
+const overlap = 0.35
+/**
+ * How much of its cell each shade covers. They are drawn as even tones, because systems draw
+ * their fine dots at different weights.
+ */
+const shades: Readonly<Record<string, number>> = { '░': 0.384, '▒': 0.625, '▓': 0.867, '█': 1 }
 const round = (value: number) => Math.round(value * 1000) / 1000
 
 /** A text element whose glyph fills a box of the image. */
@@ -19,12 +26,13 @@ function shape(
   outline: typeof block,
   [x, y, width, height]: readonly [number, number, number, number],
   color: string,
+  opacity = 1,
 ): string {
   const scaleX = width / (((outline.right - outline.left) * em) / units)
   const scaleY = height / (((outline.top - outline.bottom) * em) / units)
   const left = x - ((outline.left * em) / units) * scaleX
   const baseline = y + ((outline.top * em) / units) * scaleY
-  return `<text transform="matrix(${round(scaleX)} 0 0 ${round(scaleY)} ${round(left)} ${round(baseline)})" fill="${color}">${glyph}</text>`
+  return `<text transform="matrix(${round(scaleX)} 0 0 ${round(scaleY)} ${round(left)} ${round(baseline)})" fill="${color}"${opacity < 1 ? ` fill-opacity="${opacity}"` : ''}>${glyph}</text>`
 }
 
 export interface SvgInput {
@@ -63,6 +71,13 @@ export function buildSvg({ cells, style, params, width, height, fontData, backgr
     if (characters) {
       const glyph = glyphs[index[cell]!]!
       if (glyph === ' ') continue
+      const shade = shades[glyph]
+      if (shade !== undefined) {
+        // Tones that let the background through would show where they overlap.
+        const out = shade === 1 ? overlap : 0
+        marks.push(shape('█', block, [x - out, y - out, cellWidth + 2 * out, cellHeight + 2 * out], color, shade))
+        continue
+      }
       marks.push(
         `<text x="${round(x + cellWidth / 2)}" y="${round(y + cellHeight * font.baseline)}" fill="${color}">${escape(glyph)}</text>`,
       )
@@ -72,8 +87,7 @@ export function buildSvg({ cells, style, params, width, height, fontData, backgr
       const box = [x + cellWidth / 2 - radius, y + cellHeight / 2 - radius, radius * 2, radius * 2] as const
       marks.push(shape('●', disc, box, color))
     } else {
-      // Without a gap, neighbors overlap a little, so that no seam shows between them.
-      const inset = (Math.min(cellWidth, cellHeight) * (params.gap as number)) / 2 || -0.2
+      const inset = (Math.min(cellWidth, cellHeight) * (params.gap as number)) / 2 || -overlap
       marks.push(shape('█', block, [x + inset, y + inset, cellWidth - 2 * inset, cellHeight - 2 * inset], color))
     }
   }
@@ -88,7 +102,7 @@ export function buildSvg({ cells, style, params, width, height, fontData, backgr
     .filter(Boolean)
   const clips = lines.map((marks, row) =>
     characters && marks.length
-      ? `<clipPath id="row${row}"><path d="M0 ${round(row * cellHeight)}H${width}V${round((row + 1) * cellHeight)}H0z"/></clipPath>`
+      ? `<clipPath id="row${row}"><path d="M0 ${round(row * cellHeight - overlap)}H${width}V${round((row + 1) * cellHeight + overlap)}H0z"/></clipPath>`
       : '',
   )
   const size = characters ? cellWidth / font.advance : em

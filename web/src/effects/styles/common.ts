@@ -117,20 +117,28 @@ float quad(vec2 point, vec2 a, vec2 b, vec2 c, vec2 d) {
 }
 `
 
-/** Rows of the longest grid: three color planes of it, one above the other, fit a texture of 8192. */
-const mostRows = 2700
+/** Rows of the texture that holds a grid's color planes one above the other, which every system can make. */
+const mostTexels = 8192
 
-export type Style = Omit<StyleEffect, 'kind' | 'passes'> & { shader: string }
+export type Style = Omit<StyleEffect, 'kind' | 'passes'> & {
+  shader: string
+  /** Color planes its cells have, when more than one. */
+  planes?: number
+}
 
-export const style = ({ shader, ...definition }: Style): StyleEffect => ({
+export const style = ({ shader, planes = 1, ...definition }: Style): StyleEffect => ({
   kind: 'style',
   ...definition,
   // A tall narrow crop gets fewer columns, so that its cells keep their shape.
   grid: (params, aspect) => {
-    const grid = definition.grid(params, aspect)
-    if (grid.rows <= mostRows) return grid
-    const columns = Math.max(1, Math.floor(((params.columns as number) * mostRows) / grid.rows))
-    return definition.grid({ ...params, columns }, aspect)
+    const most = Math.floor(mostTexels / planes)
+    let columns = params.columns as number
+    let grid = definition.grid(params, aspect)
+    while (grid.rows > most && columns > 1) {
+      columns = Math.max(1, Math.min(columns - 1, Math.floor((columns * most) / grid.rows)))
+      grid = definition.grid({ ...params, columns }, aspect)
+    }
+    return grid
   },
   passes: [{ shader: shapes + shader }],
 })

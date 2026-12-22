@@ -8,7 +8,7 @@ test('a transparent PNG has no alpha outside the mask', async ({ page }) => {
     const { effects, engine, output, portrait, recipe, decode, png } = window.studio
     const renderer = engine.createRenderer(effects.registry)
     const photo = portrait()
-    const look = recipe('ascii', { post: [{ id: 'bloom' }, { id: 'glitch' }] })
+    const look = recipe('ascii', { post: [{ id: 'glitch' }, { id: 'chromatic-aberration' }] })
     const { blob, width, height } = await output.renderPng(renderer, photo, look, { size: '2k', transparent: true })
     const image = await decode(blob)
     const { mask: subject } = photo
@@ -38,6 +38,47 @@ test('a transparent PNG has no alpha outside the mask', async ({ page }) => {
   expect([result.width, result.height]).toEqual([1600, 2000])
   expect(result.outside).toBe(0)
   expect(result.inside).toBeGreaterThan(100_000)
+})
+
+test('a transparent PNG keeps the outline and the glow around the subject', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { effects, engine, portrait, recipe, png } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const photo = portrait()
+    const draw = async (post: object[], backdrop = 'transparent') =>
+      (await renderer.render(photo, recipe('full-block', { color: { mode: 'photo' }, backdrop, post }), { size: 750 })).image
+    /** Pixels outside the mask that are drawn, and drawn far from the subject. */
+    const around = (image: ImageData) => {
+      let near = 0
+      let far = 0
+      for (let y = 0; y < image.height; y++) {
+        for (let x = 0; x < image.width; x++) {
+          const at = y * image.width + x
+          if (photo.mask.data[at] || !image.data[at * 4 + 3]) continue
+          near++
+          // The upper corners are clear of the subject.
+          if (y < 60 && (x < 60 || x >= image.width - 60)) far++
+        }
+      }
+      return { near, far }
+    }
+    const strong = { id: 'bloom', params: { strength: 1, threshold: 0.2, radius: 0.03 } }
+    const outline = await draw([{ id: 'outline' }])
+    const bloom = await draw([strong])
+    const subject = await draw([{ ...strong, scope: 'subject' }])
+    return {
+      outline: around(outline),
+      bloom: around(bloom),
+      subject: around(subject),
+      looks: [await png(outline), await png(bloom)],
+    }
+  })
+  result.looks.forEach((look, i) => save(`export/transparent-${['outline', 'bloom'][i]}.png`, look))
+  expect(result.outline.near).toBeGreaterThan(2000)
+  expect(result.outline.far).toBe(0)
+  expect(result.bloom.near).toBeGreaterThan(2000)
+  expect(result.bloom.far).toBe(0)
+  expect(result.subject.near).toBe(0)
 })
 
 const svgLooks = [

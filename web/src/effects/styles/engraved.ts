@@ -37,6 +37,7 @@ export const engraved: StyleEffect = style({
     invertParam,
   ],
   // A row is one line.
+  planes: 2,
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect, 0.75),
   // The second plane holds how far the line is raised, from the broad forms of the photo.
   cells: ({ columns, rows, painter, params, sample }) => {

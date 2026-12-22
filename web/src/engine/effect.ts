@@ -87,6 +87,8 @@ export interface PostEffect extends Definition {
   kind: 'post'
   /** False when the effect cannot be limited to the subject or the background. */
   scoped?: boolean
+  /** The effect draws around the subject, which a transparent image then keeps. */
+  spills?: boolean
 }
 
 export type Effect = AdjustEffect | StyleEffect | PostEffect

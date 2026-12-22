@@ -320,8 +320,10 @@ function drawImage(
           ? result
           : run(scopeShader, { input: result, source: image }, { u_scope: scopes.indexOf(step.scope) })
     })
-    // Only the finished image is clipped: the effects in between read it whole.
-    if (recipe.backdrop === 'transparent' && posts.length && postCount === recipe.post.length) {
+    // Only the finished image is clipped: the effects in between read it whole. After an effect
+    // that draws around the subject, the mask is no longer where the image ends.
+    const spills = posts.some(({ step, effect }) => effect.spills && step.scope !== 'subject')
+    if (recipe.backdrop === 'transparent' && posts.length && !spills && postCount === recipe.post.length) {
       image = run(clipShader, { input: image }, {})
     }
 

@@ -6,6 +6,7 @@ export const outline: PostEffect = {
   id: 'outline',
   label: 'Subject outline',
   scoped: false,
+  spills: true,
   params: [
     { id: 'width', label: 'Width', type: 'number', default: 0.007, min: 0.001, max: 0.03, primary: true },
     { id: 'gap', label: 'Distance', type: 'number', default: 0.008, min: 0, max: 0.04, primary: true },

@@ -10,6 +10,7 @@ export const crosshatch: StyleEffect = style({
     ratioParam('wash', 'Background wash', 1, 0, 1),
     invertParam,
   ],
+  planes: 2,
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
   cells: (context) =>
     toneCells(context, { planes: 2, antialias: true }, ({ color, coverage, strength }) => [

@@ -65,13 +65,27 @@ describe('svg', () => {
   })
 
   it('ends characters at their row, and leaves shapes made to fit alone', () => {
-    const tall = createCellGrid(1, 3, [' ', '█'])
+    const tall = createCellGrid(1, 3, [' ', '|'])
     setCell(tall, 0, 1, 255)
     setCell(tall, 2, 1, 255)
     const svg = buildSvg({ ...input, cells: tall, style: 'ascii', width: 10, height: 45 })
-    expect(svg).toContain('<clipPath id="row2"><path d="M0 30H10V45H0z"/></clipPath>')
+    expect(svg).toContain('<clipPath id="row2"><path d="M0 29.65H10V45.35H0z"/></clipPath>')
     expect(svg.match(/<g clip-path="url\(#row\d\)">/g)).toEqual(['<g clip-path="url(#row0)">', '<g clip-path="url(#row2)">'])
     expect(buildSvg({ ...input, cells: tall, style: 'full-block', width: 10, height: 45 })).not.toContain('clip-path')
+  })
+
+  it('fills the cells of shades with even tones, solid ones without seams', () => {
+    const grid = createCellGrid(1, 2, [' ', '▒', '█'])
+    setCell(grid, 0, 1, 255)
+    setCell(grid, 1, 2, 255)
+    const marks = buildSvg({ ...input, cells: grid, style: 'ascii', width: 10, height: 31 }).match(/<text [^>]*>.<\/text>/gu)!
+    expect(marks).toHaveLength(2)
+    expect(marks[0]).toContain('fill-opacity="0.625"')
+    expect(marks[1]).not.toContain('fill-opacity')
+    // Font units of the block glyph to the height it gets: the cell, and a little beyond for the solid one.
+    const heights = marks.map((mark) => (Number(/matrix\(\S+ 0 0 (\S+)/.exec(mark)![1]) * 2433 * 100) / 2048)
+    expect(heights[0]).toBeCloseTo(15.5, 0)
+    expect(heights[1]! - heights[0]!).toBeCloseTo(0.7, 0)
   })
 
   it('has no background when it is transparent', () => {

@@ -10,6 +10,7 @@ export const led: StyleEffect = style({
     ratioParam('glow', 'Glow', 0.65, 0, 1),
     invertParam,
   ],
+  planes: 2,
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
   // Lit and unlit color of each lamp.
   cells: (context) =>

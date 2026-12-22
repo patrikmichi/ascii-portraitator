@@ -5,6 +5,7 @@ export const voxel: StyleEffect = style({
   id: 'voxel',
   label: 'Voxel cubes',
   params: [columnsParam(78), ratioParam('depth', 'Depth', 0.23, 0, 0.35), invertParam],
+  planes: 3,
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
   // Front, side and top, lit from the upper left.
   cells: (context) =>

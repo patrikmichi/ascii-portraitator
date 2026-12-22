@@ -5,6 +5,7 @@ export const bloom: PostEffect = {
   kind: 'post',
   id: 'bloom',
   label: 'Bloom',
+  spills: true,
   params: [
     { id: 'strength', label: 'Strength', type: 'number', default: 0.5, min: 0, max: 1, primary: true },
     { id: 'radius', label: 'Radius', type: 'number', default: 0.018, min: 0.004, max: 0.05, primary: true },
@@ -34,7 +35,10 @@ vec4 effect(vec2 position) {
     total += weight;
   }
   vec3 glow = min(sum / total * u_strength * 1.8, 1.0);
-  return vec4(1.0 - (1.0 - color.rgb) * (1.0 - glow), color.a);
+  // Light is added on top. Where the image is clear, it is as opaque as it is bright.
+  float alpha = 1.0 - (1.0 - color.a) * (1.0 - max(glow.r, max(glow.g, glow.b)));
+  if (alpha <= 0.0) return vec4(0.0);
+  return vec4((color.rgb * color.a * (1.0 - glow) + glow) / alpha, alpha);
 }`,
     },
   ],

@@ -21,6 +21,7 @@ export const pixel: StyleEffect = style({
   id: 'pixel',
   label: 'Pixel punctuation',
   params: [columnsParam(70), ratioParam('tile', 'Tile', 1, 0, 1), invertParam],
+  planes: 2,
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
   cells: (context) =>
     toneCells(context, { planes: 2 }, ({ color, coverage, strength, noise }) => [
