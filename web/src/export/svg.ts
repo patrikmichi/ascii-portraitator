@@ -38,8 +38,11 @@ export interface SvgInput {
   fontData: string
   /** Color behind everything, left out for a transparent image. */
   background?: string
-  /** Photo behind the marks, as a data URL over the whole image, and how far to blur it in pixels. */
-  photo?: { href: string; blur: number }
+  /**
+   * Photo behind the marks as a data URL, how far to blur it in pixels, and how far it reaches
+   * beyond each side of the image, as a share of the image's side.
+   */
+  photo?: { href: string; blur: number; bleed: readonly [number, number] }
   /** Grayscale data URL over the whole image; the marks show where it is white. */
   mask?: string
 }
@@ -74,15 +77,15 @@ export function buildSvg({ cells, style, params, width, height, fontData, backgr
     }
   }
 
-  const image = (href: string, extra = '') =>
-    `<image href="${href}" width="${width}" height="${height}" preserveAspectRatio="none"${extra}/>`
+  const image = (href: string, [left, top]: readonly [number, number] = [0, 0], extra = '') =>
+    `<image href="${href}" x="${round(-left * width)}" y="${round(-top * height)}" width="${round(width * (1 + 2 * left))}" height="${round(height * (1 + 2 * top))}" preserveAspectRatio="none"${extra}/>`
   const size = characters ? cellWidth / font.advance : em
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
 <desc>${postNotice}</desc>
 <style>@font-face{font-family:'${font.family}';font-weight:700;src:url(data:font/ttf;base64,${fontData}) format('truetype')}text{font-family:'${font.family}';font-weight:700;white-space:pre}</style>
 ${background ? `<rect width="${width}" height="${height}" fill="${background}"/>` : ''}
-${photo?.blur ? `<filter id="blur" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${round(photo.blur)}" edgeMode="duplicate"/></filter>` : ''}
-${photo ? image(photo.href, photo.blur ? ' filter="url(#blur)"' : '') : ''}
+${photo?.blur ? `<filter id="blur" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${round(photo.blur)}"/></filter>` : ''}
+${photo ? image(photo.href, photo.bleed, photo.blur ? ' filter="url(#blur)"' : '') : ''}
 ${mask ? `<mask id="subject" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}">${image(mask)}</mask>` : ''}
 <g font-size="${round(size)}"${characters ? ' text-anchor="middle"' : ''}${mask ? ' mask="url(#subject)"' : ''}>
 ${marks.join('\n')}
@@ -98,16 +101,31 @@ function base64(bytes: Uint8Array): string {
 }
 
 /** Longest edge of the photo or mask embedded in an SVG. */
-const embedded = 1024
+const embedded = 2048
 /** Longest edge of the copy behind a blurred backdrop, and its blur in those pixels, as the renderer draws it. */
 const blurredSize = 96
 const blurredSigma = 2.45
+/** Pixels of that copy repeated around it, so that the blur does not fade at the border. */
+const blurredBleed = 8
 
 async function dataUrl(pixels: Bitmap): Promise<string> {
   const canvas = new OffscreenCanvas(pixels.width, pixels.height)
   canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0)
   const blob = await canvas.convertToBlob()
   return `data:image/png;base64,${base64(new Uint8Array(await blob.arrayBuffer()))}`
+}
+
+/** The image with its border pixels repeated outwards. */
+function extended({ width, height, data }: Bitmap, by: number): Bitmap {
+  const out = { width: width + 2 * by, height: height + 2 * by, data: new Uint8ClampedArray(0) }
+  out.data = new Uint8ClampedArray(out.width * out.height * 4)
+  for (let y = 0; y < out.height; y++) {
+    for (let x = 0; x < out.width; x++) {
+      const at = Math.max(0, Math.min(height - 1, y - by)) * width + Math.max(0, Math.min(width - 1, x - by))
+      out.data.set(data.subarray(at * 4, at * 4 + 4), (y * out.width + x) * 4)
+    }
+  }
+  return out
 }
 
 /** Where the subject is in the crop, white on black. */
@@ -140,17 +158,23 @@ export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { 
   if (!response.ok) throw new Error(`The font could not be loaded: ${response.status}`)
 
   const { backdrop } = recipe
-  const copy = async (longest: number) => {
-    const small = fitSize(crop, Math.min(longest, size))
-    return dataUrl(resample(photo.image, small.width, small.height, crop))
+  // Scaled by the viewer from the photo's own pixels, as the renderer does.
+  const native = fitSize(crop, Math.min(embedded, Math.round(Math.max(crop.width, crop.height))))
+  const copy = (longest: number) => {
+    const small = fitSize(crop, longest)
+    return resample(photo.image, small.width, small.height, crop)
   }
-  const behind =
-    backdrop === 'original'
-      ? { href: await copy(embedded), blur: 0 }
-      : backdrop === 'blurred'
-        ? { href: await copy(blurredSize), blur: (blurredSigma * Math.max(width, height)) / blurredSize }
-        : undefined
-  const small = fitSize(crop, Math.min(embedded, size))
+  let behind: SvgInput['photo']
+  if (backdrop === 'original') {
+    behind = { href: await dataUrl(copy(Math.max(native.width, native.height))), blur: 0, bleed: [0, 0] }
+  } else if (backdrop === 'blurred') {
+    const small = copy(blurredSize)
+    behind = {
+      href: await dataUrl(extended(small, blurredBleed)),
+      blur: (blurredSigma * Math.max(width, height)) / blurredSize,
+      bleed: [blurredBleed / small.width, blurredBleed / small.height],
+    }
+  }
 
   const omitted = recipe.post.map((step) => step.id)
   return {
@@ -163,7 +187,7 @@ export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { 
       fontData: base64(new Uint8Array(await response.arrayBuffer())),
       ...(backdrop !== 'transparent' && { background: recipe.color.background }),
       ...(behind && { photo: behind }),
-      ...(backdrop === 'transparent' && { mask: await dataUrl(subjectMask(photo, crop, small.width, small.height)) }),
+      ...(backdrop === 'transparent' && { mask: await dataUrl(subjectMask(photo, crop, native.width, native.height)) }),
     }),
     omitted,
     ...(omitted.length && { notice: postNotice }),

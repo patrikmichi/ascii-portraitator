@@ -43,7 +43,7 @@ vec4 effect(vec2 position) {
 }`,
 })
 
-const sharpenRadius = 0.002
+const sharpenRadius = 0.006
 
 /** Adds back what a small blur takes away. */
 const unsharp: Pass = {

@@ -6,9 +6,9 @@ export const bloom: PostEffect = {
   id: 'bloom',
   label: 'Bloom',
   params: [
-    { id: 'strength', label: 'Strength', type: 'number', default: 0.6, min: 0, max: 1, primary: true },
+    { id: 'strength', label: 'Strength', type: 'number', default: 0.5, min: 0, max: 1, primary: true },
     { id: 'radius', label: 'Radius', type: 'number', default: 0.018, min: 0.004, max: 0.05, primary: true },
-    { id: 'threshold', label: 'Threshold', type: 'number', default: 0.45, min: 0, max: 0.9, primary: true },
+    { id: 'threshold', label: 'Threshold', type: 'number', default: 0.6, min: 0, max: 0.9, primary: true },
   ],
   passes: [
     {

@@ -1,7 +1,7 @@
 import { clamp, luma, type AdjustEffect, type Bitmap } from '../../engine'
 
 /** Where the median brightness of the subject goes. */
-const middle = 0.5
+const middle = 0.45
 
 interface Levels {
   black: number
@@ -61,8 +61,8 @@ vec4 effect(vec2 position) {
   vec4 color = pixel(position);
   if (u_auto == 0.0) return color;
   vec3 lifted = max(color.rgb - u_black, 0.0) * u_gain;
-  vec3 shoulder = 0.75 + 0.25 * (1.0 - exp(-(lifted - 0.75) / 0.25));
-  return vec4(mix(lifted, shoulder, step(0.75, lifted)), color.a);
+  vec3 shoulder = 0.7 + 0.3 * (1.0 - exp(-(lifted - 0.7) / 0.3));
+  return vec4(mix(lifted, shoulder, step(0.7, lifted)), color.a);
 }`,
     },
   ],

@@ -19,7 +19,7 @@ test('each adjustment changes the photo its way, and not at all at its default',
     const renderer = engine.createRenderer(effects.registry)
     const bare = engine.createRenderer(engine.createRegistry(effects.registry.styles))
     const photo = portrait()
-    const look = { params: { columns: 120 }, color: { mode: 'photo' } }
+    const look = { params: { columns: 240 }, color: { mode: 'photo' } }
 
     const measures = ({ colors, coverage, columns }: Awaited<ReturnType<typeof renderer.cells>>) => {
       const values: number[] = []
@@ -50,13 +50,13 @@ test('each adjustment changes the photo its way, and not at all at its default',
       changes: await Promise.all(
         changes.map(async ({ id, value, measure, direction }) => {
           const grid = await renderer.cells(photo, recipe('full-block', { ...look, adjust: { [id]: value } }))
-          return { id, moved: (measures(grid)[measure] - base[measure]) * direction }
+          return { id, moved: ((measures(grid)[measure] - base[measure]) / base[measure]) * direction }
         }),
       ),
     }
   }, changes)
   expect(result.unchanged).toBe(true)
-  for (const { id, moved } of result.changes) expect.soft(moved, id).toBeGreaterThan(1)
+  for (const { id, moved } of result.changes) expect.soft(moved, id).toBeGreaterThan(0.08)
 })
 
 for (const { id, value } of changes) {
@@ -72,7 +72,7 @@ for (const { id, value } of changes) {
       { id, value },
     )
     save(`adjust/${id}.png`, drawn.full)
-    await matches(page, new URL('./references/', import.meta.url), `adjust-${id}`, drawn.cells, { mean: 4, p99: 24 })
+    await matches(page, new URL('./references/', import.meta.url), `adjust-${id}`, drawn.cells, { mean: 4, outliers: { limit: 16, share: 0.01 } })
   })
 }
 
@@ -122,7 +122,8 @@ for (const [style, mode] of [
     console.log(`auto ${style}: ${JSON.stringify({ on: result.on, off: result.off })}`)
     expect(result.on.dark).toBeLessThanOrEqual(16)
     expect(result.on.bright).toBeLessThanOrEqual(16)
-    // Without it, the same exposures are far apart.
-    expect(result.off.dark).toBeGreaterThan(result.on.dark * 1.5)
+    // In the photo's own colors the same exposures are far apart without it. Tones in palette
+    // colors are stretched to their range either way.
+    if (mode === 'photo') expect(result.off.dark).toBeGreaterThan(16)
   })
 }

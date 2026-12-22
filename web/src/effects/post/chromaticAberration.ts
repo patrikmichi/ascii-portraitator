@@ -5,7 +5,7 @@ export const chromaticAberration: PostEffect = {
   kind: 'post',
   id: 'chromatic-aberration',
   label: 'Chromatic aberration',
-  params: [{ id: 'amount', label: 'Amount', type: 'number', default: 0.004, min: 0, max: 0.02, primary: true }],
+  params: [{ id: 'amount', label: 'Amount', type: 'number', default: 0.003, min: 0, max: 0.02, primary: true }],
   passes: [
     {
       reach: ({ amount }) => amount as number,

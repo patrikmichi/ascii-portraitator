@@ -45,7 +45,7 @@ for (const { name, style, params } of looks) {
     save(`new/${name}-light.png`, drawn.views[0]!)
     save(`new/${name}-photo.png`, drawn.views[1]!)
     expect(drawn.tiled).toBe(0)
-    await matches(page, new URL('./references/', import.meta.url), name, drawn.cells, { mean: 4, p99: 24 })
+    await matches(page, new URL('./references/', import.meta.url), name, drawn.cells, { mean: 4, outliers: { limit: 16, share: 0.01 } })
   })
 }
 

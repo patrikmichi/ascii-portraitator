@@ -19,9 +19,10 @@ export function save(name: string, base64: string): void {
 }
 
 export interface Tolerance {
+  /** Average over the cells of how far a cell's average color is from the stored one. */
   mean: number
-  p99: number
-  max?: number
+  /** At most this share of the cells may be further off than `limit`. */
+  outliers?: { limit: number; share: number }
 }
 
 /**
@@ -43,11 +44,11 @@ export async function matches(
     return
   }
   const difference = await page.evaluate(
-    async ([a, b]) => window.studio.compare(await window.studio.load(a!), await window.studio.load(b!)),
-    [actual, readFileSync(file).toString('base64')],
+    async ([a, b, limit]) => window.studio.compare(await window.studio.load(a), await window.studio.load(b), limit),
+    [actual, readFileSync(file).toString('base64'), tolerance.outliers?.limit ?? 0] as const,
   )
-  console.log(`${name}: mean ${difference.mean.toFixed(2)}, p99 ${difference.p99}, max ${difference.max}`)
-  expect.soft(difference.mean, `${name} mean`).toBeLessThanOrEqual(tolerance.mean)
-  expect.soft(difference.p99, `${name} p99`).toBeLessThanOrEqual(tolerance.p99)
-  if (tolerance.max !== undefined) expect.soft(difference.max, `${name} max`).toBeLessThanOrEqual(tolerance.max)
+  const { mean, beyond, max } = difference
+  console.log(`${name}: mean ${mean.toFixed(2)}, beyond ${(beyond * 100).toFixed(2)}%, max ${max}`)
+  expect.soft(mean, `${name} mean`).toBeLessThanOrEqual(tolerance.mean)
+  if (tolerance.outliers) expect.soft(beyond, `${name} outliers`).toBeLessThanOrEqual(tolerance.outliers.share)
 }

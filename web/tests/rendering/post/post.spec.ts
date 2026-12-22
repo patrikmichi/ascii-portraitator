@@ -28,7 +28,7 @@ for (const id of effects) {
     save(`post/${id}.png`, drawn.full)
     expect(drawn.tiled).toBe(0)
     expect(drawn.changed).toBeGreaterThan(1000)
-    await matches(page, new URL('./references/', import.meta.url), id, drawn.cells, { mean: 4, p99: 24 })
+    await matches(page, new URL('./references/', import.meta.url), id, drawn.cells, { mean: 4, outliers: { limit: 16, share: 0.01 } })
   })
 }
 

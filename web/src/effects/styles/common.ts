@@ -89,6 +89,11 @@ vec2 cellSize() { return u_size / vec2(u_grid); }
 ivec2 cellAt(vec2 position) { return clamp(ivec2(floor(position / cellSize())), ivec2(0), u_grid - 1); }
 bool inGrid(ivec2 cell) { return all(greaterThanEqual(cell, ivec2(0))) && all(lessThan(cell, u_grid)); }
 float strengthOf(ivec2 cell) { return float(cellIndex(cell)) / 255.0; }
+/** The glyph from a finer level of the atlas, which keeps small characters as crisp as drawn text. */
+float crispGlyph(uint index, vec2 inCell) {
+  float level = max(0.0, log2(float(textureSize(u_atlas, 0).x) * float(u_grid.x) / u_size.x) - 0.6);
+  return textureLod(u_atlas, vec3(inCell, float(index)), level).r;
+}
 
 vec4 over(vec4 under, vec3 color, float alpha) {
   float total = alpha + under.a * (1.0 - alpha);

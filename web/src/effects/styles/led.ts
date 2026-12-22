@@ -6,8 +6,8 @@ export const led: StyleEffect = style({
   label: 'LED matrix',
   params: [
     columnsParam(80),
-    ratioParam('dot', 'Lamp size', 0.4, 0.25, 0.5),
-    ratioParam('glow', 'Glow', 0.45, 0, 1),
+    ratioParam('dot', 'Lamp size', 0.36, 0.25, 0.5),
+    ratioParam('glow', 'Glow', 0.65, 0, 1),
     invertParam,
   ],
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),

@@ -86,7 +86,7 @@ vec4 effect(vec2 position) {
     float raised = mix(cellColor(a, 1).r, cellColor(b, 1).r, t);
     float strength = mix(strengthOf(a), strengthOf(b), t);
     float middle = (float(row) + 0.5) * size.y - (raised - 0.45) * u_bend * 5.0 * size.y;
-    float thickness = min(1.15, (0.08 + 0.92 * strength) * u_weight) * size.y * smoothstep(0.0, 0.6, covered);
+    float thickness = min(0.86, (0.06 + 0.78 * strength) * u_weight) * size.y * smoothstep(0.0, 0.6, covered);
     float ink = clamp(thickness * 0.5 + 0.5 - abs(position.y - middle), 0.0, min(1.0, thickness));
     layer = over(layer, cellColor(t < 0.5 ? a : b, 0), ink);
   }

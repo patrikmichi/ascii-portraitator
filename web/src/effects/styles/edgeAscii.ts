@@ -11,7 +11,7 @@ import {
 import { columnsParam, glyphsOf, invertParam, ratioParam, style } from './common'
 
 /** Tone under the contours, quieter than the lines. */
-const ramp = ' .,:;=+*#'
+const ramp = ' .,:;'
 /** By the direction of the line, clockwise from level. */
 const lines = ['-', '\\', '|', '/']
 /** Samples per cell and axis. */
@@ -83,7 +83,7 @@ export const edgeAscii: StyleEffect = style({
   id: 'edge-ascii',
   label: 'Edge ASCII',
   params: [
-    columnsParam(140),
+    columnsParam(120),
     ratioParam('edges', 'Contours', 0.5, 0, 1),
     { id: 'fill', label: 'Fill with tone', type: 'boolean', default: true, primary: true },
     invertParam,
@@ -109,11 +109,13 @@ export const edgeAscii: StyleEffect = style({
         // A contour two cells wide keeps the stronger of them, unless they are alike.
         const beside = Math.max(edges[cell - step]?.strength ?? 0, edges[cell + step]?.strength ?? 0)
         if (edge.strength > threshold && edge.strength * 1.6 >= beside) {
-          setCell(grid, cell, first + edge.line, alpha, painter.paint(color, coverage, coverage, 0.14))
+          // In the photo colors the line stands out from its own surroundings.
+          const tint = painter.lightInk ? 0.5 : -0.35
+          setCell(grid, cell, first + edge.line, alpha, painter.paint(color, coverage, coverage, tint))
         } else {
           const last = first - 1
-          const index = Math.min(last, Math.floor(strength * 0.85 * last + noise))
-          const paint = painter.paint(color, coverage, (0.4 + 0.4 * strength) * coverage)
+          const index = Math.min(last, Math.floor(strength * 0.9 * last + noise))
+          const paint = painter.paint(color, coverage, (0.2 + 0.4 * strength) * coverage)
           setCell(grid, cell, Math.max(0, index), alpha, paint)
         }
       },
@@ -125,6 +127,6 @@ export const edgeAscii: StyleEffect = style({
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
   if (cellCoverage(cell) == 0.0) return vec4(0.0);
-  return vec4(cellColor(cell, 0), glyph(cellIndex(cell), position / cellSize() - vec2(cell)));
+  return vec4(cellColor(cell, 0), crispGlyph(cellIndex(cell), position / cellSize() - vec2(cell)));
 }`,
 })

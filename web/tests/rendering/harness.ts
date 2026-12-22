@@ -17,8 +17,11 @@ function recipe(style: string, changes: Record<string, unknown> = {}): engine.Re
 /** Average color of each cell of a grid laid over the image. */
 const cellColors = (image: engine.Bitmap, columns: number, rows: number) => engine.resample(image, columns, rows)
 
-/** How far the colors of two images of one size are apart, pixel by pixel, on the worst channel. */
-function compare(a: engine.Bitmap, b: engine.Bitmap) {
+/**
+ * How far the colors of two images of one size are apart, pixel by pixel, on the worst channel.
+ * `beyond` is the share of pixels further apart than `limit`.
+ */
+function compare(a: engine.Bitmap, b: engine.Bitmap, limit = 0) {
   if (a.width !== b.width || a.height !== b.height) {
     throw new Error(`sizes differ: ${a.width}×${a.height} and ${b.width}×${b.height}`)
   }
@@ -30,7 +33,7 @@ function compare(a: engine.Bitmap, b: engine.Bitmap) {
   return {
     differing: differences.filter(Boolean).length,
     mean: differences.reduce((sum, each) => sum + each, 0) / differences.length,
-    p99: differences[Math.floor(differences.length * 0.99)]!,
+    beyond: differences.filter((each) => each > limit).length / differences.length,
     max: differences.at(-1)!,
   }
 }

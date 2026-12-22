@@ -104,9 +104,8 @@ export const dither: StyleEffect = style({
         : tone.noise
       const chosen = diffused ? diffused[cell]! : Math.min(steps, Math.floor(strength * steps + threshold))
       const value = chosen / steps
-      // Diffusion already evens out the error, so its tints follow the level alone.
-      const tint = diffused ? 0 : 0.65 * (value - strength)
-      setCell(grid, cell, chosen, alpha, painter.paint(color, coverage, value, tint))
+      // The photo color modes keep each cell's color, so the pattern shows as tints of it.
+      setCell(grid, cell, chosen, alpha, painter.paint(color, coverage, value, 0.65 * (value - strength)))
     }
     return grid
   },

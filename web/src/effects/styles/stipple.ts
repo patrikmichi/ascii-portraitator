@@ -7,7 +7,7 @@ export const stipple: StyleEffect = style({
   label: 'Stipple',
   params: [
     columnsParam(150),
-    ratioParam('dot', 'Dot size', 0.62, 0.35, 0.9),
+    ratioParam('dot', 'Dot size', 0.54, 0.35, 0.9),
     ratioParam('scatter', 'Scatter', 0.5, 0, 1),
     invertParam,
   ],
@@ -19,7 +19,7 @@ export const stipple: StyleEffect = style({
     const shift = [Math.floor(hash(seed, 3, 0) * noiseSize), Math.floor(hash(seed, 4, 0) * noiseSize)] as const
     return toneCells(context, {}, ({ color, coverage, strength, column, row }) => {
       const threshold = noise[((row + shift[1]) % noiseSize) * noiseSize + ((column + shift[0]) % noiseSize)]!
-      const dot = strength ** 1.5 * 1.05 > threshold
+      const dot = strength ** 1.8 * 0.9 > threshold
       return [dot ? level(strength) : 0, context.painter.paint(color, coverage, 0.7 + 0.3 * strength, 0.1)]
     })
   },
