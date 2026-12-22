@@ -54,7 +54,11 @@ vec4 pixel(vec2 position) { return tileTexel(u_input, position); }
 /** The image as it entered this effect. */
 vec4 sourcePixel(vec2 position) { return tileTexel(u_source, position); }
 /** A small copy of the whole image as it entered this effect. */
-vec4 reducedPixel(vec2 position) { return textureLod(u_reduced, position / u_size, 0.0); }
+vec4 reducedPixel(vec2 position) {
+  // The copy is premultiplied, so that filtering it does not mix in the color of clear pixels.
+  vec4 color = textureLod(u_reduced, position / u_size, 0.0);
+  return color.a > 0.0 ? vec4(color.rgb / color.a, color.a) : vec4(0.0);
+}
 
 vec2 photoCoordinate(vec2 position) {
   return (u_crop.xy + position / u_size * u_crop.zw) / u_photoSize;
@@ -99,7 +103,7 @@ export function fragmentShader(body: string): string {
 void main() { outColor = effect(u_origin + gl_FragCoord.xy); }`
 }
 
-/** Lays the style's layer over the backdrop. Output alpha is straight. */
+/** Lays the style's layer over the backdrop. Photos are premultiplied, output alpha is straight. */
 export const composeShader = `
 uniform float u_backdrop;
 uniform vec3 u_background;
@@ -116,11 +120,11 @@ vec4 effect(vec2 position) {
     vec2 uv = photoCoordinate(position);
     if (inPhoto(uv)) {
       vec4 photo = textureLod(u_photo, uv, photoLevel(u_photo));
-      back.rgb = mix(back.rgb, photo.rgb, photo.a);
+      back.rgb = back.rgb * (1.0 - photo.a) + photo.rgb;
     }
   } else if (u_backdrop == 3.0) {
     vec4 photo = textureLod(u_blurred, position / u_size, 0.0);
-    back.rgb = mix(back.rgb, photo.rgb, photo.a);
+    back.rgb = back.rgb * (1.0 - photo.a) + photo.rgb;
   }
   float alpha = layer.a + back.a * (1.0 - layer.a);
   if (alpha <= 0.0) return vec4(0.0);
@@ -135,5 +139,23 @@ vec4 effect(vec2 position) {
   if (u_scope == 2.0) weight = 1.0 - weight;
   vec4 before = sourcePixel(position);
   if (weight <= 0.0) return before;
-  return mix(before, pixel(position), weight);
+  vec4 after = pixel(position);
+  float alpha = mix(before.a, after.a, weight);
+  if (alpha <= 0.0) return vec4(0.0);
+  return vec4(mix(before.rgb * before.a, after.rgb * after.a, weight) / alpha, alpha);
+}`
+
+/** Ends a transparent image at the mask, whatever the effects drew outside it. */
+export const clipShader = `
+vec4 effect(vec2 position) {
+  vec4 color = pixel(position);
+  // A limit, not a factor, so the mask's soft edge is not applied a second time.
+  color.a = min(color.a, maskAt(position));
+  return color.a > 0.0 ? color : vec4(0.0);
+}`
+
+/** Gives an adjustment's result the alpha of the frame it started from. */
+export const alphaShader = `
+vec4 effect(vec2 position) {
+  return vec4(pixel(position).rgb, sourcePixel(position).a);
 }`

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   antialias,
   createPainter,
+  createRenderer,
   createRegistry,
   detectSwatches,
   framing,
@@ -13,6 +14,7 @@ import {
   type Bitmap,
 } from '../../src/engine'
 import { fontCoverage } from '../../src/engine/font'
+import { blur, premultiply } from '../../src/engine/sample'
 import { margin, planTiles } from '../../src/engine/tiles'
 import fontUrl from '../../public/fonts/DejaVuSansMono-Bold.ttf?inline'
 import { portrait } from '../fixtures/portrait'
@@ -54,6 +56,28 @@ describe('sampling', () => {
     expect(samples.data[0]).toBeGreaterThan(0)
     expect(samples.data[4]).toBeLessThan(255)
     expect(samples.data[3]).toBe(255)
+  })
+})
+
+describe('transparency', () => {
+  const edge = bitmap(2, [
+    [255, 255, 255, 255],
+    [0, 0, 0, 0],
+  ])
+
+  it('gives transparent pixels no color of their own', () => {
+    const image = bitmap(2, [
+      [200, 100, 50, 128],
+      [9, 9, 9, 0],
+    ])
+    expect([...premultiply(image).data]).toEqual([100, 50, 25, 128, 0, 0, 0, 0])
+    expect(image.data[0]).toBe(200)
+  })
+
+  it('keeps white white when blurred next to transparency', () => {
+    const { data } = blur(premultiply(edge))
+    expect(data[3]).toBeLessThan(255)
+    expect([...data.slice(0, 3)]).toEqual([data[3], data[3], data[3]])
   })
 })
 
@@ -122,6 +146,15 @@ describe('tiles', () => {
 
   it('add the reaches of passes that read neighbors', () => {
     expect(margin([0.01, 0, 0.002], 1000)).toBe(11 + 3)
+  })
+})
+
+describe('render options', () => {
+  it.each([0, -1, 1.5, Number.NaN, Infinity])('refuses a tile size of %s', async (tileSize) => {
+    const registry = createRegistry([toneStyle])
+    const recipe = parseRecipe({ version: 1, style: { id: 'tone' } }, registry)
+    const rendering = createRenderer(registry).render(portrait(8, 8), recipe, { size: 8, tileSize })
+    await expect(rendering).rejects.toThrow('tile size')
   })
 })
 

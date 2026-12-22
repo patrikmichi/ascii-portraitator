@@ -7,8 +7,8 @@ import { checkCrop, fitSize, maxSize } from './geometry'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
 import type { CellGrid } from './grid'
 import { backdrops, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
-import { antialias, blur, resample } from './sample'
-import { composeShader, scopeShader } from './shaders'
+import { antialias, blur, premultiply, resample } from './sample'
+import { alphaShader, clipShader, composeShader, scopeShader } from './shaders'
 import { margin, planTiles } from './tiles'
 
 /** The renderer keeps work on these objects between calls: pass new ones for changed pixels. */
@@ -23,6 +23,7 @@ export interface Photo {
 export interface RenderOptions {
   /** Longest edge of the image, at most 8192. */
   size: number
+  /** Longest edge of the pieces the image is drawn in, a positive whole number. */
   tileSize?: number
 }
 
@@ -106,15 +107,17 @@ function placement(
   }
 }
 
-/** Runs the adjustments over the frame and returns the changed colors with the frame's alpha. */
+/** Runs the adjustments over the frame. Each one gets and leaves the frame's alpha. */
 function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, photo }: Prepared, mask: WebGLTexture): Bitmap {
   if (!registry.adjustments.some((effect) => effect.passes.length)) return frame
   const { gl } = gpu
   const { width, height } = frame
   const source = gpu.texture('RGBA8', width, height, bytes(frame.data))
   const targets = [gpu.target(width, height), gpu.target(width, height), gpu.target(width, height)]
+  const place = placement([0, 0], width, height, crop, photo.image)
   let current: WebGLTexture = source
   for (const effect of registry.adjustments) {
+    if (!effect.passes.length) continue
     const entry = current
     for (const pass of effect.passes) {
       // The effect's input must survive all its passes.
@@ -125,7 +128,7 @@ function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, pho
         [width, height],
         { u_input: current, u_source: entry, u_mask: mask },
         {
-          ...placement([0, 0], width, height, crop, photo.image),
+          ...place,
           ...paramUniforms(effect.params, recipe.adjust),
           ...pass.uniforms?.({ params: recipe.adjust, frame }),
         },
@@ -133,13 +136,18 @@ function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, pho
       )
       current = into.texture
     }
+    const restored = targets.find((each) => each.texture !== current)!
+    gpu.draw(alphaShader, restored, [width, height], { u_input: current, u_source: source }, place, {
+      seed: recipe.seed,
+      grid: [1, 1],
+    })
+    current = restored.texture
   }
   const data = new Uint8ClampedArray(frame.data.length)
   gl.bindFramebuffer(gl.FRAMEBUFFER, targets.find((each) => each.texture === current)!.framebuffer)
   gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(data))
   gpu.check('the adjustments')
   gpu.release(targets, [source])
-  for (let i = 3; i < data.length; i += 4) data[i] = frame.data[i]!
   return { width, height, data }
 }
 
@@ -205,7 +213,7 @@ function photoTextures(gpu: Gpu, photo: Photo): Textures & { u_mask: WebGLTextur
   const options = { filter: gpu.gl.LINEAR, mipmaps: true }
   return {
     u_mask: gpu.texture('R8', width, height, mask, options),
-    u_photo: gpu.texture('RGBA8', width, height, bytes(fit(photo.image).data), options),
+    u_photo: gpu.texture('RGBA8', width, height, bytes(premultiply(fit(photo.image)).data), options),
   }
 }
 
@@ -231,10 +239,13 @@ function drawImage(
     if (!effect.passes.some((pass) => pass.reduced)) return undefined
     const small = fitSize({ width, height }, Math.min(reducedSize, unit))
     const image = drawImage(registry, scene, small.width, small.height, index, reducedSize)
-    return gpu.texture('RGBA8', small.width, small.height, bytes(image.data), { filter: gl.LINEAR })
+    return gpu.texture('RGBA8', small.width, small.height, bytes(premultiply(image).data), { filter: gl.LINEAR })
   })
 
-  const reaches = posts.flatMap(({ step, effect }) => effect.passes.map((pass) => pass.reach?.(step.params) ?? 0))
+  // Reaches add up along the whole chain: what a pass reads, the passes before it must have drawn.
+  const reaches = [{ passes: style.passes, params: recipe.style.params }]
+    .concat(posts.map(({ step, effect }) => ({ passes: effect.passes, params: step.params })))
+    .flatMap(({ passes, params }) => passes.map((pass) => pass.reach?.(params) ?? 0))
   const around = margin(reaches, unit)
   const fboWidth = Math.min(tileSize, width) + 2 * around
   const fboHeight = Math.min(tileSize, height) + 2 * around
@@ -292,6 +303,10 @@ function drawImage(
           ? result
           : run(scopeShader, { input: result, source: image }, { u_scope: scopes.indexOf(step.scope) })
     })
+    // Only the finished image is clipped: the effects in between read it whole.
+    if (recipe.backdrop === 'transparent' && posts.length && postCount === recipe.post.length) {
+      image = run(clipShader, { input: image }, {})
+    }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, image.framebuffer)
     gl.pixelStorei(gl.PACK_ROW_LENGTH, width)
@@ -386,12 +401,15 @@ export function createRenderer(registry: Registry) {
       if (!Number.isInteger(size) || size < 1 || size > maxSize) {
         throw new Error(`The size must be a whole number from 1 to ${maxSize}.`)
       }
+      if (!Number.isInteger(tileSize) || tileSize < 1) {
+        throw new Error('The tile size must be a positive whole number.')
+      }
       return draw(photo, input, ({ gpu, recipe, style, cells, frame, ready, textures }) => {
         const { width, height } = fitSize(ready.crop, size)
         const own: Textures = cellTextures(gpu, cells, height / width)
         if (recipe.backdrop === 'blurred') {
           const small = fitSize(ready.crop, blurredSize)
-          const image = blur(resample(ready.photo.image, small.width, small.height, ready.crop))
+          const image = blur(premultiply(resample(ready.photo.image, small.width, small.height, ready.crop)))
           own.u_blurred = gpu.texture('RGBA8', small.width, small.height, bytes(image.data), { filter: gpu.gl.LINEAR })
         }
         const scene: Scene = {

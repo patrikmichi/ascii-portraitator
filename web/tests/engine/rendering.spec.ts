@@ -66,6 +66,128 @@ for (const backdrop of ['original', 'blurred']) {
   })
 }
 
+test('tiles are identical to one piece with a style that reads neighbors', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { engine, registry, recipe, compare, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const photo = portrait()
+    const differing = async (post: object[]) => {
+      const look = recipe({ style: { id: 'soft' }, post })
+      const whole = await renderer.render(photo, look, { size: 900, tileSize: 1024 })
+      const tiled = await renderer.render(photo, look, { size: 900, tileSize: 128 })
+      return compare(whole.image, tiled.image).differing
+    }
+    const soft = await renderer.render(photo, recipe({ style: { id: 'soft' } }), { size: 900 })
+    const sharp = await renderer.render(photo, recipe(), { size: 900 })
+    return {
+      alone: await differing([]),
+      // Reaches add up along the chain, from the style into the post effect.
+      followed: await differing([{ id: 'spread' }]),
+      soft: compare(soft.image, sharp.image).differing,
+    }
+  })
+  expect(result.alone).toBe(0)
+  expect(result.followed).toBe(0)
+  expect(result.soft).toBeGreaterThan(10_000)
+})
+
+test('a transparent backdrop stays clear outside the mask after post effects', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { engine, registry, recipe, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const photo = portrait()
+    const draw = async (post: object[]) =>
+      (await renderer.render(photo, recipe({ backdrop: 'transparent', post }), { size: 750 })).image
+    const plain = await draw([])
+    const spread = await draw([{ id: 'spread' }])
+    const unchanged = await draw([{ id: 'grain' }])
+    let outside = 0
+    let edge = 0
+    for (let i = 0; i < photo.mask.data.length; i++) {
+      if (photo.mask.data[i] === 0 && spread.data[i * 4 + 3]! > 0) outside++
+      // An effect that keeps alpha must not thin the soft edge a second time.
+      if (plain.data[i * 4 + 3] !== unchanged.data[i * 4 + 3]) edge++
+    }
+    return { outside, edge }
+  })
+  expect(result).toEqual({ outside: 0, edge: 0 })
+})
+
+test('an adjustment that changes alpha does not affect the next one', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { engine, registry, recipe, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const photo = portrait()
+    const colors = async (adjust: object) =>
+      String((await renderer.cells(photo, recipe({ color: { mode: 'photo' }, adjust }))).colors)
+    // Lift runs first and returns half the alpha; shade adds in proportion to alpha.
+    return { shaded: await colors({ shade: 0.2 }), lifted: await colors({ lift: 0.2 }), plain: await colors({}) }
+  })
+  expect(result.shaded).toBe(result.lifted)
+  expect(result.shaded).not.toBe(result.plain)
+})
+
+for (const backdrop of ['original', 'blurred']) {
+  test(`the ${backdrop} backdrop has no dark edge next to transparency`, async ({ page }) => {
+    const darkest = await page.evaluate(async (backdrop) => {
+      const { engine, registry, recipe } = window.harness
+      const renderer = engine.createRenderer(registry)
+      // White on the left, transparent black on the right.
+      const data = new Uint8ClampedArray(600 * 600 * 4)
+      for (let y = 0; y < 600; y++) data.fill(255, y * 600 * 4, (y * 600 + 301) * 4)
+      const look = recipe({ backdrop, color: { background: '#FFFFFF', ink: '#FFFFFF' } })
+      const { image } = await renderer.render({ image: { width: 600, height: 600, data } }, look, { size: 450 })
+      return image.data.reduce((low, value) => Math.min(low, value), 255)
+    }, backdrop)
+    expect(darkest).toBeGreaterThanOrEqual(254)
+  })
+}
+
+test('the reduced copy has no dark edge next to transparency', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { engine, registry, recipe, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const look = recipe({
+      backdrop: 'transparent',
+      color: { background: '#FFFFFF', ink: '#FFFFFF' },
+      style: { id: 'tone', params: { mark: 'block' } },
+      post: [{ id: 'haze', params: { amount: 1 } }],
+    })
+    // White ink on a white palette draws every cell white.
+    const photo = portrait()
+    const { image } = await renderer.render(photo, look, { size: 1400 })
+    let edge = 0
+    let darkest = 255
+    for (let i = 0; i < image.data.length; i += 4) {
+      const alpha = image.data[i + 3]!
+      if (alpha < 64 || alpha > 192) continue
+      edge++
+      darkest = Math.min(darkest, image.data[i]!)
+    }
+    return { edge, darkest }
+  })
+  expect(result.edge).toBeGreaterThan(100)
+  expect(result.darkest).toBeGreaterThanOrEqual(250)
+})
+
+test('scope blends color by its alpha', async ({ page }) => {
+  const pixel = await page.evaluate(async () => {
+    const { engine, registry, recipe, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const photo = portrait()
+    photo.mask.data.fill(128)
+    const look = recipe({
+      color: { background: '#FFFFFF', ink: '#FFFFFF' },
+      post: [{ id: 'clear', scope: 'subject' }],
+    })
+    const { image } = await renderer.render(photo, look, { size: 300 })
+    return [...image.data.slice(0, 4)]
+  })
+  expect(pixel.slice(0, 3)).toEqual([255, 255, 255])
+  expect(pixel[3]).toBeGreaterThanOrEqual(126)
+  expect(pixel[3]).toBeLessThanOrEqual(128)
+})
+
 test('a 4096px image in 1024px tiles is identical to one piece', async ({ page }) => {
   const differing = await page.evaluate(async (post) => {
     const { engine, registry, recipe, compare, portrait } = window.harness

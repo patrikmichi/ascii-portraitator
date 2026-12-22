@@ -39,6 +39,37 @@ vec4 effect(vec2 position) {
   },
   toneStyle,
   {
+    kind: 'adjust',
+    id: 'shade',
+    label: 'Shade',
+    params: [{ id: 'shade', label: 'Shade', type: 'number', default: 0, min: -1, max: 1 }],
+    passes: [
+      {
+        shader: `
+uniform float u_shade;
+vec4 effect(vec2 position) {
+  vec4 color = pixel(position);
+  return vec4(color.rgb + u_shade * color.a, color.a);
+}`,
+      },
+    ],
+  },
+  // A style whose later passes read what the earlier ones drew.
+  {
+    ...toneStyle,
+    id: 'soft',
+    label: 'Soft',
+    params: [...toneStyle.params, radius],
+    passes: [...toneStyle.passes, spread('vec2(1.0, 0.0)'), spread('vec2(0.0, 1.0)')],
+  },
+  {
+    kind: 'post',
+    id: 'clear',
+    label: 'Clear',
+    params: [],
+    passes: [{ shader: `vec4 effect(vec2 position) { return vec4(0.0); }` }],
+  },
+  {
     kind: 'post',
     id: 'spread',
     label: 'Spread',
@@ -49,7 +80,7 @@ vec4 effect(vec2 position) {
     kind: 'post',
     id: 'haze',
     label: 'Haze',
-    params: [],
+    params: [{ id: 'amount', label: 'Amount', type: 'number', default: 0.5, min: 0, max: 1 }],
     passes: [
       {
         reduced: true,
@@ -57,7 +88,9 @@ vec4 effect(vec2 position) {
           hooks.beforePost?.()
           return {}
         },
-        shader: `vec4 effect(vec2 position) { return mix(pixel(position), reducedPixel(position), 0.5); }`,
+        shader: `
+uniform float u_amount;
+vec4 effect(vec2 position) { return mix(pixel(position), reducedPixel(position), u_amount); }`,
       },
     ],
   },

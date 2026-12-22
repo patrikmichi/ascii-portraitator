@@ -109,7 +109,25 @@ export function antialias(frame: Bitmap, samples: Bitmap): void {
   }
 }
 
-/** Three box blurs of radius 2, close to a Gaussian, applied to all four channels. */
+/**
+ * A copy with colors multiplied by alpha, the form in which pixels can be filtered without
+ * the colors of transparent ones showing.
+ */
+export function premultiply({ width, height, data }: Bitmap): Bitmap {
+  const result = new Uint8ClampedArray(data)
+  for (let i = 0; i < result.length; i += 4) {
+    const alpha = result[i + 3]! / 255
+    result[i] = result[i]! * alpha
+    result[i + 1] = result[i + 1]! * alpha
+    result[i + 2] = result[i + 2]! * alpha
+  }
+  return { width, height, data: result }
+}
+
+/**
+ * Three box blurs of radius 2, close to a Gaussian, applied to all four channels. Pixels with
+ * transparency must be premultiplied.
+ */
 export function blur({ width, height, data }: Bitmap): Bitmap {
   let from = new Uint8ClampedArray(data)
   let to = new Uint8ClampedArray(data.length)
