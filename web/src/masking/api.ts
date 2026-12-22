@@ -1,8 +1,7 @@
 /** Models and fal.ai through the local server, which only exists when the binary serves the app. */
 import { resample } from '../engine'
-import { finishMask } from './mask'
+import { runJob } from './background'
 import { anyBackend, modelProvider } from './models'
-import { decodeImage } from './providers'
 import type { ModelDescription } from './store'
 import type { MaskProvider } from './types'
 
@@ -63,11 +62,7 @@ export function falProvider(endpoint: string, output: 'cutout' | 'mask', label =
       form.set('output', output)
       signal.throwIfAborted()
       const response = await call('/api/fal/mask', { method: 'POST', body: form, signal })
-      const gray = await decodeImage(await response.blob())
-      signal.throwIfAborted()
-      const data = new Uint8Array(gray.width * gray.height)
-      for (let i = 0; i < data.length; i++) data[i] = gray.data[i * 4]!
-      return finishMask({ width: gray.width, height: gray.height, data }, image)
+      return runJob({ kind: 'finish', image, file: await response.blob() }, signal)
     },
   }
 }

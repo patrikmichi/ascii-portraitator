@@ -1,5 +1,5 @@
 import * as masking from '../../src/masking'
-import { decodeImage } from '../../src/masking/providers'
+import { decodeImage } from '../../src/masking/decode'
 import { loadModelFile, sha256 } from '../../src/masking/store'
 import { brightnessModel, identityModel } from './onnx'
 import referenceUrl from './portrait-mask.png?url'

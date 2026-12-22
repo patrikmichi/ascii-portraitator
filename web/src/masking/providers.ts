@@ -1,5 +1,6 @@
 /** Cutouts that need no model. */
-import { importMask, screenMask, type ScreenOptions } from './mask'
+import { runJob } from './background'
+import type { ScreenOptions } from './mask'
 import type { MaskProvider } from './types'
 
 export function screenProvider(options?: ScreenOptions): MaskProvider {
@@ -7,19 +8,8 @@ export function screenProvider(options?: ScreenOptions): MaskProvider {
     id: 'screen',
     label: 'Screen color',
     available: async () => true,
-    async mask(image, signal) {
-      signal.throwIfAborted()
-      return screenMask(image, options)
-    },
+    mask: async (image, signal) => runJob({ kind: 'screen', image, options }, signal),
   }
-}
-
-export async function decodeImage(file: Blob): Promise<ImageData> {
-  const bitmap = await createImageBitmap(file)
-  const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!
-  context.drawImage(bitmap, 0, 0)
-  bitmap.close()
-  return context.getImageData(0, 0, context.canvas.width, context.canvas.height)
 }
 
 export function importedProvider(file: Blob): MaskProvider {
@@ -27,10 +17,6 @@ export function importedProvider(file: Blob): MaskProvider {
     id: 'imported',
     label: 'Imported mask',
     available: async () => true,
-    async mask(image, signal) {
-      const mask = importMask(image, await decodeImage(file))
-      signal.throwIfAborted()
-      return mask
-    },
+    mask: async (image, signal) => runJob({ kind: 'import', image, file }, signal),
   }
 }

@@ -150,6 +150,35 @@ test('cancelling the built-in model download stores nothing', async ({ page }) =
   expect(outcome).toEqual({ job: 'AbortError', entries: 0 })
 })
 
+test('a mask that needs no model is computed off the page thread and can be cancelled', async ({ page }) => {
+  await open(page)
+  const result = await page.evaluate(async () => {
+    const { masking, square } = window.masks
+    const image = square(3000)
+    let longest = 0
+    let last = performance.now()
+    const timer = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last)
+      last = performance.now()
+    }, 5)
+    const start = performance.now()
+    await masking.screenProvider().mask(image, new AbortController().signal)
+    const took = performance.now() - start
+    clearInterval(timer)
+    const cancel = new AbortController()
+    const job = masking.screenProvider().mask(image, cancel.signal).then(
+      () => 'masked',
+      (error: Error) => error.name,
+    )
+    cancel.abort()
+    return { longest, took, cancelled: await job }
+  })
+  console.log(`screen color: ${JSON.stringify(result)}`)
+  expect(result.cancelled).toBe('AbortError')
+  // Handing the picture over still takes the page a moment, computing the mask does not.
+  expect(result.longest).toBeLessThan(result.took / 2)
+})
+
 test('models with unsuitable shapes are rejected with the shapes, and nothing is stored', async ({ page }) => {
   await open(page)
   const result = await page.evaluate(async () => {
