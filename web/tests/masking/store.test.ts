@@ -76,6 +76,20 @@ describe('model downloads', () => {
     expect(cache.entries.size).toBe(0)
   })
 
+  const denied = async () => Promise.reject(new DOMException('denied', 'SecurityError'))
+  const unreadable = new Response(new ReadableStream({ start: (c) => c.error(new Error('unreadable')) }))
+
+  it.each([
+    ['cannot be opened', () => vi.stubGlobal('caches', { open: denied }), undefined],
+    ['cannot be searched', () => {}, { ...memoryCache(), match: denied, put: denied }],
+    ['has an entry that cannot be read', () => {}, { ...memoryCache(), match: async () => unreadable }],
+  ])('downloads and verifies the file when the store %s', async (_, arrange, cache) => {
+    respond([[1, 2, 3], [4, 5, 6]])
+    arrange()
+    const bytes = await loadModelFile(await file(), signal, undefined, cache)
+    expect(new Uint8Array(bytes)).toEqual(content)
+  })
+
   it('stores nothing when the server refuses', async () => {
     vi.stubGlobal('fetch', async () => new Response('missing', { status: 404 }))
     const cache = memoryCache()

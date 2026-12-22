@@ -36,9 +36,11 @@ export async function loadModelFile(
   onProgress?: Progress,
   cache?: ModelCache,
 ): Promise<ArrayBuffer> {
-  const store = cache ?? (await openCache())
-  const hit = await store.match(url)
-  if (hit) return hit.arrayBuffer()
+  // A store that is denied or broken only means downloading.
+  const miss = () => undefined
+  const store = cache ?? (await openCache().catch(miss))
+  const hit = await store?.match(url).then((entry) => entry?.arrayBuffer()).catch(miss)
+  if (hit) return hit
   signal.throwIfAborted()
   const response = await fetch(url, { signal })
   if (!response.ok || !response.body) throw new Error(`The model could not be downloaded (status ${response.status}).`)
@@ -61,7 +63,7 @@ export async function loadModelFile(
   if ((await sha256(bytes)) !== expected) throw new Error('The downloaded model does not match its checksum.')
   signal.throwIfAborted()
   // A full or unavailable store only means downloading again next time.
-  await store.put(url, new Response(bytes)).catch(() => {})
+  await store?.put(url, new Response(bytes)).catch(miss)
   return bytes.buffer
 }
 
