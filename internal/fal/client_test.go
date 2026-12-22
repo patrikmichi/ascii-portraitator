@@ -92,6 +92,9 @@ func TestListedModels(t *testing.T) {
 				t.Errorf("input has %d fields, want %d", len(input), want)
 			}
 			calls := f.recorded()
+			if calls[0].header.Get("X-Fal-Store-IO") != "" {
+				t.Error("history was turned off")
+			}
 			if calls[0].path != "/"+test.endpoint || calls[0].header.Get("X-Fal-Object-Lifecycle-Preference") != `{"expiration_duration_seconds":3600}` {
 				t.Errorf("submit to %s with %v", calls[0].path, calls[0].header.Get("X-Fal-Object-Lifecycle-Preference"))
 			}

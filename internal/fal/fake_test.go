@@ -44,6 +44,8 @@ type fake struct {
 	states       []string
 	statusCode   int
 	resultStatus int
+	// forgets makes a result unavailable when its submit asked for no history.
+	forgets bool
 	// image is the result address. Empty means the fake's own file.
 	image string
 	file  http.HandlerFunc
@@ -116,6 +118,10 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		io.WriteString(w, state)
 	default:
+		if f.forgets && f.submitted().Get("X-Fal-Store-IO") == "0" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		if f.resultStatus != 0 {
 			w.WriteHeader(f.resultStatus)
 			io.WriteString(w, echo)
@@ -133,6 +139,17 @@ func (f *fake) recorded() []call {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]call(nil), f.calls...)
+}
+
+// submitted is the headers of the latest submit.
+func (f *fake) submitted() http.Header {
+	calls := f.recorded()
+	for i := len(calls) - 1; i >= 0; i-- {
+		if calls[i].method == http.MethodPost {
+			return calls[i].header
+		}
+	}
+	return http.Header{}
 }
 
 // settle waits for the cancellations that follow an answer.
