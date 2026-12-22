@@ -1,0 +1,133 @@
+import { createCellGrid, hash, setCell, type Rgb, type StyleEffect } from '../../engine'
+import { columnsParam, invertParam, ratioParam, style } from './common'
+import { blurred, colorAt, fineGrid, gradient, plate, type Plate } from './field'
+
+/** Cells across the width that a circle of medium size takes. */
+const fine = 6
+
+interface Circle {
+  x: number
+  y: number
+  radius: number
+}
+
+/**
+ * Circles that do not overlap, the largest first, which leaves small ones for the gaps and for
+ * the places where the photo has detail.
+ */
+function pack(sheet: Plate, seed: number, largest: number): Circle[] {
+  const { columns, rows, light, cover } = sheet
+  const detail = blurred(
+    Float32Array.from(light, (_, cell) => Math.hypot(...gradient(light, columns, cell))),
+    cover,
+    columns,
+    fine / 2,
+  )
+  const spots: [order: number, x: number, y: number][] = []
+  for (let y = 0; y < rows; y += 2) {
+    for (let x = 0; x < columns; x += 2) {
+      if (!cover[y * columns + x]) continue
+      spots.push([hash(seed, x, y), x + 2 * hash(seed, y, x), y + 2 * hash(seed, x + 7, y)])
+    }
+  }
+  spots.sort((a, b) => a[0] - b[0])
+  const bin = largest * 2
+  const across = Math.ceil(columns / bin) + 2
+  const bins: Circle[][] = Array.from({ length: across * (Math.ceil(rows / bin) + 2) }, () => [])
+  const circles: Circle[] = []
+  const smallest = Math.max(1.2, largest * 0.14)
+  for (let radius = largest; radius >= smallest; radius *= 0.8) {
+    for (const [, x, y] of spots) {
+      const cell = Math.min(rows - 1, Math.floor(y)) * columns + Math.min(columns - 1, Math.floor(x))
+      if (radius > smallest * 1.3 && radius > largest / (1 + detail[cell]! * 45)) continue
+      const column = Math.floor(x / bin) + 1
+      const row = Math.floor(y / bin) + 1
+      let free = true
+      for (let dy = -1; dy <= 1 && free; dy++) {
+        for (let dx = -1; dx <= 1 && free; dx++) {
+          free = bins[(row + dy) * across + column + dx]!.every((c) => Math.hypot(c.x - x, c.y - y) >= c.radius + radius)
+        }
+      }
+      if (!free) continue
+      const circle = { x, y, radius }
+      bins[row * across + column]!.push(circle)
+      circles.push(circle)
+    }
+  }
+  return circles
+}
+
+export const circlePacking: StyleEffect = style({
+  id: 'circle-packing',
+  label: 'Circle packing',
+  params: [columnsParam(62), ratioParam('gap', 'Gap', 0.08, 0, 0.3), invertParam],
+  planes: 3,
+  grid: ({ columns }, aspect) => fineGrid(columns as number, aspect, fine),
+  // Each cell holds the circle nearest to it: its color, then its middle and radius in
+  // sixteenths of a cell, two channels each.
+  cells: (context) => {
+    const sheet = plate(context)
+    const { columns, rows } = sheet
+    const circles = pack(sheet, context.seed, fine * 1.7)
+    const colors: Rgb[] = circles.map(({ x, y, radius }) => {
+      const sum = [0, 0, 0]
+      let total = 0
+      for (let row = Math.max(0, Math.floor(y - radius)); row < Math.min(rows, y + radius); row++) {
+        for (let col = Math.max(0, Math.floor(x - radius)); col < Math.min(columns, x + radius); col++) {
+          if (Math.hypot(col + 0.5 - x, row + 0.5 - y) > radius) continue
+          for (let c = 0; c < 3; c++) sum[c]! += sheet.color[(row * columns + col) * 3 + c]!
+          total++
+        }
+      }
+      const middle = Math.min(rows - 1, Math.floor(y)) * columns + Math.min(columns - 1, Math.floor(x))
+      return total ? (sum.map((each) => Math.round(each / total)) as [number, number, number]) : colorAt(sheet.color, middle)
+    })
+    const near = new Float32Array(columns * rows).fill(Infinity)
+    const own = new Int32Array(columns * rows).fill(-1)
+    circles.forEach(({ x, y, radius }, id) => {
+      const out = radius + 2
+      for (let row = Math.max(0, Math.floor(y - out)); row < Math.min(rows, y + out); row++) {
+        for (let col = Math.max(0, Math.floor(x - out)); col < Math.min(columns, x + out); col++) {
+          const distance = Math.hypot(col + 0.5 - x, row + 0.5 - y) - radius
+          const cell = row * columns + col
+          if (distance < near[cell]!) [near[cell], own[cell]] = [distance, id]
+        }
+      }
+    })
+    const grid = createCellGrid(columns, rows, [], 3)
+    for (let cell = 0; cell < columns * rows; cell++) {
+      const id = own[cell]!
+      if (id < 0) continue
+      const { x, y, radius } = circles[id]!
+      const [cx, cy, r] = [x, y, radius].map((value) => Math.round(value * 16))
+      setCell(grid, cell, 0, 255, colors[id]!, [cx! >> 8, cx! & 255, cy! >> 8], [cy! & 255, r! >> 8, r! & 255])
+    }
+    return grid
+  },
+  shader: `
+uniform float u_gap;
+
+vec4 effect(vec2 position) {
+  float alpha = maskAt(position);
+  if (alpha == 0.0) return vec4(0.0);
+  float unit = cellSize().x;
+  ivec2 home = cellAt(position);
+  vec4 layer = vec4(0.0);
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      ivec2 cell = home + ivec2(dx, dy);
+      if (!inGrid(cell) || cellCoverage(cell) == 0.0) continue;
+      ivec3 a = ivec3(cellColor(cell, 1) * 255.0 + 0.5);
+      ivec3 b = ivec3(cellColor(cell, 2) * 255.0 + 0.5);
+      vec2 middle = vec2(a.r * 256 + a.g, a.b * 256 + b.r) / 16.0 * unit;
+      float radius = float(b.g * 256 + b.b) / 16.0 * unit * (1.0 - u_gap);
+      float ink = disc(position, middle, radius);
+      if (ink <= layer.a) continue;
+      // Each disc is a little domed, lit from the upper left.
+      float light = dot(position - middle, vec2(-0.6, -0.8)) / max(radius, 1.0);
+      layer = vec4(clamp(cellColor(cell, 0) * (1.0 + 0.16 * light), 0.0, 1.0), ink);
+    }
+  }
+  return vec4(layer.rgb, layer.a * alpha);
+}`,
+})

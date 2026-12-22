@@ -3,6 +3,8 @@ import { adjustments } from './adjust'
 import { post } from './post'
 import { styles } from './styles'
 
+export { styleGroups, type StyleGroup } from './styles'
+
 export const effects = [...adjustments, ...styles, ...post]
 
 export const registry = createRegistry(effects)
