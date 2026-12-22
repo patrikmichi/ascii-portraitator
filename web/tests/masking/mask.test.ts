@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { latest } from '../../src/masking/latest'
-import { hasTransparency, importMask, mainSubject, refine, screenMask } from '../../src/masking/mask'
+import { hasTransparency, importMask, mainSubject, matteSize, refine, screenMask } from '../../src/masking/mask'
 
 type Color = [number, number, number, number?]
 
@@ -85,6 +85,41 @@ describe('main subject', () => {
     }
     const result = mainSubject({ width: 40, height: 20, data }).data
     expect([result[8 * 40 + 8], result[8 * 40 + 15], result[8 * 40 + 20], result[5 * 40 + 31]]).toEqual([230, 60, 0, 0])
+  })
+})
+
+describe('a soft matte', () => {
+  it('keeps the faint pixels around the main subject, and not those of another', () => {
+    const data = new Uint8Array(40)
+    data.fill(255, 2, 12)
+    data.fill(40, 12, 24)
+    data.fill(200, 30, 34)
+    data.fill(40, 24, 30)
+    data.fill(40, 34, 38)
+    const result = mainSubject({ width: 40, height: 1, data }, true).data
+    expect([result[2], result[20], result[29], result[31], result[36]]).toEqual([255, 40, 0, 0, 0])
+  })
+
+  it('is only taken away from by the edge refinement', () => {
+    const photo = picture(400, 80, (x) => (x < 210 ? [230, 230, 230] : [20, 20, 20]))
+    const data = new Uint8Array(100 * 20)
+    for (let i = 0; i < data.length; i++) data[i] = i % 100 < 50 ? 255 : 0
+    const matte = refine({ width: 100, height: 20, data }, photo, true).data
+    const row = (x: number) => matte[40 * 400 + x]!
+    expect(row(20)).toBeGreaterThan(250)
+    expect(row(215)).toBe(0)
+  })
+})
+
+describe('the input size of a matting network', () => {
+  it.each([
+    [{ width: 330, height: 412 }, { width: 512, height: 640 }],
+    [{ width: 4000, height: 2250 }, { width: 896, height: 512 }],
+    [{ width: 3000, height: 3000 }, { width: 512, height: 512 }],
+    [{ width: 8000, height: 1000 }, { width: 1024, height: 128 }],
+    [{ width: 1, height: 500 }, { width: 32, height: 1024 }],
+  ])('keeps the aspect of %o', (image, size) => {
+    expect(matteSize(image, 512)).toEqual(size)
   })
 })
 

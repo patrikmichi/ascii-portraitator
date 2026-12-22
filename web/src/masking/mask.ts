@@ -86,8 +86,21 @@ export function screenMask(image: Bitmap, { color, tolerance = 55 }: ScreenOptio
   return { width, height, data: mask }
 }
 
-/** Keeps the largest connected subject and a narrow soft fringe around it. */
-export function mainSubject({ width, height, data }: Mask): Mask {
+/**
+ * The input size of a matting network for a photo: the short side at `side`, or less so that the
+ * long side stays within twice that, both in proportion and in the multiples of 32 it needs.
+ */
+export function matteSize(image: { width: number; height: number }, side: number): { width: number; height: number } {
+  const scale = Math.min(side / Math.min(image.width, image.height), (2 * side) / Math.max(image.width, image.height))
+  const fit = (length: number) => Math.max(32, Math.round((length * scale) / 32) * 32)
+  return { width: fit(image.width), height: fit(image.height) }
+}
+
+/**
+ * Keeps the largest connected subject. Around it stays a narrow soft fringe, or of a matte
+ * every half-covered pixel that is nearer to it than to another subject.
+ */
+export function mainSubject({ width, height, data }: Mask, matte = false): Mask {
   const remaining = new Uint8Array(data.length)
   for (let i = 0; i < data.length; i++) remaining[i] = Number(data[i]! >= subject)
   const queue = new Int32Array(data.length)
@@ -111,6 +124,28 @@ export function mainSubject({ width, height, data }: Mask): Mask {
   }
   if (!best) return { width, height, data }
   const result = new Uint8Array(data.length)
+  if (matte) {
+    // Every subject spreads into the faint pixels around it at once, one step at a time.
+    const owner = new Uint8Array(data.length)
+    let length = 0
+    const claim = (i: number, by: number) => {
+      if (owner[i] || !data[i]) return
+      owner[i] = by
+      queue[length++] = i
+    }
+    for (const i of best) claim(i, 1)
+    for (let i = 0; i < data.length; i++) if (data[i]! >= subject) claim(i, 2)
+    for (let head = 0; head < length; head++) {
+      const i = queue[head]!
+      const by = owner[i]!
+      if (by === 1) result[i] = data[i]!
+      if (i % width) claim(i - 1, by)
+      if (i % width !== width - 1) claim(i + 1, by)
+      if (i >= width) claim(i - width, by)
+      if (i + width < data.length) claim(i + width, by)
+    }
+    return { width, height, data: result }
+  }
   for (const i of best) {
     const x = i % width
     const y = (i - x) / width
@@ -152,8 +187,10 @@ function boxMean(values: Float64Array, width: number, height: number, radius: nu
 /**
  * Scales a coarse mask to the photo, moving its edges onto the edges of the photo with a
  * guided filter. The filter is fitted at the mask's size and applied to every photo pixel.
+ * A matte already follows the photo, so the filter may only take away from it, which opens
+ * the gaps between strands without spreading a glow around them.
  */
-export function refine(coarse: Mask, image: Bitmap): Mask {
+export function refine(coarse: Mask, image: Bitmap, matte = false): Mask {
   const width = Math.min(coarse.width, image.width)
   const height = Math.min(coarse.height, image.height)
   const guide = resample(image, width, height).data
@@ -199,11 +236,13 @@ export function refine(coarse: Mask, image: Bitmap): Mask {
         (values[top * width + left]! * (1 - fx) + values[top * width + right]! * fx) * (1 - fy) +
         (values[below * width + left]! * (1 - fx) + values[below * width + right]! * fx) * fy
       const i = y * image.width + x
-      data[i] = Math.round(255 * Math.max(0, Math.min(1, at(slope) * luminance(image.data, i) + at(shift))))
+      const fitted = Math.max(0, Math.min(1, at(slope) * luminance(image.data, i) + at(shift)))
+      data[i] = Math.round(255 * (matte ? Math.min(fitted, at(p)) : fitted))
     }
   }
   return { width: image.width, height: image.height, data }
 }
 
 /** What every model's raw mask goes through before it is used on the photo. */
-export const finishMask = (coarse: Mask, image: Bitmap): Mask => refine(mainSubject(coarse), image)
+export const finishMask = (coarse: Mask, image: Bitmap, matte = false): Mask =>
+  refine(mainSubject(coarse, matte), image, matte)
