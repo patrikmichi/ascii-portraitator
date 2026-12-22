@@ -82,6 +82,8 @@ export interface LocalApi {
   /** Whether fal.ai can be offered, including endpoints the user names. */
   fal: boolean
   providers: MaskProvider[]
+  /** Why the models of the folder are missing from the providers. */
+  folderError?: string
 }
 
 /** What the local server offers. On a static site there is none, and the result is empty. */
@@ -92,7 +94,15 @@ export async function localApi(): Promise<LocalApi> {
   } catch {
     return { fal: false, providers: [] }
   }
-  const models = capabilities.models === true ? ((await (await call('/api/models')).json()) as FolderModel[]) : []
+  let models: FolderModel[] = []
+  let folderError: string | undefined
+  if (capabilities.models === true) {
+    try {
+      models = (await (await call('/api/models')).json()) as FolderModel[]
+    } catch (error) {
+      folderError = error instanceof Error ? error.message : String(error)
+    }
+  }
   const fal = capabilities.fal === true
-  return { fal, providers: [...models.map(folderProvider), ...(fal ? falProviders() : [])] }
+  return { fal, providers: [...models.map(folderProvider), ...(fal ? falProviders() : [])], folderError }
 }

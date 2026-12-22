@@ -40,6 +40,15 @@ describe('the local API', () => {
     return requests().at(-1)!
   }
 
+  it('offers fal.ai and reports the error when the model folder cannot be listed', async () => {
+    answers['/api/models'] = () => Response.json({ error: 'The model folder cannot be read.' }, { status: 500 })
+    const api = await localApi()
+    expect(api.fal).toBe(true)
+    expect(api.providers.map((provider) => provider.id)).toContain('fal:fal-ai/birefnet/v2')
+    expect(api.providers).toHaveLength(3)
+    expect(api.folderError).toBe('The model folder cannot be read.')
+  })
+
   it('loads a folder model again when it has another revision', async () => {
     answers['/api/models'] = listing({ revision: '1', output: 'logits' })
     const first = await run()
