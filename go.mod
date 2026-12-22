@@ -2,6 +2,8 @@ module github.com/patrikmichi/ascii-portraitator
 
 go 1.26.0
 
+toolchain go1.27.5
+
 require (
 	github.com/chromedp/chromedp v0.24.8
 	golang.org/x/image v0.49.0
