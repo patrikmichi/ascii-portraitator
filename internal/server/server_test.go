@@ -337,7 +337,11 @@ func TestModels(t *testing.T) {
 	if err := folder.Add(model, strings.NewReader("onnx bytes")); err != nil {
 		t.Fatal(err)
 	}
-	const want = `[{"id":"mine","label":"Mine","inputSize":320,"mean":[0.5,0.5,0.5],"std":[1,1,1]}]` + "\n"
+	listed, _, err := folder.List()
+	if err != nil || len(listed) != 1 || listed[0].Revision == "" {
+		t.Fatalf("list = %v, %v", listed, err)
+	}
+	want := `[{"id":"mine","label":"Mine","inputSize":320,"mean":[0.5,0.5,0.5],"std":[1,1,1],"revision":"` + listed[0].Revision + `"}]` + "\n"
 	if got := do(t, s, "GET", "/api/models", nil, nil); got.body != want || got.header.Get("Cache-Control") != "no-store" {
 		t.Errorf("models = %q", got.body)
 	}

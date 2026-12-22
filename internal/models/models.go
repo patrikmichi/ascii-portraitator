@@ -46,7 +46,15 @@ type Description struct {
 	InputSize int        `json:"inputSize"`
 	Mean      [3]float64 `json:"mean"`
 	Std       [3]float64 `json:"std"`
+	// Output says what the model's numbers are, "opacity" or "logits". Empty
+	// leaves that to the editor.
+	Output string `json:"output,omitempty"`
+	// Revision changes with the model file, so that a stored copy of an earlier
+	// one is not used. List sets it, Add ignores it.
+	Revision string `json:"revision"`
 }
+
+var errOutput = errors.New(`output must be "opacity" or "logits"`)
 
 func (d Description) validate() error {
 	if !idPattern.MatchString(d.ID) {
@@ -66,6 +74,9 @@ func (d Description) validate() error {
 		if !(d.Std[i] > 0) || math.IsInf(d.Std[i], 0) {
 			return errors.New("std must be three numbers above zero")
 		}
+	}
+	if d.Output != "" && d.Output != "opacity" && d.Output != "logits" {
+		return errOutput
 	}
 	return nil
 }
@@ -155,6 +166,8 @@ func (f *Folder) describe(root *os.Root, id string) (Description, error) {
 		InputSize int        `json:"inputSize"`
 		Mean      []*float64 `json:"mean"`
 		Std       []*float64 `json:"std"`
+		// Raw tells an absent field apart from a null or an empty string.
+		Output json.RawMessage `json:"output"`
 	}
 	decoder := json.NewDecoder(io.LimitReader(file, maxDescriptionBytes))
 	if err := decoder.Decode(&read); err != nil {
@@ -169,6 +182,11 @@ func (f *Folder) describe(root *os.Root, id string) (Description, error) {
 		return Description{}, errors.New("mean and std must each have three numbers")
 	}
 	model := Description{ID: id, Label: read.Label, InputSize: read.InputSize, Mean: mean, Std: std}
+	if read.Output != nil {
+		if err := json.Unmarshal(read.Output, &model.Output); err != nil || model.Output == "" {
+			return Description{}, errOutput
+		}
+	}
 	if err := model.validate(); err != nil {
 		return Description{}, err
 	}
@@ -179,6 +197,8 @@ func (f *Folder) describe(root *os.Root, id string) (Description, error) {
 	if info.Size() == 0 {
 		return Description{}, errors.New("the model file is empty")
 	}
+	// Reading the file to hash it would make every listing slow.
+	model.Revision = fmt.Sprintf("%x-%x", info.Size(), info.ModTime().UnixNano())
 	return model, nil
 }
 
@@ -247,7 +267,8 @@ func (f *Folder) Add(model Description, onnx io.Reader) error {
 		InputSize int        `json:"inputSize"`
 		Mean      [3]float64 `json:"mean"`
 		Std       [3]float64 `json:"std"`
-	}{model.Label, model.InputSize, model.Mean, model.Std}, "", "  ")
+		Output    string     `json:"output,omitempty"`
+	}{model.Label, model.InputSize, model.Mean, model.Std, model.Output}, "", "  ")
 	if err != nil {
 		return err
 	}

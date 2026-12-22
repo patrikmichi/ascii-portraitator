@@ -2,6 +2,7 @@ package models
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -67,6 +68,9 @@ func TestAddListOpenRemove(t *testing.T) {
 		}
 	}
 	list, _, err := f.List()
+	for i := range list {
+		list[i].Revision = ""
+	}
 	if err != nil || len(list) != 2 || list[0] != valid("Alpha_1") || list[1] != valid("beta") {
 		t.Fatalf("list = %v, %v", list, err)
 	}
@@ -387,5 +391,100 @@ func TestStrictDescriptions(t *testing.T) {
 	model.Std[2] = -0.5
 	if err := f.Add(model, strings.NewReader("x")); err == nil {
 		t.Error("a std below zero was added")
+	}
+}
+
+func revision(t *testing.T, f *Folder) string {
+	t.Helper()
+	list, _, err := f.List()
+	if err != nil || len(list) != 1 || list[0].Revision == "" {
+		t.Fatalf("list = %v, %v", list, err)
+	}
+	return list[0].Revision
+}
+
+func TestRevisionFollowsTheModelFile(t *testing.T) {
+	dir := t.TempDir()
+	f := New(dir)
+	if err := f.Add(valid("m"), strings.NewReader("first")); err != nil {
+		t.Fatal(err)
+	}
+	seen := []string{revision(t, f)}
+	if again := revision(t, f); again != seen[0] {
+		t.Errorf("an unchanged model went from %q to %q", seen[0], again)
+	}
+	path := filepath.Join(dir, "m.onnx")
+	modified := func(at time.Time) {
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := func(name string) {
+		t.Helper()
+		now := revision(t, f)
+		if slices.Contains(seen, now) {
+			t.Errorf("%s: the revision %q was there before", name, now)
+		}
+		seen = append(seen, now)
+	}
+	// Replaced by hand with a file of the same size.
+	put(t, dir, "m.onnx", "other")
+	modified(info.ModTime().Add(time.Second))
+	changed("same size")
+	put(t, dir, "m.onnx", "longer than before")
+	modified(info.ModTime())
+	changed("same time")
+}
+
+func TestOutput(t *testing.T) {
+	dir := t.TempDir()
+	f := New(dir)
+	const fields = `"label":"a","inputSize":1,"mean":[0,0,0],"std":[1,1,1]`
+	for id, output := range map[string]string{
+		"word": `"alpha"`, "case": `"Logits"`, "blank": `""`, "number": `1`, "null": `null`, "list": `["logits"]`,
+	} {
+		put(t, dir, id+".json", `{`+fields+`,"output":`+output+`}`)
+		put(t, dir, id+".onnx", "x")
+	}
+	list, broken, err := f.List()
+	if err != nil || len(list) != 0 || len(broken) != 6 {
+		t.Fatalf("list = %v, broken = %v, %v", list, broken, err)
+	}
+	for _, err := range broken {
+		if !strings.Contains(err.Error(), "output") {
+			t.Errorf("the field is not named: %v", err)
+		}
+	}
+
+	f = New(t.TempDir())
+	want := map[string]string{"logits": "logits", "opacity": "opacity", "unset": ""}
+	for id, output := range want {
+		model := valid(id)
+		model.Output = output
+		if err := f.Add(model, strings.NewReader("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, broken, err = f.List()
+	if err != nil || len(list) != len(want) || len(broken) != 0 {
+		t.Fatalf("list = %v, broken = %v, %v", list, broken, err)
+	}
+	for _, model := range list {
+		if model.Output != want[model.ID] {
+			t.Errorf("%s: output %q", model.ID, model.Output)
+		}
+		encoded, err := json.Marshal(model)
+		if err != nil || strings.Contains(string(encoded), `"output"`) != (model.Output != "") {
+			t.Errorf("%s: listed as %s, %v", model.ID, encoded, err)
+		}
+	}
+	model := valid("wrong")
+	model.Output = "alpha"
+	if err := f.Add(model, strings.NewReader("x")); err == nil || !strings.Contains(err.Error(), "output") {
+		t.Errorf("Add: %v", err)
 	}
 }
