@@ -4,7 +4,6 @@ import { open, save } from '../support'
 test.beforeEach(async ({ page }) => open(page))
 
 test('every style applies the mask once on a transparent backdrop', async ({ page }) => {
-  test.fail()
   const alphas = await page.evaluate(async () => {
     const { effects, engine, portrait, recipe } = window.studio
     const renderer = engine.createRenderer(effects.registry)

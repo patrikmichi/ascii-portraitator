@@ -80,7 +80,7 @@ export const flowLines: StyleEffect = style({
 uniform float u_weight;
 
 vec4 effect(vec2 position) {
-  float alpha = maskAt(position);
+  float alpha = subjectAt(position);
   if (alpha == 0.0) return vec4(0.0);
   float pitch = cellSize().x * ${apart}.0;
   float strength = smoothstep(0.14, 0.92, toneAt(position));

@@ -38,7 +38,7 @@ float screen(vec2 position, float angle, int ink, float pitch) {
   return covered;
 }
 vec4 effect(vec2 position) {
-  float alpha = maskAt(position);
+  float alpha = subjectAt(position);
   if (alpha == 0.0) return vec4(0.0);
   float pitch = u_size.x / u_columns;
   vec3 color = vec3(0.965, 0.945, 0.9);

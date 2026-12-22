@@ -110,7 +110,7 @@ float outside(vec2 p, vec2 a, vec2 b, vec2 c) {
   return max(edge(p, a, b), max(edge(p, b, c), edge(p, c, a)));
 }
 vec4 effect(vec2 position) {
-  float alpha = maskAt(position);
+  float alpha = subjectAt(position);
   if (alpha == 0.0) return vec4(0.0);
   ivec2 home = cellAt(position);
   vec2 best = vec2(1e9);

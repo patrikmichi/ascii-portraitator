@@ -39,7 +39,7 @@ uniform float u_brush;
 uniform float u_relief;
 
 vec4 effect(vec2 position) {
-  float alpha = maskAt(position);
+  float alpha = subjectAt(position);
   if (alpha == 0.0) return vec4(0.0);
   vec3 color = fieldAt(position, 0);
   for (int pass_ = 0; pass_ < 2; pass_++) {

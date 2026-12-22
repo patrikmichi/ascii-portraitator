@@ -112,15 +112,12 @@ for (const id of added) {
       const renderer = engine.createRenderer(effects.registry)
       const photo = portrait()
       const params = id === 'drop-shadow' ? { opacity: 0 } : { amount: 0 }
-      // A transparent image too, whose soft edge and clear pixels a pass could disturb. It ends at
-      // the mask once it has any post effect, so it is compared with a vignette of no strength.
-      const none = { id: 'vignette', params: { amount: 0 } }
+      // A transparent image too, whose soft edge and clear pixels a pass could disturb.
       const counts = []
       for (const backdrop of ['palette', 'transparent']) {
         const draw = async (post: object[]) =>
           (await renderer.render(photo, recipe('ascii', { backdrop, post }), { size: 750 })).image
-        const before = await draw(backdrop === 'transparent' ? [none] : [])
-        counts.push(compare(before, await draw([{ id, params }])).differing)
+        counts.push(compare(await draw([]), await draw([{ id, params }])).differing)
       }
       return counts
     }, id)

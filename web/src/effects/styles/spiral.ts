@@ -17,7 +17,7 @@ uniform float u_columns;
 uniform float u_weight;
 
 vec4 effect(vec2 position) {
-  float alpha = maskAt(position);
+  float alpha = subjectAt(position);
   if (alpha == 0.0) return vec4(0.0);
   float pitch = u_size.x / u_columns;
   vec2 middle = u_size * vec2(0.5, 0.43);

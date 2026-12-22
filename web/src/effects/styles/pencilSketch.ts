@@ -51,7 +51,7 @@ float hatching(vec2 position, float angle, float pitch, float amount, float laye
   return clamp((half_ - away) * pitch + 0.5, 0.0, 1.0) * (0.45 + 0.5 * amount);
 }
 vec4 effect(vec2 position) {
-  float alpha = maskAt(position);
+  float alpha = subjectAt(position);
   if (alpha == 0.0) return vec4(0.0);
   float pitch = u_size.x / u_columns * 1.15;
   float amount = smoothstep(0.12, 0.92, toneAt(position)) * u_shading * 1.45;

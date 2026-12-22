@@ -71,7 +71,7 @@ vec4 effect(vec2 position) {
     vec2 at = position - slip[drum];
     float here = maskAt(at);
     if (here == 0.0) continue;
-    alpha = max(alpha, here);
+    alpha = max(alpha, subjectAt(at));
     float amount = fieldAt(at, 1)[drum] * here;
     float grain = noise(position / speck + float(drum) * 137.0) * 0.75 + 0.25 * noise(position / (speck * 7.0));
     float speckled = smoothstep(grain - 0.12, grain + 0.12, amount * 1.1 - 0.05);

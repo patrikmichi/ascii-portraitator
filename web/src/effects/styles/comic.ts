@@ -27,7 +27,7 @@ uniform float u_contour;
 uniform float u_dots;
 
 vec4 effect(vec2 position) {
-  float alpha = maskAt(position);
+  float alpha = subjectAt(position);
   if (alpha == 0.0) return vec4(0.0);
   float light = smoothToneAt(position);
   vec3 base = fieldAt(position, 0);

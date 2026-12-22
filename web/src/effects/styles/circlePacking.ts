@@ -108,7 +108,7 @@ export const circlePacking: StyleEffect = style({
 uniform float u_gap;
 
 vec4 effect(vec2 position) {
-  float alpha = maskAt(position);
+  float alpha = subjectAt(position);
   if (alpha == 0.0) return vec4(0.0);
   float unit = cellSize().x;
   ivec2 home = cellAt(position);
