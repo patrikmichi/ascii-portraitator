@@ -1,13 +1,42 @@
 package renderhost
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/iotest"
 )
+
+func TestJobPhotoReadError(t *testing.T) {
+	broken := errors.New("disk gone")
+	files := fstest.MapFS{"headless.html": {Data: []byte("page")}}
+	// Enough to reach the client before the reader fails.
+	photo := io.MultiReader(strings.NewReader(strings.Repeat("x", 1<<16)), iotest.ErrReader(broken))
+	handler := newJobHandler(files, photo)
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	res, err := server.Client().Get(server.URL + handler.photoPath)
+	if err == nil {
+		_, err = io.ReadAll(res.Body)
+		res.Body.Close()
+	}
+	if err == nil {
+		t.Error("the truncated photo arrived as a success")
+	}
+	select {
+	case got := <-handler.photoFailed:
+		if !errors.Is(got, broken) {
+			t.Errorf("recorded error: %v", got)
+		}
+	default:
+		t.Error("the read error was not recorded")
+	}
+}
 
 func TestJobURLsWorkOnce(t *testing.T) {
 	files := fstest.MapFS{"headless.html": {Data: []byte("page")}}

@@ -24,6 +24,8 @@ import (
 var (
 	// ErrNoChrome means that no installed Chrome or Chromium could be started.
 	ErrNoChrome = errors.New("cannot start Chrome: install Google Chrome or Chromium")
+	// ErrNoWebGL means that Chrome started but cannot draw.
+	ErrNoWebGL = errors.New("Chrome has no WebGL2: update Google Chrome or Chromium and do not turn off its 3D graphics")
 	// ErrNoWebBuild means that the binary was built before the web app.
 	ErrNoWebBuild = errors.New("this binary has no web app: build web/ first, then the binary")
 )
@@ -43,6 +45,10 @@ type Result struct {
 // temporary profile and has exited when Render returns, also after an error or
 // after ctx is done.
 func Render(ctx context.Context, photo io.Reader, size int) (Result, error) {
+	return render(ctx, photo, size, chromeOptions())
+}
+
+func render(ctx context.Context, photo io.Reader, size int, options []chromedp.ExecAllocatorOption) (Result, error) {
 	files := webui.Files()
 	if _, err := fs.Stat(files, "headless.html"); err != nil {
 		return Result{}, ErrNoWebBuild
@@ -60,7 +66,7 @@ func Render(ctx context.Context, photo io.Reader, size int) (Result, error) {
 
 	// The allocator does not follow ctx, so that a canceled job still lets
 	// Chrome close its child processes itself instead of being killed.
-	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.WithoutCancel(ctx), chromeOptions()...)
+	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.WithoutCancel(ctx), options...)
 	defer cancelAlloc()
 	browserCtx, cancelBrowser := chromedp.NewContext(allocCtx)
 	defer cancelBrowser()
@@ -100,11 +106,24 @@ func Render(ctx context.Context, photo io.Reader, size int) (Result, error) {
 	var drawn report
 	err = chromedp.Do(jobCtx, chromedp.Navigate(origin+"/headless.html"))
 	if err == nil {
+		var webgl bool
+		webgl, err = chromedp.Run(jobCtx, chromedp.Evaluate[bool]("!!new OffscreenCanvas(1, 1).getContext('webgl2')"))
+		if err == nil && !webgl {
+			return Result{}, ErrNoWebGL
+		}
+	}
+	if err == nil {
 		drawn, err = chromedp.Run(jobCtx,
 			chromedp.Evaluate[report]("window.portraitator.run("+string(job)+")", chromedp.EvalAwaitPromise))
 	}
 	if ctx.Err() != nil {
 		return Result{}, ctx.Err()
+	}
+	// The reader's error explains a failed job, and a job that drew what had arrived.
+	select {
+	case readErr := <-handler.photoFailed:
+		return Result{}, fmt.Errorf("read the photo: %w", readErr)
+	default:
 	}
 	if err != nil {
 		return Result{}, fmt.Errorf("render in Chrome: %w", err)

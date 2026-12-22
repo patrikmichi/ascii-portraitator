@@ -7,12 +7,14 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/chromedp/chromedp"
@@ -199,6 +201,31 @@ func TestRenderPageError(t *testing.T) {
 	var exception *chromedp.ExceptionError
 	if !errors.As(err, &exception) {
 		t.Fatalf("error = %v, want an exception from the page", err)
+	}
+	expectNoneLeft(t, before)
+}
+
+func TestRenderWithoutWebGL2(t *testing.T) {
+	requireChrome(t)
+	before := chromeProcesses(t)
+
+	options := append(chromeOptions(), chromedp.Flag("disable-webgl2", true), chromedp.Flag("disable-3d-apis", true))
+	_, err := render(t.Context(), bytes.NewReader(photo(t)), 16, options)
+	if !errors.Is(err, ErrNoWebGL) {
+		t.Fatalf("error = %v, want %v", err, ErrNoWebGL)
+	}
+	expectNoneLeft(t, before)
+}
+
+// The whole image arrives before the reader fails, so only the error tells it apart.
+func TestRenderPhotoReadError(t *testing.T) {
+	requireChrome(t)
+	before := chromeProcesses(t)
+	broken := errors.New("disk gone")
+
+	_, err := Render(t.Context(), io.MultiReader(bytes.NewReader(photo(t)), iotest.ErrReader(broken)), 16)
+	if !errors.Is(err, broken) {
+		t.Fatalf("error = %v, want %v", err, broken)
 	}
 	expectNoneLeft(t, before)
 }

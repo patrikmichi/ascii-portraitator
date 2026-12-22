@@ -23,11 +23,16 @@ func main() {
 	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "portraitator:", err)
-		if errors.Is(err, renderhost.ErrNoChrome) {
-			os.Exit(3)
-		}
-		os.Exit(1)
+		os.Exit(exitCode(err))
 	}
+}
+
+// exitCode is 3 when Chrome has to be installed or repaired.
+func exitCode(err error) int {
+	if errors.Is(err, renderhost.ErrNoChrome) || errors.Is(err, renderhost.ErrNoWebGL) {
+		return 3
+	}
+	return 1
 }
 
 func testPattern(ctx context.Context, photoPath, outPath string) error {
