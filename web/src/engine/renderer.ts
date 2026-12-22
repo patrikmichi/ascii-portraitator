@@ -9,7 +9,7 @@ import type { CellGrid } from './grid'
 import { backdrops, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
 import { antialias, blur, premultiply, resample } from './sample'
 import { alphaShader, clipShader, composeShader, scopeShader } from './shaders'
-import { margin, planTiles } from './tiles'
+import { margin, margins, planTiles } from './tiles'
 
 /** The renderer keeps work on these objects between calls: pass new ones for changed pixels. */
 export interface Photo {
@@ -246,9 +246,9 @@ function drawImage(
   const reaches = [{ passes: style.passes, params: recipe.style.params }]
     .concat(posts.map(({ step, effect }) => ({ passes: effect.passes, params: step.params })))
     .flatMap(({ passes, params }) => passes.map((pass) => pass.reach?.(params) ?? 0))
-  const around = margin(reaches, unit)
-  const fboWidth = Math.min(tileSize, width) + 2 * around
-  const fboHeight = Math.min(tileSize, height) + 2 * around
+  const around = margins(width, height, tileSize, margin(reaches, unit))
+  const fboWidth = Math.min(tileSize, width) + 2 * around.x
+  const fboHeight = Math.min(tileSize, height) + 2 * around.y
   if (Math.max(fboWidth, fboHeight) > gpu.maxTexture) {
     throw new Error('The effects read too far for this size. A long reach needs a reduced pass.')
   }
@@ -256,8 +256,8 @@ function drawImage(
   const out = new ImageData(width, height)
 
   for (const tile of planTiles(width, height, tileSize)) {
-    const place = placement([tile.x - around, tile.y - around], width, height, crop, photo)
-    const size = [tile.width + 2 * around, tile.height + 2 * around] as const
+    const place = placement([tile.x - around.x, tile.y - around.y], width, height, crop, photo)
+    const size = [tile.width + 2 * around.x, tile.height + 2 * around.y] as const
     const run = (shader: string, textures: { input?: Target; source?: Target; reduced?: WebGLTexture }, uniforms: Uniforms) => {
       const { input, source } = textures
       const into = targets.find((each) => each !== input && each !== source)!
@@ -312,7 +312,7 @@ function drawImage(
     gl.pixelStorei(gl.PACK_ROW_LENGTH, width)
     gl.pixelStorei(gl.PACK_SKIP_PIXELS, tile.x)
     gl.pixelStorei(gl.PACK_SKIP_ROWS, tile.y)
-    gl.readPixels(around, around, tile.width, tile.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(out.data))
+    gl.readPixels(around.x, around.y, tile.width, tile.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(out.data))
     gl.pixelStorei(gl.PACK_ROW_LENGTH, 0)
     gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0)
     gl.pixelStorei(gl.PACK_SKIP_ROWS, 0)

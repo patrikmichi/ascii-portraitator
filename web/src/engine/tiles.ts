@@ -23,3 +23,11 @@ export function planTiles(width: number, height: number, size: number): Tile[] {
 export function margin(reaches: readonly number[], unit: number): number {
   return reaches.reduce((sum, reach) => sum + (reach > 0 ? Math.ceil(reach * unit) + 1 : 0), 0)
 }
+
+/**
+ * The margin on each axis. An axis in one piece has its borders at the image's, where reads
+ * are clamped anyway, and a margin there could exceed the largest texture.
+ */
+export function margins(width: number, height: number, size: number, around: number): { x: number; y: number } {
+  return { x: width > size ? around : 0, y: height > size ? around : 0 }
+}

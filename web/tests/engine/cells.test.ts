@@ -15,7 +15,7 @@ import {
 } from '../../src/engine'
 import { fontCoverage } from '../../src/engine/font'
 import { blur, premultiply } from '../../src/engine/sample'
-import { margin, planTiles } from '../../src/engine/tiles'
+import { margin, margins, planTiles } from '../../src/engine/tiles'
 import fontUrl from '../../public/fonts/DejaVuSansMono-Bold.ttf?inline'
 import { portrait } from '../fixtures/portrait'
 
@@ -146,6 +146,13 @@ describe('tiles', () => {
 
   it('add the reaches of passes that read neighbors', () => {
     expect(margin([0.01, 0, 0.002], 1000)).toBe(11 + 3)
+  })
+
+  it('surround them only along an axis that is cut', () => {
+    expect(margins(3000, 2000, 1024, 14)).toEqual({ x: 14, y: 14 })
+    expect(margins(3000, 900, 1024, 14)).toEqual({ x: 14, y: 0 })
+    expect(margins(1024, 1025, 1024, 14)).toEqual({ x: 0, y: 14 })
+    expect(margins(8192, 8192, 8192, 14)).toEqual({ x: 0, y: 0 })
   })
 })
 

@@ -91,6 +91,28 @@ test('tiles are identical to one piece with a style that reads neighbors', async
   expect(result.soft).toBeGreaterThan(10_000)
 })
 
+test('tiles are identical to one piece when only one axis is cut', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { engine, registry, recipe, compare, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const { image } = portrait()
+    const look = recipe({ style: { id: 'soft' }, post: [{ id: 'spread' }] })
+    const differing = async (width: number, height: number, size: number, tileSize: number) => {
+      const photo = { image, crop: { x: 0, y: 150, width, height } }
+      const whole = await renderer.render(photo, look, { size, tileSize: size })
+      const tiled = await renderer.render(photo, look, { size, tileSize })
+      return compare(whole.image, tiled.image).differing
+    }
+    return {
+      wide: await differing(600, 400, 900, 700),
+      tall: await differing(400, 600, 900, 700),
+      // As long as the largest texture of software WebGL, which leaves no room for a margin.
+      longest: await differing(600, 8, 8192, 1024),
+    }
+  })
+  expect(result).toEqual({ wide: 0, tall: 0, longest: 0 })
+})
+
 test('a transparent backdrop stays clear outside the mask after post effects', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { engine, registry, recipe, portrait } = window.harness
