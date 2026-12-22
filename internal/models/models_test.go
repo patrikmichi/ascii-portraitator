@@ -1,15 +1,20 @@
 package models
 
 import (
+	"bufio"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/iotest"
+	"time"
 )
 
 func valid(id string) Description {
@@ -31,7 +36,9 @@ func names(t *testing.T, dir string) []string {
 	}
 	var found []string
 	for _, entry := range entries {
-		found = append(found, entry.Name())
+		if entry.Name() != lockName {
+			found = append(found, entry.Name())
+		}
 	}
 	return found
 }
@@ -236,5 +243,120 @@ func TestDefaultDir(t *testing.T) {
 	}
 	if runtime.GOOS == "linux" && dir != filepath.Join(data, "portraitator", "models") {
 		t.Errorf("dir = %q", dir)
+	}
+}
+
+// gated holds back the first read until every reader has been asked for one.
+type gated struct {
+	io.Reader
+	once sync.Once
+	all  *sync.WaitGroup
+}
+
+func (g *gated) Read(p []byte) (int, error) {
+	g.once.Do(func() {
+		g.all.Done()
+		g.all.Wait()
+	})
+	return g.Reader.Read(p)
+}
+
+func TestConcurrentAddsOfOneID(t *testing.T) {
+	f := New(t.TempDir())
+	var both, done sync.WaitGroup
+	both.Add(2)
+	var failures [2]error
+	for i, content := range []string{"first", "second"} {
+		done.Go(func() {
+			model := valid("m")
+			model.Label = content
+			failures[i] = f.Add(model, &gated{Reader: strings.NewReader(content), all: &both})
+		})
+	}
+	done.Wait()
+
+	winner := "first"
+	if failures[0] != nil {
+		winner, failures[0], failures[1] = "second", failures[1], failures[0]
+	}
+	if failures[0] != nil || !errors.Is(failures[1], ErrExists) {
+		t.Fatalf("errors = %v and %v, want one success and ErrExists", failures[0], failures[1])
+	}
+	list, _, err := f.List()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list = %v, %v", list, err)
+	}
+	file, err := f.Open("m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	content, err := io.ReadAll(file)
+	if err != nil || list[0].Label != winner || string(content) != winner {
+		t.Errorf("label %q with file %q, want both from %q", list[0].Label, content, winner)
+	}
+}
+
+func TestInterruptedAddLeavesTheIDFree(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "m.onnx", "half")
+	f := New(dir)
+	if listed, broken := ids(t, f); len(listed) != 0 || broken != 0 {
+		t.Errorf("listed %v, %d broken", listed, broken)
+	}
+	if err := f.Add(valid("m"), strings.NewReader("whole")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Another process holds the lock and is killed, as a crash in an Add would.
+func TestLockEndsWithItsProcess(t *testing.T) {
+	const variable = "MODELS_TEST_LOCK_DIR"
+	if dir := os.Getenv(variable); dir != "" {
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := lock(root); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println("locked")
+		time.Sleep(time.Minute)
+		return
+	}
+
+	dir := t.TempDir()
+	holder := exec.Command(os.Args[0], "-test.run=^TestLockEndsWithItsProcess$")
+	holder.Env = append(os.Environ(), variable+"="+dir)
+	out, err := holder.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Process.Kill() }()
+	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil || strings.TrimSpace(line) != "locked" {
+		t.Fatalf("holder said %q, %v", line, err)
+	}
+
+	added := make(chan error, 1)
+	go func() { added <- New(dir).Add(valid("m"), strings.NewReader("x")) }()
+	select {
+	case err := <-added:
+		t.Fatalf("Add did not wait for the lock: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := holder.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = holder.Wait() // it was killed
+	select {
+	case err := <-added:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the lock outlived its process")
 	}
 }

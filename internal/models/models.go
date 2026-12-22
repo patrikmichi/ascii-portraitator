@@ -3,6 +3,7 @@
 package models
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,7 @@ const (
 
 	modelExt       = ".onnx"
 	descriptionExt = ".json"
+	lockName       = ".lock"
 )
 
 var (
@@ -239,28 +241,77 @@ func (f *Folder) Add(model Description, onnx io.Reader) error {
 	}
 	defer root.Close()
 
-	if _, err := root.Lstat(model.ID + descriptionExt); err == nil {
-		return ErrExists
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	// Spares the copy. The check that counts is the one under the lock.
+	if err := vacant(root, model.ID); err != nil {
 		return err
 	}
-	// The description comes last: it is what makes the model appear.
-	if err := write(root, model.ID+modelExt, onnx, f.maxModel); err != nil {
-		return err
-	}
-	return write(root, model.ID+descriptionExt, strings.NewReader(string(description)), maxDescriptionBytes)
-}
-
-// write puts the whole of source at name, or nothing.
-func write(root *os.Root, name string, source io.Reader, limit int64) (err error) {
-	temporary := ".add-" + rand.Text() + ".tmp"
-	file, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	// Both files are copied in full before either gets its name, so that the
+	// lock is held only for the naming.
+	staged, err := stage(root, onnx, f.maxModel)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = root.Remove(staged) }() // gone once renamed
+	stagedDescription, err := stage(root, bytes.NewReader(description), maxDescriptionBytes)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Remove(stagedDescription) }()
+
+	held, err := lock(root)
+	if err != nil {
+		return err
+	}
+	defer held.Close()
+	if err := vacant(root, model.ID); err != nil {
+		return err
+	}
+	// The description comes last: it is what makes the model appear.
+	if err := root.Rename(staged, model.ID+modelExt); err != nil {
+		return err
+	}
+	return root.Rename(stagedDescription, model.ID+descriptionExt)
+}
+
+// vacant returns ErrExists when a model has the ID. A model file without a
+// description, left by an interrupted Add, does not take it.
+func vacant(root *os.Root, id string) error {
+	_, err := root.Lstat(id + descriptionExt)
+	switch {
+	case err == nil:
+		return ErrExists
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	}
+	return err
+}
+
+// lock waits until no other call, in this process or another, is changing which
+// models the folder has. Closing the file releases the lock, and so does the end
+// of the process, so a crash leaves nothing locked.
+func lock(root *os.Root) (*os.File, error) {
+	file, err := root.OpenFile(lockName, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockFile(file); err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("lock the model folder: %w", err)
+	}
+	return file, nil
+}
+
+// stage copies the whole of source to a temporary file and returns its name. On
+// error it leaves nothing behind.
+func stage(root *os.Root, source io.Reader, limit int64) (name string, err error) {
+	temporary := ".add-" + rand.Text() + ".tmp"
+	file, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
 	defer func() {
 		if err != nil {
-			_ = file.Close() // already closed when the rename failed
+			_ = file.Close() // may be closed already
 			_ = root.Remove(temporary)
 		}
 	}()
@@ -268,19 +319,16 @@ func write(root *os.Root, name string, source io.Reader, limit int64) (err error
 	written, err := io.Copy(file, io.LimitReader(source, limit+1))
 	switch {
 	case err != nil:
-		return err
+		return "", err
 	case written > limit:
-		return fmt.Errorf("the model is larger than %d bytes", limit)
+		return "", fmt.Errorf("the model is larger than %d bytes", limit)
 	case written == 0:
-		return errors.New("the model file is empty")
+		return "", errors.New("the model file is empty")
 	}
 	if err := file.Sync(); err != nil {
-		return err
+		return "", err
 	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return root.Rename(temporary, name)
+	return temporary, file.Close()
 }
 
 // Remove deletes a model, usable or not.
@@ -296,6 +344,12 @@ func (f *Folder) Remove(id string) error {
 		return err
 	}
 	defer root.Close()
+
+	held, err := lock(root)
+	if err != nil {
+		return err
+	}
+	defer held.Close()
 
 	found := false
 	// The description first: without it the model is no longer listed.
