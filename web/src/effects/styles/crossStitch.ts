@@ -8,7 +8,7 @@ const linen: Rgb = [228, 219, 196]
 export const crossStitch: StyleEffect = style({
   id: 'cross-stitch',
   label: 'Cross-stitch',
-  params: [columnsParam(80), ratioParam('weight', 'Thread width', 1, 0.7, 1.35), ratioParam('cloth', 'Cloth', 1, 0, 1), invertParam],
+  params: [columnsParam(72), ratioParam('weight', 'Thread width', 1, 0.7, 1.35), ratioParam('cloth', 'Cloth', 1, 0, 1), invertParam],
   planes: 2,
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
   // The second plane holds the cloth: the recipe's background in its own palette, else linen.

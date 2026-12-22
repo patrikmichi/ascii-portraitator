@@ -5,7 +5,7 @@ import { stocked } from './craft'
 export const fuseBeads: StyleEffect = style({
   id: 'fuse-beads',
   label: 'Fuse beads',
-  params: [columnsParam(64), ratioParam('hole', 'Hole size', 0.36, 0.2, 0.6), ratioParam('melt', 'Melt', 0.45, 0, 1), invertParam],
+  params: [columnsParam(64), ratioParam('hole', 'Hole size', 0.47, 0.2, 0.6), ratioParam('melt', 'Melt', 0.4, 0, 1), invertParam],
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
   cells: (context) =>
     toneCells(context, { antialias: true }, ({ color, coverage, strength }) => [
