@@ -75,7 +75,7 @@ export interface StyleEffect extends Definition {
   kind: 'style'
   /**
    * Grid size for an image whose height is `aspect` times its width. The color planes one above
-   * the other may have at most `limit` rows, the largest texture there is.
+   * the other may have at most `limit` rows.
    */
   grid(params: Params, aspect: number, limit?: number): { columns: number; rows: number }
   /** Characters that cell indices stand for. Empty or missing when cells hold tones. */

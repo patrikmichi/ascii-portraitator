@@ -14,10 +14,10 @@ const escape = (text: string) => text.replace(/[&<>]/g, (c) => (c === '&' ? '&am
 /** How far neighbors reach into each other, in pixels, so that no seam shows between them. */
 const overlap = 0.35
 /**
- * How much of its cell each shade covers. They are drawn as even tones, because systems draw
- * their fine dots at different weights.
+ * How much of its cell each shade covers in the renderer, between what the systems draw. They
+ * become even tones, because the systems give their fine dots different weights as text.
  */
-const shades: Readonly<Record<string, number>> = { '░': 0.384, '▒': 0.625, '▓': 0.867, '█': 1 }
+const shades: Readonly<Record<string, number>> = { '░': 0.2, '▒': 0.54, '▓': 0.857, '█': 1 }
 const round = (value: number) => Math.round(value * 1000) / 1000
 
 /** A text element whose glyph fills a box of the image. */

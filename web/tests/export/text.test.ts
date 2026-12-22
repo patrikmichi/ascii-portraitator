@@ -80,7 +80,7 @@ describe('svg', () => {
     setCell(grid, 1, 2, 255)
     const marks = buildSvg({ ...input, cells: grid, style: 'ascii', width: 10, height: 31 }).match(/<text [^>]*>.<\/text>/gu)!
     expect(marks).toHaveLength(2)
-    expect(marks[0]).toContain('fill-opacity="0.625"')
+    expect(marks[0]).toContain('fill-opacity="0.54"')
     expect(marks[1]).not.toContain('fill-opacity')
     // They are laid out at their own size, not at that of the characters around them.
     for (const mark of marks) expect(mark).toContain('font-size="100" text-anchor="start"')

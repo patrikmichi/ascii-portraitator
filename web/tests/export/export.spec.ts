@@ -41,7 +41,7 @@ for (const [name, post] of [
       }
       return { width, height, outside, inside, full: await png(image) }
     }, post)
-    save('export/transparent.png', result.full)
+    save(`export/transparent-${name.replaceAll(' ', '-')}.png`, result.full)
     expect([result.width, result.height]).toEqual([1600, 2000])
     expect(result.outside).toBe(0)
     expect(result.inside).toBeGreaterThan(100_000)

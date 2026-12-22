@@ -151,6 +151,9 @@ function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, pho
   return { width, height, data }
 }
 
+/** More rows than this add nothing at the largest size, and make text and SVG output huge. */
+const mostRows = 8192
+
 function styleCells(
   style: StyleEffect,
   recipe: Recipe,
@@ -400,7 +403,7 @@ export function createRenderer(registry: Registry) {
       try {
         const held = upload(current, ready.photo)
         const frame = adjust(current, registry, recipe, ready, held.mask)
-        const cells = styleCells(style, recipe, ready.crop, frame, font, current.maxTexture)
+        const cells = styleCells(style, recipe, ready.crop, frame, font, Math.min(current.maxTexture, mostRows))
         return work({ gpu: current, recipe, style, cells, frame, ready, upload: held })
       } catch (error) {
         const lost = current.gl.isContextLost()
