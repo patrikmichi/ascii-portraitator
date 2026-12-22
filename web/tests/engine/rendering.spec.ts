@@ -117,7 +117,8 @@ test('an adjustment that changes alpha does not affect the next one', async ({ p
   const result = await page.evaluate(async () => {
     const { engine, registry, recipe, portrait } = window.harness
     const renderer = engine.createRenderer(registry)
-    const photo = portrait()
+    // Without the mask every pixel is opaque, so an addition in proportion to alpha is even.
+    const photo = { image: portrait().image }
     const colors = async (adjust: object) =>
       String((await renderer.cells(photo, recipe({ color: { mode: 'photo' }, adjust }))).colors)
     // Lift runs first and returns half the alpha; shade adds in proportion to alpha.
@@ -175,7 +176,9 @@ test('scope blends color by its alpha', async ({ page }) => {
     const { engine, registry, recipe, portrait } = window.harness
     const renderer = engine.createRenderer(registry)
     const photo = portrait()
-    photo.mask.data.fill(128)
+    // The top rows are half subject; the tones need some of it to be wholly there.
+    photo.mask.data.fill(255)
+    photo.mask.data.fill(128, 0, photo.mask.width * 100)
     const look = recipe({
       color: { background: '#FFFFFF', ink: '#FFFFFF' },
       post: [{ id: 'clear', scope: 'subject' }],
