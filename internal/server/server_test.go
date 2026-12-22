@@ -277,6 +277,22 @@ func form(t *testing.T, images ...[]byte) (io.Reader, func(*http.Request)) {
 	return &body, func(r *http.Request) { r.Header.Set("Content-Type", writer.FormDataContentType()) }
 }
 
+// The form is complete within the limit, and the body goes on past it.
+func TestMaskRequestWithTrailingData(t *testing.T) {
+	s := start(t, Config{Fal: fal.New(func() (string, error) { return "a-key", nil })})
+	body, typed := form(t, []byte("not an image"))
+	complete, err := io.ReadAll(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	padded := append(complete, make([]byte, maxFormBytes+1024-len(complete))...)
+	got := do(t, s, "POST", "/api/fal/mask", bytes.NewReader(padded), typed)
+	if got.status != http.StatusRequestEntityTooLarge {
+		t.Errorf("status = %d %s", got.status, got.body)
+	}
+	errorOf(t, got)
+}
+
 func TestMaskRequests(t *testing.T) {
 	s := start(t, Config{Fal: fal.New(func() (string, error) { return "a-key", nil })})
 	for name, test := range map[string]struct {

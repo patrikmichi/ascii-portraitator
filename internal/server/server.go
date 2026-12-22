@@ -291,7 +291,12 @@ func (s *Server) falMask(w http.ResponseWriter, r *http.Request) {
 	tooLarge := fmt.Sprintf("The image is larger than %d MB.", maxImageBytes>>20)
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	// The limit on memory is above the limit on the body, so no photo reaches the disk.
-	if err := r.ParseMultipartForm(2 * maxFormBytes); err != nil {
+	err := r.ParseMultipartForm(2 * maxFormBytes)
+	if err == nil {
+		// The server notices a browser that left only once the body is read to its end.
+		_, err = io.Copy(io.Discard, r.Body)
+	}
+	if err != nil {
 		var limit *http.MaxBytesError
 		if errors.As(err, &limit) {
 			refuse(w, http.StatusRequestEntityTooLarge, tooLarge)
@@ -300,8 +305,6 @@ func (s *Server) falMask(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "The request is not a readable multipart form.")
 		return
 	}
-	// The server notices a browser that left only once the body is read to its end.
-	_, _ = io.Copy(io.Discard, r.Body)
 
 	files := r.MultipartForm.File["image"]
 	if len(files) != 1 {
