@@ -53,6 +53,9 @@ func start(t *testing.T, config Config, adjust ...func(*Server)) *Server {
 		if err := <-done; err != nil {
 			t.Error(err)
 		}
+		// The next server may get the same port, and a request sent on a
+		// connection kept from this one fails.
+		http.DefaultClient.CloseIdleConnections()
 	})
 	return s
 }
