@@ -43,17 +43,8 @@ func prepare(data []byte) (prepared, error) {
 	}
 
 	width, height := config.Width, config.Height
-	sentWidth, sentHeight := width, height
-	if longest := max(width, height); longest > sendSide {
-		sentWidth = max(1, (width*sendSide+longest/2)/longest)
-		sentHeight = max(1, (height*sendSide+longest/2)/longest)
-	}
-	sent := image.NewNRGBA(image.Rect(0, 0, sentWidth, sentHeight))
-	if sentWidth == width && sentHeight == height {
-		draw.Draw(sent, sent.Bounds(), source, source.Bounds().Min, draw.Src)
-	} else {
-		draw.CatmullRom.Scale(sent, sent.Bounds(), source, source.Bounds(), draw.Src, nil)
-	}
+	sentWidth, sentHeight := sentSize(width, height)
+	sent := shrink(source, sentWidth, sentHeight)
 	if format == "jpeg" {
 		// Browsers show a JPEG as its orientation says, and so must the mask.
 		turn := orientation(data)
@@ -76,6 +67,59 @@ func prepare(data []byte) (prepared, error) {
 	}
 	uri := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())
 	return prepared{dataURI: uri, width: width, height: height}, nil
+}
+
+// sentSize is the size a photo is sent at.
+func sentSize(width, height int) (int, int) {
+	if longest := max(width, height); longest > sendSide {
+		return max(1, (width*sendSide+longest/2)/longest), max(1, (height*sendSide+longest/2)/longest)
+	}
+	return width, height
+}
+
+// shrink copies source into an image of the given size, which is not larger.
+func shrink(source image.Image, width, height int) *image.NRGBA {
+	sent := image.NewNRGBA(image.Rect(0, 0, width, height))
+	// Smooth scaling needs memory for every row it reads times every column it
+	// writes. Averaging whole blocks first leaves it less than twice as many rows.
+	if factor := max(source.Bounds().Dx(), source.Bounds().Dy()) / max(width, height); factor > 1 {
+		source = average(source, factor)
+	}
+	bounds := source.Bounds()
+	if bounds.Dx() == width && bounds.Dy() == height {
+		draw.Draw(sent, sent.Bounds(), source, bounds.Min, draw.Src)
+	} else {
+		draw.CatmullRom.Scale(sent, sent.Bounds(), source, bounds, draw.Src, nil)
+	}
+	return sent
+}
+
+// average reduces source by the mean of each factor x factor block, fewer at
+// the far edges. It converts one row of blocks at a time, to need little memory
+// beyond its result. The values are premultiplied, so clear pixels add no color.
+func average(source image.Image, factor int) *image.RGBA {
+	bounds := source.Bounds()
+	reduced := image.NewRGBA(image.Rect(0, 0, (bounds.Dx()+factor-1)/factor, (bounds.Dy()+factor-1)/factor))
+	band := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), factor))
+	for y := range reduced.Rect.Dy() {
+		rows := min(factor, bounds.Dy()-y*factor)
+		draw.Draw(band, image.Rect(0, 0, bounds.Dx(), rows), source, image.Pt(bounds.Min.X, bounds.Min.Y+y*factor), draw.Src)
+		for x := range reduced.Rect.Dx() {
+			columns := min(factor, bounds.Dx()-x*factor)
+			var sum [4]int
+			for row := range rows {
+				at := row*band.Stride + x*factor*4
+				for i, value := range band.Pix[at : at+columns*4] {
+					sum[i%4] += int(value)
+				}
+			}
+			count := rows * columns
+			for i, total := range sum {
+				reduced.Pix[y*reduced.Stride+x*4+i] = uint8((total + count/2) / count)
+			}
+		}
+	}
+	return reduced
 }
 
 // orientation returns the Exif orientation of a JPEG file, 1 to 8.
