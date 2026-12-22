@@ -82,7 +82,7 @@ export function buildSvg({ cells, style, params, width, height, fontData, backgr
   const size = characters ? cellWidth / font.advance : em
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
 <desc>${postNotice}</desc>
-<style>@font-face{font-family:'${font.family}';font-weight:700;src:url(data:font/ttf;base64,${fontData}) format('truetype')}text{font-family:'${font.family}';font-weight:700;white-space:pre}</style>
+<style>@font-face{font-family:'${font.family}';font-weight:700;src:url(data:font/ttf;base64,${fontData}) format('truetype')}text{font-family:'${font.family}';font-weight:700;white-space:pre;text-rendering:geometricPrecision}</style>
 ${background ? `<rect width="${width}" height="${height}" fill="${background}"/>` : ''}
 ${photo?.blur ? `<filter id="blur" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${round(photo.blur)}"/></filter>` : ''}
 ${photo ? image(photo.href, photo.bleed, photo.blur ? ' filter="url(#blur)"' : '') : ''}
