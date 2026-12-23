@@ -14,7 +14,10 @@ import { zoneCoverage } from './shapeMatch'
 import { alphaShader, clipShader, composeShader, scopeShader } from './shaders'
 import { margin, planTiles } from './tiles'
 
-/** The renderer keeps work on these objects between calls: pass new ones for changed pixels. */
+/**
+ * The renderer keeps work on these objects between calls: pass new ones for changed pixels, and a
+ * new list for changed faces.
+ */
 export interface Photo {
   image: Bitmap
   /** Aligned with the image. Without one, the image's own alpha marks the subject. */
@@ -523,6 +526,7 @@ export function createRenderer(registry: Registry) {
       gpu = undefined
       prepared = undefined
       uploaded = undefined
+      developed = undefined
     },
   }
 }
