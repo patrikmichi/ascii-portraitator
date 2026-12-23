@@ -6,7 +6,7 @@ test('the page draws, changes style, applies an effect, cuts out and saves', asy
   page.on('console', (entry) => entry.type() === 'error' && errors.push(entry.text()))
   await page.setViewportSize({ width: 1400, height: 900 })
   const shot = (name: string) => page.screenshot({ path: `node_modules/.cache/rendering/preview/${name}.png` })
-  const status = page.getByRole('status')
+  const status = page.locator('figcaption')
   const pixels = () => page.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
   await page.goto('/')
   await expect(status).toContainText('1 faces', { timeout: 60_000 })
