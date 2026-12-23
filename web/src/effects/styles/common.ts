@@ -1,8 +1,6 @@
 import {
-  clamp,
   createCellGrid,
   eachTone,
-  luma,
   setCell,
   type CellContext,
   type CellGrid,
@@ -131,13 +129,13 @@ export type Style = Omit<StyleEffect, 'kind' | 'passes'> & {
   solid?: boolean
 }
 
-/** Paints the negative of the photo's colors: light and dark change places, hues stay. */
+/**
+ * Paints the colors of a film negative. Turning over lightness alone would keep the hues, and
+ * so give people another skin color.
+ */
 const negative = (painter: Painter): Painter => ({
   ...painter,
-  paint: (cell, coverage, strength, tint) => {
-    const shift = 255 * (1 - 2 * luma(cell))
-    return painter.paint(cell.map((channel) => clamp((channel + shift) / 255) * 255) as unknown as Rgb, coverage, strength, tint)
-  },
+  paint: ([r, g, b], ...rest) => painter.paint([255 - r, 255 - g, 255 - b], ...rest),
 })
 
 export const style = ({ shader, planes = 1, solid = false, ...definition }: Style): StyleEffect => ({
