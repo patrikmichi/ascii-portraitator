@@ -63,3 +63,24 @@ test('the drop shadow lies under the soft edge of a transparent image', async ({
   save('post/drop-shadow-under.png', result.full)
   expect(result.tinted).toBe(0)
 })
+
+test('the halftone overlay prints no dots of the clear surroundings on a transparent image', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { effects, engine, portrait, recipe, png } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const photo = portrait()
+    photo.image.data.fill(255)
+    const look = recipe('full-block', {
+      color: { mode: 'photo', background: '#FFFFFF' },
+      backdrop: 'transparent',
+      post: [{ id: 'halftone-overlay', params: { amount: 1 } }],
+    })
+    const { image } = await renderer.render(photo, look, { size: 750 })
+    // The subject is white, which prints no more than the middle of a dot.
+    let dark = 0
+    for (let i = 0; i < image.data.length; i += 4) if (image.data[i + 3]! > 8 && image.data[i]! < 150) dark++
+    return { dark, full: await png(image) }
+  })
+  save('post/halftone-overlay-clear.png', result.full)
+  expect(result.dark).toBe(0)
+})

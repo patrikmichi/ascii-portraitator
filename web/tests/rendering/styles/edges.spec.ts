@@ -7,10 +7,10 @@ test('every style applies the mask once on a transparent backdrop', async ({ pag
   const alphas = await page.evaluate(async () => {
     const { effects, engine, portrait, recipe } = window.studio
     const renderer = engine.createRenderer(effects.registry)
-    // The subject is whole in the upper half and half covering in the lower one.
+    // The subject is whole in the upper half and covers two fifths in the lower one.
     const photo = portrait()
-    photo.mask.data.fill(255).fill(128, photo.mask.data.length / 2)
-    const found: { id: string; full: number; half: number }[] = []
+    photo.mask.data.fill(255).fill(102, photo.mask.data.length / 2)
+    const found: { id: string; full: number; part: number }[] = []
     for (const { id } of effects.registry.styles) {
       const { image } = await renderer.render(photo, recipe(id, { backdrop: 'transparent' }), { size: 500 })
       /** The strongest alpha in the rows between two shares of the height. */
@@ -21,13 +21,13 @@ test('every style applies the mask once on a transparent backdrop', async ({ pag
         }
         return most
       }
-      found.push({ id, full: strongest(0, 0.45), half: strongest(0.55, 1) })
+      found.push({ id, full: strongest(0, 0.45), part: strongest(0.55, 1) })
     }
     return found
   })
   expect(alphas).toHaveLength(40)
-  // Under a half-covering mask the strongest mark is half as opaque, not a quarter.
-  const wrong = alphas.filter(({ full, half }) => half > 130 || half < full * 0.43)
+  // The strongest mark under it is two fifths as opaque, not that share twice over, nor gone.
+  const wrong = alphas.filter(({ full, part }) => part > 104 || part < full * 0.34)
   expect(wrong).toEqual([])
 })
 
@@ -60,4 +60,21 @@ test('stained glass draws no lead along the edges of the crop', async ({ page })
   console.log(`stained glass lead: ${result.overall.toFixed(3)} overall, ${result.edge.toFixed(3)} at the edges`)
   expect(result.overall).toBeGreaterThan(0.05)
   expect(result.edge).toBeLessThan(result.overall * 1.4)
+})
+
+test('inverting changes every style in the colors of the photo', async ({ page }) => {
+  const shares = await page.evaluate(async () => {
+    const { effects, engine, portrait, recipe, compare } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const photo = portrait()
+    const found: { id: string; share: number }[] = []
+    for (const { id } of effects.registry.styles) {
+      const draw = async (invert: boolean) =>
+        (await renderer.render(photo, recipe(id, { params: { invert }, color: { mode: 'photo' } }), { size: 500 })).image
+      found.push({ id, share: compare(await draw(false), await draw(true), 16).beyond })
+    }
+    return found
+  })
+  console.log(`inverted: ${shares.map(({ id, share }) => `${id} ${share.toFixed(2)}`).join(', ')}`)
+  expect(shares.filter(({ share }) => share < 0.05)).toEqual([])
 })
