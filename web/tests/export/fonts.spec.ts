@@ -23,7 +23,8 @@ for (const font of fontIds) {
       const wrong: string[] = []
       const svgs: { name: string; svg: string; drawn: string; columns: number; rows: number; width: number; height: number }[] = []
       for (const { id, params } of looks) {
-        const look = recipe(id, { font, params, adjust: { auto: true } })
+        // Cells large enough that a system's heavier strokes for small text do not decide the comparison.
+        const look = recipe(id, { font, params: { columns: 80, ...params }, adjust: { auto: true } })
         const { image: drawn, cells } = await renderer.render(photo, look, { size: 1400 })
         const name = `${id}${params && 'set' in params ? '-detailed' : ''}`
         const expected = Array.from({ length: cells.rows }, (_, row) =>
