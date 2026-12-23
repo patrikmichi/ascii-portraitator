@@ -6,7 +6,7 @@ export const zones = 3
 const count = zones * zones
 
 /** A cell whose zones differ by less than this, as a standard deviation, is flat. */
-const flat = 0.08
+const flat = 0.05
 /** How much the amount of mark counts against its shape. */
 const toneWeight = 3
 

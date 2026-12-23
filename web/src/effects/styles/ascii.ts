@@ -1,5 +1,5 @@
-import type { Param, Params, StyleEffect } from '../../engine'
-import { columnsParam, glyphsOf, invertParam, style, toneCells } from './common'
+import { shapeMatcher, type Param, type Params, type StyleEffect } from '../../engine'
+import { columnsParam, glyphsOf, invertParam, style, toneCells, zoneStrengths } from './common'
 
 /** Character sets from the lightest mark to the densest. */
 const sets = [
@@ -37,11 +37,14 @@ export const ascii: StyleEffect = style({
     rows: Math.max(1, Math.round(((columns as number) * aspect * 2) / 3)),
   }),
   characters,
+  // The character whose shape is nearest to the cell's, among those about as dense as its tone.
   cells: (context) => {
     const glyphs = glyphsOf({ characters }, context.params)
     const last = glyphs.length - 1
-    return toneCells(context, { glyphs }, ({ color, coverage, strength, noise }) => [
-      Math.min(last, Math.floor(strength * last + noise)),
+    const match = shapeMatcher(context.shapes())
+    const zoned = zoneStrengths(context)
+    return toneCells(context, { glyphs }, ({ cell, color, coverage, strength, noise }) => [
+      match(zoned(cell), Math.min(last, Math.floor(strength * last + noise))),
       context.painter.paint(color, coverage, (0.66 + 0.34 * strength) * coverage, 0.14),
     ])
   },

@@ -64,6 +64,11 @@ export interface CellContext {
   seed: number
   painter: Painter
   /**
+   * How much of each zone each character of the style covers in the recipe's font, for
+   * `shapeMatcher`.
+   */
+  shapes(): Float32Array
+  /**
    * Averages the adjusted photo over a grid of any size, for example several samples per
    * cell. `antialias` also blends neighboring tones.
    */

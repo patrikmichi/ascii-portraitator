@@ -21,6 +21,7 @@ function context(
     columns,
     rows,
     seed: 1,
+    shapes: () => new Float32Array(),
     painter: createPainter({ mode, background: '#000000', ink: '#FFFFFF' }, []),
     sample: (width, height): Bitmap => {
       asked.push(width * height)

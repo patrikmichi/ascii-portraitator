@@ -10,6 +10,7 @@ import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from '
 import type { CellGrid } from './grid'
 import { backdrops, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
 import { antialias, blur, premultiply, resample } from './sample'
+import { zoneCoverage } from './shapeMatch'
 import { alphaShader, clipShader, composeShader, scopeShader } from './shaders'
 import { margin, planTiles } from './tiles'
 
@@ -163,6 +164,7 @@ function styleCells(
   /** The frame before face detail, which the detected colors are taken from. */
   colors: Bitmap,
   font: LoadedFont,
+  face: Font,
   limit: number,
 ): CellGrid {
   const { params } = recipe.style
@@ -180,6 +182,8 @@ function styleCells(
     rows,
     seed: recipe.seed,
     painter: createPainter(recipe.color, swatchCount === undefined ? [] : detectSwatches(colors, swatchCount)),
+    // By the shape of the crop, so that the characters are the same at every size.
+    shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
     sample: (sampleColumns, sampleRows, smooth) => {
       const samples = resample(frame, sampleColumns, sampleRows)
       if (smooth) antialias(frame, samples)
@@ -421,7 +425,8 @@ export function createRenderer(registry: Registry) {
   async function draw<T>(photo: Photo, input: Recipe, work: (drawing: Drawing) => T): Promise<T> {
     const recipe = parseRecipe(input, registry)
     const style = registry.styles.find((each) => each.id === recipe.style.id)!
-    const font = await loadFont(fontById(recipe.font))
+    const face = fontById(recipe.font)
+    const font = await loadFont(face)
     const ready = reuse(photo)
     for (let attempt = 1; ; attempt++) {
       const current = context()
@@ -429,7 +434,7 @@ export function createRenderer(registry: Registry) {
         const held = upload(current, ready.photo)
         const adjusted = adjust(current, registry, recipe, ready, held.mask)
         const frame = enhanceFaces(adjusted, photo.faces ?? [], ready.crop, recipe.faceDetail)
-        const cells = styleCells(style, recipe, ready.crop, frame, adjusted, font, current.maxTexture)
+        const cells = styleCells(style, recipe, ready.crop, frame, adjusted, font, face, current.maxTexture)
         return work({ gpu: current, recipe, style, cells, frame, ready, upload: held })
       } catch (error) {
         const lost = current.gl.isContextLost()

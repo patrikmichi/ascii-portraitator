@@ -41,6 +41,9 @@ describe('automatic exposure', () => {
   })
 })
 
+/** Even marks, denser from one to the next, so that shape says nothing and tone decides. */
+const shapes = () => Float32Array.from({ length: 80 * 9 }, (_, i) => Math.floor(i / 9) / 80)
+
 describe('grids', () => {
   const paramsOf = (id: string) => ({ ...parseRecipe({ version: 1, style: { id } }).style.params, columns: 320 })
 
@@ -53,6 +56,7 @@ describe('grids', () => {
       columns: 8,
       rows: 8,
       seed: 1,
+      shapes,
       painter: createPainter({ mode: 'palette', background: '#000000', ink: '#FFFFFF' }, []),
       sample: (width, height) => gray(width, height, (x) => (x * 255) / width),
     }
@@ -84,6 +88,7 @@ it('a contour at one side does not hide one at the other side', () => {
     columns: 20,
     rows: 10,
     seed: 1,
+    shapes,
     painter: createPainter({ mode: 'palette', background: '#000000', ink: '#FFFFFF' }, []),
     sample: (columns, rows) => resample(photo, columns, rows),
   }

@@ -3,6 +3,7 @@ import {
   createCellGrid,
   eachTone,
   setCell,
+  zones,
   type CellContext,
   type CellGrid,
   type Painter,
@@ -76,6 +77,27 @@ export function toneCells(
     params.invert === true,
   )
   return grid
+}
+
+/** The strength of mark in each zone of each cell, row by row, for matching characters by shape. */
+export function zoneStrengths({ columns, rows, painter, params, sample }: CellContext): (cell: number) => Float32Array {
+  const across = columns * zones
+  const strengths = new Float32Array(across * rows * zones)
+  eachTone(
+    sample(across, rows * zones),
+    painter,
+    ({ cell, strength }) => (strengths[cell] = strength),
+    params.invert === true,
+  )
+  const own = new Float32Array(zones * zones)
+  return (cell) => {
+    const left = (cell % columns) * zones
+    const top = Math.floor(cell / columns) * zones
+    for (let z = 0; z < own.length; z++) {
+      own[z] = strengths[(top + Math.floor(z / zones)) * across + left + (z % zones)]!
+    }
+    return own
+  }
 }
 
 export const glyphsOf = (style: { characters?(params: Params): string }, params: Params): string[] => [
