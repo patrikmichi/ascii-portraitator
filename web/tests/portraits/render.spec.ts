@@ -132,3 +132,39 @@ test('face detail reaches every style, stays at the face in a crop, and redraws 
   expect(result.inside).toBeGreaterThan(1000)
   expect(result.outside).toBeLessThan(result.inside / 20)
 })
+
+test('automatic exposure keeps the hue of skin', async ({ page }) => {
+  const shifts = await page.evaluate(async () => {
+    const { effects, engine, detectFaces, recipe, decode } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    /** The hue in degrees, or nothing for a color too gray to have a clear one. */
+    const hue = ([r, g, b]: readonly number[]) => {
+      const most = Math.max(r!, g!, b!)
+      const chroma = most - Math.min(r!, g!, b!)
+      if (chroma < 24) return undefined
+      const sixth = most === r ? (g! - b!) / chroma : most === g ? 2 + (b! - r!) / chroma : 4 + (r! - g!) / chroma
+      return sixth * 60
+    }
+    const shifts: Record<string, { cells: number; mean: number }> = {}
+    for (const name of ['crew', 'dark-on-dark', 'fair']) {
+      const image = await decode(await (await fetch(`/tests/portraits/${name}.jpg`)).blob())
+      const [face] = await detectFaces(image, new AbortController().signal)
+      const photo = { image, crop: face!.box }
+      const draw = async (auto: boolean) =>
+        (await renderer.cells(photo, recipe('full-block', { params: { columns: 60 }, color: { mode: 'photo' }, adjust: { auto } }))).colors
+      const [before, after] = [await draw(false), await draw(true)]
+      const turned: number[] = []
+      for (let i = 0; i < before.length; i += 3) {
+        const [from, to] = [hue([...before.slice(i, i + 3)]), hue([...after.slice(i, i + 3)])]
+        if (from !== undefined && to !== undefined) turned.push(Math.abs(((to - from + 540) % 360) - 180))
+      }
+      shifts[name] = { cells: turned.length, mean: turned.reduce((sum, each) => sum + each, 0) / turned.length }
+    }
+    return shifts
+  })
+  console.log(`hue shift of automatic exposure in degrees: ${JSON.stringify(shifts)}`)
+  for (const [name, { cells, mean }] of Object.entries(shifts)) {
+    expect.soft(cells, name).toBeGreaterThan(100)
+    expect.soft(mean, name).toBeLessThan(4)
+  }
+})
