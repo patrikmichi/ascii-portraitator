@@ -6,6 +6,8 @@ import plainModule from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url'
 import plainBinary from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
 import * as plain from 'onnxruntime-web/wasm'
 import { resample } from '../engine'
+import { findFaces, inputSize as faceInputSize } from '../portrait/blazeface'
+import type { Face } from '../portrait/types'
 import { finishMask, matteSize } from './mask'
 import { looksLikeLogits, readMask } from './output'
 import type { Output } from './store'
@@ -13,12 +15,16 @@ import type { Mask } from './types'
 
 export type Backend = 'webgpu' | 'wasm'
 
-export interface Request {
+interface Loading {
   /** Names the model, so that a loaded one is reused. */
   key: string
   /** Sent when the worker does not hold the model yet. */
   model?: ArrayBuffer
   backend: Backend
+}
+
+export interface Request extends Loading {
+  task?: undefined
   inputSize: number
   /** The input has the photo's aspect, with `inputSize` as its short side, instead of being square. */
   keepsAspect?: boolean
@@ -30,13 +36,22 @@ export interface Request {
   image: ImageData
 }
 
+export interface FaceRequest extends Loading {
+  task: 'faces'
+  image: ImageData
+}
+
 export interface Result {
   mask: Mask
   /** Whether the values the model returned look like logits. */
   logits: boolean
 }
 
-export type Reply = Result | { error: string }
+export interface FaceResult {
+  faces: Face[]
+}
+
+export type Reply = Result | FaceResult | { error: string }
 
 // Both are served by the app. WebGPU needs the JSPI build, which fits the file limit of static hosts.
 const runtimes = {
@@ -46,7 +61,7 @@ const runtimes = {
 
 let loaded: { key: string; session: plain.InferenceSession } | undefined
 
-async function load({ key, model, backend }: Request): Promise<plain.InferenceSession> {
+async function load({ key, model, backend }: Loading): Promise<plain.InferenceSession> {
   if (loaded?.key === key) return loaded.session
   if (!model) throw new Error('The model was not sent to the worker.')
   const { ort, wasmPaths } = runtimes[backend]
@@ -71,6 +86,20 @@ function unsuitable(session: plain.InferenceSession, found?: string): Error {
     'The model must take one float32 image [1, 3, height, width] and return a one-channel mask. ' +
       `It has input ${shapes(session.inputMetadata)} and output ${output}.`,
   )
+}
+
+async function detect(request: FaceRequest): Promise<FaceResult> {
+  const session = await load(request)
+  const { ort } = runtimes[request.backend]
+  const faces = await findFaces(async (input) => {
+    const tensor = new ort.Tensor('float32', input, [1, faceInputSize, faceInputSize, 3])
+    const outputs = await session.run({ [session.inputNames[0]!]: tensor })
+    return {
+      regressors: outputs.regressors!.data as Float32Array,
+      classificators: outputs.classificators!.data as Float32Array,
+    }
+  }, request.image)
+  return { faces }
 }
 
 async function run(request: Request): Promise<Result> {
@@ -105,10 +134,13 @@ async function run(request: Request): Promise<Result> {
   return { mask: finishMask(mask, image, matte), logits: looksLikeLogits(output.data as Float32Array) }
 }
 
-self.onmessage = async ({ data }: MessageEvent<Request>) => {
+self.onmessage = async ({ data }: MessageEvent<Request | FaceRequest>) => {
   try {
-    const result = await run(data)
-    self.postMessage(result satisfies Reply, { transfer: [result.mask.data.buffer as ArrayBuffer] })
+    if (data.task === 'faces') self.postMessage((await detect(data)) satisfies Reply)
+    else {
+      const result = await run(data)
+      self.postMessage(result satisfies Reply, { transfer: [result.mask.data.buffer as ArrayBuffer] })
+    }
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : String(error) } satisfies Reply)
   }

@@ -1,6 +1,8 @@
 import * as effects from '../../src/effects'
 import * as engine from '../../src/engine'
+import * as shapes from '../../src/engine/shapeMatch'
 import * as output from '../../src/export'
+import { detectFaces } from '../../src/portrait'
 import { portrait } from './fixture'
 
 /** A recipe of the shipped effects with automatic adjustment off, so that tests say when it is on. */
@@ -73,7 +75,7 @@ function row(images: engine.Bitmap[], height: number): engine.Bitmap {
   return { width, height, data }
 }
 
-const studio = { engine, effects, output, recipe, cellColors, compare, png, load, decode, row, portrait }
+const studio = { engine, shapes, effects, output, detectFaces, recipe, cellColors, compare, png, load, decode, row, portrait }
 
 declare global {
   interface Window {

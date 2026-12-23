@@ -2,7 +2,7 @@ import { createCellGrid, eachTone, hash, setCell, type StyleEffect } from '../..
 import { columnsParam, invertParam, level, ratioParam, style } from './common'
 import { textGrid } from './textGrid'
 
-const symbols = ' 0123456789ZXKVTYHЖИЯλΞΨ:.=*+-<>¦|╎'
+const symbols = ' 0123456789ZXKVTYHЖИЯЛФЭ:.=*+-<>¦|╎'
 
 export const fallingCode: StyleEffect = style({
   id: 'falling-code',

@@ -56,7 +56,9 @@ export const auto: AdjustEffect = {
         const { black, gain } = autoLevels(frame)
         return { u_black: black, u_gain: gain }
       },
-      // Highlights bend towards white instead of clipping.
+      // Only brightness is lifted and the channels follow it together, so that skin keeps its hue.
+      // Highlights bend towards white instead of clipping, and a color too strong for its new
+      // brightness fades towards gray.
       shader: `
 uniform float u_auto;
 uniform float u_black;
@@ -64,9 +66,13 @@ uniform float u_gain;
 vec4 effect(vec2 position) {
   vec4 color = pixel(position);
   if (u_auto == 0.0) return color;
-  vec3 lifted = max(color.rgb - u_black, 0.0) * u_gain;
-  vec3 shoulder = 0.7 + 0.3 * (1.0 - exp(-(lifted - 0.7) / 0.3));
-  return vec4(mix(lifted, shoulder, step(0.7, lifted)), color.a);
+  float light = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
+  float lifted = max(light - u_black, 0.0) * u_gain;
+  if (lifted > 0.7) lifted = 0.7 + 0.3 * (1.0 - exp(-(lifted - 0.7) / 0.3));
+  vec3 tinted = color.rgb * (lifted / max(light, 0.0001));
+  float strongest = max(tinted.r, max(tinted.g, tinted.b));
+  if (strongest > 1.0) tinted = mix(vec3(lifted), tinted, (1.0 - lifted) / (strongest - lifted));
+  return vec4(tinted, color.a);
 }`,
     },
   ],

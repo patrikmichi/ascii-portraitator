@@ -1,23 +1,31 @@
 import type { Mask } from '../masking/types'
+import { enhanceFaces } from '../portrait/detail'
+import type { Face } from '../portrait/types'
 import type { Bitmap, Rect } from './bitmap'
 import { createPainter, detectSwatches, rgb } from './color'
 import type { Param, Params, Pass, Registry, StyleEffect } from './effect'
-import { drawAtlas, loadFont, type LoadedFont } from './font'
+import { drawAtlas, fontById, loadFont, type Font, type LoadedFont } from './font'
 import { checkCrop, fitSize, maxSize } from './geometry'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
 import type { CellGrid } from './grid'
 import { backdrops, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
 import { antialias, blur, premultiply, resample } from './sample'
+import { zoneCoverage } from './shapeMatch'
 import { alphaShader, clipShader, composeShader, scopeShader } from './shaders'
 import { margin, planTiles } from './tiles'
 
-/** The renderer keeps work on these objects between calls: pass new ones for changed pixels. */
+/**
+ * The renderer keeps work on these objects between calls: pass new ones for changed pixels, and a
+ * new list for changed faces.
+ */
 export interface Photo {
   image: Bitmap
   /** Aligned with the image. Without one, the image's own alpha marks the subject. */
   mask?: Mask
   /** The part of the photo to draw, the whole photo by default. */
   crop?: Rect
+  /** Faces in the image's pixels, whose features `faceDetail` brings out. */
+  faces?: readonly Face[]
 }
 
 export interface RenderOptions {
@@ -156,7 +164,10 @@ function styleCells(
   recipe: Recipe,
   crop: Rect,
   frame: Bitmap,
+  /** The frame before face detail, which the detected colors are taken from. */
+  colors: Bitmap,
   font: LoadedFont,
+  face: Font,
   limit: number,
 ): CellGrid {
   const { params } = recipe.style
@@ -173,7 +184,9 @@ function styleCells(
     columns,
     rows,
     seed: recipe.seed,
-    painter: createPainter(recipe.color, swatchCount === undefined ? [] : detectSwatches(frame, swatchCount)),
+    painter: createPainter(recipe.color, swatchCount === undefined ? [] : detectSwatches(colors, swatchCount)),
+    // By the shape of the crop, so that the characters are the same at every size.
+    shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
     sample: (sampleColumns, sampleRows, smooth) => {
       const samples = resample(frame, sampleColumns, sampleRows)
       if (smooth) antialias(frame, samples)
@@ -183,7 +196,7 @@ function styleCells(
 }
 
 /** The grid as textures, with an atlas when the cells hold characters. */
-function cellTextures(gpu: Gpu, cells: CellGrid, aspect: number): Textures {
+function cellTextures(gpu: Gpu, cells: CellGrid, aspect: number, face: Font): Textures {
   const { columns, rows, planes } = cells
   const count = columns * rows
   const index = new Uint8Array(count * 4)
@@ -197,7 +210,7 @@ function cellTextures(gpu: Gpu, cells: CellGrid, aspect: number): Textures {
     u_colors: gpu.texture('RGBA8UI', columns, rows * planes, colors),
   }
   if (cells.glyphs.length) {
-    const atlas = drawAtlas(cells.glyphs, (aspect * columns) / rows)
+    const atlas = drawAtlas(cells.glyphs, (aspect * columns) / rows, face)
     textures.u_atlas = gpu.texture('R8', atlas.width, atlas.height, atlas.data, {
       filter: gpu.gl.LINEAR,
       mipmaps: true,
@@ -371,6 +384,16 @@ function drawImage(
   return out
 }
 
+/** The frame as adjusted, and with face detail, and what they were made from. */
+interface Developed {
+  ready: Prepared
+  settings: string
+  adjusted: Bitmap
+  faces: readonly Face[] | undefined
+  faceDetail: number
+  frame: Bitmap
+}
+
 interface Drawing {
   gpu: Gpu
   recipe: Recipe
@@ -385,6 +408,7 @@ export function createRenderer(registry: Registry) {
   let gpu: Gpu | undefined
   let prepared: Prepared | undefined
   let uploaded: Upload | undefined
+  let developed: Developed | undefined
 
   function context(): Gpu {
     if (!gpu || gpu.gl.isContextLost()) gpu = createGpu()
@@ -411,18 +435,32 @@ export function createRenderer(registry: Registry) {
     return uploaded
   }
 
+  // Reading the adjusted frame back and bringing out the faces is slow, and a change of style,
+  // color or effect needs neither.
+  function develop(current: Gpu, ready: Prepared, recipe: Recipe, faces: Photo['faces'], mask: WebGLTexture): Developed {
+    const { faceDetail } = recipe
+    const settings = JSON.stringify([recipe.adjust, recipe.seed])
+    const last = developed?.ready === ready && developed.settings === settings ? developed : undefined
+    if (last && last.faces === faces && last.faceDetail === faceDetail) return last
+    const adjusted = last?.adjusted ?? adjust(current, registry, recipe, ready, mask)
+    const frame = enhanceFaces(adjusted, faces ?? [], ready.crop, faceDetail)
+    developed = { ready, settings, adjusted, faces, faceDetail, frame }
+    return developed
+  }
+
   /** Runs `work`, and again on a new context when the graphics context is lost during it. */
   async function draw<T>(photo: Photo, input: Recipe, work: (drawing: Drawing) => T): Promise<T> {
     const recipe = parseRecipe(input, registry)
     const style = registry.styles.find((each) => each.id === recipe.style.id)!
-    const font = await loadFont()
+    const face = fontById(recipe.font)
+    const font = await loadFont(face)
     const ready = reuse(photo)
     for (let attempt = 1; ; attempt++) {
       const current = context()
       try {
         const held = upload(current, ready.photo)
-        const frame = adjust(current, registry, recipe, ready, held.mask)
-        const cells = styleCells(style, recipe, ready.crop, frame, font, current.maxTexture)
+        const { adjusted, frame } = develop(current, ready, recipe, photo.faces, held.mask)
+        const cells = styleCells(style, recipe, ready.crop, frame, adjusted, font, face, current.maxTexture)
         return work({ gpu: current, recipe, style, cells, frame, ready, upload: held })
       } catch (error) {
         const lost = current.gl.isContextLost()
@@ -457,7 +495,7 @@ export function createRenderer(registry: Registry) {
       }
       return draw(photo, input, ({ gpu, recipe, style, cells, frame, ready, upload }) => {
         const { width, height } = fitSize(ready.crop, size)
-        const own: Textures = cellTextures(gpu, cells, height / width)
+        const own: Textures = cellTextures(gpu, cells, height / width, fontById(recipe.font))
         if (recipe.backdrop === 'blurred') {
           const small = fitSize(ready.crop, blurredSize)
           const image = blur(premultiply(resample(ready.photo.image, small.width, small.height, ready.crop)))
@@ -488,6 +526,7 @@ export function createRenderer(registry: Registry) {
       gpu = undefined
       prepared = undefined
       uploaded = undefined
+      developed = undefined
     },
   }
 }

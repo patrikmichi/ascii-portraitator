@@ -188,6 +188,7 @@ describe('tone style', () => {
       columns,
       rows,
       seed: 1,
+      shapes: () => new Float32Array(),
       painter: createPainter(recipe.color, []),
       sample: (w, h) => resample(photo.image, w, h),
     })

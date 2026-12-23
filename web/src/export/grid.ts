@@ -1,4 +1,4 @@
-import { font, type Photo, type Recipe, type Renderer } from '../engine'
+import { font, loadFont, type Photo, type Recipe, type Renderer } from '../engine'
 import { parseRecipe, registry } from '../effects'
 
 export const gridStyles = ['ascii', 'dither', 'voxel', 'pixel', 'half-block', 'full-block']
@@ -19,6 +19,8 @@ export async function renderGrid(
   const context = canvas.getContext('2d', { willReadFrequently: true })!
   context.fillStyle = '#F7F1FB'
   context.fillRect(0, 0, width, height)
+  // The labels are in the usual font, whatever the recipe draws with.
+  await loadFont()
 
   for (const [i, id] of styles.entries()) {
     const own = id === recipe.style.id

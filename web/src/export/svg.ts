@@ -1,12 +1,12 @@
-import { drawAtlas, fitSize, font, resample, type Bitmap, type CellGrid, type Photo, type Recipe, type Renderer } from '../engine'
+import { drawAtlas, fitSize, font, fontById, resample, type Bitmap, type Font, type CellGrid, type Photo, type Recipe, type Renderer } from '../engine'
 import { isTextStyle, type TextStyle } from './text'
 
 export const postNotice = 'Post effects are not part of SVG.'
 
-/** Glyph outlines of the bundled font that shapes are made from, in its units of 2048 an em. */
-const units = 2048
-const block = { left: -20, right: 1253, top: 1921, bottom: -512 }
-const disc = { left: 6, right: 1227, top: 1148, bottom: -84 }
+/** Where the outline of the disc lies in the first font, which braille is drawn with, in ems. */
+const disc = { left: 6 / 2048, right: 1227 / 2048, top: 1148 / 2048, bottom: -84 / 2048 }
+/** Styles drawn with shapes and not with characters, which are always those of the first font. */
+const shaped = ['half-block', 'full-block', 'braille']
 /** Font size the shapes are laid out at before they are scaled to their cells. */
 const em = 100
 
@@ -20,8 +20,8 @@ type Tones = SvgInput['tones']
  * How much of its cell each shade covers in the renderer. They become even tones, because systems
  * give their fine dots different weights as text, and in the atlas too.
  */
-function measureShades(cellAspect: number): Tones {
-  const { width, height, data } = drawAtlas(shades, cellAspect)
+function measureShades(cellAspect: number, face: Font): Tones {
+  const { width, height, data } = drawAtlas(shades, cellAspect, face)
   const size = width * height
   const [light, medium, dark] = shades.map((_, layer) => {
     const pixels = data.subarray(layer * size, (layer + 1) * size)
@@ -39,15 +39,15 @@ const wordWeight = (tone: number, weight: number): number =>
 /** A text element whose glyph fills a box of the image. */
 function shape(
   glyph: string,
-  outline: typeof block,
+  outline: Font['block'],
   [x, y, width, height]: readonly [number, number, number, number],
   color: string,
   attributes = '',
 ): string {
-  const scaleX = width / (((outline.right - outline.left) * em) / units)
-  const scaleY = height / (((outline.top - outline.bottom) * em) / units)
-  const left = x - ((outline.left * em) / units) * scaleX
-  const baseline = y + ((outline.top * em) / units) * scaleY
+  const scaleX = width / ((outline.right - outline.left) * em)
+  const scaleY = height / ((outline.top - outline.bottom) * em)
+  const left = x - outline.left * em * scaleX
+  const baseline = y + outline.top * em * scaleY
   return `<text transform="matrix(${round(scaleX)} 0 0 ${round(scaleY)} ${round(left)} ${round(baseline)})" fill="${color}"${attributes}>${glyph}</text>`
 }
 
@@ -60,7 +60,9 @@ export interface SvgInput {
   height: number
   /** How much of its cell each shade character covers, which are drawn as even tones. */
   tones: Readonly<Record<'░' | '▒' | '▓', number>>
-  /** The bundled font, as base64. */
+  /** The font the characters are in, the first one by default. */
+  face?: Font
+  /** That font's file, as base64. */
   fontData: string
   /** Color behind everything, left out for a transparent image. */
   background?: string
@@ -75,11 +77,11 @@ export interface SvgInput {
 
 /** The cell grid as SVG, each mark a text element in the embedded font. */
 export function buildSvg(input: SvgInput): string {
-  const { cells, style, params, width, height, tones, fontData, background, photo, mask } = input
+  const { cells, style, params, width, height, tones, face = font, fontData, background, photo, mask } = input
   const { columns, rows, glyphs, index, coverage, colors } = cells
   const cellWidth = width / columns
   const cellHeight = height / rows
-  const characters = !['half-block', 'full-block', 'braille'].includes(style)
+  const characters = !shaped.includes(style)
   const glow = style === 'falling-code' && Number(params.glow) > 0
   // Ribbon wear as its average, since SVG has no speckle.
   const ink = style === 'typewriter' ? 1 - 0.22 * Number(params.wear) : 1
@@ -101,11 +103,11 @@ export function buildSvg(input: SvgInput): string {
         const box = [x - out, y - out, cellWidth + 2 * out, cellHeight + 2 * out] as const
         // The group around the marks is set up for characters.
         const own = ` font-size="${em}" text-anchor="start"${shade < 1 ? ` fill-opacity="${round(shade)}"` : ''}`
-        blocks.push(shape('█', block, box, color, own))
+        blocks.push(shape('█', face.block, box, color, own))
         continue
       }
       const text = (shift: number, attributes = '') =>
-        `<text x="${round(x + cellWidth * (0.5 + shift))}" y="${round(y + cellHeight * font.baseline)}" fill="${color}"${attributes}>${escape(glyph)}</text>`
+        `<text x="${round(x + cellWidth * (0.5 + shift))}" y="${round(y + cellHeight * face.baseline)}" fill="${color}"${attributes}>${escape(glyph)}</text>`
       if (glow) {
         const strength = (colors[(columns * rows + cell) * 3]! / 255) * Number(params.glow)
         marks.push(text(0, ` fill-opacity="${round(strength)}" filter="url(#glow)"`))
@@ -121,7 +123,7 @@ export function buildSvg(input: SvgInput): string {
       marks.push(shape('●', disc, box, color))
     } else {
       const inset = (Math.min(cellWidth, cellHeight) * (params.gap as number)) / 2 || -overlap
-      marks.push(shape('█', block, [x + inset, y + inset, cellWidth - 2 * inset, cellHeight - 2 * inset], color))
+      marks.push(shape('█', face.block, [x + inset, y + inset, cellWidth - 2 * inset, cellHeight - 2 * inset], color))
     }
   }
 
@@ -136,10 +138,11 @@ export function buildSvg(input: SvgInput): string {
       ? `<clipPath id="row${row}"><path d="M0 ${round(row * cellHeight)}H${width}V${round((row + 1) * cellHeight)}H0z"/></clipPath>`
       : '',
   )
-  const size = characters ? cellWidth / font.advance : em
+  const [type, format] = face.file.endsWith('.otf') ? ['otf', 'opentype'] : ['ttf', 'truetype']
+  const size = characters ? cellWidth / face.advance : em
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
 <desc>${postNotice}</desc>
-<style>@font-face{font-family:'${font.family}';font-weight:700;src:url(data:font/ttf;base64,${fontData}) format('truetype')}text{font-family:'${font.family}';font-weight:700;white-space:pre;text-rendering:geometricPrecision}</style>
+<style>@font-face{font-family:'${face.family}';font-weight:700;src:url(data:font/${type};base64,${fontData}) format('${format}')}text{font-family:'${face.family}';font-weight:700;white-space:pre;text-rendering:geometricPrecision}</style>
 ${background ? `<rect width="${width}" height="${height}" fill="${background}"/>` : ''}
 ${glow ? `<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${round(cellWidth * 0.11)}"/></filter>` : ''}
 ${photo?.blur ? `<filter id="blur" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${round(photo.blur)}"/></filter>` : ''}
@@ -214,7 +217,8 @@ export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { 
   const cells = await renderer.cells(photo, look)
   const crop = photo.crop ?? { x: 0, y: 0, width: photo.image.width, height: photo.image.height }
   const { width, height } = fitSize(crop, size)
-  const response = await fetch(import.meta.env.BASE_URL + font.file)
+  const face = shaped.includes(style) ? font : fontById(look.font)
+  const response = await fetch(import.meta.env.BASE_URL + face.file)
   if (!response.ok) throw new Error(`The font could not be loaded: ${response.status}`)
 
   const { backdrop } = look
@@ -244,7 +248,8 @@ export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { 
       params,
       width,
       height,
-      tones: measureShades((height * cells.columns) / (width * cells.rows)),
+      tones: measureShades((height * cells.columns) / (width * cells.rows), face),
+      face,
       fontData: base64(new Uint8Array(await response.arrayBuffer())),
       ...(backdrop !== 'transparent' && { background: look.color.background }),
       ...(behind && { photo: behind }),
