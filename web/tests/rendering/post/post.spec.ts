@@ -3,7 +3,32 @@ import { matches, open, save } from '../support'
 
 test.beforeEach(({ page }) => open(page))
 
-const effects = ['outline', 'bloom', 'glitch', 'chromatic-aberration', 'crt', 'vignette', 'grain']
+/** In the order they apply. */
+const effects = [
+  'pixelate',
+  'posterize',
+  'duotone',
+  'halftone-overlay',
+  'drop-shadow',
+  'outline',
+  'bloom',
+  'wave',
+  'lens-distortion',
+  'zoom-blur',
+  'tilt-blur',
+  'glitch',
+  'chromatic-aberration',
+  'vhs',
+  'crt',
+  'light-leak',
+  'vignette',
+  'grain',
+  'dust-scratches',
+  'paper-texture',
+]
+
+/** Outline and shadow are around the subject by nature, and have no scope. */
+const unscoped = ['outline', 'drop-shadow']
 
 for (const id of effects) {
   test(`${id} has its stored look, the same in tiles as in one piece`, async ({ page }) => {
@@ -32,8 +57,7 @@ for (const id of effects) {
   })
 }
 
-// The outline is around the subject by nature, and has no scope.
-for (const id of effects.filter((each) => each !== 'outline')) {
+for (const id of effects.filter((each) => !unscoped.includes(each))) {
   test(`${id} keeps to the subject or the background`, async ({ page }) => {
     const result = await page.evaluate(async (id) => {
       const { effects, engine, portrait, recipe } = window.studio
@@ -65,7 +89,60 @@ for (const id of effects.filter((each) => each !== 'outline')) {
   })
 }
 
+const added = [
+  'pixelate',
+  'posterize',
+  'duotone',
+  'halftone-overlay',
+  'drop-shadow',
+  'wave',
+  'lens-distortion',
+  'zoom-blur',
+  'tilt-blur',
+  'vhs',
+  'light-leak',
+  'dust-scratches',
+  'paper-texture',
+]
+
+for (const id of added) {
+  test(`${id} leaves the image unchanged at zero strength`, async ({ page }) => {
+    const differing = await page.evaluate(async (id) => {
+      const { effects, engine, portrait, recipe, compare } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const params = id === 'drop-shadow' ? { opacity: 0 } : { amount: 0 }
+      // A transparent image too, whose soft edge and clear pixels a pass could disturb.
+      const counts = []
+      for (const backdrop of ['palette', 'transparent']) {
+        const draw = async (post: object[]) =>
+          (await renderer.render(photo, recipe('ascii', { backdrop, post }), { size: 750 })).image
+        counts.push(compare(await draw([]), await draw([{ id, params }])).differing)
+      }
+      return counts
+    }, id)
+    expect(differing).toEqual([0, 0])
+  })
+}
+
+test('a transparent image keeps the drop shadow around the subject', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { effects, engine, portrait, recipe, png } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const photo = portrait()
+    const look = recipe('full-block', { color: { mode: 'photo' }, backdrop: 'transparent', post: [{ id: 'drop-shadow' }] })
+    const { image } = await renderer.render(photo, look, { size: 750 })
+    let shaded = 0
+    for (let at = 0; at < photo.mask.data.length; at++) if (!photo.mask.data[at] && image.data[at * 4 + 3]) shaded++
+    return { shaded, full: await png(image) }
+  })
+  save('post/transparent-drop-shadow.png', result.full)
+  expect(result.shaded).toBeGreaterThan(2000)
+})
+
 test('all the effects together render at 4096px', async ({ page }) => {
+  // Twenty passes over sixteen million pixels, without a graphics card on some systems.
+  test.setTimeout(480_000)
   const result = await page.evaluate(async (ids) => {
     const { effects, engine, portrait, recipe, png } = window.studio
     const renderer = engine.createRenderer(effects.registry)
@@ -77,7 +154,7 @@ test('all the effects together render at 4096px', async ({ page }) => {
     return { seconds, order, size: [image.width, image.height], full: await png(engine.resample(image, 800, 1000)) }
   }, [...effects].reverse())
   save('post/all.png', result.full)
-  console.log(`seven post effects at 4096px: ${result.seconds.toFixed(1)}s`)
+  console.log(`${result.order.length} post effects at 4096px: ${result.seconds.toFixed(1)}s`)
   expect(result.size).toEqual([3277, 4096])
   // Whatever order a recipe lists them in.
   expect(result.order).toEqual(effects)

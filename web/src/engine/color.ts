@@ -108,6 +108,8 @@ export interface Colors {
 export interface Painter {
   /** Whether marks are lighter than the background, so that bright parts of the photo get more of them. */
   lightInk: boolean
+  /** Whether marks take the photo's colors, and not those of the recipe's palette. */
+  photo: boolean
   /**
    * The color of a mark in a cell. In the palette mode it follows `strength` from background
    * through accent to ink. In the photo modes it is the cell's color, lightened by a positive
@@ -123,6 +125,7 @@ export function createPainter(colors: Colors, swatches: readonly Rgb[]): Painter
   if (colors.mode === 'palette') {
     return {
       lightInk: luma(ink) > luma(background),
+      photo: false,
       paint: (_cell, _coverage, strength) => {
         if (!accent) return blend(background, ink, strength)
         return strength <= 0.63 ? blend(background, accent, strength / 0.63) : blend(accent, ink, (strength - 0.63) / 0.37)
@@ -131,6 +134,7 @@ export function createPainter(colors: Colors, swatches: readonly Rgb[]): Painter
   }
   return {
     lightInk: luma(background) < 0.5,
+    photo: true,
     paint: (cell, coverage, _strength, tint = 0) => {
       const color = closestSwatch(cell, swatches)
       const toned = tint ? blend(color, tint > 0 ? [255, 255, 255] : [0, 0, 0], Math.abs(tint)) : color

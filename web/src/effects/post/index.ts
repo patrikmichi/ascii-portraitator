@@ -2,10 +2,44 @@ import type { PostEffect } from '../../engine'
 import { bloom } from './bloom'
 import { chromaticAberration } from './chromaticAberration'
 import { crt } from './crt'
+import { dropShadow } from './dropShadow'
+import { duotone } from './duotone'
+import { dustScratches } from './dustScratches'
 import { glitch } from './glitch'
 import { grain } from './grain'
+import { halftoneOverlay } from './halftoneOverlay'
+import { lensDistortion } from './lensDistortion'
+import { lightLeak } from './lightLeak'
 import { outline } from './outline'
+import { paperTexture } from './paperTexture'
+import { pixelate } from './pixelate'
+import { posterize } from './posterize'
+import { tiltBlur } from './tiltBlur'
+import { vhs } from './vhs'
 import { vignette } from './vignette'
+import { wave } from './wave'
+import { zoomBlur } from './zoomBlur'
 
-/** In the order they apply: what is part of the artwork, then the lens and screen, then the film. */
-export const post: PostEffect[] = [outline, bloom, glitch, chromaticAberration, crt, vignette, grain]
+/** In the order they apply: what is part of the artwork, then the lens and screen, then the film and paper. */
+export const post: PostEffect[] = [
+  pixelate,
+  posterize,
+  duotone,
+  halftoneOverlay,
+  dropShadow,
+  outline,
+  bloom,
+  wave,
+  lensDistortion,
+  zoomBlur,
+  tiltBlur,
+  glitch,
+  chromaticAberration,
+  vhs,
+  crt,
+  lightLeak,
+  vignette,
+  grain,
+  dustScratches,
+  paperTexture,
+]

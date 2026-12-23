@@ -32,6 +32,8 @@ uniform uint u_seed;
 uniform vec4 u_crop;
 uniform vec2 u_photoSize;
 uniform ivec2 u_grid;
+/** The recipe's backdrop: 0 palette, 1 transparent, 2 original, 3 blurred. */
+uniform float u_backdrop;
 
 uniform sampler2D u_input;
 uniform sampler2D u_source;
@@ -73,6 +75,11 @@ float maskAt(vec2 position) {
   vec2 uv = photoCoordinate(position);
   return inPhoto(uv) ? textureLod(u_mask, uv, photoLevel(u_mask)).r : 0.0;
 }
+/** maskAt for the alpha of a style's layer. A transparent image applies the mask to the layer itself. */
+float subjectAt(vec2 position) {
+  float subject = maskAt(position);
+  return u_backdrop == 1.0 ? step(0.5 / 255.0, subject) : subject;
+}
 
 uint cellIndex(ivec2 cell) {
   uvec4 value = texelFetch(u_cells, cell, 0);
@@ -105,7 +112,6 @@ void main() { outColor = effect(u_origin + gl_FragCoord.xy); }`
 
 /** Lays the style's layer over the backdrop. Photos are premultiplied, output alpha is straight. */
 export const composeShader = `
-uniform float u_backdrop;
 uniform vec3 u_background;
 uniform sampler2D u_photo;
 uniform sampler2D u_blurred;
@@ -127,7 +133,8 @@ vec4 effect(vec2 position) {
     back.rgb = back.rgb * (1.0 - photo.a) + photo.rgb;
   }
   float alpha = layer.a + back.a * (1.0 - layer.a);
-  if (alpha <= 0.0) return vec4(0.0);
+  // What rounds to clear has no color either, so that a later pass that empties it changes nothing.
+  if (alpha < 0.5 / 255.0) return vec4(0.0);
   return vec4((layer.rgb * layer.a + back.rgb * back.a * (1.0 - layer.a)) / alpha, alpha);
 }`
 
