@@ -381,6 +381,16 @@ function drawImage(
   return out
 }
 
+/** The frame as adjusted, and with face detail, and what they were made from. */
+interface Developed {
+  ready: Prepared
+  settings: string
+  adjusted: Bitmap
+  faces: readonly Face[] | undefined
+  faceDetail: number
+  frame: Bitmap
+}
+
 interface Drawing {
   gpu: Gpu
   recipe: Recipe
@@ -395,6 +405,7 @@ export function createRenderer(registry: Registry) {
   let gpu: Gpu | undefined
   let prepared: Prepared | undefined
   let uploaded: Upload | undefined
+  let developed: Developed | undefined
 
   function context(): Gpu {
     if (!gpu || gpu.gl.isContextLost()) gpu = createGpu()
@@ -421,6 +432,19 @@ export function createRenderer(registry: Registry) {
     return uploaded
   }
 
+  // Reading the adjusted frame back and bringing out the faces is slow, and a change of style,
+  // color or effect needs neither.
+  function develop(current: Gpu, ready: Prepared, recipe: Recipe, faces: Photo['faces'], mask: WebGLTexture): Developed {
+    const { faceDetail } = recipe
+    const settings = JSON.stringify([recipe.adjust, recipe.seed])
+    const last = developed?.ready === ready && developed.settings === settings ? developed : undefined
+    if (last && last.faces === faces && last.faceDetail === faceDetail) return last
+    const adjusted = last?.adjusted ?? adjust(current, registry, recipe, ready, mask)
+    const frame = enhanceFaces(adjusted, faces ?? [], ready.crop, faceDetail)
+    developed = { ready, settings, adjusted, faces, faceDetail, frame }
+    return developed
+  }
+
   /** Runs `work`, and again on a new context when the graphics context is lost during it. */
   async function draw<T>(photo: Photo, input: Recipe, work: (drawing: Drawing) => T): Promise<T> {
     const recipe = parseRecipe(input, registry)
@@ -432,8 +456,7 @@ export function createRenderer(registry: Registry) {
       const current = context()
       try {
         const held = upload(current, ready.photo)
-        const adjusted = adjust(current, registry, recipe, ready, held.mask)
-        const frame = enhanceFaces(adjusted, photo.faces ?? [], ready.crop, recipe.faceDetail)
+        const { adjusted, frame } = develop(current, ready, recipe, photo.faces, held.mask)
         const cells = styleCells(style, recipe, ready.crop, frame, adjusted, font, face, current.maxTexture)
         return work({ gpu: current, recipe, style, cells, frame, ready, upload: held })
       } catch (error) {
