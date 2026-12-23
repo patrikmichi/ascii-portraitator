@@ -1,5 +1,6 @@
 import { normalizeColor, palettes, type ColorMode, type Colors } from './color'
 import type { Param, Params, ParamValue, Registry } from './effect'
+import { fonts, type FontId } from './font'
 
 export type Backdrop = 'palette' | 'transparent' | 'original' | 'blurred'
 export type Scope = 'all' | 'subject' | 'background'
@@ -19,6 +20,8 @@ export interface Recipe {
   version: 1
   adjust: Params
   faceDetail: number
+  /** The font of the styles that draw characters. */
+  font: FontId
   style: { id: string; params: Params }
   color: Colors & { count: number }
   backdrop: Backdrop
@@ -142,7 +145,7 @@ function postSteps(value: unknown, registry: Registry): PostStep[] {
 /** Checks a recipe from outside and fills in everything it leaves out, except the style. */
 export function parseRecipe(input: unknown, registry: Registry): Recipe {
   if (input === undefined) throw new RecipeError('recipe', 'is missing')
-  const recipe = object(input, 'recipe', ['version', 'adjust', 'faceDetail', 'style', 'color', 'backdrop', 'post', 'seed'])
+  const recipe = object(input, 'recipe', ['version', 'adjust', 'faceDetail', 'font', 'style', 'color', 'backdrop', 'post', 'seed'])
   if (recipe.version !== 1) throw new RecipeError('version', 'must be 1')
   const style = object(recipe.style, 'style', ['id', 'params'])
   const effect = registry.styles.find((each) => each.id === style.id)
@@ -155,6 +158,11 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
       'adjust',
     ),
     faceDetail: number(or(recipe.faceDetail, 0.5), 'faceDetail', 0, 1),
+    font: choice(
+      or(recipe.font, fonts[0].id),
+      'font',
+      fonts.map((each) => each.id),
+    ),
     style: { id: effect.id, params: params(effect.params, style.params, 'style.params') },
     color: colors(recipe.color),
     backdrop: choice(or(recipe.backdrop, 'palette'), 'backdrop', backdrops),

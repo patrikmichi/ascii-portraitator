@@ -63,6 +63,8 @@ export type FontId = (typeof fonts)[number]['id']
 /** The font a recipe gets when it names none, also used for lettering. */
 export const font: Font = fonts[0]
 
+export const fontById = (id: FontId): Font => fonts.find((each) => each.id === id)!
+
 /** The code points a TrueType font has a glyph for, read from its `cmap` table. */
 export function fontCoverage(buffer: ArrayBuffer): (codePoint: number) => boolean {
   const view = new DataView(buffer)

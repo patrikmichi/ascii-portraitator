@@ -4,7 +4,7 @@ import type { Face } from '../portrait/types'
 import type { Bitmap, Rect } from './bitmap'
 import { createPainter, detectSwatches, rgb } from './color'
 import type { Param, Params, Pass, Registry, StyleEffect } from './effect'
-import { drawAtlas, loadFont, type LoadedFont } from './font'
+import { drawAtlas, fontById, loadFont, type Font, type LoadedFont } from './font'
 import { checkCrop, fitSize, maxSize } from './geometry'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
 import type { CellGrid } from './grid'
@@ -189,7 +189,7 @@ function styleCells(
 }
 
 /** The grid as textures, with an atlas when the cells hold characters. */
-function cellTextures(gpu: Gpu, cells: CellGrid, aspect: number): Textures {
+function cellTextures(gpu: Gpu, cells: CellGrid, aspect: number, face: Font): Textures {
   const { columns, rows, planes } = cells
   const count = columns * rows
   const index = new Uint8Array(count * 4)
@@ -203,7 +203,7 @@ function cellTextures(gpu: Gpu, cells: CellGrid, aspect: number): Textures {
     u_colors: gpu.texture('RGBA8UI', columns, rows * planes, colors),
   }
   if (cells.glyphs.length) {
-    const atlas = drawAtlas(cells.glyphs, (aspect * columns) / rows)
+    const atlas = drawAtlas(cells.glyphs, (aspect * columns) / rows, face)
     textures.u_atlas = gpu.texture('R8', atlas.width, atlas.height, atlas.data, {
       filter: gpu.gl.LINEAR,
       mipmaps: true,
@@ -421,7 +421,7 @@ export function createRenderer(registry: Registry) {
   async function draw<T>(photo: Photo, input: Recipe, work: (drawing: Drawing) => T): Promise<T> {
     const recipe = parseRecipe(input, registry)
     const style = registry.styles.find((each) => each.id === recipe.style.id)!
-    const font = await loadFont()
+    const font = await loadFont(fontById(recipe.font))
     const ready = reuse(photo)
     for (let attempt = 1; ; attempt++) {
       const current = context()
@@ -464,7 +464,7 @@ export function createRenderer(registry: Registry) {
       }
       return draw(photo, input, ({ gpu, recipe, style, cells, frame, ready, upload }) => {
         const { width, height } = fitSize(ready.crop, size)
-        const own: Textures = cellTextures(gpu, cells, height / width)
+        const own: Textures = cellTextures(gpu, cells, height / width, fontById(recipe.font))
         if (recipe.backdrop === 'blurred') {
           const small = fitSize(ready.crop, blurredSize)
           const image = blur(premultiply(resample(ready.photo.image, small.width, small.height, ready.crop)))
