@@ -7,10 +7,10 @@ const portraits = {
   curls: 1,
   'dark-on-dark': 1,
   doorway: 1,
+  fair: 1,
   'grey-studio': 1,
   'loose-hair': 1,
   overcast: 1,
-  street: 1,
   'studio-suit': 1,
   'white-beard': 1,
 }
