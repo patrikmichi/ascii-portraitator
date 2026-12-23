@@ -135,7 +135,7 @@ function App() {
   async function save() {
     if (!current) return
     try {
-      const blob = await renderPng(renderer, current, recipe, { size: '4k' })
+      const { blob } = await renderPng(renderer, current, recipe, { size: '4k' })
       const link = document.createElement('a')
       link.href = URL.createObjectURL(blob)
       link.download = `${source.name}-${recipe.style.id}.png`
