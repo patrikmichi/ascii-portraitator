@@ -6,8 +6,8 @@ import { open, portraits } from './support'
 
 const sheet = new URL('../../node_modules/.cache/rendering/looks/', import.meta.url)
 
-/** Longest edge the renderings are drawn at, as in the editor's preview, and of the copies kept. */
-const drawn = 1400
+/** Longest edge the renderings are drawn at, and of the smaller copies kept, which smooths fine cells. */
+const drawn = 1000
 const kept = 700
 
 // Software drawing makes the sheet take minutes, so continuous integration builds it on one system.

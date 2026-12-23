@@ -4,7 +4,7 @@ import type { Photo, Recipe } from '../../src/engine'
 import { looks, shuffle } from '../../src/looks'
 import { modnetProvider } from '../../src/masking'
 
-const { engine, effects, detectFaces, decode, png } = window.studio
+const { engine, effects, detectFaces, decode } = window.studio
 const renderer = engine.createRenderer(effects.registry)
 const cutout = modnetProvider()
 const photos = new Map<string, Promise<Photo>>()
@@ -62,7 +62,7 @@ function range({ data }: ImageData): number {
   return at(0.98) - at(0.02)
 }
 
-const gallery = { looks, shuffle, styleGroups, photo, render, thumbnail, range, png }
+const gallery = { looks, shuffle, styleGroups, photo, render, thumbnail, range }
 
 declare global {
   interface Window {
