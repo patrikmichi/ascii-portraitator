@@ -56,3 +56,16 @@ describe('face detail', () => {
     expect(step(half, 96, 96)).toBe(step(stripes(100, 100), 96, 96))
   })
 })
+
+it('keeps the hue of a color close to the end of its range', () => {
+  const frame = stripes(200, 200)
+  for (let i = 0; i < frame.data.length; i += 4) {
+    const value = frame.data[i]!
+    frame.data.set([value + 115, value + 40, value], i)
+  }
+  const { data } = enhanceFaces(frame, [face], whole, 1)
+  for (let i = 0; i < data.length; i += 4) {
+    expect(data[i]! - data[i + 1]!).toBe(75)
+    expect(data[i + 1]! - data[i + 2]!).toBe(40)
+  }
+})

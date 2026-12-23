@@ -108,9 +108,13 @@ export function enhanceFaces(frame: Bitmap, faces: readonly Face[], crop: Rect, 
         if (weight <= done[at]!) continue
         done[at] = weight
         const i = at * 4
-        const value = luma([frame.data[i]!, frame.data[i + 1]!, frame.data[i + 2]!])
-        const change = (value - mean(x, y)) * 2 * strength * weight * 255
-        for (let c = 0; c < 3; c++) data[i + c] = frame.data[i + c]! + change
+        const [r, g, b] = [frame.data[i]!, frame.data[i + 1]!, frame.data[i + 2]!]
+        const boost = (luma([r, g, b]) - mean(x, y)) * 2 * strength * weight * 255
+        // The same for all channels and within their room, so that skin keeps its hue.
+        const change = Math.max(-Math.min(r, g, b), Math.min(255 - Math.max(r, g, b), boost))
+        data[i] = r + change
+        data[i + 1] = g + change
+        data[i + 2] = b + change
       }
     }
   }
