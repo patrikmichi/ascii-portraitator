@@ -1,4 +1,5 @@
 import {
+  blend,
   createCellGrid,
   eachTone,
   setCell,
@@ -130,13 +131,20 @@ export type Style = Omit<StyleEffect, 'kind' | 'passes'> & {
 }
 
 /**
- * Paints the colors of a film negative. Turning over lightness alone would keep the hues, and
- * so give people another skin color.
+ * Paints the photo's colors, or those detected in it, as on a film negative. Turning over
+ * lightness alone would keep the hues, and so give people another skin color.
  */
-const negative = (painter: Painter): Painter => ({
-  ...painter,
-  paint: ([r, g, b], ...rest) => painter.paint([255 - r, 255 - g, 255 - b], ...rest),
-})
+function negative(painter: Painter): Painter {
+  if (!painter.photo) return painter
+  const background = painter.paint([0, 0, 0], 0, 0)
+  return {
+    ...painter,
+    paint: (cell, coverage, strength, tint = 0) => {
+      const [r, g, b] = painter.paint(cell, 1, strength, -tint)
+      return blend(background, [255 - r, 255 - g, 255 - b], coverage)
+    },
+  }
+}
 
 export const style = ({ shader, planes = 1, solid = false, ...definition }: Style): StyleEffect => ({
   kind: 'style',

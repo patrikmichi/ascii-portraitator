@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createPainter, luma, type Bitmap, type CellContext, type Colors, type Params } from '../../../src/engine'
+import { createPainter, luma, type Bitmap, type CellContext, type Colors, type Params, type Rgb } from '../../../src/engine'
 import { parseRecipe, registry } from '../../../src/effects'
 
 const styleOf = (id: string) => registry.styles.find((each) => each.id === id)!
@@ -95,6 +95,16 @@ describe('inverting', () => {
   it.each(modes.flatMap((mode) => colored.map((id) => [id, mode] as const)))('turns the colors of %s over in %s mode', (id, mode) => {
     expect(rise(id, mode, false, 'color')).toBeGreaterThan(0.05)
     expect(rise(id, mode, true, 'color')).toBeLessThan(-0.05)
+  })
+
+  it('shows the detected colors as on a film negative', () => {
+    const style = styleOf('full-block')
+    const params = paramsOf('full-block', { invert: true })
+    const swatches: Rgb[] = [[230, 180, 150], [60, 40, 30]]
+    const painter = createPainter({ mode: 'photo-palette', background: '#000000', ink: '#FFFFFF' }, swatches)
+    const { colors } = style.cells({ ...context(params, 10, 1), painter })
+    expect([...colors.subarray(0, 3)]).toEqual([195, 215, 225])
+    expect([...colors.subarray(27, 30)]).toEqual([25, 75, 105])
   })
 
   it.each(modes)('turns the cuts of a woodcut and the shading of a pencil sketch over in %s mode', (mode) => {
