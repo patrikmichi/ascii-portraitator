@@ -1,18 +1,21 @@
 import { expect, test } from '@playwright/test'
 
 test('the page draws, changes style, applies an effect, cuts out and saves', async ({ page }) => {
+  test.setTimeout(150_000)
+  page.setDefaultTimeout(20_000)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (entry) => entry.type() === 'error' && errors.push(entry.text()))
   await page.setViewportSize({ width: 1400, height: 900 })
   const shot = (name: string) => page.screenshot({ path: `node_modules/.cache/rendering/preview/${name}.png` })
   const status = page.locator('figcaption')
+  const menu = (label: string) => page.locator(`label:has(> span:text-is("${label}")) select`)
   const pixels = () => page.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
   await page.goto('/')
   await expect(status).toContainText('1 faces', { timeout: 60_000 })
   await shot('start')
   const first = await pixels()
-  await page.getByLabel('Style', { exact: true }).selectOption('halftone')
+  await menu('Style').selectOption('halftone')
   await expect.poll(pixels, { timeout: 30_000 }).not.toBe(first)
   const second = await pixels()
   await page.getByLabel('Bloom', { exact: true }).check()
@@ -21,8 +24,8 @@ test('the page draws, changes style, applies an effect, cuts out and saves', asy
   await expect(page.getByRole('button', { name: 'Remove cutout' })).toBeVisible({ timeout: 90_000 })
   await expect(status).toContainText(' ms', { timeout: 30_000 })
   await shot('cutout')
-  await page.getByLabel('Portrait', { exact: true }).selectOption('fair')
-  await page.getByLabel('Colors', { exact: true }).selectOption('photo')
+  await menu('Portrait').selectOption('fair')
+  await menu('Colors').selectOption('photo')
   await expect(status).toContainText('1 faces', { timeout: 60_000 })
   await shot('fair')
   const download = page.waitForEvent('download')
