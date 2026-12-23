@@ -43,6 +43,14 @@ describe('boxes over the same place', () => {
     expect(merged[0]!.eyes[0].x).toBeCloseTo(44, 5)
   })
 
+  it.each([
+    ['no size', 0],
+    ['a size below nothing', -20],
+    ['a size that is not a number', NaN],
+  ])('end with a box of %s', (_, side) => {
+    expect(merge([face(10, 10, side, 0.9), face(400, 10, 50, 0.8)])).toHaveLength(2)
+  })
+
   it('count a part of a face as that face', () => {
     expect(merge([face(0, 0, 200, 0.9), face(50, 50, 80, 0.7)])).toHaveLength(1)
   })
@@ -59,6 +67,31 @@ describe('finding faces', () => {
       return { regressors, classificators }
     }
     expect(await findFaces(unsure, gray(300, 200))).toEqual([])
+  })
+
+  it.each([0, -40, NaN, Infinity])('drops a box %s wide', async (width) => {
+    const broken: Model = async () => {
+      const regressors = new Float32Array(896 * 16)
+      regressors.set([0, 0, width, 40], 272 * 16)
+      const classificators = new Float32Array(896).fill(-20)
+      classificators[272] = 5
+      return { regressors, classificators }
+    }
+    expect(await findFaces(broken, gray(300, 200))).toEqual([])
+  })
+
+  it.each([
+    [300, 200, 18],
+    [8192, 256, 100],
+    [100, 8192, 100],
+  ])('looks at a %i by %i photo no more than needed', async (width, height, most) => {
+    let looks = 0
+    const nothing: Model = async () => {
+      looks++
+      return { regressors: new Float32Array(896 * 16), classificators: new Float32Array(896).fill(-20) }
+    }
+    await findFaces(nothing, gray(width, height))
+    expect(looks).toBeLessThanOrEqual(most)
   })
 
   it('finds none in a picture without one', async () => {

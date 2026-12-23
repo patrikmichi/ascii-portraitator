@@ -48,10 +48,13 @@ async function look(model: Model, image: Bitmap, window: Rect): Promise<Face[]> 
     const width = value(2) * window.width
     const height = value(3) * window.height
     const [first, second] = [point(4), point(6)]
+    const mouth = point(10)
+    const numbers = [center, first, second, mouth].flatMap(({ x, y }) => [x, y])
+    if (!(width > 0 && height > 0 && [...numbers, width, height].every(Number.isFinite))) return []
     return {
       box: { x: center.x - width / 2, y: center.y - height / 2, width, height },
       eyes: first.x < second.x ? [first, second] : [second, first],
-      mouth: point(10),
+      mouth,
       score,
     } satisfies Face
   })
@@ -71,7 +74,7 @@ export function merge(found: readonly Face[]): Face[] {
   const faces: Face[] = []
   while (rest.length) {
     const best = rest[0]!
-    const group = rest.filter((face) => overlap(face.box, best.box) > 0.4)
+    const group = rest.filter((face) => face === best || overlap(face.box, best.box) > 0.4)
     rest = rest.filter((face) => !group.includes(face))
     const total = group.reduce((sum, face) => sum + face.score, 0)
     const mean = (value: (face: Face) => number) => group.reduce((sum, face) => sum + value(face) * face.score, 0) / total
@@ -102,6 +105,15 @@ function windows(image: Bitmap, side: number): Rect[] {
   return along(image.height).flatMap((y) => along(image.width).map((x) => ({ x, y, width: side, height: side })))
 }
 
+/** The most parts of a photo looked at in one size, which ordinary photos stay far below. */
+const mostWindows = 48
+
+/** Windows of `side` pixels, or larger ones where a long, narrow photo would need too many. */
+function scan(image: Bitmap, side: number): Rect[] {
+  const views = windows(image, side)
+  return views.length <= mostWindows ? views : scan(image, side * 1.25)
+}
+
 /** A square around the middle of the box, `scale` times as large as its longer side. */
 function around({ x, y, width, height }: Rect, scale: number): Rect {
   const side = Math.max(width, height) * scale
@@ -112,7 +124,7 @@ function around({ x, y, width, height }: Rect, scale: number): Rect {
 export async function findFaces(model: Model, image: Bitmap): Promise<Face[]> {
   const long = Math.max(image.width, image.height)
   const short = Math.min(image.width, image.height)
-  const views = [long, short, short / 2].flatMap((side) => windows(image, side))
+  const views = [long, short, short / 2].flatMap((side) => scan(image, side))
   const found: Face[] = []
   for (const view of views) found.push(...(await look(model, image, view)))
   const faces: Face[] = []
