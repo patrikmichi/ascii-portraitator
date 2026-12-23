@@ -69,10 +69,13 @@ function localMean({ width, height, data }: Bitmap, region: Rect, radius: number
 }
 
 /** The face in the pixels of a frame that shows `crop` of the photo. */
-function inFrame({ box, eyes, mouth, score }: Face, crop: Rect, scale: number): Face {
-  const point = ({ x, y }: Point): Point => ({ x: (x - crop.x) * scale, y: (y - crop.y) * scale })
+function inFrame({ box, eyes, mouth, score }: Face, crop: Rect, { width, height }: Bitmap): Face {
+  // Both sides of a frame are whole pixels, so that a narrow one has another scale across than down.
+  const across = width / crop.width
+  const down = height / crop.height
+  const point = ({ x, y }: Point): Point => ({ x: (x - crop.x) * across, y: (y - crop.y) * down })
   return {
-    box: { ...point(box), width: box.width * scale, height: box.height * scale },
+    box: { ...point(box), width: box.width * across, height: box.height * down },
     eyes: [point(eyes[0]), point(eyes[1])],
     mouth: point(mouth),
     score,
@@ -88,7 +91,7 @@ export function enhanceFaces(frame: Bitmap, faces: readonly Face[], crop: Rect, 
   const { width, height } = frame
   let data: Uint8ClampedArray | undefined
   const done = new Float32Array(faces.length ? width * height : 0)
-  for (const face of faces.map((each) => inFrame(each, crop, width / crop.width))) {
+  for (const face of faces.map((each) => inFrame(each, crop, frame))) {
     const apart = Math.hypot(face.eyes[1].x - face.eyes[0].x, face.eyes[1].y - face.eyes[0].y)
     if (apart < 1) continue
     const parts = areas(face, apart)

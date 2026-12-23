@@ -55,6 +55,24 @@ describe('face detail', () => {
     expect(step(half, 32, 35)).toBeGreaterThan(30)
     expect(step(half, 96, 96)).toBe(step(stripes(100, 100), 96, 96))
   })
+
+  it('stays at the face in a frame with another scale across than down', () => {
+    // A crop of 51 by 4096 pixels in a frame of 26 by 2048.
+    const narrow = { x: 0, y: 0, width: 51, height: 4096 }
+    const low: Face = {
+      box: { x: 5, y: 3480, width: 40, height: 40 },
+      eyes: [{ x: 15, y: 3496 }, { x: 35, y: 3496 }],
+      mouth: { x: 25, y: 3512 },
+      score: 1,
+    }
+    const before = stripes(26, 2048)
+    const after = enhanceFaces(before, [low], narrow, 1)
+    const changed = Array.from({ length: 2048 }, (_, y) => y).filter((y) =>
+      after.data.subarray(y * 104, (y + 1) * 104).some((value, i) => value !== before.data[y * 104 + i]),
+    )
+    expect((changed[0]! + changed.at(-1)!) / 2).toBeGreaterThan(1744)
+    expect((changed[0]! + changed.at(-1)!) / 2).toBeLessThan(1756)
+  })
 })
 
 it('keeps the hue of a color close to the end of its range', () => {
