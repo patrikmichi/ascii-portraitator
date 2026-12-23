@@ -15,11 +15,11 @@ for (const name of names) {
       const photo = { image, faces }
       const measured: Record<string, number[]> = {}
       const drawn: ImageData[] = []
-      for (const style of ['ascii', 'edge-ascii']) {
+      for (const style of ['ascii', 'edge-ascii', 'full-block']) {
         for (const faceDetail of [0, 0.5]) {
           const look = recipe(style, { faceDetail, adjust: { auto: true } })
           const { image: out, cells } = await renderer.render(photo, look, { size: 1400 })
-          drawn.push(out)
+          if (style !== 'full-block') drawn.push(out)
           const { columns, rows } = cells
           const colors = cellColors(out, columns, rows).data
           const light = (cell: number) => engine.luma([colors[cell * 4]!, colors[cell * 4 + 1]!, colors[cell * 4 + 2]!])
@@ -58,7 +58,12 @@ for (const name of names) {
     save(`portraits/${name}.png`, result.sheet)
     const numbers = Object.entries(result.measured).map(([style, [off, on]]) => `${style} ${off!.toFixed(2)} -> ${on!.toFixed(2)}`)
     console.log(`face detail ${name} (${result.faces} faces): ${numbers.join(', ')}`)
-    for (const [style, [off, on]] of Object.entries(result.measured)) expect.soft(on, style).toBeGreaterThan(off!)
+    // ASCII and full blocks show tone in each cell. Edge ASCII turns detail into contour lines, which
+    // look alike from cell to cell, so its numbers are only listed.
+    for (const style of ['ascii', 'full-block']) {
+      const [off, on] = result.measured[style]!
+      expect.soft(on, style).toBeGreaterThan(off!)
+    }
   })
 }
 
