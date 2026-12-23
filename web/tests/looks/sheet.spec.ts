@@ -61,7 +61,7 @@ for (const portrait of portraits) {
         },
         { recipe, portrait, drawn, kept },
       )
-      if (key !== "style-ascii" || portrait !== "crew") save(`looks/img/${key}--${portrait}.webp`, image)
+      save(`looks/img/${key}--${portrait}.webp`, image)
     }
   })
 }

@@ -23,7 +23,7 @@ function photo(name: string): Promise<Photo> {
 }
 
 const render = async (name: string, recipe: Recipe, size: number) =>
-  (await renderer.render(await photo(name), recipe, { size: Math.min(size, 2048) })).image
+  (await renderer.render(await photo(name), recipe, { size })).image
 
 /** A smaller copy as WebP. Clear places show a checkerboard. */
 async function thumbnail(image: ImageData, size: number): Promise<string> {
@@ -62,13 +62,7 @@ function range({ data }: ImageData): number {
   return at(0.98) - at(0.02)
 }
 
-const flat: typeof shuffle = (look, seed) => {
-  const recipe = shuffle(look, seed)
-  const { background } = recipe.color
-  return { ...recipe, color: { ...recipe.color, mode: "palette", ink: background, accent: background }, post: [] }
-}
-
-const gallery = { looks, shuffle: flat, styleGroups, photo, render, thumbnail, range }
+const gallery = { looks, shuffle, styleGroups, photo, render, thumbnail, range }
 
 declare global {
   interface Window {
