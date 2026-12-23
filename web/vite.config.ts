@@ -12,6 +12,8 @@ export default defineConfig({
       },
     },
   ],
+  // The preview gateway looks for servers on IPv4 only.
+  server: { host: '127.0.0.1' },
   // Only the model worker imports these, which the dev server would otherwise find late and reload for.
   optimizeDeps: { include: ['onnxruntime-web/jspi', 'onnxruntime-web/wasm'] },
   build: {
