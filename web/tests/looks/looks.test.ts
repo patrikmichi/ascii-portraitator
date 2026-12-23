@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseRecipe, registry } from '../../src/effects'
+import { rgb } from '../../src/engine'
 import { looks, shuffle } from '../../src/looks'
 
 const unique = (values: readonly string[]) => new Set(values).size === values.length
@@ -61,6 +62,7 @@ describe('Shuffle', () => {
       const { columns, ...params } = result.style.params
       const { columns: before, ...others } = recipe.style.params
       expect([result.style.id, params], name).toEqual([recipe.style.id, others])
+      expect(columns, name).not.toBe(before)
       expect((columns as number) / (before as number), name).toBeGreaterThan(0.88)
       expect((columns as number) / (before as number), name).toBeLessThan(1.17)
 
@@ -73,6 +75,30 @@ describe('Shuffle', () => {
       const { color: _c, style: _s, post: _p, ...same } = result
       const { color: _rc, style: _rs, post: _rp, ...original } = recipe
       expect(same, name).toEqual(original)
+    }
+  })
+
+  it('keeps an outline apart from the background', () => {
+    for (const look of looks.filter(({ recipe }) => recipe.post.some(({ id }) => id === 'outline'))) {
+      for (let seed = 0; seed < 100; seed++) {
+        const { color, post } = shuffle(look, seed)
+        const outline = rgb(post.find(({ id }) => id === 'outline')!.params.color as string)
+        const distance = Math.hypot(...rgb(color.background).map((value, i) => value - outline[i]!))
+        expect(distance, `${look.id} with seed ${seed}`).toBeGreaterThan(100)
+      }
+    }
+  })
+
+  it('recolors a photo backdrop, which hides the background color', () => {
+    const covered = looks.filter(({ recipe }) => ['original', 'blurred'].includes(recipe.backdrop))
+    expect(covered.length).toBeGreaterThan(0)
+    for (const look of covered) {
+      const before = look.recipe.post.find(({ id }) => id === 'duotone')?.params
+      for (let seed = 0; seed < 100; seed++) {
+        const duotone = shuffle(look, seed).post.find(({ id }) => id === 'duotone')
+        expect(duotone?.scope, `${look.id} with seed ${seed}`).toBe('background')
+        expect(duotone?.params, `${look.id} with seed ${seed}`).not.toEqual(before)
+      }
     }
   })
 })

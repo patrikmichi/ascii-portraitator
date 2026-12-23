@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { save } from '../rendering/support'
 import { open, portraits } from './support'
@@ -51,6 +51,11 @@ const items = () => {
 for (const portrait of portraits) {
   test(`renders every look and style, ${portrait}`, async ({ page }) => {
     test.setTimeout(900_000)
+    // Without this, a rendering that fails would leave the one of an earlier run in the sheet.
+    const folder = new URL('img/', sheet)
+    if (existsSync(folder)) {
+      for (const file of readdirSync(folder)) if (file.endsWith(`--${portrait}.webp`)) rmSync(new URL(file, folder))
+    }
     await open(page)
     const list = await page.evaluate(items)
     for (const { key, recipe } of list) {

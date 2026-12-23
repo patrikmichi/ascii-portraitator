@@ -29,7 +29,9 @@ for (let part = 0; part < parts; part++) {
   })
 }
 
-// Each portrait of these takes ten of the 100 seeds.
+const seeds = Array.from({ length: 100 }, (_, seed) => seed)
+
+// Each portrait of these takes ten of the 100 seeds, and a look moves to another portrait each time it comes up again.
 for (const [index, portrait] of portraits.entries()) {
   test(`no shuffled look renders nearly flat, ${portrait}`, async ({ page }) => {
     await open(page)
@@ -46,7 +48,7 @@ for (const [index, portrait] of portraits.entries()) {
         }
         return { ranges, images }
       },
-      { portrait, seeds: Array.from({ length: 10 }, (_, each) => each * portraits.length + index) },
+      { portrait, seeds: seeds.filter((seed) => (seed + Math.floor(seed / 40)) % portraits.length === index) },
     )
     for (const [key, image] of images) save(`looks/shuffle/${portrait}--${key}.webp`, image)
     const [name, lowest] = ranges.reduce((low, each) => (each[1] < low[1] ? each : low))
