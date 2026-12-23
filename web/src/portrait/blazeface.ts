@@ -94,24 +94,28 @@ export function merge(found: readonly Face[]): Face[] {
   return faces
 }
 
-/** Squares of `side` pixels that cover the photo, each overlapping the next by half or more. */
-function windows(image: Bitmap, side: number): Rect[] {
-  const along = (length: number) => {
-    const count = Math.max(1, Math.ceil((2 * (length - side)) / side) + 1)
-    return Array.from({ length: count }, (_, i) =>
-      count === 1 ? (length - side) / 2 : (i * (length - side)) / (count - 1),
-    )
-  }
-  return along(image.height).flatMap((y) => along(image.width).map((x) => ({ x, y, width: side, height: side })))
-}
-
 /** The most parts of a photo looked at in one size, which ordinary photos stay far below. */
 const mostWindows = 48
 
-/** Windows of `side` pixels, or larger ones where a long, narrow photo would need too many. */
-function scan(image: Bitmap, side: number): Rect[] {
-  const views = windows(image, side)
-  return views.length <= mostWindows ? views : scan(image, side * 1.25)
+/** The furthest apart windows may be, as a share of their side, so that small faces stay whole in one. */
+const widestStep = 0.6
+
+/**
+ * Squares of `side` pixels that cover the photo, each overlapping the next by half or more. A long,
+ * narrow photo that would need too many gets them a little further apart, or else larger.
+ */
+function windows(image: Bitmap, side: number): Rect[] {
+  const needed = (length: number, step: number) => Math.max(1, Math.ceil((length - side) / (step * side)) + 1)
+  let across = needed(image.width, 0.5)
+  let down = needed(image.height, 0.5)
+  if (across * down > mostWindows) {
+    if (across > down) across = Math.floor(mostWindows / down)
+    else down = Math.floor(mostWindows / across)
+    if (across < needed(image.width, widestStep) || down < needed(image.height, widestStep)) return windows(image, side * 1.25)
+  }
+  const along = (length: number, count: number) =>
+    Array.from({ length: count }, (_, i) => (count === 1 ? (length - side) / 2 : (i * (length - side)) / (count - 1)))
+  return along(image.height, down).flatMap((y) => along(image.width, across).map((x) => ({ x, y, width: side, height: side })))
 }
 
 /** A square around the middle of the box, `scale` times as large as its longer side. */
@@ -124,7 +128,7 @@ function around({ x, y, width, height }: Rect, scale: number): Rect {
 export async function findFaces(model: Model, image: Bitmap): Promise<Face[]> {
   const long = Math.max(image.width, image.height)
   const short = Math.min(image.width, image.height)
-  const views = [long, short, short / 2].flatMap((side) => scan(image, side))
+  const views = [long, short, short / 2].flatMap((side) => windows(image, side))
   const found: Face[] = []
   for (const view of views) found.push(...(await look(model, image, view)))
   const faces: Face[] = []
