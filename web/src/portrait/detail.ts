@@ -96,7 +96,7 @@ export function enhanceFaces(frame: Bitmap, faces: readonly Face[], crop: Rect, 
     const y1 = Math.min(height, Math.ceil(Math.max(...parts.map((a) => a.center.y + 1.5 * a.ry))))
     if (x1 <= x0 || y1 <= y0) continue
     data ??= new Uint8ClampedArray(frame.data)
-    const radius = Math.max(2, Math.round(0.25 * apart))
+    const radius = Math.max(2, Math.round(0.5 * apart))
     const mean = localMean(frame, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, radius)
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
