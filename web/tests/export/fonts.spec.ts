@@ -97,3 +97,39 @@ test('each font redraws the same photo, and shapes stay on the first one', async
     missing: 'style.params: the font has no character "λ"',
   })
 })
+
+test('ASCII takes upright characters for upright lines and level ones for level lines, in every font', async ({ page }) => {
+  const shares = await page.evaluate(async (fonts) => {
+    const { effects, engine, recipe } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    // Lines down or across the middle of every cell of 20 × 30 pixels.
+    const lines = (upright: boolean) => {
+      const image = new ImageData(480, 600)
+      for (let i = 0; i < image.width * image.height; i++) {
+        const at = upright ? (i % image.width) % 20 : Math.floor(i / image.width) % 30
+        const [from, to] = upright ? [6, 14] : [11, 19]
+        const value = at >= from && at < to ? 255 : 0
+        image.data.set([value, value, value, 255], i * 4)
+      }
+      return image
+    }
+    const shares: Record<string, number[]> = {}
+    for (const font of fonts) {
+      const look = recipe('ascii', { font, params: { columns: 24, custom: '-|' } })
+      shares[font] = []
+      for (const [upright, expected] of [
+        [true, '|'],
+        [false, '-'],
+      ] as const) {
+        const { glyphs, index } = await renderer.cells({ image: lines(upright) }, look)
+        shares[font].push(index.filter((each) => glyphs[each] === expected).length / index.length)
+      }
+    }
+    return shares
+  }, fontIds)
+  console.log(`shape matching through the renderer: ${JSON.stringify(shares)}`)
+  for (const [font, [upright, level]] of Object.entries(shares)) {
+    expect.soft(upright, `${font} upright`).toBeGreaterThan(0.95)
+    expect.soft(level, `${font} level`).toBeGreaterThan(0.95)
+  }
+})
