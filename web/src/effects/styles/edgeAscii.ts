@@ -101,10 +101,15 @@ export const edgeAscii: StyleEffect = style({
     const first = glyphs.length - lines.length
     const edges = contours(sample(columns * fine, rows * fine), columns, rows, painter.lightInk ? 0 : 1)
     const threshold = 0.17 - 0.14 * (params.edges as number)
-    const match = shapeMatcher(context.shapes())
-    const zoned = zoneStrengths(context)
     // The characters under the contours, matched by shape like those of ASCII.
     const fills = glyphs.slice(0, first).map((_, i) => i)
+    const matched = () => {
+      const match = shapeMatcher(context.shapes())
+      const zoned = zoneStrengths(context)
+      return (cell: number, byTone: number) => match(zoned(cell).map((each) => each * 0.9), byTone, fills)
+    }
+    // Without a fill there is only the space to choose.
+    const choose = params.fill ? matched() : () => 0
     eachTone(
       sample(columns, rows),
       painter,
@@ -123,7 +128,7 @@ export const edgeAscii: StyleEffect = style({
         } else {
           const last = first - 1
           const byTone = Math.max(0, Math.min(last, Math.floor(strength * 0.9 * last + noise)))
-          const index = match(zoned(cell).map((each) => each * 0.9), byTone, fills)
+          const index = choose(cell, byTone)
           const paint = painter.paint(color, coverage, (0.35 + 0.45 * strength) * coverage)
           setCell(grid, cell, index, alpha, paint)
         }

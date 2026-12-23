@@ -124,3 +124,16 @@ describe('the grid', () => {
     expect(grid(params, 1, 4096)).toEqual(grid(params, 1))
   })
 })
+
+describe('Edge ASCII without a fill', () => {
+  it('leaves the shapes of characters alone and draws only contours', () => {
+    const params = paramsOf('edge-ascii', { fill: false })
+    const asked: number[] = []
+    const untouched = { ...context(params, 40, 20, asked), shapes: () => expect.fail('asked for shapes') }
+    const grid = styleOf('edge-ascii').cells(untouched)
+    expect(grid.glyphs[0]).toBe(' ')
+    expect(grid.index.some((index) => index === 0)).toBe(true)
+    // The contours and the tones, and no zones of the cells.
+    expect(asked).toHaveLength(2)
+  })
+})
