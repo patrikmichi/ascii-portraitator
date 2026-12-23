@@ -27,7 +27,11 @@ function areas({ box, eyes, mouth }: Face, apart: number): Area[] {
 function weightAt(parts: readonly Area[], x: number, y: number): number {
   let most = 0
   for (const { center, rx, ry, weight } of parts) {
-    const t = clamp((1.5 - Math.hypot((x - center.x) / rx, (y - center.y) / ry)) / 0.5)
+    const u = (x - center.x) / rx
+    const v = (y - center.y) / ry
+    // Outside the fade there is nothing to add, and this runs for every pixel around a face.
+    if (u * u + v * v >= 2.25) continue
+    const t = clamp((1.5 - Math.sqrt(u * u + v * v)) / 0.5)
     most = Math.max(most, weight * t * t * (3 - 2 * t))
   }
   return most
@@ -57,12 +61,10 @@ function localMean({ width, height, data }: Bitmap, region: Rect, radius: number
   return (x, y) => {
     const x0 = Math.max(left, x - radius) - left
     const x1 = Math.min(right, x + radius + 1) - left
-    const y0 = Math.max(top, y - radius) - top
-    const y1 = Math.min(bottom, y + radius + 1) - top
-    const over = (table: Float64Array) =>
-      table[y1 * stride + x1]! - table[y0 * stride + x1]! - table[y1 * stride + x0]! + table[y0 * stride + x0]!
-    const alpha = over(alphas)
-    return alpha > 0 ? over(sums) / alpha : 0
+    const y0 = (Math.max(top, y - radius) - top) * stride
+    const y1 = (Math.min(bottom, y + radius + 1) - top) * stride
+    const alpha = alphas[y1 + x1]! - alphas[y0 + x1]! - alphas[y1 + x0]! + alphas[y0 + x0]!
+    return alpha > 0 ? (sums[y1 + x1]! - sums[y0 + x1]! - sums[y1 + x0]! + sums[y0 + x0]!) / alpha : 0
   }
 }
 
