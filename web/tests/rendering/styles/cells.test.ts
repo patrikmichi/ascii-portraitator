@@ -91,7 +91,7 @@ describe('inverting', () => {
   const modes = ['palette', 'photo'] as const
   const colored = ['full-block', 'half-block', 'hex-mosaic', 'mosaic', 'poster-ink', 'voxel', 'dither']
     .concat(['cmyk-halftone', 'risograph', 'comic', 'paper-cut', 'low-poly', 'stained-glass', 'triangles'])
-    .concat(['circle-packing', 'toy-bricks', 'cross-stitch', 'knit', 'fuse-beads', 'oil-paint'])
+    .concat(['circle-packing', 'toy-bricks', 'cross-stitch', 'knit', 'fuse-beads', 'oil-paint', 'falling-code'])
   it.each(modes.flatMap((mode) => colored.map((id) => [id, mode] as const)))('turns the colors of %s over in %s mode', (id, mode) => {
     expect(rise(id, mode, false, 'color')).toBeGreaterThan(0.05)
     expect(rise(id, mode, true, 'color')).toBeLessThan(-0.05)

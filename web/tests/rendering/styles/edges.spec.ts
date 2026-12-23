@@ -63,18 +63,21 @@ test('stained glass draws no lead along the edges of the crop', async ({ page })
 })
 
 test('inverting changes every style in the colors of the photo', async ({ page }) => {
-  const shares = await page.evaluate(async () => {
-    const { effects, engine, portrait, recipe, compare } = window.studio
+  const { shares, view } = await page.evaluate(async () => {
+    const { effects, engine, portrait, recipe, compare, png, row } = window.studio
     const renderer = engine.createRenderer(effects.registry)
     const photo = portrait()
-    const found: { id: string; share: number }[] = []
+    const shares: { id: string; share: number }[] = []
+    const inverted: Awaited<ReturnType<typeof renderer.render>>['image'][] = []
     for (const { id } of effects.registry.styles) {
       const draw = async (invert: boolean) =>
         (await renderer.render(photo, recipe(id, { params: { invert }, color: { mode: 'photo' } }), { size: 500 })).image
-      found.push({ id, share: compare(await draw(false), await draw(true), 16).beyond })
+      inverted.push(await draw(true))
+      shares.push({ id, share: compare(await draw(false), inverted.at(-1)!, 16).beyond })
     }
-    return found
+    return { shares, view: await png(row(inverted, 300)) }
   })
+  save('edges/inverted.png', view)
   console.log(`inverted: ${shares.map(({ id, share }) => `${id} ${share.toFixed(2)}`).join(', ')}`)
   expect(shares.filter(({ share }) => share < 0.05)).toEqual([])
 })

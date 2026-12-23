@@ -7,6 +7,8 @@ const symbols = ' 0123456789ZXKVTYHЖИЯλΞΨ:.=*+-<>¦|╎'
 export const fallingCode: StyleEffect = style({
   id: 'falling-code',
   label: 'Falling code',
+  // The symbols are random, only their light follows the photo.
+  solid: true,
   params: [columnsParam(78), ratioParam('trail', 'Trail length', 0.5, 0, 1), ratioParam('glow', 'Glow', 0.55, 0, 1), invertParam],
   planes: 2,
   grid: textGrid,
