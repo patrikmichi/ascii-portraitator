@@ -97,10 +97,30 @@ const svgLooks = [
   { name: 'half-block', style: 'half-block' },
   { name: 'full-block with gaps', style: 'full-block', changes: { params: { gap: 0.2 } } },
   { name: 'braille', style: 'braille' },
+  { name: 'word-fill', style: 'word-fill' },
+  { name: 'falling-code', style: 'falling-code' },
+  { name: 'typewriter with one strike', style: 'typewriter', changes: { params: { strikes: 1 } } },
   { name: 'transparent', style: 'ascii', changes: { backdrop: 'transparent' } },
   { name: 'original', style: 'ascii', changes: { backdrop: 'original' } },
   { name: 'blurred', style: 'braille', changes: { backdrop: 'blurred' } },
 ]
+
+test('SVG reads a recipe with params left out as the renderer does', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { effects, engine, output, portrait, recipe } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const photo = portrait()
+    const bare = (id: string) => ({ ...recipe(id), style: { id, params: {} } })
+    const typed = await output.toSvg(renderer, photo, bare('typewriter'), { size: 500 }).then(
+      () => 'written',
+      (error: Error) => error.message,
+    )
+    const { svg } = await output.toSvg(renderer, photo, bare('falling-code'), { size: 500 })
+    return { typed, glows: svg.includes('<filter id="glow"') }
+  })
+  // The usual typewriter types letters over one another, which has no SVG form.
+  expect(result).toEqual({ typed: 'This typewriter look has no SVG form.', glows: true })
+})
 
 for (const { name, style, changes } of svgLooks) {
   test(`an SVG opened in Chrome looks like the PNG, ${name}`, async ({ page, context }) => {

@@ -1,11 +1,22 @@
-import type { CellGrid } from '../engine'
+import type { CellGrid, Params } from '../engine'
 
 /** The styles whose cells are characters, which text and SVG can therefore hold. */
-export const textStyles = ['ascii', 'edge-ascii', 'half-block', 'full-block', 'braille'] as const
+export const textStyles = [
+  'ascii',
+  'edge-ascii',
+  'half-block',
+  'full-block',
+  'braille',
+  'word-fill',
+  'falling-code',
+  'typewriter',
+] as const
 
 export type TextStyle = (typeof textStyles)[number]
 
-export const isTextStyle = (style: string): style is TextStyle => (textStyles as readonly string[]).includes(style)
+/** Whether a look can be text: letters typed over one another cannot. */
+export const isTextStyle = (style: string, params?: Params): style is TextStyle =>
+  (textStyles as readonly string[]).includes(style) && !(style === 'typewriter' && params?.strikes !== 1)
 
 const shades = ' ░▒▓█'
 /** Thresholds for marks that are only on or off, so that middle tones become a pattern. */
@@ -24,7 +35,8 @@ const dots = [
  * the full width.
  */
 export function toText(cells: CellGrid, style: TextStyle): string {
-  const { columns, rows, glyphs, index, coverage } = cells
+  const { columns, rows, glyphs, index, coverage, planes } = cells
+  if (style === 'typewriter' && planes > 1) throw new Error('Letters typed over one another have no text form.')
   const covered = (column: number, row: number) => row < rows && column < columns && coverage[row * columns + column]! > 0
   const value = (column: number, row: number) => (covered(column, row) ? index[row * columns + column]! : 0)
   const half = (column: number, row: number) =>

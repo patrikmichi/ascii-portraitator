@@ -4,6 +4,7 @@ import { columnsParam, invertParam, level, ratioParam, style, toneCells } from '
 export const hexMosaic: StyleEffect = style({
   id: 'hex-mosaic',
   label: 'Hex mosaic',
+  solid: true,
   params: [columnsParam(76), ratioParam('gap', 'Gap', 0, 0, 0.3), invertParam],
   // Every other cell is a tile, shifted by one from row to row, so tiles sit two cells wide.
   grid: ({ columns }, aspect) => ({

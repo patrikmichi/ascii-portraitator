@@ -11,6 +11,7 @@ const blocks = (
   style({
     id,
     label,
+    solid: true,
     params: [columnsParam(columns), ratioParam('gap', 'Gap', 0, 0, 0.4), invertParam],
     grid: (params, aspect) => ({ columns: params.columns as number, rows: rows(params.columns as number, aspect) }),
     cells: (context) =>

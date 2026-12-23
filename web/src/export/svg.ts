@@ -32,6 +32,10 @@ function measureShades(cellAspect: number): Tones {
 
 const round = (value: number) => Math.round(value * 1000) / 1000
 
+/** How far to each side word fill repeats a letter of a tone from 0 to 255, in cells. */
+const wordWeight = (tone: number, weight: number): number =>
+  weight * Math.max(0, Math.min(1, (tone / 255 - 0.6) * 2.5)) * 0.06
+
 /** A text element whose glyph fills a box of the image. */
 function shape(
   glyph: string,
@@ -50,7 +54,7 @@ function shape(
 export interface SvgInput {
   cells: CellGrid
   style: TextStyle
-  /** `gap` of the block styles and `dot` of braille. */
+  /** `gap` of the block styles, `dot` of braille and the looks of the character styles. */
   params: Recipe['style']['params']
   width: number
   height: number
@@ -75,7 +79,10 @@ export function buildSvg(input: SvgInput): string {
   const { columns, rows, glyphs, index, coverage, colors } = cells
   const cellWidth = width / columns
   const cellHeight = height / rows
-  const characters = style === 'ascii' || style === 'edge-ascii'
+  const characters = !['half-block', 'full-block', 'braille'].includes(style)
+  const glow = style === 'falling-code' && Number(params.glow) > 0
+  // Ribbon wear as its average, since SVG has no speckle.
+  const ink = style === 'typewriter' ? 1 - 0.22 * Number(params.wear) : 1
   const blocks: string[] = []
   const lines: string[][] = Array.from({ length: rows }, () => [])
   for (let cell = 0; cell < columns * rows; cell++) {
@@ -97,9 +104,16 @@ export function buildSvg(input: SvgInput): string {
         blocks.push(shape('█', block, box, color, own))
         continue
       }
-      marks.push(
-        `<text x="${round(x + cellWidth / 2)}" y="${round(y + cellHeight * font.baseline)}" fill="${color}">${escape(glyph)}</text>`,
-      )
+      const text = (shift: number, attributes = '') =>
+        `<text x="${round(x + cellWidth * (0.5 + shift))}" y="${round(y + cellHeight * font.baseline)}" fill="${color}"${attributes}>${escape(glyph)}</text>`
+      if (glow) {
+        const strength = (colors[(columns * rows + cell) * 3]! / 255) * Number(params.glow)
+        marks.push(text(0, ` fill-opacity="${round(strength)}" filter="url(#glow)"`))
+      }
+      // Word fill draws strong tones heavier, as the letter a little to each side of itself.
+      const shift = style === 'word-fill' ? wordWeight(colors[(columns * rows + cell) * 3]!, Number(params.weight)) : 0
+      marks.push(text(0, ink < 1 ? ` fill-opacity="${round(ink)}"` : ''))
+      if (shift > 0) marks.push(text(-shift), text(shift))
     } else if (style === 'braille') {
       if (!index[cell]) continue
       const radius = (params.dot as number) * Math.min(cellWidth, cellHeight)
@@ -127,6 +141,7 @@ export function buildSvg(input: SvgInput): string {
 <desc>${postNotice}</desc>
 <style>@font-face{font-family:'${font.family}';font-weight:700;src:url(data:font/ttf;base64,${fontData}) format('truetype')}text{font-family:'${font.family}';font-weight:700;white-space:pre;text-rendering:geometricPrecision}</style>
 ${background ? `<rect width="${width}" height="${height}" fill="${background}"/>` : ''}
+${glow ? `<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${round(cellWidth * 0.11)}"/></filter>` : ''}
 ${photo?.blur ? `<filter id="blur" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${round(photo.blur)}"/></filter>` : ''}
 ${photo ? image(photo.href, photo.bleed, photo.blur ? ' filter="url(#blur)"' : '') : ''}
 ${clips.join('')}
@@ -193,15 +208,16 @@ export interface Svg {
 }
 
 export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { size }: { size: number }): Promise<Svg> {
-  const style = recipe.style.id
-  if (!isTextStyle(style)) throw new Error(`The ${style} style has no SVG form.`)
-  const cells = await renderer.cells(photo, recipe)
+  const look = renderer.parse(recipe)
+  const { id: style, params } = look.style
+  if (!isTextStyle(style, params)) throw new Error(`This ${style} look has no SVG form.`)
+  const cells = await renderer.cells(photo, look)
   const crop = photo.crop ?? { x: 0, y: 0, width: photo.image.width, height: photo.image.height }
   const { width, height } = fitSize(crop, size)
   const response = await fetch(import.meta.env.BASE_URL + font.file)
   if (!response.ok) throw new Error(`The font could not be loaded: ${response.status}`)
 
-  const { backdrop } = recipe
+  const { backdrop } = look
   // Scaled by the viewer from the photo's own pixels, as the renderer does.
   const native = fitSize(crop, Math.min(embedded, Math.round(Math.max(crop.width, crop.height))))
   const copy = (longest: number) => {
@@ -220,17 +236,17 @@ export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { 
     }
   }
 
-  const omitted = recipe.post.map((step) => step.id)
+  const omitted = look.post.map((step) => step.id)
   return {
     svg: buildSvg({
       cells,
       style,
-      params: recipe.style.params,
+      params,
       width,
       height,
       tones: measureShades((height * cells.columns) / (width * cells.rows)),
       fontData: base64(new Uint8Array(await response.arrayBuffer())),
-      ...(backdrop !== 'transparent' && { background: recipe.color.background }),
+      ...(backdrop !== 'transparent' && { background: look.color.background }),
       ...(behind && { photo: behind }),
       ...(backdrop === 'transparent' && { mask: await dataUrl(subjectMask(photo, crop, native.width, native.height)) }),
     }),

@@ -1,9 +1,11 @@
 import {
+  blend,
   createCellGrid,
   eachTone,
   setCell,
   type CellContext,
   type CellGrid,
+  type Painter,
   type Param,
   type Params,
   type Rgb,
@@ -124,18 +126,40 @@ export type Style = Omit<StyleEffect, 'kind' | 'passes'> & {
   shader: string
   /** Color planes its cells have, when more than one. */
   planes?: number
+  /** Whether tone shows in the color of its marks and not in their amount. */
+  solid?: boolean
 }
 
-export const style = ({ shader, planes = 1, ...definition }: Style): StyleEffect => ({
+/**
+ * Paints the photo's colors, or those detected in it, as on a film negative. Turning over
+ * lightness alone would keep the hues, and so give people another skin color.
+ */
+function negative(painter: Painter): Painter {
+  if (!painter.photo) return painter
+  const background = painter.paint([0, 0, 0], 0, 0)
+  return {
+    ...painter,
+    paint: (cell, coverage, strength, tint = 0) => {
+      const [r, g, b] = painter.paint(cell, 1, strength, -tint)
+      return blend(background, [255 - r, 255 - g, 255 - b], coverage)
+    },
+  }
+}
+
+export const style = ({ shader, planes = 1, solid = false, ...definition }: Style): StyleEffect => ({
   kind: 'style',
   ...definition,
-  // A tall narrow crop gets fewer columns, so that its cells keep their shape.
+  // The photo color modes ignore strength, so a solid style would look the same inverted.
+  cells: (context) =>
+    definition.cells(solid && context.params.invert === true ? { ...context, painter: negative(context.painter) } : context),
+  // A grid beyond the limits gets fewer columns, so that its cells keep their shape.
   grid: (params, aspect, limit = Infinity) => {
     const most = Math.min(mostRows, Math.floor(limit / planes))
     let columns = params.columns as number
     let grid = definition.grid(params, aspect)
-    while (grid.rows > most && columns > 1) {
-      columns = Math.max(1, Math.min(columns - 1, Math.floor((columns * most) / grid.rows)))
+    while ((grid.rows > most || grid.columns > limit) && columns > 1) {
+      const share = Math.min(most / grid.rows, limit / grid.columns)
+      columns = Math.max(1, Math.min(columns - 1, Math.floor(columns * share)))
       grid = definition.grid({ ...params, columns }, aspect)
     }
     return grid

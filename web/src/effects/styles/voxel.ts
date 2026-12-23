@@ -4,6 +4,7 @@ import { columnsParam, invertParam, level, ratioParam, squareGrid, style, toneCe
 export const voxel: StyleEffect = style({
   id: 'voxel',
   label: 'Voxel cubes',
+  solid: true,
   params: [columnsParam(78), ratioParam('depth', 'Depth', 0.23, 0, 0.35), invertParam],
   planes: 3,
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
