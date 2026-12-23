@@ -6,8 +6,8 @@ import { findFaces, inputSize, merge, type Model } from '../../src/portrait/blaz
 import { faceModel } from '../../src/portrait/detect'
 import type { Face } from '../../src/portrait/types'
 
-const read = (path: string) => readFileSync(new URL(`../../src/portrait/${path}`, import.meta.url))
-const file = () => read('blaze-face-short-587fa34c.onnx')
+const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url))
+const file = () => read('src/portrait/blaze-face-short-587fa34c.onnx')
 
 function face(x: number, y: number, side: number, score: number): Face {
   const eyes = [
@@ -28,8 +28,10 @@ describe('the face model file', () => {
     const sha256 = createHash('sha256').update(file()).digest('hex')
     expect(file().byteLength).toBe(faceModel.size)
     expect(sha256).toBe(faceModel.sha256)
-    expect(read('LICENSES.md').toString()).toContain(sha256)
-    expect(read('APACHE-LICENSE-2.0.txt').toString()).toContain('Apache License')
+    const list = read('public/models/LICENSES.md').toString()
+    expect(list).toContain(sha256)
+    expect(list).toContain('](blazeface-LICENSE.txt)')
+    expect(read('public/models/blazeface-LICENSE.txt').toString()).toContain('Apache License')
   })
 })
 
