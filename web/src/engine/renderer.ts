@@ -1,4 +1,6 @@
 import type { Mask } from '../masking/types'
+import { enhanceFaces } from '../portrait/detail'
+import type { Face } from '../portrait/types'
 import type { Bitmap, Rect } from './bitmap'
 import { createPainter, detectSwatches, rgb } from './color'
 import type { Param, Params, Pass, Registry, StyleEffect } from './effect'
@@ -18,6 +20,8 @@ export interface Photo {
   mask?: Mask
   /** The part of the photo to draw, the whole photo by default. */
   crop?: Rect
+  /** Faces in the image's pixels, whose features `faceDetail` brings out. */
+  faces?: readonly Face[]
 }
 
 export interface RenderOptions {
@@ -156,6 +160,8 @@ function styleCells(
   recipe: Recipe,
   crop: Rect,
   frame: Bitmap,
+  /** The frame before face detail, which the detected colors are taken from. */
+  colors: Bitmap,
   font: LoadedFont,
   limit: number,
 ): CellGrid {
@@ -173,7 +179,7 @@ function styleCells(
     columns,
     rows,
     seed: recipe.seed,
-    painter: createPainter(recipe.color, swatchCount === undefined ? [] : detectSwatches(frame, swatchCount)),
+    painter: createPainter(recipe.color, swatchCount === undefined ? [] : detectSwatches(colors, swatchCount)),
     sample: (sampleColumns, sampleRows, smooth) => {
       const samples = resample(frame, sampleColumns, sampleRows)
       if (smooth) antialias(frame, samples)
@@ -421,8 +427,9 @@ export function createRenderer(registry: Registry) {
       const current = context()
       try {
         const held = upload(current, ready.photo)
-        const frame = adjust(current, registry, recipe, ready, held.mask)
-        const cells = styleCells(style, recipe, ready.crop, frame, font, current.maxTexture)
+        const adjusted = adjust(current, registry, recipe, ready, held.mask)
+        const frame = enhanceFaces(adjusted, photo.faces ?? [], ready.crop, recipe.faceDetail)
+        const cells = styleCells(style, recipe, ready.crop, frame, adjusted, font, current.maxTexture)
         return work({ gpu: current, recipe, style, cells, frame, ready, upload: held })
       } catch (error) {
         const lost = current.gl.isContextLost()
