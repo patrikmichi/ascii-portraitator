@@ -8,6 +8,7 @@ const graphite: Rgb = [38, 38, 46]
 export const pencilSketch: StyleEffect = style({
   id: 'pencil-sketch',
   label: 'Pencil sketch',
+  solid: true,
   params: [columnsParam(150), ratioParam('contour', 'Outlines', 0.75, 0, 1), ratioParam('shading', 'Shading', 0.65, 0, 1), invertParam],
   planes: 3,
   grid: ({ columns }, aspect) => fineGrid(columns as number, aspect, 4, 800),
@@ -19,7 +20,7 @@ export const pencilSketch: StyleEffect = style({
     const radius = Math.max(2, Math.round(columns / 150))
     const line = creases(sheet.light, cover, columns, radius)
     const ends = paletteEnds(context.painter)
-    const dark = sheet.light.map((each) => (context.params.invert === true ? each : 1 - each))
+    const dark = sheet.light.map((each) => 1 - each)
     const pencil = new Float32Array(sheet.color.length)
     for (let cell = 0; cell < cover.length; cell++) {
       pencil.set(ends ? ends.dark : blend(graphite, colorAt(sheet.color, cell), 0.3), cell * 3)

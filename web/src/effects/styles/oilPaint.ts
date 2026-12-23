@@ -5,6 +5,7 @@ import { blurred, blurredColor, directions, fields, fineGrid, gradient, plate, p
 export const oilPaint: StyleEffect = style({
   id: 'oil-paint',
   label: 'Oil paint',
+  solid: true,
   params: [
     columnsParam(48),
     ratioParam('brush', 'Brush size', 1, 0.7, 1.4),

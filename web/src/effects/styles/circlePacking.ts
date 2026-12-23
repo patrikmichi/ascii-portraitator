@@ -60,6 +60,7 @@ function pack(sheet: Plate, seed: number, largest: number): Circle[] {
 export const circlePacking: StyleEffect = style({
   id: 'circle-packing',
   label: 'Circle packing',
+  solid: true,
   params: [columnsParam(62), ratioParam('gap', 'Gap', 0.08, 0, 0.3), invertParam],
   planes: 3,
   grid: ({ columns }, aspect) => fineGrid(columns as number, aspect, fine),

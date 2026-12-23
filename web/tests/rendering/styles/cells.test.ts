@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createPainter, type Bitmap, type CellContext, type Params } from '../../../src/engine'
+import { createPainter, luma, type Bitmap, type CellContext, type Colors, type Params } from '../../../src/engine'
 import { parseRecipe, registry } from '../../../src/effects'
 
 const styleOf = (id: string) => registry.styles.find((each) => each.id === id)!
@@ -9,13 +9,19 @@ const paramsOf = (id: string, changes: Params = {}): Params => ({
 })
 
 /** Cells of a style over an opaque image that gets lighter to the right. */
-function context(params: Params, columns: number, rows: number, asked: number[] = []): CellContext {
+function context(
+  params: Params,
+  columns: number,
+  rows: number,
+  asked: number[] = [],
+  mode: Colors['mode'] = 'palette',
+): CellContext {
   return {
     params,
     columns,
     rows,
     seed: 1,
-    painter: createPainter({ mode: 'palette', background: '#000000', ink: '#FFFFFF' }, []),
+    painter: createPainter({ mode, background: '#000000', ink: '#FFFFFF' }, []),
     sample: (width, height): Bitmap => {
       asked.push(width * height)
       const data = new Uint8ClampedArray(width * height * 4).fill(255)
@@ -65,4 +71,45 @@ describe('circle packing', () => {
     expect(held).toBeGreaterThan(columns * rows * 0.5)
     expect(far).toBe(0)
   }, 60_000)
+})
+
+describe('inverting', () => {
+  /** How much lighter the right half of the cells is than the left one, from their index or their color. */
+  function rise(id: string, mode: Colors['mode'], invert: boolean, by: 'index' | 'color') {
+    const style = styleOf(id)
+    const params = paramsOf(id, { invert })
+    const { columns, rows } = style.grid(params, 1)
+    const grid = style.cells(context(params, columns, rows, [], mode))
+    const halves = [0, 0]
+    for (let cell = 0; cell < columns * rows; cell++) {
+      const [r, g, b] = grid.colors.subarray(cell * 3, cell * 3 + 3)
+      halves[Number(cell % columns >= columns / 2)]! += by === 'index' ? grid.index[cell]! / 255 : luma([r!, g!, b!])
+    }
+    return (halves[1]! - halves[0]!) / (columns * rows)
+  }
+
+  const modes = ['palette', 'photo'] as const
+  const colored = ['full-block', 'half-block', 'hex-mosaic', 'mosaic', 'poster-ink', 'voxel', 'dither']
+    .concat(['cmyk-halftone', 'risograph', 'comic', 'paper-cut', 'low-poly', 'stained-glass', 'triangles'])
+    .concat(['circle-packing', 'toy-bricks', 'cross-stitch', 'knit', 'fuse-beads', 'oil-paint'])
+  it.each(modes.flatMap((mode) => colored.map((id) => [id, mode] as const)))('turns the colors of %s over in %s mode', (id, mode) => {
+    expect(rise(id, mode, false, 'color')).toBeGreaterThan(0.05)
+    expect(rise(id, mode, true, 'color')).toBeLessThan(-0.05)
+  })
+
+  it.each(modes)('turns the cuts of a woodcut and the shading of a pencil sketch over in %s mode', (mode) => {
+    expect(rise('woodcut', mode, false, 'index')).toBeGreaterThan(0.05)
+    expect(rise('woodcut', mode, true, 'index')).toBeLessThan(-0.05)
+    expect(rise('pencil-sketch', mode, false, 'index')).toBeLessThan(-0.05)
+    expect(rise('pencil-sketch', mode, true, 'index')).toBeGreaterThan(0.05)
+  })
+})
+
+describe('the grid', () => {
+  it('of triangles is no wider than a texture', () => {
+    const { grid } = styleOf('triangles')
+    const params = paramsOf('triangles', { columns: 320 })
+    expect(grid(params, 1, 2048).columns).toBeLessThanOrEqual(2048)
+    expect(grid(params, 1, 4096)).toEqual(grid(params, 1))
+  })
 })

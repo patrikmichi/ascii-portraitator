@@ -15,6 +15,7 @@ const room = 2
 export const triangles: StyleEffect = style({
   id: 'triangles',
   label: 'Triangles',
+  solid: true,
   params: [columnsParam(24), ratioParam('detail', 'Detail', 0.5, 0, 1), ratioParam('gap', 'Gap', 0.07, 0, 0.2), invertParam],
   // Two cells, pointing down and up, for every step along a row of smallest triangles.
   grid: ({ columns }, aspect) => {

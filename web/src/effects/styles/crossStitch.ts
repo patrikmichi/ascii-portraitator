@@ -8,6 +8,7 @@ const linen: Rgb = [228, 219, 196]
 export const crossStitch: StyleEffect = style({
   id: 'cross-stitch',
   label: 'Cross-stitch',
+  solid: true,
   params: [columnsParam(72), ratioParam('weight', 'Thread width', 1, 0.7, 1.35), ratioParam('cloth', 'Cloth', 1, 0, 1), invertParam],
   planes: 2,
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),

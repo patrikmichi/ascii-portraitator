@@ -4,6 +4,7 @@ import { columnsParam, invertParam, level, squareGrid, style, toneCells } from '
 export const posterInk: StyleEffect = style({
   id: 'poster-ink',
   label: 'Poster ink',
+  solid: true,
   params: [
     columnsParam(188),
     { id: 'tones', label: 'Tones', type: 'number', default: 6, min: 2, max: 10, step: 1, integer: true, primary: true },

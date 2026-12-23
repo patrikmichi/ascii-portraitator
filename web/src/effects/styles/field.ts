@@ -93,9 +93,10 @@ export const toned = (painter: Painter, color: Rgb, strength: number): Rgb => pa
  * color modes give cells their own colors and have none.
  */
 export function paletteEnds(painter: Painter): { light: Rgb; dark: Rgb } | undefined {
-  const [low, high] = [painter.paint([255, 0, 0], 1, 0), painter.paint([0, 0, 255], 1, 0)]
-  if (String(low) !== String(high)) return undefined
-  const top = painter.paint([255, 0, 0], 1, 1)
+  // Only the photo color modes tint.
+  const [low, tinted] = [painter.paint([0, 0, 0], 1, 0, -1), painter.paint([0, 0, 0], 1, 0, 1)]
+  if (String(low) !== String(tinted)) return undefined
+  const top = painter.paint([0, 0, 0], 1, 1)
   return painter.lightInk ? { light: top, dark: low } : { light: low, dark: top }
 }
 

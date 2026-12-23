@@ -58,6 +58,7 @@ function diffuse(
 export const dither: StyleEffect = style({
   id: 'dither',
   label: 'Retro dither',
+  solid: true,
   params: [
     columnsParam(160),
     {

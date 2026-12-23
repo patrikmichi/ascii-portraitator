@@ -5,6 +5,7 @@ import { blurred, creases, directions, fields, fineGrid, plate, plateCells, sign
 export const woodcut: StyleEffect = style({
   id: 'woodcut',
   label: 'Woodcut',
+  solid: true,
   params: [columnsParam(84), ratioParam('weight', 'Cut width', 1, 0.6, 1.4), ratioParam('contour', 'Outlines', 0.7, 0, 1), invertParam],
   planes: 2,
   grid: ({ columns }, aspect) => fineGrid(columns as number, aspect, 7, 720),
@@ -16,8 +17,7 @@ export const woodcut: StyleEffect = style({
     const per = Math.max(1, Math.round(columns / (context.params.columns as number)))
     const [cos, sin] = directions(blurred(sheet.light, cover, columns, per * 2), cover, columns, per * 4)
     const line = creases(sheet.light, cover, columns, Math.max(2, per >> 1))
-    const light = sheet.light.map((each) => (context.params.invert === true ? 1 - each : each))
-    return plateCells(sheet, blurred(light, cover, columns, per >> 2), sheet.color, (cell) => [
+    return plateCells(sheet, blurred(sheet.light, cover, columns, per >> 2), sheet.color, (cell) => [
       signed(cos[cell]!),
       signed(sin[cell]!),
       level(line[cell]!),

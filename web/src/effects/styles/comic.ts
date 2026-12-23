@@ -5,6 +5,7 @@ import { blurred, blurredColor, creases, fields, fineGrid, plate, plateCells } f
 export const comic: StyleEffect = style({
   id: 'comic',
   label: 'Comic',
+  solid: true,
   params: [columnsParam(130), ratioParam('contour', 'Contours', 0.5, 0, 1), ratioParam('dots', 'Dots', 0.6, 0, 1), invertParam],
   planes: 2,
   grid: ({ columns }, aspect) => fineGrid(columns as number, aspect, 4, 720),

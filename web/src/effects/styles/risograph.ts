@@ -29,6 +29,7 @@ function inks({ color, cover }: Plate): [Rgb, Rgb] {
 export const risograph: StyleEffect = style({
   id: 'risograph',
   label: 'Risograph',
+  solid: true,
   params: [
     columnsParam(120),
     ratioParam('offset', 'Misregistration', 0.5, 0, 1),

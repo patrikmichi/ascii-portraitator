@@ -8,6 +8,7 @@ const finest = 8
 export const stainedGlass: StyleEffect = style({
   id: 'stained-glass',
   label: 'Stained glass',
+  solid: true,
   params: [columnsParam(44), ratioParam('lead', 'Lead width', 0.11, 0.04, 0.25), ratioParam('glow', 'Light through', 0.6, 0, 1), invertParam],
   planes: 2,
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),

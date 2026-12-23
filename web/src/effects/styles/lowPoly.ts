@@ -40,6 +40,7 @@ function inside(sheet: Plate, [a, b, c]: readonly [Point, Point, Point]): [color
 export const lowPoly: StyleEffect = style({
   id: 'low-poly',
   label: 'Low poly',
+  solid: true,
   params: [columnsParam(36), ratioParam('irregularity', 'Irregularity', 0.7, 0, 1), ratioParam('relief', 'Facet light', 0.5, 0, 1), invertParam],
   planes: 3,
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),

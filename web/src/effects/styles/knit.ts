@@ -5,6 +5,7 @@ import { stocked } from './craft'
 export const knit: StyleEffect = style({
   id: 'knit',
   label: 'Knit',
+  solid: true,
   params: [columnsParam(68), ratioParam('weight', 'Yarn width', 1, 0.75, 1.25), invertParam],
   // Stitches are wider than tall.
   grid: ({ columns }, aspect) => ({

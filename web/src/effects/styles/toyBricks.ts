@@ -5,6 +5,7 @@ import { stocked } from './craft'
 export const toyBricks: StyleEffect = style({
   id: 'toy-bricks',
   label: 'Toy bricks',
+  solid: true,
   params: [columnsParam(58), ratioParam('relief', 'Relief', 0.7, 0, 1), invertParam],
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
   // Neighbors in a row with one color make up a brick of up to four studs: bit 1 of the index

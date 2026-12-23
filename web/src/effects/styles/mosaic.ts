@@ -4,6 +4,7 @@ import { columnsParam, invertParam, level, ratioParam, squareGrid, style, toneCe
 export const mosaic: StyleEffect = style({
   id: 'mosaic',
   label: 'Tile mosaic',
+  solid: true,
   params: [
     columnsParam(64),
     ratioParam('gap', 'Grout', 0.1, 0, 0.3),

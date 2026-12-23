@@ -5,6 +5,7 @@ import { fields, fineGrid, plate, plateCells } from './field'
 export const cmykHalftone: StyleEffect = style({
   id: 'cmyk-halftone',
   label: 'CMYK halftone',
+  solid: true,
   params: [columnsParam(92), ratioParam('dot', 'Dot size', 1, 0.6, 1.3), invertParam],
   grid: ({ columns }, aspect) => fineGrid(columns as number, aspect, 3),
   cells: (context) => {
