@@ -93,6 +93,35 @@ func assertOutput(t *testing.T, got answer, workspace string, width, height int,
 	}
 }
 
+// refuseBadCalls makes the calls that are refused before anything is drawn.
+func refuseBadCalls(t *testing.T, session *mcp.ClientSession) {
+	t.Helper()
+	for name, refused := range map[string]struct {
+		tool      string
+		arguments map[string]any
+		reason    string
+	}{
+		"a photo outside":   {"render_portrait", map[string]any{"photo": "../outside.png"}, "within the configured portrait workspace"},
+		"six times a style": {"render_grid", map[string]any{"photo": "test photo.png", "styles": []string{"ascii", "ascii", "ascii", "ascii", "ascii", "ascii"}}, "six distinct styles"},
+		"too many columns": {"render_portrait", map[string]any{"photo": "test photo.png", "size": 200,
+			"options": map[string]any{"columns": 201}}, "cannot exceed the size"},
+		"no key color": {"render_portrait", map[string]any{"photo": "test photo.png", "options": map[string]any{"matte": "key"}}, "source background color"},
+	} {
+		if got := call(t, session, refused.tool, refused.arguments); !got.failed || !strings.Contains(got.text, refused.reason) {
+			t.Errorf("%s: failed = %v with %q, want %q", name, got.failed, got.text, refused.reason)
+		}
+	}
+}
+
+// What is refused needs no Chrome.
+func TestMCPRefusals(t *testing.T) {
+	_, workspace := workspaceWithPhotos(t)
+	refuseBadCalls(t, connect(t, workspace))
+	if _, err := os.Stat(filepath.Join(workspace, "portraits")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("refused calls made a portraits folder: %v", err)
+	}
+}
+
 // The calls a desktop client makes, as the earlier server answered them.
 func TestMCPTools(t *testing.T) {
 	requireChrome(t)
@@ -112,20 +141,10 @@ func TestMCPTools(t *testing.T) {
 		t.Errorf("tools %v, want %v", names, want)
 	}
 
-	for name, refused := range map[string]struct {
-		tool      string
-		arguments map[string]any
-	}{
-		"a photo outside":   {"render_portrait", map[string]any{"photo": "../outside.png"}},
-		"six times a style": {"render_grid", map[string]any{"photo": "test photo.png", "styles": []string{"ascii", "ascii", "ascii", "ascii", "ascii", "ascii"}}},
-		"too many columns": {"render_portrait", map[string]any{"photo": "test photo.png", "size": 200,
-			"options": map[string]any{"columns": 201}}},
-		"an unknown style": {"render_portrait", map[string]any{"photo": "test photo.png", "style": "crayon"}},
-		"no key color":     {"render_portrait", map[string]any{"photo": "test photo.png", "options": map[string]any{"matte": "key"}}},
-	} {
-		if got := call(t, session, refused.tool, refused.arguments); !got.failed {
-			t.Errorf("%s was accepted: %s", name, got.text)
-		}
+	refuseBadCalls(t, session)
+	if got := call(t, session, "render_portrait", map[string]any{"photo": "test photo.png", "style": "crayon"}); !got.failed ||
+		!strings.Contains(got.text, "Unknown style") {
+		t.Errorf("an unknown style: %s", got.text)
 	}
 	if _, err := os.Stat(filepath.Join(workspace, "portraits")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("refused calls made a portraits folder: %v", err)

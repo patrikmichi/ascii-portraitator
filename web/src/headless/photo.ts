@@ -86,8 +86,7 @@ export async function withFaces(photo: Photo): Promise<Photo> {
   try {
     const faces = await detectFaces(photo.image as ImageData, new AbortController().signal)
     return { ...photo, faces }
-  } catch (error) {
-    console.warn('faces were not looked for', error)
+  } catch {
     return photo
   }
 }
