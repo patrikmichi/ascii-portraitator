@@ -50,6 +50,8 @@ export const Stage = memo(function Stage({ photo, name, recipe, onStyleError, ..
   const [slow, setSlow] = useState(false)
   const [failure, setFailure] = useState<string>()
   const [lost, setLost] = useState(false)
+  /** The style's settings cannot be drawn. */
+  const [refused, setRefused] = useState(false)
   const [drawn, setDrawn] = useState<ImageData>()
   const canvas = useRef<HTMLCanvasElement>(null)
   const original = useRef<HTMLCanvasElement>(null)
@@ -77,6 +79,7 @@ export const Stage = memo(function Stage({ photo, name, recipe, onStyleError, ..
         console.warn('The preview could not be drawn', error)
         if (error instanceof RecipeError && error.field === 'style.params') {
           onStyleError(`${error.message.replace(/^style\.params: the/, 'The')}.`)
+          setRefused(true)
         } else {
           setFailure(error.message)
         }
@@ -109,7 +112,9 @@ export const Stage = memo(function Stage({ photo, name, recipe, onStyleError, ..
     : 0
 
   const request = useCallback(() => {
-    if (photo && size > 0) preview.current?.request({ photo, recipe, size })
+    if (!photo || !size) return
+    setRefused(false)
+    preview.current?.request({ photo, recipe, size })
   }, [photo, recipe, size])
   useEffect(request, [request])
 
@@ -152,7 +157,7 @@ export const Stage = memo(function Stage({ photo, name, recipe, onStyleError, ..
   }
 
   const shown = drawn !== undefined && drawn === image
-  const rendering = opening || ((slow || !shown) && !failure && !lost)
+  const rendering = opening || ((slow || !shown) && !failure && !lost && !refused)
   return (
     <div className="relative flex size-full min-h-0 flex-col">
       {!photo && <DropArea {...drop} />}
@@ -177,7 +182,7 @@ export const Stage = memo(function Stage({ photo, name, recipe, onStyleError, ..
                 className="relative m-auto shrink-0 bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px]"
                 style={fit && { width: fit.width * zoom, height: fit.height * zoom }}
               >
-                <canvas ref={canvas} data-testid="artwork" role="img" aria-label="Artwork" className={`size-full ${shown ? '' : 'invisible'}`} />
+                <canvas ref={canvas} data-testid="artwork" role="img" aria-label="Artwork" className={`size-full ${shown && !comparing ? '' : 'invisible'}`} />
                 <canvas ref={original} data-testid="original" role="img" aria-label="Photo" className={`absolute inset-0 size-full ${comparing ? '' : 'invisible'}`} />
               </div>
             </div>
@@ -225,6 +230,12 @@ export const Stage = memo(function Stage({ photo, name, recipe, onStyleError, ..
         <div className="pointer-events-none absolute inset-3 flex items-center justify-center rounded-xl border-2 border-foreground bg-background/85 text-base font-medium">
           Drop to open
         </div>
+      )}
+      {photo && refused && !shown && !opening && (
+        <Alert variant="destructive" className="absolute inset-x-3 bottom-20 mx-auto w-auto max-w-md shadow-lg">
+          <AlertTitle>The preview could not be drawn.</AlertTitle>
+          <AlertDescription>Check the style settings.</AlertDescription>
+        </Alert>
       )}
       {photo && (failure || lost) && (
         <Alert variant="destructive" className="absolute inset-x-3 bottom-20 mx-auto w-auto max-w-md shadow-lg">
