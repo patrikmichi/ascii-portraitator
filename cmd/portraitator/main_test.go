@@ -272,6 +272,12 @@ func TestRenderCommand(t *testing.T) {
 		}
 	}
 
+	recipes := map[string]string{"no-color.json": `{"version": 1, "style": {"id": "ascii"}, "color": null}`}
+	for name, recipe := range recipes {
+		if err := os.WriteFile(filepath.Join(workspace, name), []byte(recipe), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	refuse := func(code int, want string, args ...string) {
 		t.Helper()
 		got := command(t, workspace, nil, append([]string{"render", "test photo.png", "--out", "refused"}, args...)...)
@@ -291,6 +297,7 @@ func TestRenderCommand(t *testing.T) {
 		"opaque hex color":      {"--ink", "no-such-color"},
 		"model folder":          {"--model", "absent", "--matte", "person"},
 		"no SVG form":           {"--style", "all", "--format", "svg"},
+		"color: must be":        {"--recipe", "no-color.json"},
 	} {
 		refuse(2, want, args...)
 	}

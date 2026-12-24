@@ -156,6 +156,8 @@ export function buildRecipe(choices: Choices, style: string | undefined, size: n
   if (started && (typeof given !== 'object' || given === null || Array.isArray(given))) {
     throw new Error('A recipe is a JSON object or the id of a look.')
   }
+  // Merging would hide a value of the wrong shape, so what was given is checked on its own first.
+  if (started) parseRecipe({ ...(given as Draft), style: (given as Draft).style === undefined ? { id: 'dither' } : (given as Draft).style })
   const base = (given ?? { version: 1 }) as Draft
   const id = style ?? (started ? base.style?.id : 'dither')
   if (id !== undefined) checkStyle(id)
