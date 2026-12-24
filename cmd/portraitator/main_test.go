@@ -295,6 +295,26 @@ func TestRenderCommand(t *testing.T) {
 	}
 }
 
+// A long subject is framed by its own bounds, not by a square around them.
+func TestWideSubject(t *testing.T) {
+	requireChrome(t)
+	dir := t.TempDir()
+	img := image.NewNRGBA(image.Rect(0, 0, 500, 100))
+	for y := 40; y < 60; y++ {
+		for x := 20; x < 480; x++ {
+			img.SetNRGBA(x, y, color.NRGBA{0xE4, 0xA8, 0x78, 255})
+		}
+	}
+	writePNG(t, filepath.Join(dir, "wide.png"), img)
+	got := command(t, dir, nil, "render", "wide.png", "--aspect", "original", "--size", "1000")
+	if got.code != 0 {
+		t.Fatalf("exit %d: %s", got.code, got.stderr)
+	}
+	if size := readPNG(t, filepath.Join(dir, "portraits", "wide-dither.png")).Bounds().Size(); size != image.Pt(1000, 200) {
+		t.Errorf("size %v", size)
+	}
+}
+
 const (
 	portraitPhoto = "../../web/tests/masking/portrait.jpg"
 	modnetModel   = "../../web/public/models/modnet-fp16-fa2fa546.onnx"

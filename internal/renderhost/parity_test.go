@@ -116,6 +116,7 @@ func TestSameImageAsTheEditorExport(t *testing.T) {
 		const { engine, effects, output, decode, detectFaces } = window.studio
 		const { importedProvider } = await import('/src/masking/index.ts')
 		const { decodeImage } = await import('/src/masking/decode.ts')
+		const { subjectCrop } = await import('/src/headless/photo.ts')
 		const blob = async (data) => (await fetch('data:image/png;base64,' + data)).blob()
 		const signal = new AbortController().signal
 		const image = await decodeImage(await blob(photo))
@@ -126,7 +127,7 @@ func TestSameImageAsTheEditorExport(t *testing.T) {
 		const renderer = engine.createRenderer(effects.registry)
 		const { blob: png } = await output.renderPng(
 			renderer,
-			{ image, mask: subject, faces, crop: engine.framing(cut, '4:5') },
+			{ image, mask: subject, faces, crop: subjectCrop(cut, '4:5') },
 			effects.parseRecipe(recipe),
 			{ size: '2k' },
 		)
