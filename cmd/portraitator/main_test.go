@@ -272,6 +272,14 @@ func TestRenderCommand(t *testing.T) {
 		}
 	}
 
+	refuse := func(code int, want string, args ...string) {
+		t.Helper()
+		got := command(t, workspace, nil, append([]string{"render", "test photo.png", "--out", "refused"}, args...)...)
+		if got.code != code || !strings.Contains(got.stderr, want) {
+			t.Errorf("%q: exit %d: %s, want %d with %q", args, got.code, got.stderr, code, want)
+		}
+	}
+	// What the options ask for is wrong.
 	for want, args := range map[string][]string{
 		"Choose from":           {"--style", "crayon"},
 		"Unknown look":          {"--look", "nothing"},
@@ -281,18 +289,14 @@ func TestRenderCommand(t *testing.T) {
 		"Unknown effect":        {"--set", "nothing.amount=1"},
 		"post[0].params.amount": {"--set", "grain.amount=7"},
 		"opaque hex color":      {"--ink", "no-such-color"},
-		"same dimensions":       {"--mask", "scene.png"},
 		"model folder":          {"--model", "absent", "--matte", "person"},
-		"matching":              {"--matte", "key", "--key", "#00FF00"},
+		"no SVG form":           {"--style", "all", "--format", "svg"},
 	} {
-		got := command(t, workspace, nil, append([]string{"render", "test photo.png", "--out", "refused"}, args...)...)
-		if want == "matching" {
-			want = "screen"
-		}
-		if got.code != 1 || !strings.Contains(got.stderr, want) {
-			t.Errorf("%q: exit %d: %s, want %q", args, got.code, got.stderr, want)
-		}
+		refuse(2, want, args...)
 	}
+	// The files are what cannot be drawn.
+	refuse(1, "same dimensions", "--mask", "scene.png")
+	refuse(1, "screen", "--matte", "key", "--key", "#00FF00")
 }
 
 // A long subject is framed by its own bounds, not by a square around them.
@@ -312,6 +316,43 @@ func TestWideSubject(t *testing.T) {
 	}
 	if size := readPNG(t, filepath.Join(dir, "portraits", "wide-dither.png")).Bounds().Size(); size != image.Pt(1000, 200) {
 		t.Errorf("size %v", size)
+	}
+}
+
+// A setting of a style changes that style's panel and no other.
+func TestGridSettings(t *testing.T) {
+	requireChrome(t)
+	_, workspace := workspaceWithPhotos(t)
+	draw := func(out string, args ...string) image.Image {
+		t.Helper()
+		got := command(t, workspace, nil, append([]string{"grid", "test photo.png", "--out", out}, args...)...)
+		if got.code != 0 {
+			t.Fatalf("%q: exit %d: %s", args, got.code, got.stderr)
+		}
+		return readPNG(t, filepath.Join(workspace, out, "test photo-3x2-4k.png"))
+	}
+	plain, inverted := draw("plain"), draw("inverted", "--set", "ascii.invert=true")
+	// The panels are 1280 pixels square, three in a row; ascii is the first.
+	same := func(left, top int) bool {
+		for y := top; y < top+1280; y++ {
+			for x := left; x < left+1280; x++ {
+				if plain.At(x, y) != inverted.At(x, y) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	if same(43, 38) {
+		t.Error("the ascii panel did not change")
+	}
+	if !same(43+1365, 38) {
+		t.Error("the dither panel changed")
+	}
+	got := command(t, workspace, nil, "render", "test photo.png", "--style", "all", "--size", "200",
+		"--set", "ascii.invert=true", "--out", "all")
+	if got.code != 0 {
+		t.Errorf("all styles: exit %d: %s", got.code, got.stderr)
 	}
 }
 
@@ -408,6 +449,32 @@ func TestFalOnlyWhenNamed(t *testing.T) {
 	}
 	if strings.Contains(got.stdout+got.stderr, secret) {
 		t.Errorf("the key was shown: %s%s", got.stdout, got.stderr)
+	}
+}
+
+// A job that cannot be drawn is refused before its photo is sent to be cut out.
+func TestRefusedJobsAreNotPaidFor(t *testing.T) {
+	requireChrome(t)
+	dir := cutoutWorkspace(t)
+	proxy, asked := falProxy(t)
+	env := append(proxy, "FAL_KEY=id-42:never-shown")
+	for _, args := range [][]string{
+		{"--grid", "--columns", "400"},
+		{"--grid", "--set", "voxel.nothing=1"},
+		{"--grid", "--grid-styles", "ascii,dither,voxel,pixel,half-block,crayon"},
+		{"--style", "all", "--columns", "400"},
+		{"--style", "all", "--format", "svg"},
+		{"--style", "dither", "--format", "text"},
+		{"--style", "ascii", "--set", "ascii.custom= 漢"},
+		{"--style", "ascii", "--columns", "400"},
+	} {
+		args = append([]string{"render", "portrait.jpg", "--model", "fal:fal-ai/imageutils/rembg"}, args...)
+		if got := command(t, dir, env, args...); got.code != 2 {
+			t.Errorf("%q: exit %d: %s", args, got.code, got.stderr)
+		}
+	}
+	if hosts := asked(); len(hosts) != 0 {
+		t.Errorf("%v was asked", hosts)
 	}
 }
 

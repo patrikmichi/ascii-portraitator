@@ -34,6 +34,12 @@ export async function fetchBlob(url: string): Promise<Blob> {
   return response.blob()
 }
 
+export async function folderModel(id: string): Promise<MaskProvider> {
+  const found = (await localApi()).providers.find((provider) => provider.id === id)
+  if (!found) throw new Error(`There is no model ${JSON.stringify(id.replace('folder:', ''))} in the model folder.`)
+  return found
+}
+
 /**
  * The crop around everything visible at a ratio, which `padding` widens by that share of each
  * side. The bounds are fitted to the ratio themselves, so a long subject stays close to its size.
@@ -61,9 +67,7 @@ export function subjectCrop({ data, width, height }: Bitmap, aspect: Aspect, pad
 async function modelNamed({ model = 'modnet', falOutput = 'cutout' }: Cutting): Promise<MaskProvider> {
   if (model === 'modnet') return modnetProvider()
   if (model.startsWith('fal:')) return falProvider(model.slice(4), falOutput)
-  const found = (await localApi()).providers.find((provider) => provider.id === model)
-  if (!found) throw new Error(`There is no model ${JSON.stringify(model.replace('folder:', ''))} in the model folder.`)
-  return found
+  return folderModel(model)
 }
 
 async function cutOut(image: ImageData, job: Cutting): Promise<Mask | undefined> {

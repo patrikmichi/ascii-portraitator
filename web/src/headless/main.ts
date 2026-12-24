@@ -1,10 +1,21 @@
 /** The page the binary drives: it draws one job at a time and posts what it draws. */
 import { effects, registry, styleGroups } from '../effects'
-import { createRenderer, fitSize, fonts, palettes, type Photo, type Recipe, type Renderer } from '../engine'
+import {
+  createRenderer,
+  fitSize,
+  fontById,
+  fonts,
+  loadFont,
+  palettes,
+  RecipeError,
+  type Photo,
+  type Recipe,
+  type Renderer,
+} from '../engine'
 import { encodePng, gridStyles, isTextStyle, renderGrid, toSvg, toText } from '../export'
 import { looks } from '../looks'
-import { preparePhoto, withFaces, type Cutting } from './photo'
-import { buildRecipe, styleIds, type Choices } from './recipe'
+import { folderModel, preparePhoto, withFaces, type Cutting } from './photo'
+import { buildRecipe, resolveColor, styleIds, type Choices } from './recipe'
 
 type Format = 'png' | 'svg' | 'text'
 
@@ -37,6 +48,8 @@ export interface Report {
   outputs: Output[]
   /** What an output leaves out. */
   notice?: string
+  /** Why the job asks for something that cannot be drawn. Nothing was read or sent. */
+  refused?: string
 }
 
 declare global {
@@ -67,32 +80,57 @@ async function post(result: string, name: string, format: Format, body: Blob | s
   if (!posted.ok) throw new Error(`result request failed: ${posted.status}`)
 }
 
-/** `renderGrid` sets each style's own settings, so a number of columns for all of them goes in here. */
-function withColumns(columns: number | undefined): Renderer {
-  if (columns === undefined) return renderer
-  return {
-    ...renderer,
-    render: (photo: Photo, recipe: Recipe, options) =>
-      renderer.render(photo, { ...recipe, style: { ...recipe.style, params: { ...recipe.style.params, columns } } }, options),
-  }
+/** `renderGrid` knows one recipe, so each panel's own is put in as the panels are drawn in order. */
+function inTurn(panels: readonly Recipe[]): Renderer {
+  let next = 0
+  return { ...renderer, render: (photo, _, options) => renderer.render(photo, panels[next++]!, options) }
 }
 
-async function drawGrid(job: Job, photo: Photo): Promise<Output> {
-  const styles = job.grid!.length ? job.grid! : gridStyles
-  const unknown = styles.find((id) => !styleIds().includes(id) && id !== 'dense')
-  if (unknown !== undefined) throw new Error(`Unknown style ${JSON.stringify(unknown)}. Choose from ${styleIds().join(', ')}.`)
-  // The grid sets the columns of every style itself.
-  const recipe = buildRecipe({ ...job, columns: undefined }, undefined, job.size)
+async function drawGrid(job: Job, photo: Photo, styles: readonly string[], panels: readonly Recipe[]): Promise<Output> {
+  const recipe = panels[0]!
   const ready = recipe.faceDetail > 0 ? await withFaces(photo) : photo
-  const image = await renderGrid(withColumns(job.columns), ready, recipe, styles)
+  const image = await renderGrid(inTurn(panels), ready, recipe, styles)
   const output: Output = { name: '3x2-4k', format: 'png', style: recipe.style.id, width: image.width, height: image.height }
   await post(job.result, output.name, 'png', await encodePng(image))
   return output
 }
 
+/** The styles a job draws, one for each picture or panel. Without one, the look or recipe says. */
+function stylesOf(job: Job): readonly (string | undefined)[] {
+  if (job.grid) return job.grid.length ? job.grid : gridStyles
+  return job.style === 'all' ? styleIds() : [job.style]
+}
+
+/** The renderer finds a character its font lacks only when it draws. */
+async function checkFont({ font, style }: Recipe): Promise<void> {
+  const characters = registry.styles.find((each) => each.id === style.id)!.characters?.(style.params) ?? ''
+  const loaded = await loadFont(fontById(font))
+  const missing = [...characters].find((character) => !loaded.has(character.codePointAt(0)!))
+  if (missing !== undefined) throw new RecipeError('style.params', `the font has no character ${JSON.stringify(missing)}`)
+}
+
+/** Every recipe of a job, after all that can be told without the photo has been checked. */
+async function check(job: Job, styles: readonly (string | undefined)[]): Promise<Recipe[]> {
+  const recipes = styles.map((style) => {
+    // A setting of another picture's style is that picture's alone.
+    const sets = job.sets?.filter(({ effect }) => effect === style || !styles.includes(effect))
+    return buildRecipe({ ...job, sets }, style, job.size)
+  })
+  for (const recipe of recipes) {
+    const { id, params } = recipe.style
+    if (job.format !== 'png' && !isTextStyle(id, params)) {
+      throw new Error(`The ${id} style has no ${job.format === 'svg' ? 'SVG' : 'text'} form.`)
+    }
+    await checkFont(recipe)
+  }
+  if (job.key !== undefined) resolveColor(job.key, job.palettes?.aliases)
+  if (job.mask === undefined && job.model?.startsWith('folder:')) await folderModel(job.model)
+  return recipes
+}
+
 async function run(job: Job): Promise<Report> {
   const start = performance.now()
-  const report = (outputs: Output[], notice?: string): Report => {
+  const report = (outputs: Output[], notice?: string, refused?: string): Report => {
     const gl = renderer.context
     const info = gl.getExtension('WEBGL_debug_renderer_info')
     return {
@@ -100,29 +138,26 @@ async function run(job: Job): Promise<Report> {
       milliseconds: Math.round(performance.now() - start),
       outputs,
       notice,
+      refused,
     }
   }
 
-  // Every recipe is checked before the photo is read or sent anywhere.
-  const styles = job.style === 'all' ? styleIds() : [job.style]
-  const recipes = job.grid
-    ? []
-    : styles.map((style) => ({ style, recipe: buildRecipe(job, style, job.size) }))
-  if (job.grid) buildRecipe({ ...job, columns: undefined }, undefined, job.size)
-  for (const { recipe } of recipes) {
-    const { id, params } = recipe.style
-    if (job.format !== 'png' && !isTextStyle(id, params)) {
-      throw new Error(`The ${id} style has no ${job.format === 'svg' ? 'SVG' : 'text'} form.`)
-    }
+  const styles = stylesOf(job)
+  let recipes: Recipe[]
+  try {
+    recipes = await check(job, styles)
+  } catch (error) {
+    return report([], undefined, (error as Error).message)
   }
 
   let photo = await preparePhoto(job.photo, job)
-  if (job.grid) return report([await drawGrid(job, photo)])
+  if (job.grid) return report([await drawGrid(job, photo, styles as string[], recipes)])
 
-  if (recipes.some(({ recipe }) => recipe.faceDetail > 0)) photo = await withFaces(photo)
+  if (recipes.some((recipe) => recipe.faceDetail > 0)) photo = await withFaces(photo)
   const outputs: Output[] = []
   let notice: string | undefined
-  for (const { style, recipe } of recipes) {
+  for (const [i, recipe] of recipes.entries()) {
+    const style = styles[i]
     const name = style ?? (typeof job.recipe === 'string' ? job.recipe : recipe.style.id)
     const { width, height } = fitSize(photo.crop!, job.size)
     const add = async (format: Format, body: Blob | string) => {

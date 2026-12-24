@@ -147,9 +147,13 @@ func (h *Host) Render(ctx context.Context, job Job) (Result, error) {
 		Milliseconds int64    `json:"milliseconds"`
 		Outputs      []Output `json:"outputs"`
 		Notice       string   `json:"notice"`
+		Refused      string   `json:"refused"`
 	}
 	if err := evaluate(ctx, h, "window.portraitator.run("+string(encoded)+")", &report); err != nil {
 		return Result{}, err
+	}
+	if report.Refused != "" {
+		return Result{}, &InvalidJobError{report.Refused}
 	}
 	result := Result{
 		Renderer: report.Renderer,
