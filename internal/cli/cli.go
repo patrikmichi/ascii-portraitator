@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/zalando/go-keyring"
@@ -62,7 +63,24 @@ func newRoot() *cobra.Command {
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
 	root.AddCommand(newRender(), newGrid(), newMCP(), newModels(), newFal())
+	refuseUnknownHelp(root)
 	return root
+}
+
+// refuseUnknownHelp makes help of a command that does not exist a usage error,
+// which Cobra only prints.
+func refuseUnknownHelp(root *cobra.Command) {
+	root.InitDefaultHelpCmd()
+	help, _, err := root.Find([]string{"help"})
+	if err != nil {
+		return // the default help command was just added
+	}
+	help.Args = func(_ *cobra.Command, args []string) error {
+		if _, rest, err := root.Find(args); err != nil || len(rest) > 0 {
+			return usagef("unknown command %q", strings.Join(args, " "))
+		}
+		return nil
+	}
 }
 
 // exactly asks for this many arguments.

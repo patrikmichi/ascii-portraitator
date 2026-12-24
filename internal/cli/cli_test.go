@@ -132,6 +132,8 @@ func TestUsageErrors(t *testing.T) {
 		{"fal"},
 		{"mcp"},
 		{"mcp", "--workspace", photo},
+		{"models", "add", photo},
+		{"help", "nonsense"},
 	} {
 		if code, output := run(t, "", args...); code != 2 {
 			t.Errorf("%q: %d %q", args, code, output)

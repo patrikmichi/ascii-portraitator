@@ -36,6 +36,9 @@ func newModelAdd() *cobra.Command {
 		Short: "Copy an ONNX cutout model into the model folder",
 		Args:  exactly(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("input-size") {
+				return usagef("--input-size is required")
+			}
 			if len(mean) != 3 || len(std) != 3 {
 				return usagef("--mean and --std take three numbers, separated by commas")
 			}
@@ -67,11 +70,10 @@ func newModelAdd() *cobra.Command {
 	flags := cmd.Flags()
 	flags.StringVar(&model.ID, "id", "", "name to use the model by (default from the file name)")
 	flags.StringVar(&model.Label, "label", "", "name to show (default the id)")
-	flags.IntVar(&model.InputSize, "input-size", 0, "side of the square image the model takes, in pixels")
+	flags.IntVar(&model.InputSize, "input-size", 0, "side of the square image the model takes, in pixels (required)")
 	flags.Float64SliceVar(&mean, "mean", []float64{0.5, 0.5, 0.5}, "subtracted from each color channel, scaled to 0 to 1")
 	flags.Float64SliceVar(&std, "std", []float64{0.5, 0.5, 0.5}, "each color channel is divided by this")
 	flags.StringVar(&model.Output, "output", "", "what the model returns: opacity or logits (default told from its values)")
-	_ = cmd.MarkFlagRequired("input-size") // the flag exists
 	return cmd
 }
 
