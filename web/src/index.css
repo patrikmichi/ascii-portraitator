@@ -143,6 +143,14 @@
     / minmax(0, 1fr);
 }
 
+/* On a short screen the settings keep a usable height, and the editor scrolls to them. */
+@media (width < 43.75rem) {
+  .editor-grid {
+    grid-template-rows: minmax(max(45dvh, 12rem), 1.2fr) max-content minmax(13rem, 1fr);
+    overflow-y: auto;
+  }
+}
+
 @media (width >= 43.75rem) {
   .editor-grid {
     grid-template:
