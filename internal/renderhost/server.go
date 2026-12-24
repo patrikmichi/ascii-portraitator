@@ -1,79 +1,95 @@
 package renderhost
 
 import (
+	"bytes"
 	"crypto/rand"
-	"io"
-	"io/fs"
 	"net/http"
-	"sync/atomic"
+	"regexp"
+	"sync"
 )
 
 // An 8192px image that does not compress is just over 256 MiB.
 const maxResultBytes = 300 << 20
 
-// jobHandler serves the web build and one job: the photo can be read once and
-// the result written once, each at a path that cannot be guessed.
+// Results are named by the style or look they show, and these become file names.
+var resultName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}\.(png|svg|text)$`)
+
+// jobHandler takes one job's inputs to the page and its results back. Each input
+// can be read once and each result written once, at a path that cannot be
+// guessed. The page has another origin, which alone is let in.
 type jobHandler struct {
 	*http.ServeMux
-	photoPath, resultPath string
-	result                chan []byte
-	// photoFailed gets the error of a photo that could not be read to its end.
-	photoFailed chan error
+	photoPath, maskPath, resultPath string
+
+	mu      sync.Mutex
+	results map[string][]byte
 }
 
-func newJobHandler(files fs.FS, photo io.Reader) *jobHandler {
+func newJobHandler(origin string, photo, mask []byte) *jobHandler {
 	job := "/job/" + rand.Text()
 	h := &jobHandler{
 		ServeMux:   http.NewServeMux(),
 		photoPath:  job + "/photo",
+		maskPath:   job + "/mask",
 		resultPath: job + "/result",
-		result:     make(chan []byte, 1),
-
-		photoFailed: make(chan error, 1),
+		results:    map[string][]byte{},
 	}
-
-	var photoUsed, resultUsed atomic.Bool
-	h.Handle("GET /", http.FileServerFS(files))
-	h.HandleFunc("GET "+h.photoPath, func(w http.ResponseWriter, _ *http.Request) {
-		if photoUsed.Swap(true) {
-			w.WriteHeader(http.StatusGone)
-			return
-		}
-		source := &sourceReader{reader: photo}
-		if _, err := io.Copy(w, source); err != nil {
-			// Otherwise the copy failed because Chrome is gone, and the job reports that.
-			if source.err != nil {
-				h.photoFailed <- source.err
+	handle := func(pattern string, serve http.HandlerFunc) {
+		h.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			serve(w, r)
+		})
+	}
+	input := func(path string, data []byte) {
+		var mu sync.Mutex
+		used := false
+		handle("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			gone := used
+			used = true
+			mu.Unlock()
+			if gone {
+				w.WriteHeader(http.StatusGone)
+				return
 			}
-			// Ending the response normally would pass off a part of the photo as all of it.
-			panic(http.ErrAbortHandler)
-		}
+			_, _ = w.Write(data) // Chrome is gone, and the job reports that
+		})
+	}
+	input(h.photoPath, photo)
+	if mask != nil {
+		input(h.maskPath, mask)
+	}
+	handle("OPTIONS "+h.resultPath+"/{file}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.WriteHeader(http.StatusNoContent)
 	})
-	h.HandleFunc("POST "+h.resultPath, func(w http.ResponseWriter, r *http.Request) {
-		if resultUsed.Swap(true) {
-			w.WriteHeader(http.StatusGone)
+	handle("POST "+h.resultPath+"/{file}", func(w http.ResponseWriter, r *http.Request) {
+		file := r.PathValue("file")
+		if !resultName.MatchString(file) {
+			http.NotFound(w, r)
 			return
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxResultBytes))
-		if err != nil {
+		var body bytes.Buffer
+		if _, err := body.ReadFrom(http.MaxBytesReader(w, r.Body, maxResultBytes)); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		h.result <- body
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if _, taken := h.results[file]; taken {
+			w.WriteHeader(http.StatusGone)
+			return
+		}
+		h.results[file] = body.Bytes()
 	})
 	return h
 }
 
-// sourceReader keeps a read error apart from the write errors of a copy.
-type sourceReader struct {
-	reader io.Reader
-	err    error
-}
-
-func (s *sourceReader) Read(p []byte) (int, error) {
-	n, err := s.reader.Read(p)
-	if err != nil && err != io.EOF {
-		s.err = err
-	}
-	return n, err
+// take returns a result and forgets it.
+func (h *jobHandler) take(file string) ([]byte, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	data, ok := h.results[file]
+	delete(h.results, file)
+	return data, ok
 }

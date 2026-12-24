@@ -1,0 +1,177 @@
+/** The recipe of a job: a look or a recipe, with what the job sets on top of it. */
+import { parseRecipe, registry, styleAliases } from '../effects'
+import { normalizeColor, palettes, type ColorMode, type Param, type Recipe } from '../engine'
+import { looks } from '../looks'
+
+export interface Setting {
+  effect: string
+  param: string
+  value: string
+}
+
+interface Preset {
+  background: string
+  ink: string
+  accent?: string
+}
+
+/** A palette file of the user, which stands in for the built-in palettes. */
+export interface PaletteFile {
+  default: string
+  presets: Record<string, Preset>
+  aliases?: Record<string, string>
+}
+
+export interface Choices {
+  /** A look's id or a recipe. */
+  recipe?: unknown
+  style?: string
+  preset?: string
+  background?: string
+  ink?: string
+  accent?: string
+  colorMode?: ColorMode
+  paletteSize?: number
+  columns?: number
+  sets?: Setting[]
+  palettes?: PaletteFile
+}
+
+type Fields = Record<string, unknown>
+interface Draft extends Fields {
+  adjust?: Fields
+  style?: { id?: string; params?: Fields }
+  color?: Fields
+  post?: { id: string; scope?: string; params?: Fields }[]
+}
+
+export const styleIds = (): string[] => registry.styles.map((style) => style.id)
+
+function checkStyle(id: string): void {
+  if (!styleIds().includes(id) && !styleAliases[id]) {
+    throw new Error(`Unknown style ${JSON.stringify(id)}. Choose from ${styleIds().join(', ')}.`)
+  }
+}
+
+export function findLook(id: string) {
+  const look = looks.find((each) => each.id === id)
+  if (!look) throw new Error(`Unknown look ${JSON.stringify(id)}. Choose from ${looks.map((each) => each.id).join(', ')}.`)
+  return look
+}
+
+/** `#RRGGBB` for a hex color, a palette color name or an opaque CSS color. */
+export function resolveColor(value: string, aliases: Record<string, string> = {}): string {
+  const named = aliases[value.trim().toLowerCase()] ?? value
+  const known = normalizeColor(named)
+  if (known) return known
+  const context = new OffscreenCanvas(1, 1).getContext('2d')!
+  // A value the canvas cannot read leaves the style as it was, whatever that was.
+  const read = (before: string) => {
+    context.fillStyle = before
+    context.fillStyle = named
+    return String(context.fillStyle)
+  }
+  const first = read('#000000')
+  if (first !== read('#ffffff') || !first.startsWith('#')) {
+    throw new Error(`${JSON.stringify(value)} must be an opaque hex color or color name.`)
+  }
+  return normalizeColor(first)!
+}
+
+function presetOf(name: string | undefined, file: PaletteFile | undefined): Preset {
+  const all: Record<string, Preset> = file ? file.presets : palettes
+  const wanted = name ?? file?.default ?? 'white-on-purple'
+  const preset = all?.[wanted]
+  if (typeof preset?.background !== 'string' || typeof preset.ink !== 'string') {
+    throw new Error(`Unknown preset ${JSON.stringify(wanted)}. Choose from ${Object.keys(all ?? {}).join(', ')}.`)
+  }
+  return preset
+}
+
+/** The color part of the recipe. Without a look or recipe to start from, a preset fills it. */
+function colors(choices: Choices, base: Fields | undefined, started: boolean): Fields {
+  const { preset, background, ink, accent, colorMode, paletteSize, palettes: file } = choices
+  const color = (value: string | undefined) => (value === undefined ? undefined : resolveColor(value, file?.aliases))
+  const own = background !== undefined || ink !== undefined
+  const result: Fields = { ...base }
+  if (!started || preset !== undefined || file) {
+    const from = presetOf(preset, file)
+    result.background = color(background ?? from.background)
+    result.ink = color(ink ?? from.ink)
+    // A preset's accent belongs to its own background and ink.
+    result.accent = color(accent ?? (own ? undefined : from.accent))
+  } else {
+    if (own) delete result.accent
+    if (background !== undefined) result.background = color(background)
+    if (ink !== undefined) result.ink = color(ink)
+    if (accent !== undefined) result.accent = color(accent)
+  }
+  if (result.accent === undefined) delete result.accent
+  if (colorMode !== undefined) result.mode = colorMode
+  if (paletteSize !== undefined) result.count = paletteSize
+  return result
+}
+
+/** The text of a setting as its parameter's type. What does not fit stays text, for the checks to refuse. */
+function typed(params: readonly Param[], { param, value }: Setting): unknown {
+  const type = params.find((each) => each.id === param)?.type
+  if (type === 'number' && value.trim() !== '' && !Number.isNaN(Number(value))) return Number(value)
+  if (type === 'boolean' && (value === 'true' || value === 'false')) return value === 'true'
+  return value
+}
+
+function apply(draft: Draft, setting: Setting): void {
+  const { effect, param, value } = setting
+  const adjustment = registry.adjustments.find((each) => each.id === effect)
+  const style = draft.style!
+  const post = registry.post.find((each) => each.id === effect)
+  if (adjustment) {
+    draft.adjust = { ...draft.adjust, [param]: typed(adjustment.params, setting) }
+  } else if (effect === style.id) {
+    const id = styleAliases[effect]?.id ?? effect
+    const definition = registry.styles.find((each) => each.id === id)!
+    style.params = { ...style.params, [param]: typed(definition.params, setting) }
+  } else if (post) {
+    const steps = draft.post ?? []
+    const step = steps.find((each) => each.id === effect) ?? { id: effect }
+    const changed =
+      param === 'scope'
+        ? { ...step, scope: value }
+        : { ...step, params: { ...step.params, [param]: typed(post.params, setting) } }
+    draft.post = [...steps.filter((each) => each.id !== effect), changed]
+  } else {
+    const usable = [...registry.adjustments.map((each) => each.id), style.id, ...registry.post.map((each) => each.id)]
+    throw new Error(`Unknown effect ${JSON.stringify(effect)}. Settings apply to ${usable.join(', ')}.`)
+  }
+}
+
+/**
+ * The recipe a job draws with the given style, checked and complete. Without a style the look's
+ * or recipe's own is used, and without either the style is dither. `size` limits the default
+ * number of columns, so that a cell is never narrower than a pixel.
+ */
+export function buildRecipe(choices: Choices, style: string | undefined, size: number): Recipe {
+  const given = typeof choices.recipe === 'string' ? findLook(choices.recipe).recipe : choices.recipe
+  const started = given !== undefined
+  if (started && (typeof given !== 'object' || given === null || Array.isArray(given))) {
+    throw new Error('A recipe is a JSON object or the id of a look.')
+  }
+  const base = (given ?? { version: 1 }) as Draft
+  const id = style ?? (started ? base.style?.id : 'dither')
+  if (id !== undefined) checkStyle(id)
+
+  const draft: Draft = {
+    ...base,
+    style: id === undefined || id === base.style?.id ? { ...base.style } : { id },
+    color: colors(choices, base.color, started),
+  }
+  // The photo's own colors are wanted as they are, which automatic exposure would change.
+  if (!started && choices.colorMode !== undefined && choices.colorMode !== 'palette') draft.adjust = { auto: false }
+  if (choices.columns !== undefined) draft.style!.params = { ...draft.style!.params, columns: choices.columns }
+  for (const setting of choices.sets ?? []) apply(draft, setting)
+
+  const recipe = parseRecipe(draft)
+  const columns = recipe.style.params.columns as number
+  if (choices.columns !== undefined || columns <= size) return recipe
+  return parseRecipe({ ...recipe, style: { id: recipe.style.id, params: { ...recipe.style.params, columns: size } } })
+}

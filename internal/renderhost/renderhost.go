@@ -1,4 +1,5 @@
-// Package renderhost renders images in an installed Chrome or Chromium.
+// Package renderhost draws portraits with the web app in an installed Chrome or
+// Chromium.
 package renderhost
 
 import (
@@ -6,18 +7,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/chromedp/chromedp"
 
+	"github.com/patrikmichi/ascii-portraitator/internal/fal"
+	"github.com/patrikmichi/ascii-portraitator/internal/models"
+	"github.com/patrikmichi/ascii-portraitator/internal/server"
 	"github.com/patrikmichi/ascii-portraitator/internal/webui"
 )
 
@@ -28,112 +34,397 @@ var (
 	ErrNoWebGL = errors.New("Chrome has no WebGL2: update Google Chrome or Chromium and do not turn off its 3D graphics")
 	// ErrNoWebBuild means that the binary was built before the web app.
 	ErrNoWebBuild = errors.New("this binary has no web app: build web/ first, then the binary")
+	errClosed     = errors.New("the render host is closed")
 )
 
-const closeTimeout = 10 * time.Second
+const (
+	closeTimeout = 10 * time.Second
+	loadTimeout  = time.Minute
+)
 
-// Result is a finished render.
+// Config is what jobs may use besides their photo.
+type Config struct {
+	Models *models.Folder
+	// FalKey returns the fal.ai key. It is asked only while a job that names a
+	// fal.ai model is drawn.
+	FalKey func() (string, error)
+}
+
+// Result is a finished job.
 type Result struct {
-	PNG []byte
-	// Renderer names the GPU, or the software renderer, that drew the image.
+	Files []File
+	// Renderer names the GPU, or the software renderer, that drew the images.
 	Renderer string
-	// Duration is the time the page took to draw and encode the image.
+	// Duration is the time the page took.
 	Duration time.Duration
+	// Notice tells what an output leaves out.
+	Notice string
 }
 
-// Render draws a size x size test pattern around the photo. Chrome runs with a
-// temporary profile and has exited when Render returns, also after an error or
-// after ctx is done.
-func Render(ctx context.Context, photo io.Reader, size int) (Result, error) {
-	return render(ctx, photo, size, chromeOptions())
+// File is one output of a job.
+type File struct {
+	Output
+	Data []byte
 }
 
-func render(ctx context.Context, photo io.Reader, size int, options []chromedp.ExecAllocatorOption) (Result, error) {
-	files := webui.Files()
-	if _, err := fs.Stat(files, "headless.html"); err != nil {
-		return Result{}, ErrNoWebBuild
-	}
+// Output describes a file of a job.
+type Output struct {
+	// Name is the style, the look or "3x2-4k" for a grid.
+	Name   string `json:"name"`
+	Format Format `json:"format"`
+	Style  string `json:"style"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return Result{}, fmt.Errorf("listen on loopback: %w", err)
-	}
-	handler := newJobHandler(files, photo)
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = server.Serve(listener) }() // always returns an error after Close
-	defer server.Close()
-	origin := "http://" + listener.Addr().String()
+// Host keeps one Chrome running from its first job until Close, and draws one
+// job at a time. It is safe for concurrent use.
+type Host struct {
+	config  Config
+	options []chromedp.ExecAllocatorOption
 
-	// The allocator does not follow ctx, so that a canceled job still lets
-	// Chrome close its child processes itself instead of being killed.
-	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.WithoutCancel(ctx), options...)
-	defer cancelAlloc()
-	browserCtx, cancelBrowser := chromedp.NewContext(allocCtx)
-	defer cancelBrowser()
+	// turn holds what follows while a job, or Close, works with it.
+	turn   chan struct{}
+	closed bool
 
-	stopStart := context.AfterFunc(ctx, cancelAlloc)
-	err = chromedp.Do(browserCtx)
-	stopStart()
-	if err != nil {
-		if ctx.Err() != nil {
-			return Result{}, ctx.Err()
-		}
-		return Result{}, fmt.Errorf("%w: %w", ErrNoChrome, err)
-	}
-	defer func() {
-		closeCtx, cancel := context.WithTimeout(browserCtx, closeTimeout)
-		defer cancel()
-		// A failed close is followed by the kill in the deferred cancels.
-		_ = chromedp.Cancel(closeCtx)
-	}()
+	api     *server.Server
+	stopAPI context.CancelFunc
+	apiDone chan struct{}
 
-	jobCtx, cancelJob := context.WithCancel(browserCtx)
-	defer cancelJob()
-	defer context.AfterFunc(ctx, cancelJob)()
+	browser, tab           context.Context
+	closeBrowser, closeTab context.CancelFunc
+	falAllowed             atomic.Bool
+}
 
-	job, err := json.Marshal(map[string]any{
-		"photo":  origin + handler.photoPath,
-		"result": origin + handler.resultPath,
-		"size":   size,
-	})
+// New returns a host. Nothing is started before the first job.
+func New(config Config) *Host {
+	return &Host{config: config, options: chromeOptions(), turn: make(chan struct{}, 1)}
+}
+
+// Render draws a job. After ctx is done it returns ctx.Err and the job stops.
+func (h *Host) Render(ctx context.Context, job Job) (Result, error) {
+	job, err := job.check()
 	if err != nil {
 		return Result{}, err
 	}
-	type report struct {
-		Renderer     string `json:"renderer"`
-		Milliseconds int64  `json:"milliseconds"`
+	if err := h.lock(ctx); err != nil {
+		return Result{}, err
 	}
-	var drawn report
-	err = chromedp.Do(jobCtx, chromedp.Navigate(origin+"/headless.html"))
-	if err == nil {
-		var webgl bool
-		webgl, err = chromedp.Run(jobCtx, chromedp.Evaluate[bool]("!!new OffscreenCanvas(1, 1).getContext('webgl2')"))
-		if err == nil && !webgl {
-			return Result{}, ErrNoWebGL
-		}
-	}
-	if err == nil {
-		drawn, err = chromedp.Run(jobCtx,
-			chromedp.Evaluate[report]("window.portraitator.run("+string(job)+")", chromedp.EvalAwaitPromise))
-	}
-	if ctx.Err() != nil {
-		return Result{}, ctx.Err()
-	}
-	// The reader's error explains a failed job, and a job that drew what had arrived.
-	select {
-	case readErr := <-handler.photoFailed:
-		return Result{}, fmt.Errorf("read the photo: %w", readErr)
-	default:
-	}
-	if err != nil {
-		return Result{}, fmt.Errorf("render in Chrome: %w", err)
+	defer h.unlock()
+	if err := h.open(ctx); err != nil {
+		return Result{}, err
 	}
 
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return Result{}, fmt.Errorf("listen on loopback: %w", err)
+	}
+	handler := newJobHandler(strings.TrimSuffix(h.api.URL(), "/"), job.Photo, job.Mask)
+	jobServer := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = jobServer.Serve(listener) }() // always returns an error after Close
+	defer jobServer.Close()
+	origin := "http://" + listener.Addr().String()
+
+	request := struct {
+		Job
+		Photo  string `json:"photo"`
+		Mask   string `json:"mask,omitempty"`
+		Result string `json:"result"`
+	}{Job: job, Photo: origin + handler.photoPath, Result: origin + handler.resultPath}
+	if job.Mask != nil {
+		request.Mask = origin + handler.maskPath
+	}
+	encoded, err := json.Marshal(request)
+	if err != nil {
+		return Result{}, fmt.Errorf("the recipe or palette file is not JSON: %w", err)
+	}
+
+	h.falAllowed.Store(job.usesFal())
+	defer h.falAllowed.Store(false)
+
+	var report struct {
+		Renderer     string   `json:"renderer"`
+		Milliseconds int64    `json:"milliseconds"`
+		Outputs      []Output `json:"outputs"`
+		Notice       string   `json:"notice"`
+	}
+	if err := evaluate(ctx, h, "window.portraitator.run("+string(encoded)+")", &report); err != nil {
+		return Result{}, err
+	}
+	result := Result{
+		Renderer: report.Renderer,
+		Duration: time.Duration(report.Milliseconds) * time.Millisecond,
+		Notice:   report.Notice,
+	}
+	for _, output := range report.Outputs {
+		data, ok := handler.take(output.Name + "." + string(output.Format))
+		if !ok {
+			return Result{}, errors.New("render in Chrome: the page did not send an output")
+		}
+		result.Files = append(result.Files, File{Output: output, Data: data})
+	}
+	return result, nil
+}
+
+// Describe returns the looks, styles, effects, palettes and fonts of the app.
+func (h *Host) Describe(ctx context.Context) (json.RawMessage, error) {
+	if err := h.lock(ctx); err != nil {
+		return nil, err
+	}
+	defer h.unlock()
+	if err := h.open(ctx); err != nil {
+		return nil, err
+	}
+	var catalog json.RawMessage
+	err := evaluate(ctx, h, "window.portraitator.describe()", &catalog)
+	return catalog, err
+}
+
+// Close ends Chrome and the local server, and waits for the cancellations still
+// on their way to fal.ai. The host cannot be used afterwards.
+func (h *Host) Close() error {
+	h.turn <- struct{}{}
+	defer h.unlock()
+	h.closed = true
+	h.stopBrowser()
+	if h.api != nil {
+		h.stopAPI()
+		<-h.apiDone
+		h.api = nil
+	}
+	return nil
+}
+
+func (h *Host) lock(ctx context.Context) error {
 	select {
-	case png := <-handler.result:
-		return Result{PNG: png, Renderer: drawn.Renderer, Duration: time.Duration(drawn.Milliseconds) * time.Millisecond}, nil
-	default:
-		return Result{}, errors.New("render in Chrome: the page sent no image")
+	case h.turn <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if h.closed {
+		h.unlock()
+		return errClosed
+	}
+	return nil
+}
+
+func (h *Host) unlock() { <-h.turn }
+
+// open makes sure that a tab with the headless page is ready.
+func (h *Host) open(ctx context.Context) error {
+	if h.api == nil {
+		if err := h.startAPI(); err != nil {
+			return err
+		}
+	}
+	// A Chrome that crashed or was closed since the last job is started again.
+	if h.tab != nil && !answers(h.tab) {
+		h.stopBrowser()
+	}
+	if h.browser == nil {
+		if err := h.startBrowser(ctx); err != nil {
+			return err
+		}
+	}
+	if h.tab == nil {
+		if err := h.openTab(ctx); err != nil {
+			h.dropTab()
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// pageFiles is the web build with the headless page where the server looks for
+// the app.
+type pageFiles struct{ fs.FS }
+
+func (f pageFiles) Open(name string) (fs.File, error) {
+	if name == "index.html" {
+		name = "headless.html"
+	}
+	return f.FS.Open(name)
+}
+
+// startAPI serves the page together with the local API that its mask providers
+// use, so that they behave as they do in the editor.
+func (h *Host) startAPI() error {
+	files := pageFiles{webui.Files()}
+	if _, err := fs.Stat(files, "index.html"); err != nil {
+		return ErrNoWebBuild
+	}
+	client := fal.New(func() (string, error) {
+		if !h.falAllowed.Load() || h.config.FalKey == nil {
+			return "", nil
+		}
+		return h.config.FalKey()
+	})
+	var api *server.Server
+	// The default port belongs to the editor, so a free one is chosen here.
+	for attempt := 1; api == nil; attempt++ {
+		port, err := freePort()
+		if err != nil {
+			return err
+		}
+		api, err = server.Listen(server.Config{
+			Files:  files,
+			Models: h.config.Models,
+			Fal:    client,
+			Port:   port,
+			Log:    slog.New(slog.DiscardHandler),
+		})
+		if err != nil && attempt == 3 {
+			return err
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	h.api, h.stopAPI, h.apiDone = api, cancel, make(chan struct{})
+	go func(done chan struct{}) {
+		defer close(done)
+		_ = api.Serve(ctx) // a server that stopped shows as a page that does not load
+	}(h.apiDone)
+	return nil
+}
+
+func freePort() (int, error) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return 0, fmt.Errorf("listen on loopback: %w", err)
+	}
+	defer listener.Close()
+	return listener.Addr().(*net.TCPAddr).Port, nil
+}
+
+func (h *Host) startBrowser(ctx context.Context) error {
+	// The allocator does not follow ctx, because Chrome outlives the job.
+	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), h.options...)
+	browser, cancelBrowser := chromedp.NewContext(allocCtx)
+	stop := context.AfterFunc(ctx, cancelAlloc)
+	err := chromedp.Do(browser)
+	stop()
+	if err != nil || ctx.Err() != nil {
+		cancelBrowser()
+		cancelAlloc()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("%w: %w", ErrNoChrome, err)
+	}
+	h.browser = browser
+	h.closeBrowser = func() {
+		closeCtx, cancel := context.WithTimeout(browser, closeTimeout)
+		defer cancel()
+		// A failed close is followed by the kill in the cancels.
+		_ = chromedp.Cancel(closeCtx)
+		cancelBrowser()
+		cancelAlloc()
+	}
+	return nil
+}
+
+// openTab loads the page through a link that lets the tab use the local API. The
+// link goes to Chrome over its control connection, not on a command line.
+func (h *Host) openTab(ctx context.Context) error {
+	tab, closeTab := chromedp.NewContext(h.browser)
+	h.tab, h.closeTab = tab, closeTab
+	stop := context.AfterFunc(ctx, closeTab)
+	defer stop()
+	// The first run ties the tab to its context, so it has no deadline.
+	if err := chromedp.Do(tab); err != nil {
+		return fmt.Errorf("open a tab in Chrome: %w", err)
+	}
+	loading, cancel := context.WithTimeout(tab, loadTimeout)
+	defer cancel()
+	if err := chromedp.Do(loading, chromedp.Navigate(h.api.LaunchURL())); err != nil {
+		return fmt.Errorf("load the page in Chrome: %w", err)
+	}
+	// The link's page moves on to the headless page, whose script comes last.
+	for {
+		ready, err := chromedp.Run(loading, chromedp.Evaluate[bool]("!!window.portraitator"))
+		if err == nil && ready {
+			break
+		}
+		select {
+		case <-loading.Done():
+			return fmt.Errorf("load the page in Chrome: %w", errors.Join(loading.Err(), err))
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	webgl, err := chromedp.Run(loading, chromedp.Evaluate[bool]("!!new OffscreenCanvas(1, 1).getContext('webgl2')"))
+	if err != nil {
+		return fmt.Errorf("load the page in Chrome: %w", err)
+	}
+	if !webgl {
+		return ErrNoWebGL
+	}
+	return nil
+}
+
+func answers(tab context.Context) bool {
+	ctx, cancel := context.WithTimeout(tab, closeTimeout)
+	defer cancel()
+	_, err := chromedp.Run(ctx, chromedp.Evaluate[int]("1"))
+	return err == nil
+}
+
+// evaluate waits for the value of an expression in the page. A tab that did not
+// finish is closed, which also stops what it was doing.
+func evaluate[T any](ctx context.Context, h *Host, expression string, into *T) error {
+	run, cancel := context.WithCancel(h.tab)
+	defer cancel()
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+	value, err := chromedp.Run(run, chromedp.Evaluate[T](expression, chromedp.EvalAwaitPromise))
+	var exception *chromedp.ExceptionError
+	switch {
+	case ctx.Err() != nil:
+		h.dropTab()
+		return ctx.Err()
+	case errors.As(err, &exception):
+		return &PageError{exception}
+	case err != nil:
+		h.dropTab()
+		return fmt.Errorf("render in Chrome: %w", err)
+	}
+	*into = value
+	return nil
+}
+
+// PageError is a job that the page refused or could not draw.
+type PageError struct {
+	exception *chromedp.ExceptionError
+}
+
+// Error is the message of the exception, without its stack.
+func (e *PageError) Error() string {
+	message := e.exception.Text
+	if thrown := e.exception.Exception; thrown != nil && thrown.Description != "" {
+		message = thrown.Description
+	}
+	message, _, _ = strings.Cut(message, "\n    at ")
+	if kind, rest, found := strings.Cut(message, ": "); found && strings.HasSuffix(kind, "Error") && !strings.Contains(kind, " ") {
+		return rest
+	}
+	return message
+}
+
+func (e *PageError) Unwrap() error { return e.exception }
+
+func (h *Host) dropTab() {
+	if h.tab != nil {
+		h.closeTab()
+		h.tab = nil
+	}
+}
+
+func (h *Host) stopBrowser() {
+	h.dropTab()
+	if h.browser != nil {
+		h.closeBrowser()
+		h.browser = nil
 	}
 }
 
@@ -143,6 +434,8 @@ func chromeOptions() []chromedp.ExecAllocatorOption {
 		chromedp.Flag("enable-unsafe-swiftshader", true),
 		// chromedp turns the Chrome sandbox off for root. Keep it on.
 		chromedp.Flag("no-sandbox", false),
+		// The key stays with this program.
+		chromedp.Env("FAL_KEY="),
 	)
 	// Linux systems can have both, and a packaged Chrome comes with the system
 	// rules its sandbox needs, which an unpacked Chromium does not.
@@ -156,6 +449,10 @@ func chromeOptions() []chromedp.ExecAllocatorOption {
 		if hasGPU() {
 			options = append(options, chromedp.Flag("enable-gpu", true))
 		}
+	}
+	// The user's choice of Chrome goes before any that was found.
+	if path := os.Getenv("PORTRAITATOR_CHROME"); path != "" {
+		options = append(options, chromedp.ExecPath(path))
 	}
 	return options
 }
