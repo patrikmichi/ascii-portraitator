@@ -61,7 +61,7 @@ func newRoot() *cobra.Command {
 	root.SilenceErrors = true
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
-	root.AddCommand(newRender(), newGrid(), newModels(), newFal())
+	root.AddCommand(newRender(), newGrid(), newMCP(), newModels(), newFal())
 	return root
 }
 

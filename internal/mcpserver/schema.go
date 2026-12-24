@@ -1,0 +1,38 @@
+package mcpserver
+
+import "encoding/json"
+
+// The input schemas of the tools. Style and look names are not listed here: they
+// come from the web app, through list_styles.
+const optionProperties = `
+"preset": {"type": ["string", "null"], "description": "Palette preset, for example white-on-purple."},
+"background": {"type": ["string", "null"]},
+"ink": {"type": ["string", "null"]},
+"accent": {"type": ["string", "null"]},
+"matte": {"type": "string", "enum": ["auto", "alpha", "key", "person", "keep"], "default": "auto"},
+"mask": {"type": ["string", "null"], "description": "Optional aligned white-on-black mask within the workspace."},
+"key": {"type": ["string", "null"], "description": "Source screen color when using the key matte."},
+"model": {"type": ["string", "null"], "description": "Cutout model: modnet (the default), the id of a model in the model folder, or fal:<endpoint>, which sends the photo to fal.ai."},
+"fal_output": {"type": ["string", "null"], "enum": ["cutout", "mask", null], "description": "What a custom fal.ai endpoint returns."},
+"padding": {"type": "number", "minimum": 0, "maximum": 0.3, "default": 0.045},
+"columns": {"type": ["integer", "null"], "minimum": 24, "maximum": 320, "description": "Override the number of cells per row."},
+"aspect": {"type": ["string", "null"], "enum": ["original", "1:1", "4:5", "3:2", "16:9", "9:16", null]},
+"color_mode": {"type": ["string", "null"], "enum": ["palette", "photo", "photo-palette", null]},
+"palette_size": {"type": "integer", "minimum": 2, "maximum": 16, "description": "Number of swatches in photo-palette mode, 8 by default."},
+"preview": {"type": "boolean", "default": true, "description": "Include a small image preview in the tool result."}`
+
+const commonProperties = `
+"photo": {"type": "string", "description": "Path to a photo within the configured workspace."},
+"options": {"type": ["object", "null"], "properties": {` + optionProperties + `}},
+"recipe": {"type": ["string", "object", "null"], "description": "A recipe, or the id of a look from list_styles, to start from. What options and style say goes on top."}`
+
+var portraitSchema = json.RawMessage(`{"type": "object", "required": ["photo"], "properties": {` + commonProperties + `,
+"style": {"type": ["string", "null"], "description": "Style id from list_styles. Without one, the recipe's style, or dither."},
+"size": {"type": "integer", "minimum": 200, "maximum": 8192, "default": 2000, "description": "Longest edge in pixels."},
+"format": {"type": "string", "enum": ["png", "svg", "text"], "default": "png", "description": "svg and text exist for the styles made of characters."}}}`)
+
+var gridSchema = json.RawMessage(`{"type": "object", "required": ["photo"], "properties": {` + commonProperties + `,
+"styles": {"type": ["array", "null"], "items": {"type": "string"}, "minItems": 6, "maxItems": 6, "description": "Six distinct styles in the order of the panels."},
+"format": {"type": "string", "enum": ["png"], "default": "png"}}}`)
+
+var emptySchema = json.RawMessage(`{"type": "object", "properties": {}}`)
