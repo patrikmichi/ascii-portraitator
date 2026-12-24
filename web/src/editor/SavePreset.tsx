@@ -8,14 +8,16 @@ interface Props {
   open: boolean
   suggestion: string
   onClose(): void
-  onSave(name: string): void
+  /** False when the browser kept nothing. */
+  onSave(name: string): boolean
 }
 
 function Form({ suggestion, onClose, onSave }: Omit<Props, 'open'>) {
   const [name, setName] = useState(suggestion)
+  const [failed, setFailed] = useState(false)
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (name.trim()) onSave(name.trim())
+    if (name.trim()) setFailed(!onSave(name.trim()))
   }
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
@@ -32,6 +34,11 @@ function Form({ suggestion, onClose, onSave }: Omit<Props, 'open'>) {
           onFocus={(event) => event.target.select()}
           onChange={(event) => setName(event.target.value)}
         />
+        {failed && (
+          <p role="alert" className="text-xs text-destructive">
+            This browser could not keep the preset. Free some storage and try again.
+          </p>
+        )}
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>

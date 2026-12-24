@@ -97,10 +97,13 @@ export function App() {
 
   const save = (name: string) => {
     const preset = { id: newId(), name, recipe: settled.recipe }
-    keep([...presets, preset])
+    const next = [...presets, preset]
+    if (!storePresets(next)) return false
+    setPresets(next)
     dispatch({ type: 'apply', doc: { recipe: preset.recipe, source: { kind: 'preset', id: preset.id } } })
     setSaving(false)
     toast.success('Preset saved')
+    return true
   }
 
   const remove = useCallback(
