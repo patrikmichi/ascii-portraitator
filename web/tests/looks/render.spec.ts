@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { save } from '../rendering/support'
-import { open, portraits } from './support'
+import { clear, open, portraits } from './support'
 
 /** Looks drawn by one test, which keeps each test short. */
 const together = 6
@@ -34,6 +34,7 @@ const seeds = Array.from({ length: 100 }, (_, seed) => seed)
 // Each portrait of these takes ten of the 100 seeds, and a look moves to another portrait each time it comes up again.
 for (const [index, portrait] of portraits.entries()) {
   test(`no shuffled look renders nearly flat, ${portrait}`, async ({ page }) => {
+    clear('shuffle/', (file) => file.startsWith(`${portrait}--`))
     await open(page)
     const { ranges, images } = await page.evaluate(
       async ({ portrait, seeds }) => {
@@ -42,7 +43,7 @@ for (const [index, portrait] of portraits.entries()) {
         const images: [string, string][] = []
         for (const seed of seeds) {
           const look = looks[seed % looks.length]!
-          const image = await render(portrait, shuffle(look, seed), 500)
+          const image = await render(portrait, shuffle(look, seed, true), 500)
           ranges.push([`${look.id} with seed ${seed}`, range(image)])
           images.push([`${look.id}--${seed}`, await thumbnail(image, 500)])
         }

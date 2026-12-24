@@ -38,9 +38,9 @@ describe('looks', () => {
 
 describe('Shuffle', () => {
   it('gives the same recipe for the same look and seed, and others for other seeds', () => {
-    for (const { look, seed } of shuffles) expect(shuffle(look, seed)).toEqual(shuffle(look, seed))
+    for (const { look, seed } of shuffles) expect(shuffle(look, seed, true)).toEqual(shuffle(look, seed, true))
     for (const look of looks) {
-      const results = Array.from({ length: 8 }, (_, seed) => JSON.stringify(shuffle(look, seed)))
+      const results = Array.from({ length: 8 }, (_, seed) => JSON.stringify(shuffle(look, seed, true)))
       expect(new Set(results).size, look.id).toBe(8)
     }
   })
@@ -48,7 +48,7 @@ describe('Shuffle', () => {
   it('changes only the palette, the density and one effect, and stays valid', () => {
     for (const { look, seed } of shuffles) {
       const { recipe } = look
-      const result = shuffle(look, seed)
+      const result = shuffle(look, seed, true)
       const name = `${look.id} with seed ${seed}`
       expect(parseRecipe(result), name).toEqual(result)
 
@@ -81,10 +81,20 @@ describe('Shuffle', () => {
   it('keeps an outline apart from the background', () => {
     for (const look of looks.filter(({ recipe }) => recipe.post.some(({ id }) => id === 'outline'))) {
       for (let seed = 0; seed < 100; seed++) {
-        const { color, post } = shuffle(look, seed)
+        const { color, post } = shuffle(look, seed, true)
         const outline = rgb(post.find(({ id }) => id === 'outline')!.params.color as string)
         const distance = Math.hypot(...rgb(color.background).map((value, i) => value - outline[i]!))
         expect(distance, `${look.id} with seed ${seed}`).toBeGreaterThan(100)
+      }
+    }
+  })
+
+  it('adds an effect to the whole photo when there is no cutout', () => {
+    for (const look of looks) {
+      const before = new Set(look.recipe.post.map((step) => JSON.stringify(step)))
+      for (let seed = 0; seed < 100; seed++) {
+        const changed = shuffle(look, seed, false).post.filter((step) => !before.has(JSON.stringify(step)))
+        expect(changed.map(({ scope }) => scope), `${look.id} with seed ${seed}`).toEqual(['all'])
       }
     }
   })
@@ -95,7 +105,7 @@ describe('Shuffle', () => {
     for (const look of covered) {
       const before = look.recipe.post.find(({ id }) => id === 'duotone')?.params
       for (let seed = 0; seed < 100; seed++) {
-        const duotone = shuffle(look, seed).post.find(({ id }) => id === 'duotone')
+        const duotone = shuffle(look, seed, true).post.find(({ id }) => id === 'duotone')
         expect(duotone?.scope, `${look.id} with seed ${seed}`).toBe('background')
         expect(duotone?.params, `${look.id} with seed ${seed}`).not.toEqual(before)
       }

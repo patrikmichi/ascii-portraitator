@@ -1,10 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { save } from '../rendering/support'
-import { open, portraits } from './support'
-
-const sheet = new URL('../../node_modules/.cache/rendering/looks/', import.meta.url)
+import { clear, open, output, portraits } from './support'
 
 /** Longest edge the renderings are drawn at, and of the smaller copies kept, which smooths fine cells. */
 const drawn = 1000
@@ -51,11 +49,7 @@ const items = () => {
 for (const portrait of portraits) {
   test(`renders every look and style, ${portrait}`, async ({ page }) => {
     test.setTimeout(900_000)
-    // Without this, a rendering that fails would leave the one of an earlier run in the sheet.
-    const folder = new URL('img/', sheet)
-    if (existsSync(folder)) {
-      for (const file of readdirSync(folder)) if (file.endsWith(`--${portrait}.webp`)) rmSync(new URL(file, folder))
-    }
+    clear('img/', (file) => file.endsWith(`--${portrait}.webp`))
     await open(page)
     const list = await page.evaluate(items)
     for (const { key, recipe } of list) {
@@ -121,7 +115,7 @@ test('the sheet holds every look and style on all the portraits', async ({ page 
     portraits
       .map((portrait) => `img/${key}--${portrait}.webp`)
       .filter((file) => {
-        const path = fileURLToPath(new URL(file, sheet))
+        const path = fileURLToPath(new URL(file, output))
         return !html.includes(`src="${file}"`) || !existsSync(path) || !statSync(path).size
       }),
   )

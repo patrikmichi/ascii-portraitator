@@ -117,10 +117,11 @@ const apart = (one: string, other: string) => {
 /**
  * A variation of a look: another palette, a little more or less detail and one post effect added
  * or changed. In the photo color modes only the background changes, so that skin keeps its color.
- * A photo backdrop hides the background, so there the effect is a duotone of the backdrop. A dark
- * ground stays dark, unless an outline would vanish on it. The same look and seed give the same recipe.
+ * A photo backdrop hides the background, so with a `cutout`, which tells the two apart, the effect
+ * there is a duotone of the backdrop. A dark ground stays dark, unless an outline would vanish on it.
+ * The same look, seed and cutout give the same recipe.
  */
-export function shuffle({ recipe }: Look, seed: number): Recipe {
+export function shuffle({ recipe }: Look, seed: number, cutout: boolean): Recipe {
   const random = (salt: number) => hash(seed, salt, 0)
   const pick = <T>(list: readonly T[], salt: number): T => list[Math.floor(random(salt) * list.length)]!
   const { style, color } = recipe
@@ -142,7 +143,7 @@ export function shuffle({ recipe }: Look, seed: number): Recipe {
   const columns = dense !== from ? dense : from < max ? from + 1 : from - 1
 
   const change = (): PostStep => {
-    if (recipe.backdrop === 'original' || recipe.backdrop === 'blurred') {
+    if (cutout && (recipe.backdrop === 'original' || recipe.backdrop === 'blurred')) {
       return { id: 'duotone', scope: 'background', params: { shadows: background, lights: accent ?? ink } }
     }
     const [id, param, low, high] = pick(changes[ground], 3)
