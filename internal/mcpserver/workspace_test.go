@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -25,7 +26,15 @@ func TestReplacedWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer w.close()
-	if err := os.Rename(dir, moved); err != nil {
+	err = os.Rename(dir, moved)
+	// Windows does not let another directory take the path of one that is open.
+	if runtime.GOOS == "windows" {
+		if err == nil {
+			t.Error("the workspace was not held open")
+		}
+		return
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	put(dir, "photo", "replacement")
