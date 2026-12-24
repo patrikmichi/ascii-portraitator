@@ -65,7 +65,8 @@ func call(t *testing.T, session *mcp.ClientSession, tool string, arguments map[s
 			got.images = append(got.images, content.Data)
 		}
 	}
-	if result.StructuredContent != nil {
+	// Only the drawing tools say what they saved.
+	if result.StructuredContent != nil && tool != "list_styles" {
 		data, err := json.Marshal(result.StructuredContent)
 		if err != nil {
 			t.Fatal(err)
