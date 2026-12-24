@@ -15,9 +15,13 @@ var (
 	errOutput  = errors.New("The portraits folder must be inside the configured workspace.")
 )
 
-// workspace is the folder that files are read from and written to. Every file is
-// reached through os.Root, which follows no link out of it.
-type workspace struct{ dir string }
+// workspace is the folder that files are read from and written to. It stays the
+// directory that was opened, even when another takes its path, and os.Root
+// follows no link out of it.
+type workspace struct {
+	dir  string
+	root *os.Root
+}
 
 func openWorkspace(dir string) (workspace, error) {
 	absolute, err := filepath.Abs(dir)
@@ -28,38 +32,51 @@ func openWorkspace(dir string) (workspace, error) {
 	if err != nil {
 		return workspace{}, fmt.Errorf("open the workspace: %w", err)
 	}
-	return workspace{resolved}, nil
+	root, err := os.OpenRoot(resolved)
+	if err != nil {
+		return workspace{}, fmt.Errorf("open the workspace: %w", err)
+	}
+	return workspace{resolved, root}, nil
 }
 
-// within returns the path of name below the workspace once its links are
-// followed. A relative name starts at the workspace.
-func (w workspace) within(name string) (string, bool) {
-	if !filepath.IsAbs(name) {
-		name = filepath.Join(w.dir, name)
+func (w workspace) close() {
+	_ = w.root.Close() // nothing was written through this handle
+}
+
+// find returns the path of name below the workspace and what is there. A
+// relative name starts at the workspace.
+func (w workspace) find(name string) (string, fs.FileInfo, bool) {
+	path := name
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(w.dir, path)
 	}
-	resolved, err := filepath.EvalSymlinks(name)
+	if relative, err := filepath.Rel(w.dir, path); err == nil {
+		if info, err := w.root.Stat(relative); err == nil {
+			return relative, info, true
+		}
+	}
+	// os.Root refuses a link that names its target from the top of the file
+	// system, and a workspace may be named through one. Following the links
+	// first finds a name below the workspace, which is still opened through it.
+	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return "", false
+		return "", nil, false
 	}
 	relative, err := filepath.Rel(w.dir, resolved)
-	return relative, err == nil && filepath.IsLocal(relative)
+	if err != nil || !filepath.IsLocal(relative) {
+		return "", nil, false
+	}
+	info, err := w.root.Stat(relative)
+	return relative, info, err == nil
 }
 
 func (w workspace) read(name string) ([]byte, error) {
-	relative, ok := w.within(name)
-	if !ok {
-		return nil, errOutside
-	}
-	root, err := os.OpenRoot(w.dir)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
+	relative, info, ok := w.find(name)
 	// Opening a pipe would wait for a writer.
-	if info, err := root.Stat(relative); err != nil || !info.Mode().IsRegular() {
+	if !ok || !info.Mode().IsRegular() {
 		return nil, errOutside
 	}
-	data, err := root.ReadFile(relative)
+	data, err := w.root.ReadFile(relative)
 	if err != nil {
 		return nil, errOutside
 	}
@@ -69,33 +86,28 @@ func (w workspace) read(name string) ([]byte, error) {
 // save writes data as portraits/render-<random>/<name> and returns its path.
 // The file appears complete or not at all.
 func (w workspace) save(name string, data []byte) (path string, err error) {
-	root, err := os.OpenRoot(w.dir)
-	if err != nil {
-		return "", err
-	}
-	defer root.Close()
-	if err := root.Mkdir("portraits", 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := w.root.Mkdir("portraits", 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", errOutput
 	}
-	output, ok := w.within("portraits")
+	output, _, ok := w.find("portraits")
 	if !ok {
 		return "", errOutput
 	}
 	run := filepath.Join(output, "render-"+strings.ToLower(rand.Text()[:10]))
-	if err := root.Mkdir(run, 0o755); err != nil {
+	if err := w.root.Mkdir(run, 0o755); err != nil {
 		return "", err
 	}
 	file := filepath.Join(run, name)
 	defer func() {
 		if err != nil {
-			_ = root.RemoveAll(run) // the write error says what went wrong
+			_ = w.root.RemoveAll(run) // the write error says what went wrong
 		}
 	}()
 	temporary := file + ".tmp"
-	if err := root.WriteFile(temporary, data, 0o644); err != nil {
+	if err := w.root.WriteFile(temporary, data, 0o644); err != nil {
 		return "", err
 	}
-	if err := root.Rename(temporary, file); err != nil {
+	if err := w.root.Rename(temporary, file); err != nil {
 		return "", err
 	}
 	return filepath.Join(w.dir, file), nil

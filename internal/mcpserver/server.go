@@ -59,8 +59,10 @@ func New(dir string, host *renderhost.Host) (*Server, error) {
 	return s, nil
 }
 
-// Run serves standard input and output until the client leaves or ctx is done.
+// Run serves standard input and output until the client leaves or ctx is done,
+// and then lets go of the workspace.
 func (s *Server) Run(ctx context.Context) error {
+	defer s.workspace.close()
 	err := s.mcp.Run(ctx, &mcp.StdioTransport{})
 	if errors.Is(err, context.Canceled) {
 		return nil
