@@ -38,8 +38,12 @@ export interface Output {
   name: string
   format: Format
   style: string
-  width: number
-  height: number
+  /** Pixels of a PNG or SVG. */
+  width?: number
+  height?: number
+  /** Characters in a line of text, and its number of lines. */
+  columns?: number
+  lines?: number
 }
 
 export interface Report {
@@ -160,14 +164,18 @@ async function run(job: Job): Promise<Report> {
     const style = styles[i]
     const name = style ?? (typeof job.recipe === 'string' ? job.recipe : recipe.style.id)
     const { width, height } = fitSize(photo.crop!, job.size)
-    const add = async (format: Format, body: Blob | string) => {
+    const add = async (format: Format, body: Blob | string, size: Partial<Output> = { width, height }) => {
       await post(job.result, name, format, body)
-      outputs.push({ name, format, style: style ?? recipe.style.id, width, height })
+      outputs.push({ name, format, style: style ?? recipe.style.id, ...size })
     }
     const { id, params } = recipe.style
     const text = async () => {
       const kind = isTextStyle(id, params) ? id : undefined
-      if (kind) await add('text', toText(await renderer.cells(photo, recipe), kind))
+      if (!kind) return
+      const written = toText(await renderer.cells(photo, recipe), kind)
+      // Every line has the full width and ends in a newline.
+      const lines = written.split('\n')
+      await add('text', written, { columns: [...lines[0]!].length, lines: lines.length - 1 })
     }
     if (job.format === 'png') {
       await add('png', await encodePng((await renderer.render(photo, recipe, { size: job.size })).image))

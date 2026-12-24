@@ -42,14 +42,16 @@ func New(dir string, host *renderhost.Host) (*Server, error) {
 		mcp:       mcp.NewServer(&mcp.Implementation{Name: "ASCII Portraitator", Version: version}, nil),
 	}
 	mcp.AddTool(s.mcp, &mcp.Tool{
-		Name:        "render_portrait",
-		Description: "Save a portrait in the chosen style and aspect ratio as PNG, SVG or text.",
-		InputSchema: portraitSchema,
+		Name:         "render_portrait",
+		Description:  "Save a portrait in the chosen style and aspect ratio as PNG, SVG or text.",
+		InputSchema:  portraitSchema,
+		OutputSchema: outputSchema,
 	}, s.portrait)
 	mcp.AddTool(s.mcp, &mcp.Tool{
-		Name:        "render_grid",
-		Description: "Save one 4096 by 2833 PNG with six styles in the specified order.",
-		InputSchema: gridSchema,
+		Name:         "render_grid",
+		Description:  "Save one 4096 by 2833 PNG with six styles in the specified order.",
+		InputSchema:  gridSchema,
+		OutputSchema: outputSchema,
 	}, s.grid)
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name:        "list_styles",
@@ -107,10 +109,14 @@ type gridRequest struct {
 }
 
 type metadata struct {
-	Path   string   `json:"path"`
-	Width  int      `json:"width"`
-	Height int      `json:"height"`
-	Styles []string `json:"styles"`
+	Path          string   `json:"path"`
+	Width         int      `json:"width,omitempty"`
+	Height        int      `json:"height,omitempty"`
+	Columns       int      `json:"columns,omitempty"`
+	Lines         int      `json:"lines,omitempty"`
+	PreviewWidth  int      `json:"preview_width,omitempty"`
+	PreviewHeight int      `json:"preview_height,omitempty"`
+	Styles        []string `json:"styles"`
 	// Preset is empty when the colors come from the recipe or look.
 	Preset string `json:"preset"`
 }
@@ -206,12 +212,18 @@ func (s *Server) draw(ctx context.Context, job renderhost.Job, preset, prefix st
 	if styles == nil {
 		styles = []string{main.Style}
 	}
-	about := metadata{Width: main.Width, Height: main.Height, Styles: styles, Preset: preset}
+	about := metadata{
+		Width: main.Width, Height: main.Height, Columns: main.Columns, Lines: main.Lines,
+		Styles: styles, Preset: preset,
+	}
 	var content []mcp.Content
 	if job.Preview && picture != nil {
-		small, err := thumbnail(picture.Data)
+		small, size, err := thumbnail(picture.Data)
 		if err != nil {
 			return nil, nil, err
+		}
+		if main.Format == renderhost.Text {
+			about.PreviewWidth, about.PreviewHeight = size.X, size.Y
 		}
 		content = append(content, &mcp.ImageContent{MIMEType: "image/png", Data: small})
 	}
@@ -229,25 +241,26 @@ func (s *Server) draw(ctx context.Context, job renderhost.Job, preset, prefix st
 	return &mcp.CallToolResult{Content: content}, about, nil
 }
 
-// thumbnail returns the image, scaled down to the size of a preview.
-func thumbnail(data []byte) ([]byte, error) {
+// thumbnail returns the image, scaled down to the size of a preview, and the
+// pixels it then has.
+func thumbnail(data []byte) ([]byte, image.Point, error) {
 	full, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, err
+		return nil, image.Point{}, err
 	}
 	size := full.Bounds().Size()
 	longest := max(size.X, size.Y)
 	if longest <= previewSide {
-		return data, nil
+		return data, size, nil
 	}
 	small := image.NewNRGBA(image.Rect(0, 0,
 		max(1, (size.X*previewSide+longest/2)/longest), max(1, (size.Y*previewSide+longest/2)/longest)))
 	draw.CatmullRom.Scale(small, small.Bounds(), full, full.Bounds(), draw.Src, nil)
 	var encoded bytes.Buffer
 	if err := png.Encode(&encoded, small); err != nil {
-		return nil, err
+		return nil, image.Point{}, err
 	}
-	return encoded.Bytes(), nil
+	return encoded.Bytes(), small.Bounds().Size(), nil
 }
 
 func (s *Server) list(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {

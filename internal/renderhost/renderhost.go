@@ -73,8 +73,12 @@ type Output struct {
 	Name   string `json:"name"`
 	Format Format `json:"format"`
 	Style  string `json:"style"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
+	// Width and Height are the pixels of a PNG or SVG.
+	Width  int `json:"width"`
+	Height int `json:"height"`
+	// Columns is the number of characters in a line of text, Lines of lines.
+	Columns int `json:"columns"`
+	Lines   int `json:"lines"`
 }
 
 // Host keeps one Chrome running from its first job until Close, and draws one

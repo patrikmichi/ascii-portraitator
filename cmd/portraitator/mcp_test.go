@@ -42,11 +42,15 @@ type answer struct {
 	text   string
 	images [][]byte
 	about  struct {
-		Path   string   `json:"path"`
-		Width  int      `json:"width"`
-		Height int      `json:"height"`
-		Styles []string `json:"styles"`
-		Preset string   `json:"preset"`
+		Path          string   `json:"path"`
+		Width         int      `json:"width"`
+		Height        int      `json:"height"`
+		Columns       int      `json:"columns"`
+		Lines         int      `json:"lines"`
+		PreviewWidth  int      `json:"preview_width"`
+		PreviewHeight int      `json:"preview_height"`
+		Styles        []string `json:"styles"`
+		Preset        string   `json:"preset"`
 	}
 }
 
@@ -117,7 +121,17 @@ func refuseBadCalls(t *testing.T, session *mcp.ClientSession) {
 // What is refused needs no Chrome.
 func TestMCPRefusals(t *testing.T) {
 	_, workspace := workspaceWithPhotos(t)
-	refuseBadCalls(t, connect(t, workspace))
+	session := connect(t, workspace)
+	tools, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools.Tools {
+		if schema, _ := json.Marshal(tool.OutputSchema); tool.Name != "list_styles" && !bytes.Contains(schema, []byte(`"preview_width"`)) {
+			t.Errorf("%s does not say what it returns: %s", tool.Name, schema)
+		}
+	}
+	refuseBadCalls(t, session)
 	if _, err := os.Stat(filepath.Join(workspace, "portraits")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("refused calls made a portraits folder: %v", err)
 	}
@@ -252,7 +266,17 @@ func TestMCPLooksRecipesAndFormats(t *testing.T) {
 		t.Errorf("%d lines of %d characters", len(lines), len(lines[0]))
 	}
 	if len(text.images) != 1 || !strings.HasSuffix(text.about.Path, "portrait-ascii.txt") {
-		t.Errorf("%d previews, path %s", len(text.images), text.about.Path)
+		t.Fatalf("%d previews, path %s", len(text.images), text.about.Path)
+	}
+	preview, err := png.Decode(bytes.NewReader(text.images[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The size of the text is in characters, that of the preview in pixels.
+	about := text.about
+	if about.Columns != 30 || about.Lines != 20 || about.Width != 0 || about.Height != 0 ||
+		preview.Bounds().Size() != image.Pt(about.PreviewWidth, about.PreviewHeight) {
+		t.Errorf("about = %+v, preview %v", about, preview.Bounds().Size())
 	}
 	vector := call(t, session, "render_portrait", map[string]any{"photo": "test photo.png", "recipe": recipe, "format": "svg",
 		"options": map[string]any{"preview": false}})

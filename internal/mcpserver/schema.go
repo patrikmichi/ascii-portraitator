@@ -35,4 +35,16 @@ var gridSchema = json.RawMessage(`{"type": "object", "required": ["photo"], "pro
 "styles": {"type": ["array", "null"], "items": {"type": "string"}, "minItems": 6, "maxItems": 6, "description": "Six distinct styles in the order of the panels."},
 "format": {"type": "string", "enum": ["png"], "default": "png"}}}`)
 
+// outputSchema describes what a drawing tool says it saved.
+var outputSchema = json.RawMessage(`{"type": "object", "required": ["path", "styles", "preset"], "properties": {
+"path": {"type": "string", "description": "The saved file."},
+"width": {"type": "integer", "description": "Pixels across a saved PNG or SVG; left out for text."},
+"height": {"type": "integer", "description": "Pixels down a saved PNG or SVG; left out for text."},
+"columns": {"type": "integer", "description": "Characters in each line of a saved text file."},
+"lines": {"type": "integer", "description": "Lines of a saved text file."},
+"preview_width": {"type": "integer", "description": "Pixels across the preview image sent with a text file."},
+"preview_height": {"type": "integer", "description": "Pixels down the preview image sent with a text file."},
+"styles": {"type": "array", "items": {"type": "string"}, "description": "The drawn styles, in the order of the panels."},
+"preset": {"type": "string", "description": "Palette preset; empty when the colors come from the recipe or look."}}}`)
+
 var emptySchema = json.RawMessage(`{"type": "object", "properties": {}}`)
