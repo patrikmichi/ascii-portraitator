@@ -99,7 +99,8 @@ export const Stage = memo(function Stage({ photo, name, recipe, onStyleError, ..
   }, [zoom])
 
   let fit: Size | undefined
-  if (image && box) {
+  // The stage has no size until it is shown, and nothing is worth drawing for it.
+  if (image && box?.width && box.height) {
     const scale = Math.min(box.width / image.width, box.height / image.height)
     fit = { width: Math.floor(image.width * scale), height: Math.floor(image.height * scale) }
   }

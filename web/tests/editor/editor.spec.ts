@@ -90,6 +90,7 @@ test('opens a pasted and a dropped photo', async ({ page }) => {
 
 test('makes a slider drag a single undo step', async ({ page }) => {
   await openSample(page)
+  await expect(page.locator('input[type=range][aria-label="Columns"]')).toHaveCount(1)
   const start = await columns(page).inputValue()
   const before = await pixels(page)
   await expect(undo(page)).toBeDisabled()
@@ -317,6 +318,8 @@ for (const size of layouts) {
 }
 
 test('has no serious accessibility problem in either theme', async ({ page }) => {
+  // Colors caught halfway through a change of theme have the contrast of neither.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   const check = async (screen: string) => {
     for (const theme of ['first', 'other']) {
       expect(await seriousProblems(page), `${screen}, ${theme} theme`).toEqual([])
@@ -357,7 +360,10 @@ test('styles menus, dialogs, tooltips and toasts under the headers the Go app se
     },
   )
   const errors: string[] = []
-  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+  // Answering the page from here keeps the development server's reload socket from connecting.
+  page.on('console', (message) => {
+    if (message.type() === 'error' && !/WebSocket|\[vite\]/.test(message.text())) errors.push(message.text())
+  })
   page.on('pageerror', (error) => errors.push(error.message))
   const background = (selector: string) =>
     page.locator(selector).evaluate((element) => getComputedStyle(element).backgroundColor)
