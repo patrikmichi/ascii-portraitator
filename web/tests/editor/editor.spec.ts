@@ -139,7 +139,10 @@ test('shows the photo while Compare is held', async ({ page }) => {
   await page.getByRole('button', { name: 'Compare' }).hover()
   await page.mouse.down()
   await expect(original).toBeVisible()
+  // What is transparent in the photo shows the checkerboard, not the artwork.
+  await expect(artwork(page)).toBeHidden()
   await page.mouse.up()
+  await expect(artwork(page)).toBeVisible()
   await expect(original).toBeHidden()
   await page.getByRole('button', { name: 'Compare' }).focus()
   await page.keyboard.down('Space')
@@ -382,4 +385,168 @@ test('styles menus, dialogs, tooltips and toasts under the headers the Go app se
   await expect(page.locator('[data-sonner-toast]')).toBeVisible()
   expect(await background('[data-sonner-toast]')).toBe('rgb(24, 24, 27)')
   expect(errors).toEqual([])
+})
+
+const corrupt = { name: 'notes.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') }
+const open = (page: Page, file: string | typeof corrupt) => page.locator('input[type=file]').setInputFiles(file)
+
+for (const size of [
+  { width: 568, height: 320 },
+  { width: 844, height: 390 },
+]) {
+  test(`keeps the settings usable at ${size.width} by ${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await openSample(page)
+    expect((await page.getByRole('complementary').boundingBox())!.height).toBeGreaterThanOrEqual(200)
+    await columns(page).scrollIntoViewIfNeeded()
+    await expect(columns(page)).toBeInViewport({ ratio: 1 })
+    const gallery = (await page.getByRole('navigation').boundingBox())!
+    const content = await page.getByRole('navigation').evaluate((element) => element.scrollHeight)
+    expect(content).toBeLessThanOrEqual(Math.ceil(gallery.height))
+    if (size.width < 700) {
+      expect(gallery.y + gallery.height).toBeLessThanOrEqual((await page.getByRole('complementary').boundingBox())!.y + 1)
+    }
+  })
+}
+
+test('goes on looking for faces when the next file cannot be opened', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(
+    (url) => url.pathname.includes('blaze-face') && !url.searchParams.has('url'),
+    async (route) => {
+      await held
+      await route.continue()
+    },
+  )
+  await page.goto('/')
+  await open(page, portrait)
+  await expect(artwork(page)).toBeVisible()
+  await page.getByRole('button', { name: /^Photo adjustments/ }).click()
+  await expect(page.getByText('Looking for a face…')).toBeVisible()
+  await open(page, corrupt)
+  await expect(page.getByText('This file could not be opened.').first()).toBeVisible()
+  release()
+  await expect(page.getByRole('textbox', { name: 'Face detail value' })).toBeEnabled()
+})
+
+test('shows a failed stage for a photo whose style settings cannot be drawn', async ({ page }) => {
+  await openSample(page)
+  const characters = page.getByRole('textbox', { name: 'Custom characters, light to dense' })
+  await characters.fill('漢')
+  await characters.press('Enter')
+  await expect(page.getByText(/font has no character/)).toBeVisible()
+  await open(page, portrait)
+  await expect(page.getByRole('alert').filter({ hasText: 'The preview could not be drawn.' })).toBeVisible()
+  await expect(page.getByTestId('status')).toHaveCount(0)
+  await expect(page.getByText(/font has no character/)).toBeVisible()
+  await characters.fill('')
+  await characters.press('Enter')
+  await expect(artwork(page)).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('says that the browser cannot draw where there is no canvas off the page', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'OffscreenCanvas', { value: undefined }))
+  await page.goto('/')
+  await expect(page.getByText("This browser can't draw the preview.")).toBeVisible()
+})
+
+test('keeps the save dialog open when the browser keeps nothing', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = Storage.prototype.setItem
+    Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
+      if (key === 'portraitator-presets') throw new DOMException('full', 'QuotaExceededError')
+      original.call(this, key, value)
+    }
+  })
+  await openSample(page)
+  await page.getByRole('tab', { name: 'My presets' }).click()
+  await page.getByRole('button', { name: 'Save current look' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('could not keep the preset')
+  await expect(page.getByText('Preset saved')).toHaveCount(0)
+})
+
+test('refuses a color that is none', async ({ page }) => {
+  await openSample(page)
+  await page.getByRole('button', { name: /^Color/ }).click()
+  await page.getByRole('button', { name: /^Background:/ }).click()
+  const hex = page.getByRole('textbox', { name: 'Background hex value' })
+  await hex.fill('purple-ish')
+  await hex.press('Enter')
+  await expect(page.getByText('Enter a color such as #2C0842')).toBeVisible()
+})
+
+test('tries a failed rendering again', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = WebGL2RenderingContext.prototype.getError
+    WebGL2RenderingContext.prototype.getError = function (this: WebGL2RenderingContext) {
+      return (window as { broken?: boolean }).broken ? this.INVALID_OPERATION : original.call(this)
+    }
+  })
+  const broken = (value: boolean) => page.evaluate((value) => Object.assign(window, { broken: value }), value)
+  await openSample(page)
+  const before = await pixels(page)
+  await broken(true)
+  await columns(page).fill('60')
+  await columns(page).press('Enter')
+  const again = page.getByRole('button', { name: 'Try again' })
+  await expect(again).toBeVisible()
+  expect(await pixels(page)).toBe(before)
+  await broken(false)
+  await again.click()
+  await redrawn(page, before)
+  await expect(again).toHaveCount(0)
+})
+
+test('says when a large photo was scaled down', async ({ page }) => {
+  await page.goto('/')
+  const url = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 8300
+    canvas.height = 830
+    canvas.getContext('2d')!.fillRect(0, 0, 4000, 830)
+    return canvas.toDataURL()
+  })
+  await open(page, { name: 'wide.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1]!, 'base64') })
+  await expect(page.getByText('Large photo scaled to 8192 × 819 pixels.')).toBeVisible()
+})
+
+test('shows where a dragged file would drop', async ({ page }) => {
+  await openSample(page)
+  const drag = (type: 'dragenter' | 'dragleave') =>
+    page.evaluate((type) => {
+      const data = new DataTransfer()
+      data.items.add(new File([''], 'photo.png', { type: 'image/png' }))
+      document.querySelector('main')!.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true }))
+    }, type)
+  await drag('dragenter')
+  await expect(page.getByText('Drop to open')).toBeVisible()
+  await drag('dragleave')
+  await expect(page.getByText('Drop to open')).toHaveCount(0)
+})
+
+test('zooms in, pans with the mouse and fits again', async ({ page }) => {
+  await openSample(page)
+  const width = async () => (await artwork(page).boundingBox())!.width
+  const fitted = await width()
+  const zoomIn = page.getByRole('button', { name: 'Zoom in' })
+  await zoomIn.click()
+  await zoomIn.click()
+  await expect.poll(width).toBeCloseTo(fitted * 2, 0)
+
+  const canvas = page.getByRole('group', { name: /^Canvas/ })
+  const scrolled = () => canvas.evaluate((element) => element.scrollLeft)
+  const start = await scrolled()
+  const box = (await canvas.boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 60, y)
+  await page.mouse.up()
+  expect(await scrolled()).toBeCloseTo(start + 60, 0)
+
+  await page.getByRole('button', { name: 'Zoom: 200%, fit' }).click()
+  await expect.poll(width).toBeCloseTo(fitted, 0)
 })
