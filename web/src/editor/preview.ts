@@ -21,6 +21,7 @@ export interface PreviewEvents {
 const lossWindow = 60_000
 
 export function supportsWebGl2(): boolean {
+  if (typeof OffscreenCanvas === 'undefined') return false
   const gl = new OffscreenCanvas(1, 1).getContext('webgl2')
   gl?.getExtension('WEBGL_lose_context')?.loseContext()
   return gl !== null
@@ -30,7 +31,8 @@ export function supportsWebGl2(): boolean {
 export function createPreview(events: PreviewEvents) {
   let renderer = createRenderer(registry)
   let next: PreviewJob | undefined
-  let last: PreviewJob | undefined
+  /** The newest request, drawn or not, which is what a recovery draws. */
+  let latest: PreviewJob | undefined
   let frame = 0
   let drawing = false
   let losses: number[] = []
@@ -58,7 +60,7 @@ export function createPreview(events: PreviewEvents) {
     const restore = () => {
       unwatch()
       lose()
-      if (!gaveUp && last) request(next ?? last)
+      if (!gaveUp && latest) request(latest)
     }
     canvas.addEventListener('webglcontextlost', restore)
     watched = { canvas, restore }
@@ -73,7 +75,6 @@ export function createPreview(events: PreviewEvents) {
     try {
       watch()
       const { image } = await renderer.render(job.photo, job.recipe, { size: job.size })
-      last = job
       events.drawn(image, job)
       // The renderer replaces a context that was lost while it drew.
       watch()
@@ -94,7 +95,7 @@ export function createPreview(events: PreviewEvents) {
   }
 
   function request(job: PreviewJob) {
-    next = job
+    next = latest = job
     if (gaveUp) return
     events.busy(true)
     schedule()
@@ -108,8 +109,7 @@ export function createPreview(events: PreviewEvents) {
       renderer = createRenderer(registry)
       losses = []
       gaveUp = false
-      const job = next ?? last
-      if (job) request(job)
+      if (latest) request(latest)
     },
     dispose() {
       cancelAnimationFrame(frame)
