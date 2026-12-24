@@ -178,7 +178,7 @@ test('saves, applies, keeps and deletes a preset', async ({ page }) => {
   await expect(artwork(page)).toBeVisible()
   await page.getByRole('button', { name: 'Delete preset Evening' }).click()
   await expect(card(page, 'Evening')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
+  await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Undo' }).click()
   await expect(card(page, 'Evening')).toBeVisible()
 })
 
