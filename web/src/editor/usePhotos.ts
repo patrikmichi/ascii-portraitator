@@ -11,7 +11,9 @@ export function usePhotos(announce: (message: string) => void) {
   const [sample, setSample] = useState<LoadedPhoto>()
   const [opening, setOpening] = useState(false)
   const [problem, setProblem] = useState('')
-  const request = useRef<AbortController>(undefined)
+  /** The file being opened, and the photo whose faces are being looked for. */
+  const reading = useRef<AbortController>(undefined)
+  const detecting = useRef<AbortController>(undefined)
 
   useEffect(() => {
     const abort = new AbortController()
@@ -28,8 +30,9 @@ export function usePhotos(announce: (message: string) => void) {
 
   const load = useCallback(
     async (read: (signal: AbortSignal) => Promise<{ blob: Blob; name: string }>) => {
-      request.current?.abort()
-      const { signal } = (request.current = new AbortController())
+      reading.current?.abort()
+      const { signal } = (reading.current = new AbortController())
+      let detection: AbortSignal | undefined
       setOpening(true)
       setProblem('')
       try {
@@ -37,6 +40,9 @@ export function usePhotos(announce: (message: string) => void) {
         if (!acceptedTypes.includes(blob.type)) throw new Error(`The type ${blob.type} is not accepted`)
         const loaded = await decodePhoto(blob, name)
         signal.throwIfAborted()
+        // Only a photo that has decoded replaces the one whose faces are being looked for.
+        detecting.current?.abort()
+        detection = (detecting.current = new AbortController()).signal
         setCurrent(loaded)
         setOpening(false)
         announce(`Photo opened: ${name}`)
@@ -44,11 +50,11 @@ export function usePhotos(announce: (message: string) => void) {
           const { width, height } = loaded.photo.image
           toast.info(`Large photo scaled to ${width} × ${height} pixels.`)
         }
-        const found = await withFaces(loaded, signal)
-        signal.throwIfAborted()
+        const found = await withFaces(loaded, detection)
+        detection.throwIfAborted()
         setCurrent(found)
       } catch (error) {
-        if (signal.aborted) return
+        if ((detection ?? signal).aborted) return
         console.warn('The photo could not be opened', error)
         setOpening(false)
         setProblem(unreadable)
@@ -64,7 +70,8 @@ export function usePhotos(announce: (message: string) => void) {
     (chosen: Sample) => {
       // The gallery's sample is ready, faces included.
       if (chosen === samples[0] && sample) {
-        request.current?.abort()
+        reading.current?.abort()
+        detecting.current?.abort()
         setOpening(false)
         setProblem('')
         setCurrent(sample)
