@@ -1,0 +1,161 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --breakpoint-mid: 43.75rem;
+  --breakpoint-wide: 68.75rem;
+}
+
+@theme inline {
+  --font-sans: ui-sans-serif, system-ui, sans-serif;
+  /* The labels of settings. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --color-canvas: var(--canvas);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --canvas: #fafafa;
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+  --muted: #f4f4f5;
+  --muted-foreground: #5e5e66;
+  --accent: #f4f4f5;
+  --accent-foreground: #18181b;
+  --destructive: #b42318;
+  --border: #e4e4e7;
+  --input: #8b8b94;
+  --ring: #52525b;
+
+  --radius: 0.5rem;
+  --bar: 3.75rem;
+  --gallery: 15rem;
+  --inspector: 19rem;
+  --fast: 150ms ease-out;
+  /* The height of buttons, fields and tabs. */
+  --control: 2.25rem;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #18181b;
+  --foreground: #fafafa;
+  --card: #18181b;
+  --card-foreground: #fafafa;
+  --popover: #18181b;
+  --popover-foreground: #fafafa;
+  --canvas: #09090b;
+  --primary: #fafafa;
+  --primary-foreground: #18181b;
+  --secondary: #27272a;
+  --secondary-foreground: #fafafa;
+  --muted: #27272a;
+  --muted-foreground: #a1a1aa;
+  --accent: #27272a;
+  --accent-foreground: #fafafa;
+  --destructive: #f87171;
+  --border: #27272a;
+  --input: #71717a;
+  --ring: #a1a1aa;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control: 2.75rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background font-sans text-sm text-foreground antialiased;
+  }
+}
+
+/* One focus ring for every control. Unlayered, so that no component turns it off. */
+:where(button, a, input, [tabindex], [role="radio"], [role="tab"], [role="switch"], [role="combobox"]):focus-visible,
+[data-slot="slider-thumb"]:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+[data-slot="button"]:focus-visible {
+  outline-offset: 3px;
+}
+
+/* Popups take focus themselves, which needs no ring. */
+:where([role="dialog"], [role="listbox"], [role="option"]):focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* The gallery, the canvas and the inspector: one above the other, then side by side. */
+.editor-grid {
+  display: grid;
+  grid-template:
+    'canvas' minmax(45dvh, 1.2fr)
+    'gallery' auto
+    'inspector' minmax(0, 1fr)
+    / minmax(0, 1fr);
+}
+
+@media (width >= 43.75rem) {
+  .editor-grid {
+    grid-template:
+      'canvas inspector' minmax(0, 1fr)
+      'gallery inspector' auto
+      / minmax(0, 1fr) var(--inspector);
+  }
+}
+
+@media (width >= 68.75rem) {
+  .editor-grid {
+    grid-template:
+      'gallery canvas inspector' minmax(0, 1fr)
+      / var(--gallery) minmax(0, 1fr) var(--inspector);
+  }
+}
