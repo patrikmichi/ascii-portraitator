@@ -137,6 +137,9 @@ func (j Job) check() (Job, error) {
 		if j.Format != PNG || j.Text || j.Style != "" {
 			return j, invalid("a grid is one PNG: it takes no style, format or text")
 		}
+		if *j.Grid == nil {
+			j.Grid = &[]string{}
+		}
 		if styles := *j.Grid; len(styles) != 0 {
 			seen := map[string]bool{}
 			for _, style := range styles {

@@ -1,7 +1,9 @@
 package renderhost
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -35,6 +37,15 @@ func TestJobCheck(t *testing.T) {
 		if _, err := job.check(); !errors.As(err, &refused) {
 			t.Errorf("%s: error = %v, want a refused job", name, err)
 		}
+	}
+
+	// The page takes a missing list, or null, as no grid at all.
+	job := valid()
+	var none []string
+	job.Grid = &none
+	checked, err := job.check()
+	if encoded, _ := json.Marshal(checked); err != nil || !strings.Contains(string(encoded), `"grid":[]`) {
+		t.Errorf("a grid of the usual styles is sent as %s, %v", encoded, err)
 	}
 
 	for given, want := range map[string]string{
