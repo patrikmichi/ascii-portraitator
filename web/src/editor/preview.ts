@@ -1,0 +1,122 @@
+import { createRenderer, RecipeError, type Recipe } from '../engine'
+import { registry } from '../effects'
+import type { EditorPhoto } from './photo'
+
+export interface PreviewJob {
+  photo: EditorPhoto
+  recipe: Recipe
+  /** Longest edge to draw. */
+  size: number
+}
+
+export interface PreviewEvents {
+  /** A request is waiting or being drawn. */
+  busy(busy: boolean): void
+  drawn(image: ImageData, job: PreviewJob): void
+  failed(error: Error): void
+  /** The graphics context was lost twice within a minute, and nothing is drawn until `reset`. */
+  lost(): void
+}
+
+const lossWindow = 60_000
+
+export function supportsWebGl2(): boolean {
+  const gl = new OffscreenCanvas(1, 1).getContext('webgl2')
+  gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  return gl !== null
+}
+
+/** Draws the newest request, at most once per frame. */
+export function createPreview(events: PreviewEvents) {
+  let renderer = createRenderer(registry)
+  let next: PreviewJob | undefined
+  let last: PreviewJob | undefined
+  let frame = 0
+  let drawing = false
+  let losses: number[] = []
+  let gaveUp = false
+  let watched: { canvas: HTMLCanvasElement | OffscreenCanvas; restore: () => void } | undefined
+
+  const lose = () => {
+    losses = [...losses.filter((at) => Date.now() - at < lossWindow), Date.now()]
+    if (losses.length < 2) return
+    gaveUp = true
+    events.busy(false)
+    events.lost()
+  }
+
+  const unwatch = () => {
+    watched?.canvas.removeEventListener('webglcontextlost', watched.restore)
+    watched = undefined
+  }
+
+  /** Draws again when the context is lost between two renderings. */
+  const watch = () => {
+    const { canvas } = renderer.context
+    if (watched?.canvas === canvas) return
+    unwatch()
+    const restore = () => {
+      unwatch()
+      lose()
+      if (!gaveUp && last) request(next ?? last)
+    }
+    canvas.addEventListener('webglcontextlost', restore)
+    watched = { canvas, restore }
+  }
+
+  const run = async () => {
+    frame = 0
+    const job = next
+    if (!job || gaveUp) return
+    next = undefined
+    drawing = true
+    try {
+      watch()
+      const { image } = await renderer.render(job.photo, job.recipe, { size: job.size })
+      last = job
+      events.drawn(image, job)
+      // The renderer replaces a context that was lost while it drew.
+      watch()
+    } catch (error) {
+      // A rendering that failed discards its context, which is no loss of its own.
+      unwatch()
+      if (!(error instanceof RecipeError)) lose()
+      if (!gaveUp) events.failed(error instanceof Error ? error : new Error(String(error)))
+    } finally {
+      drawing = false
+      if (next) schedule()
+      else events.busy(false)
+    }
+  }
+
+  const schedule = () => {
+    if (!frame && !drawing && !gaveUp) frame = requestAnimationFrame(run)
+  }
+
+  function request(job: PreviewJob) {
+    next = job
+    if (gaveUp) return
+    events.busy(true)
+    schedule()
+  }
+
+  return {
+    request,
+    reset() {
+      unwatch()
+      renderer.dispose()
+      renderer = createRenderer(registry)
+      losses = []
+      gaveUp = false
+      const job = next ?? last
+      if (job) request(job)
+    },
+    dispose() {
+      cancelAnimationFrame(frame)
+      frame = 0
+      next = undefined
+      unwatch()
+      renderer.dispose()
+    },
+  }
+}
