@@ -21,8 +21,15 @@ export type Tab = 'looks' | 'styles' | 'presets'
 const grid = 'flex w-max gap-1 wide:grid wide:w-full wide:grid-cols-2 wide:gap-x-1 wide:gap-y-2'
 const cardWidth = 'w-[5.25rem] shrink-0 wide:w-auto'
 
-function Picture({ photo, id, recipe }: { photo: EditorPhoto | undefined; id: string; recipe: Recipe }) {
-  const thumbnail = useThumbnail(photo, id, recipe)
+interface PictureProps {
+  photo: EditorPhoto | undefined
+  id: string
+  recipe: Recipe
+  version: string | undefined
+}
+
+function Picture({ photo, id, recipe, version }: PictureProps) {
+  const thumbnail = useThumbnail(photo, id, recipe, version)
   const canvas = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -71,8 +78,8 @@ interface Entry {
   /** The whole name, where the label is shortened. */
   title?: string
   recipe: Recipe
-  /** Changes whenever the picture does. */
-  picture?: string
+  /** Changes whenever the picture of this entry does. */
+  version?: string
 }
 
 export const Gallery = memo(function Gallery(props: Props) {
@@ -81,7 +88,7 @@ export const Gallery = memo(function Gallery(props: Props) {
   const chosen = (kind: Source['kind']) => (source.kind === kind ? source.id : '')
   const choose = (kind: Source['kind']) => (id: unknown) => onSelect({ kind, id: id as string })
 
-  const card = ({ kind, id, label, title = label, recipe, picture = `${kind}:${id}` }: Entry) => (
+  const card = ({ kind, id, label, title = label, recipe, version }: Entry) => (
     <RadioGroupCard
       key={id}
       value={id}
@@ -91,7 +98,7 @@ export const Gallery = memo(function Gallery(props: Props) {
       // Choosing the selected entry again puts its settings back.
       onClick={chosen(kind) === id ? () => onSelect({ kind, id }) : undefined}
     >
-      <Picture photo={photo} id={picture} recipe={recipe} />
+      <Picture photo={photo} id={`${kind}:${id}`} recipe={recipe} version={version} />
     </RadioGroupCard>
   )
 
@@ -139,7 +146,7 @@ export const Gallery = memo(function Gallery(props: Props) {
                       id,
                       label: styleById(id).label,
                       recipe: styleSample(recipe, id),
-                      picture: `style:${id}:${colors}`,
+                      version: colors,
                     }),
                   )}
                 </div>

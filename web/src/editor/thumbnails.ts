@@ -7,7 +7,8 @@ export type Thumbnail = ImageData | 'failed' | undefined
 
 interface Job {
   photo: EditorPhoto
-  key: string
+  slot: string
+  version: string
   recipe: Recipe
   listeners: Set<() => void>
 }
@@ -29,7 +30,8 @@ function shrink(image: ImageData): ImageData {
 
 /** A renderer of their own, so that thumbnails do not undo what the preview's keeps between changes. */
 let renderer: ReturnType<typeof createRenderer> | undefined
-const drawn = new WeakMap<EditorPhoto, Map<string, Thumbnail>>()
+/** The newest picture of each slot alone: what an earlier choice of colors looked like is let go. */
+const drawn = new WeakMap<EditorPhoto, Map<string, { version: string; thumbnail: Thumbnail }>>()
 const queue: Job[] = []
 let busy = false
 
@@ -50,14 +52,16 @@ function pump() {
     // Undefined when nothing waits any more, for example after a change of tab.
     const job = queue.shift()
     if (job) {
-      const results = resultsOf(job.photo)
+      let thumbnail: Thumbnail
       try {
         renderer ??= createRenderer(registry)
-        results.set(job.key, shrink((await renderer.render(job.photo, job.recipe, { size: drawnEdge })).image))
+        thumbnail = shrink((await renderer.render(job.photo, job.recipe, { size: drawnEdge })).image)
       } catch (error) {
-        console.warn(`The thumbnail ${job.key} could not be drawn`, error)
-        results.set(job.key, 'failed')
+        console.warn(`The thumbnail ${job.slot} could not be drawn`, error)
+        thumbnail = 'failed'
       }
+      // One that nothing waits for any more must not replace what is shown instead of it.
+      if (job.listeners.size) resultsOf(job.photo).set(job.slot, { version: job.version, thumbnail })
       for (const listener of job.listeners) listener()
     }
     busy = false
@@ -65,13 +69,13 @@ function pump() {
   })
 }
 
-/** The picture of a recipe on a photo. `key` changes whenever the recipe does. */
-export function useThumbnail(photo: EditorPhoto | undefined, key: string, recipe: Recipe): Thumbnail {
+/** The picture of a recipe on a photo. `slot` names its place; `version` changes whenever the recipe does. */
+export function useThumbnail(photo: EditorPhoto | undefined, slot: string, recipe: Recipe, version = ''): Thumbnail {
   const subscribe = useCallback(
     (changed: () => void) => {
-      if (!photo || resultsOf(photo).has(key)) return () => {}
-      let job = queue.find((each) => each.photo === photo && each.key === key)
-      if (!job) queue.push((job = { photo, key, recipe, listeners: new Set() }))
+      if (!photo || resultsOf(photo).get(slot)?.version === version) return () => {}
+      let job = queue.find((each) => each.photo === photo && each.slot === slot && each.version === version)
+      if (!job) queue.push((job = { photo, slot, version, recipe, listeners: new Set() }))
       job.listeners.add(changed)
       pump()
       return () => {
@@ -80,8 +84,11 @@ export function useThumbnail(photo: EditorPhoto | undefined, key: string, recipe
         if (at >= 0 && !job.listeners.size) queue.splice(at, 1)
       }
     },
-    // The key stands for the recipe.
-    [photo, key],
+    // The version stands for the recipe.
+    [photo, slot, version],
   )
-  return useSyncExternalStore(subscribe, () => photo && resultsOf(photo).get(key))
+  return useSyncExternalStore(subscribe, () => {
+    const result = photo && resultsOf(photo).get(slot)
+    return result?.version === version ? result.thumbnail : undefined
+  })
 }
