@@ -120,14 +120,21 @@ function typed(params: readonly Param[], { param, value }: Setting): unknown {
   return value
 }
 
-function apply(draft: Draft, setting: Setting): void {
+/** A recipe's style with an alias written out, as the style it stands for and its params. */
+function writtenOut(style: Draft['style']): Draft['style'] {
+  const alias = styleAliases[style?.id ?? '']
+  return alias ? { id: alias.id, params: { ...alias.params, ...style!.params } } : style
+}
+
+/** `name` is what the style was asked for as, which settings may use as well as its id. */
+function apply(draft: Draft, setting: Setting, name: string | undefined): void {
   const { effect, param, value } = setting
   const adjustment = registry.adjustments.find((each) => each.id === effect)
   const style = draft.style!
   const post = registry.post.find((each) => each.id === effect)
   if (adjustment) {
     draft.adjust = { ...draft.adjust, [param]: typed(adjustment.params, setting) }
-  } else if (effect === style.id) {
+  } else if (effect === style.id || effect === name) {
     const id = styleAliases[effect]?.id ?? effect
     const definition = registry.styles.find((each) => each.id === id)!
     style.params = { ...style.params, [param]: typed(definition.params, setting) }
@@ -162,15 +169,16 @@ export function buildRecipe(choices: Choices, style: string | undefined, size: n
   const id = style ?? (started ? base.style?.id : 'dither')
   if (id !== undefined) checkStyle(id)
 
+  const own = writtenOut(base.style)
   const draft: Draft = {
     ...base,
-    style: id === undefined || id === base.style?.id ? { ...base.style } : { id },
+    style: id === undefined || id === base.style?.id || id === own?.id ? { ...own } : { id },
     color: colors(choices, base.color, started),
   }
   // The photo's own colors are wanted as they are, which automatic exposure would change.
   if (!started && choices.colorMode !== undefined && choices.colorMode !== 'palette') draft.adjust = { auto: false }
   if (choices.columns !== undefined) draft.style!.params = { ...draft.style!.params, columns: choices.columns }
-  for (const setting of choices.sets ?? []) apply(draft, setting)
+  for (const setting of choices.sets ?? []) apply(draft, setting, id)
 
   const recipe = parseRecipe(draft)
   const columns = recipe.style.params.columns as number

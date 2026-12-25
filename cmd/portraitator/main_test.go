@@ -487,6 +487,37 @@ func TestFalOnlyWhenNamed(t *testing.T) {
 	}
 }
 
+// A recipe that names a style by its alias keeps its settings in that style's panel.
+func TestGridOfAnAliasRecipe(t *testing.T) {
+	requireChrome(t)
+	_, workspace := workspaceWithPhotos(t)
+	panel := func(name, style string) []color.Color {
+		t.Helper()
+		recipe := `{"version": 1, "style": ` + style + `}`
+		if err := os.WriteFile(filepath.Join(workspace, name+".json"), []byte(recipe), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got := command(t, workspace, nil, "grid", "test photo.png", "--recipe", name+".json", "--out", name)
+		if got.code != 0 {
+			t.Fatalf("%s: exit %d: %s", name, got.code, got.stderr)
+		}
+		img := readPNG(t, filepath.Join(workspace, name, "test photo-3x2-4k.png"))
+		// The ascii panel is the first, 1280 pixels square.
+		pixels := make([]color.Color, 0, 1280*1280)
+		for y := 38; y < 38+1280; y++ {
+			for x := 43; x < 43+1280; x++ {
+				pixels = append(pixels, img.At(x, y))
+			}
+		}
+		return pixels
+	}
+	alias := panel("alias", `{"id": "dense", "params": {"set": "digits"}}`)
+	written := panel("written", `{"id": "ascii", "params": {"columns": 228, "set": "digits"}}`)
+	if !slices.Equal(alias, written) {
+		t.Error("the ascii panel lost the settings of the recipe")
+	}
+}
+
 // A job that cannot be drawn is refused before its photo is sent to be cut out.
 func TestRefusedJobsAreNotPaidFor(t *testing.T) {
 	requireChrome(t)
