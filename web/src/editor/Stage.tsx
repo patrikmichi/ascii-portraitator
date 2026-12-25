@@ -33,6 +33,9 @@ function useBox() {
 
 const holds = (event: KeyboardEvent) => event.key === ' ' || event.key === 'Enter'
 
+/** Why there is no current rendering: it failed, the style's settings cannot be drawn, or the context is gone. */
+type Problem = { failure: string } | 'refused' | 'lost'
+
 interface Props extends DropProps {
   photo: EditorPhoto | undefined
   name: string | undefined
@@ -48,10 +51,7 @@ export const Stage = memo(function Stage({ photo, name, recipe, onStyleError, ..
   const [comparing, setComparing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
-  const [failure, setFailure] = useState<string>()
-  const [lost, setLost] = useState(false)
-  /** The style's settings cannot be drawn. */
-  const [refused, setRefused] = useState(false)
+  const [problem, setProblem] = useState<Problem>()
   const [drawn, setDrawn] = useState<ImageData>()
   const canvas = useRef<HTMLCanvasElement>(null)
   const original = useRef<HTMLCanvasElement>(null)
@@ -72,19 +72,19 @@ export const Stage = memo(function Stage({ photo, name, recipe, onStyleError, ..
         }
         target.getContext('2d')!.putImageData(image, 0, 0)
         setDrawn(job.photo.image)
-        setFailure(undefined)
+        setProblem(undefined)
         onStyleError(undefined)
       },
       failed: (error) => {
         console.warn('The preview could not be drawn', error)
         if (error instanceof RecipeError && error.field === 'style.params') {
           onStyleError(`${error.message.replace(/^style\.params: the/, 'The')}.`)
-          setRefused(true)
+          setProblem('refused')
         } else {
-          setFailure(error.message)
+          setProblem({ failure: error.message })
         }
       },
-      lost: () => setLost(true),
+      lost: () => setProblem('lost'),
     })
     preview.current = created
     return () => created.dispose()
@@ -113,7 +113,8 @@ export const Stage = memo(function Stage({ photo, name, recipe, onStyleError, ..
 
   const request = useCallback(() => {
     if (!photo || !size) return
-    setRefused(false)
+    // The settings are judged anew. A failure stays until a rendering succeeds.
+    setProblem((last) => (last === 'refused' ? undefined : last))
     preview.current?.request({ photo, recipe, size })
   }, [photo, recipe, size])
   useEffect(request, [request])
@@ -157,7 +158,7 @@ export const Stage = memo(function Stage({ photo, name, recipe, onStyleError, ..
   }
 
   const shown = drawn !== undefined && drawn === image
-  const rendering = opening || ((slow || !shown) && !failure && !lost && !refused)
+  const rendering = opening || ((slow || !shown) && !problem)
   return (
     <div className="relative flex size-full min-h-0 flex-col">
       {!photo && <DropArea {...drop} />}
@@ -231,28 +232,27 @@ export const Stage = memo(function Stage({ photo, name, recipe, onStyleError, ..
           Drop to open
         </div>
       )}
-      {photo && refused && !shown && !opening && (
+      {photo && problem === 'refused' && !shown && !opening && (
         <Alert variant="destructive" className="absolute inset-x-3 bottom-20 mx-auto w-auto max-w-md shadow-lg">
           <AlertTitle>The preview could not be drawn.</AlertTitle>
           <AlertDescription>Check the style settings.</AlertDescription>
         </Alert>
       )}
-      {photo && (failure || lost) && (
+      {photo && problem && problem !== 'refused' && (
         <Alert variant="destructive" className="absolute inset-x-3 bottom-20 mx-auto w-auto max-w-md shadow-lg">
           <AlertTitle>The preview could not be drawn.</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2">
-            {!lost && failure}
+            {problem !== 'lost' && problem.failure}
             <Button
               variant="outline"
               className="text-foreground"
               onClick={() => {
-                setFailure(undefined)
-                if (!lost) return request()
-                setLost(false)
+                setProblem(undefined)
+                if (problem !== 'lost') return request()
                 preview.current?.reset()
               }}
             >
-              {lost ? 'Reload preview' : 'Try again'}
+              {problem === 'lost' ? 'Reload preview' : 'Try again'}
             </Button>
           </AlertDescription>
         </Alert>

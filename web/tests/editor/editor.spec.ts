@@ -446,6 +446,37 @@ test('shows a failed stage for a photo whose style settings cannot be drawn', as
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
+test('replaces a failed rendering with why the next one was refused', async ({ page }) => {
+  // One graphics error, at the first rendering.
+  await page.addInitScript(() => {
+    const original = WebGL2RenderingContext.prototype.getError
+    let failed = false
+    WebGL2RenderingContext.prototype.getError = function (this: WebGL2RenderingContext) {
+      if (failed) return original.call(this)
+      failed = true
+      return this.INVALID_OPERATION
+    }
+  })
+  // Without its faces arriving, nothing but a change of settings draws the photo again.
+  await page.route(
+    (url) => url.pathname.includes('blaze-face') && !url.searchParams.has('url'),
+    () => {},
+  )
+  await page.goto('/')
+  await open(page, portrait)
+  const again = page.getByRole('button', { name: 'Try again' })
+  await expect(again).toBeVisible()
+  const characters = page.getByRole('textbox', { name: 'Custom characters, light to dense' })
+  await characters.fill('漢')
+  await characters.press('Enter')
+  await expect(page.getByText('Check the style settings.')).toBeVisible()
+  await expect(again).toHaveCount(0)
+  await characters.fill('')
+  await characters.press('Enter')
+  await expect(artwork(page)).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
 test('says that the browser cannot draw where there is no canvas off the page', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'OffscreenCanvas', { value: undefined }))
   await page.goto('/')
