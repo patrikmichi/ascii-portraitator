@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { styles } from '../../src/effects/styles'
-import { createPainter, createRegistry, nth, parseRecipe, resample, zoneCoverage, type CellContext, type Params } from '../../src/engine'
+import { createPainter, createRegistry, nth, parseRecipe, resample, zoneCoverage, type CellContext, type Params, type StyleEffect } from '../../src/engine'
 import { createCellCache } from '../../src/engine/cellCache'
 import { averaged } from '../../src/engine/sample'
 import { createStore } from '../../src/engine/store'
@@ -62,6 +62,42 @@ describe('kept cells', () => {
   const coverage = (characters: number) =>
     zoneCoverage({ width: 6, height: 9, data: Uint8Array.from({ length: 54 * characters }, (_, i) => (i * 151) % 256) })
   const colors = { mode: 'palette', background: '#2C0842', ink: '#F7FAFF' } as const
+
+  it('are computed anew when the characters change that only their shapes are read of', () => {
+    const style: StyleEffect = {
+      kind: 'style',
+      id: 'shaped',
+      label: 'Shaped',
+      params: [{ id: 'set', label: 'Set', type: 'text', default: '.', maxLength: 8 }],
+      passes: [],
+      grid: () => ({ columns: 1, rows: 1 }),
+      characters: (params) => params.set as string,
+      cells: ({ shapes }) => ({
+        columns: 1,
+        rows: 1,
+        glyphs: [],
+        index: Uint16Array.of(shapes().length),
+        coverage: Uint8Array.of(255),
+        colors: new Uint8Array(3),
+        planes: 1,
+      }),
+    }
+    const cached = createCellCache(createStore(1000))
+    const cells = (set: string) => {
+      const context: CellContext = {
+        params: { set },
+        columns: 1,
+        rows: 1,
+        seed: 1,
+        painter: createPainter(colors, []),
+        shapes: () => coverage(set.length),
+        sample: () => image,
+      }
+      return cached(style, context, image, [])
+    }
+    expect(cells('.').index[0]).toBe(9)
+    expect(cells('.#').index[0]).toBe(18)
+  })
 
   it.each(styles)('are those of the current settings: $id', (style) => {
     const store = createStore(1_000_000)
