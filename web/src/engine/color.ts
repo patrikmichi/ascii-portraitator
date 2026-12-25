@@ -40,11 +40,17 @@ export function rgb(color: string): Rgb {
 
 export const clamp = (value: number): number => Math.max(0, Math.min(1, value))
 
-export const luma = ([r, g, b]: Rgb): number => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+export const lumaOf = (r: number, g: number, b: number): number => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+
+export const luma = ([r, g, b]: Rgb): number => lumaOf(r, g, b)
 
 export function blend(low: Rgb, high: Rgb, amount: number): Rgb {
   const t = clamp(amount)
-  return [0, 1, 2].map((i) => Math.round(low[i]! + (high[i]! - low[i]!) * t)) as [number, number, number]
+  return [
+    Math.round(low[0] + (high[0] - low[0]) * t),
+    Math.round(low[1] + (high[1] - low[1]) * t),
+    Math.round(low[2] + (high[2] - low[2]) * t),
+  ]
 }
 
 /** Median cut over a 64 × 64 copy of the image's opaque pixels. */

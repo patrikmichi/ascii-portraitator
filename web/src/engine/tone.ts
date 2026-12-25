@@ -1,18 +1,20 @@
 import type { Bitmap } from './bitmap'
-import { clamp, luma, type Painter, type Rgb } from './color'
+import { clamp, luma, lumaOf, type Painter, type Rgb } from './color'
+import { nth } from './select'
 
 const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 
 /** The range of brightness in the visible samples that is stretched to the full tone range. */
 export function toneRange({ data }: Bitmap): { lower: number; upper: number } {
-  const levels: number[] = []
+  const all = new Float64Array(data.length / 4)
+  let count = 0
   for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3]! >= 180) levels.push(luma([data[i]!, data[i + 1]!, data[i + 2]!]))
+    if (data[i + 3]! >= 180) all[count++] = lumaOf(data[i]!, data[i + 1]!, data[i + 2]!)
   }
-  if (!levels.length) throw new Error('The rendered grid has no visible subject.')
-  levels.sort((a, b) => a - b)
-  const lower = Math.min(0.3, levels[Math.floor((levels.length - 1) * 0.028)]!)
-  const upper = Math.max(lower + 0.23, 0.5, levels[Math.floor((levels.length - 1) * 0.965)]!)
+  if (!count) throw new Error('The rendered grid has no visible subject.')
+  const levels = all.subarray(0, count)
+  const lower = Math.min(0.3, nth(levels, Math.floor((count - 1) * 0.028)))
+  const upper = Math.max(lower + 0.23, 0.5, nth(levels, Math.floor((count - 1) * 0.965)))
   return { lower, upper }
 }
 
