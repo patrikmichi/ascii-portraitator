@@ -49,10 +49,8 @@ export const looks: readonly Look[] = [
   look('wood', 'Woodcut', 'woodcut', { columns: 90 }, inks('#EDE3CC', '#17110D')),
   look('comic', 'Comic ink', 'comic', { columns: 130, contour: 0.35 }, inks('#FFFFFF', '#000000')),
   look('comic-sticker', 'Comic sticker', 'comic', { columns: 130, contour: 0.35 }, { ...inks('#FFF1E0', '#1D1A39', '#E8505B'), post: [post('drop-shadow', { distance: 0.03, opacity: 0.4 }), post('outline', { width: 0.014, gap: 0, color: '#FFD23F' })] }),
-  look('cut-blue', 'Paper cut blue', 'paper-cut', { columns: 100, layers: 6 }, inks('#0B2545', '#EEF4ED', '#5C8DB8')),
   look('engraved-note', 'Banknote', 'engraved', { columns: 130, weight: 1.15 }, { ...inks('#E8EBD8', '#0F3324'), adjust: { contrast: 0.2 }, post: [post('paper-texture', { amount: 0.4 })] }),
   look('scan-navy', 'Scanline navy', 'scanlines', { columns: 110 }, inks('#102678', '#F7FAFF', '#95AAE6')),
-  look('wave-ink', 'Wave lines', 'wave-lines', { columns: 90, height: 0.4, weight: 1.45 }, paper),
   look('spiral-ink', 'Spiral', 'spiral', { columns: 90, weight: 1.15 }, paper),
   look('flow-red', 'Flow lines', 'flow-lines', { columns: 100, weight: 1.15 }, inks('#F6E9D8', '#7A1F1F')),
   look('contour-topo', 'Topographic', 'contour-map', { columns: 90, levels: 9, weight: 1.6, tint: 0.85 }, inks('#0F2A22', '#FFF8E1', '#4FB58A')),
@@ -65,9 +63,7 @@ export const looks: readonly Look[] = [
   look('beads', 'Fuse beads', 'fuse-beads', { columns: 76, hole: 0.35, melt: 0.6 }, truePhoto('#FFFFFF')),
   look('oil-blur', 'Painted over blur', 'oil-paint', { columns: 70 }, { ...truePhoto(night), backdrop: 'blurred' }),
   look('pencil', 'Pencil sketch', 'pencil-sketch', { columns: 160 }, inks('#F5F1E8', '#2A2A33')),
-  look('hatch', 'Sepia crosshatch', 'crosshatch', { columns: 75, wash: 0, weight: 1.7 }, { ...inks('#F1E4CB', '#1F0F06'), adjust: { gamma: 0.7, contrast: 0.3 } }),
   look('block-duo', 'Duotone blocks', 'full-block', { columns: 130 }, inks('#23155B', '#FFE3D3', '#FF6F91')),
-  look('x-vhs', 'Video tape', 'half-block', { columns: 200 }, { ...truePhoto(night), backdrop: 'original', post: [post('vhs'), post('chromatic-aberration', { amount: 0.004 })] }),
 ]
 
 /** Background, ink and accent of the palettes Shuffle draws from, dark grounds and light ones apart. */

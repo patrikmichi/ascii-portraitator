@@ -25,12 +25,15 @@ describe('looks', () => {
     expect(registry.styles.map(({ id }) => id).filter((id) => !used.has(id)).sort()).toEqual([
       'circle-packing',
       'cross-stitch',
+      'crosshatch',
       'edge-ascii',
       'falling-code',
       'knit',
       'mosaic',
+      'paper-cut',
       'typewriter',
       'voxel',
+      'wave-lines',
       'word-fill',
     ])
   })
