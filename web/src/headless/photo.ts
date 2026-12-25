@@ -34,10 +34,24 @@ export async function fetchBlob(url: string): Promise<Blob> {
   return response.blob()
 }
 
-export async function folderModel(id: string): Promise<MaskProvider> {
+/** An option that the job uses and that cannot be met, found before anything is cut out. */
+export class Refusal extends Error {}
+
+async function folderModel(id: string): Promise<MaskProvider> {
   const found = (await localApi()).providers.find((provider) => provider.id === id)
-  if (!found) throw new Error(`There is no model ${JSON.stringify(id.replace('folder:', ''))} in the model folder.`)
+  if (!found) throw new Refusal(`There is no model ${JSON.stringify(id.replace('folder:', ''))} in the model folder.`)
   return found
+}
+
+/** The screen color that was asked for, as the screen provider takes it. */
+function screenColor(key: string, aliases?: Record<string, string>): [number, number, number] {
+  let hex: string
+  try {
+    hex = resolveColor(key, aliases)
+  } catch (error) {
+    throw new Refusal((error as Error).message)
+  }
+  return [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
 }
 
 /**
@@ -75,14 +89,11 @@ async function cutOut(image: ImageData, job: Cutting): Promise<Mask | undefined>
   const { signal } = new AbortController()
   if (job.mask) return importedProvider(await fetchBlob(job.mask)).mask(image, signal)
   if (matte === 'keep' || matte === 'alpha' || (matte === 'auto' && hasTransparency(image))) return undefined
-  const color = key === undefined ? undefined : resolveColor(key, palettes?.aliases)
-  const screen = screenProvider({
-    tolerance,
-    ...(color && { color: [1, 3, 5].map((i) => Number.parseInt(color.slice(i, i + 2), 16)) as [number, number, number] }),
-  })
-  if (matte === 'key') return screen.mask(image, signal)
   // Naming a model asks for it, so a flat backdrop is only removed by color without one.
-  if (matte === 'auto' && model === undefined) {
+  if (matte === 'key' || (matte === 'auto' && model === undefined)) {
+    const color = key === undefined ? undefined : screenColor(key, palettes?.aliases)
+    const screen = screenProvider({ tolerance, ...(color && { color }) })
+    if (matte === 'key') return screen.mask(image, signal)
     try {
       return await screen.mask(image, signal)
     } catch {

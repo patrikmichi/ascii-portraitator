@@ -306,6 +306,34 @@ func TestRenderCommand(t *testing.T) {
 	refuse(1, "screen", "--matte", "key", "--key", "#00FF00")
 }
 
+// Only the options that a cutout goes by can make it refuse.
+func TestUnusedCutoutOptions(t *testing.T) {
+	requireChrome(t)
+	_, workspace := workspaceWithPhotos(t)
+	white := image.NewGray(image.Rect(0, 0, 120, 60))
+	for i := range white.Pix {
+		white.Pix[i] = 255
+	}
+	writePNG(t, filepath.Join(workspace, "white.png"), white)
+	for _, test := range []struct {
+		code int
+		args []string
+	}{
+		{0, []string{"test photo.png", "--matte", "keep", "--model", "missing"}},
+		{0, []string{"test photo.png", "--model", "missing", "--key", "no-such-color"}},
+		{0, []string{"scene.png", "--mask", "white.png", "--model", "missing", "--key", "no-such-color"}},
+		{0, []string{"scene.png", "--matte", "keep", "--key", "no-such-color"}},
+		{2, []string{"scene.png", "--model", "missing"}},
+		{2, []string{"scene.png", "--key", "no-such-color"}},
+		{2, []string{"test photo.png", "--matte", "key", "--key", "no-such-color"}},
+	} {
+		got := command(t, workspace, nil, append([]string{"render", "--size", "200"}, test.args...)...)
+		if got.code != test.code {
+			t.Errorf("%q: exit %d: %s, want %d", test.args, got.code, got.stderr, test.code)
+		}
+	}
+}
+
 // A long subject is framed by its own bounds, not by a square around them.
 func TestWideSubject(t *testing.T) {
 	requireChrome(t)

@@ -14,8 +14,8 @@ import {
 } from '../engine'
 import { encodePng, gridStyles, isTextStyle, renderGrid, toSvg, toText } from '../export'
 import { looks } from '../looks'
-import { folderModel, preparePhoto, withFaces, type Cutting } from './photo'
-import { buildRecipe, resolveColor, styleIds, type Choices } from './recipe'
+import { preparePhoto, Refusal, withFaces, type Cutting } from './photo'
+import { buildRecipe, styleIds, type Choices } from './recipe'
 
 type Format = 'png' | 'svg' | 'text'
 
@@ -52,7 +52,7 @@ export interface Report {
   outputs: Output[]
   /** What an output leaves out. */
   notice?: string
-  /** Why the job asks for something that cannot be drawn. Nothing was read or sent. */
+  /** Why the job asks for something that cannot be drawn. Nothing was cut out. */
   refused?: string
 }
 
@@ -127,8 +127,6 @@ async function check(job: Job, styles: readonly (string | undefined)[]): Promise
     }
     await checkFont(recipe)
   }
-  if (job.key !== undefined) resolveColor(job.key, job.palettes?.aliases)
-  if (job.mask === undefined && job.model?.startsWith('folder:')) await folderModel(job.model)
   return recipes
 }
 
@@ -154,7 +152,13 @@ async function run(job: Job): Promise<Report> {
     return report([], undefined, (error as Error).message)
   }
 
-  let photo = await preparePhoto(job.photo, job)
+  let photo: Photo
+  try {
+    photo = await preparePhoto(job.photo, job)
+  } catch (error) {
+    if (error instanceof Refusal) return report([], undefined, error.message)
+    throw error
+  }
   if (job.grid) return report([await drawGrid(job, photo, styles as string[], recipes)])
 
   if (recipes.some((recipe) => recipe.faceDetail > 0)) photo = await withFaces(photo)
