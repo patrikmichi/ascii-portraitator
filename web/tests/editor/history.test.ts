@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
-import { initialDoc } from '../../src/editor/catalog'
+import { initialDoc, lookDoc } from '../../src/editor/catalog'
 import { committed, reduce, start, type Action, type History } from '../../src/editor/history'
+import { looks } from '../../src/looks'
 
 const after = (...actions: Action[]): History => actions.reduce(reduce, start(initialDoc))
 
@@ -39,4 +40,35 @@ it('drops what was undone once something else changes', () => {
   const history = after(faceDetail(0.6), { type: 'undo' }, faceDetail(0.7))
   expect(history.future).toHaveLength(0)
   expect(history.past).toHaveLength(1)
+})
+
+const phosphor = start(lookDoc(looks.find((look) => look.id === 'a-phosphor')!))
+const mains = (history: History) => history.present.recipe.post.map(({ params }) => params.strength ?? params.intensity)
+
+it('scales the main setting of every effect from nothing to half again', () => {
+  expect(mains(phosphor)).toEqual([0.45, 0.4])
+  const none = reduce(phosphor, { type: 'strength', value: 0 })
+  expect(mains(none)).toEqual([0, 0])
+  const more = reduce(none, { type: 'strength', value: 150 })
+  expect(mains(more)).toEqual([0.675, 0.6])
+  expect(mains(reduce(more, { type: 'strength', value: 100 }))).toEqual([0.45, 0.4])
+  expect(mains(reduce(more, { type: 'undo' }))).toEqual([0, 0])
+})
+
+it('makes one step of a drag of the strength and starts over after a change by hand', () => {
+  const dragged = [80, 60, 50].reduce(
+    (history, value) => reduce(history, { type: 'strength', value, transient: true }),
+    phosphor,
+  )
+  const dropped = reduce(dragged, { type: 'commit' })
+  expect(dropped.past).toHaveLength(1)
+  expect(dropped.present.strength?.value).toBe(50)
+
+  const kept = reduce(dropped, { type: 'edit', update: (recipe) => ({ ...recipe, faceDetail: 0.9 }) })
+  expect(kept.present.strength?.value).toBe(50)
+  const changed = reduce(kept, {
+    type: 'edit',
+    update: (recipe) => ({ ...recipe, post: recipe.post.slice(1) }),
+  })
+  expect(changed.present.strength).toBeUndefined()
 })

@@ -1,14 +1,17 @@
-import type { Recipe } from '../engine'
+import type { PostStep, Recipe } from '../engine'
+import { registry } from '../effects'
 
-/** The gallery entry the settings started from. */
+/** The look or saved look the settings started from. */
 export interface Source {
-  kind: 'look' | 'style' | 'preset'
+  kind: 'look' | 'preset'
   id: string
 }
 
 export interface Doc {
   recipe: Recipe
   source: Source
+  /** How strong the effects are, in percent of `full`, their main settings as made. Absent means 100. */
+  strength?: { value: number; full: Readonly<Record<string, number>> } | undefined
 }
 
 export interface History {
@@ -23,6 +26,7 @@ export type Action =
   /** `transient` changes are shown at once and become one step at the next `commit`. */
   | { type: 'edit'; update(recipe: Recipe): Recipe; transient?: boolean | undefined }
   | { type: 'apply'; doc: Doc }
+  | { type: 'strength'; value: number; transient?: boolean | undefined }
   | { type: 'commit' }
   | { type: 'undo' }
   | { type: 'redo' }
@@ -49,11 +53,48 @@ const change = (history: History, present: Doc): History => ({
   before: history.before ?? history.present,
 })
 
+/** The setting that takes an effect from nothing to all of it. */
+function mainParam(id: string) {
+  const { params } = registry.post.find((effect) => effect.id === id)!
+  const found = params.find((param) => ['amount', 'strength', 'intensity', 'opacity'].includes(param.id))
+  return found as (typeof found & { type: 'number' }) | undefined
+}
+
+function scaled(step: PostStep, full: Readonly<Record<string, number>>, value: number): PostStep {
+  const param = mainParam(step.id)
+  if (!param || full[step.id] === undefined) return step
+  const amount = Math.min(param.max, Math.max(param.min, (full[step.id]! * value) / 100))
+  return { ...step, params: { ...step.params, [param.id]: amount } }
+}
+
+function withStrength(doc: Doc, value: number): Doc {
+  const full =
+    doc.strength?.full ??
+    Object.fromEntries(
+      doc.recipe.post.flatMap((step) => {
+        const param = mainParam(step.id)
+        return param ? [[step.id, step.params[param.id] as number]] : []
+      }),
+    )
+  const post = doc.recipe.post.map((step) => scaled(step, full, value))
+  return { ...doc, recipe: { ...doc.recipe, post }, strength: value === 100 ? undefined : { value, full } }
+}
+
+/** A change made by hand to the effects makes them the ones at 100 percent. */
+function edited(doc: Doc, recipe: Recipe): Doc {
+  const sameEffects = JSON.stringify(recipe.post) === JSON.stringify(doc.recipe.post)
+  return { ...doc, recipe, strength: sameEffects ? doc.strength : undefined }
+}
+
 export function reduce(history: History, action: Action): History {
   switch (action.type) {
     case 'edit': {
       const { present } = history
-      const next = change(history, { ...present, recipe: action.update(present.recipe) })
+      const next = change(history, edited(present, action.update(present.recipe)))
+      return action.transient ? next : commit(next)
+    }
+    case 'strength': {
+      const next = change(history, withStrength(history.present, action.value))
       return action.transient ? next : commit(next)
     }
     case 'apply':

@@ -28,7 +28,7 @@ function AccordionTrigger({
   ...props
 }: AccordionPrimitive.Trigger.Props) {
   return (
-    <AccordionPrimitive.Header className="flex" render={<h2 />}>
+    <AccordionPrimitive.Header className="flex" render={<h3 />}>
       <AccordionPrimitive.Trigger
         data-slot="accordion-trigger"
         className={cn(

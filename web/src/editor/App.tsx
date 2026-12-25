@@ -5,12 +5,12 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { useTheme } from '@/lib/theme'
 import { fonts, loadFont, type Recipe } from '../engine'
 import { shuffle } from '../looks'
-import { initialDoc, lookDoc, looksFor, styleById, withStyle } from './catalog'
-import { Gallery, type Tab } from './Gallery'
+import { initialDoc, lookDoc, looksFor, styleById } from './catalog'
 import { committed, reduce, start, type Source } from './history'
 import { Inspector } from './inspector/Inspector'
+import { Looks } from './Looks'
 import { acceptedTypes } from './photo'
-import { loadPresets, storePresets, type Preset } from './presets'
+import { loadFavorites, loadPresets, storeFavorites, storePresets, type Preset } from './presets'
 import { SavePreset } from './SavePreset'
 import { samples } from './samples'
 import { Stage } from './Stage'
@@ -32,8 +32,10 @@ export function App() {
   const { current, sample, opening, problem, openFile, openSample } = usePhotos(announce)
   const [history, dispatch] = useReducer(reduce, initialDoc, start)
   const [presets, setPresets] = useState(loadPresets)
-  const [tab, setTab] = useState<Tab>('looks')
-  const [saving, setSaving] = useState(false)
+  const [favorites, setFavorites] = useState(loadFavorites)
+  const [looksOpen, setLooksOpen] = useState(false)
+  /** The name dialog: for the look in use, or for a saved one. */
+  const [naming, setNaming] = useState<'new' | Preset>()
   const [dragging, setDragging] = useState(false)
   const [styleError, setStyleError] = useState<string>()
   const depth = useRef(0)
@@ -64,45 +66,57 @@ export function App() {
     if (!current && !opening) openSample(samples[0])
   }, [current, opening, openSample])
 
+  const { source } = present
+  const look = source.kind === 'look' ? looks.find((each) => each.id === source.id) : undefined
+  const preset = source.kind === 'preset' ? presets.find((each) => each.id === source.id) : undefined
+  const own = (look ?? preset)?.recipe ?? present.recipe
+
   const select = useCallback(
     ({ kind, id }: Source) => {
       ensurePhoto()
-      const source = { kind, id }
+      setLooksOpen(false)
       if (kind === 'look') {
         dispatch({ type: 'apply', doc: lookDoc(looks.find((each) => each.id === id)!) })
-      } else if (kind === 'style') {
-        dispatch({ type: 'apply', doc: { recipe: withStyle(present.recipe, id), source } })
       } else {
-        dispatch({ type: 'apply', doc: { recipe: presets.find((each) => each.id === id)!.recipe, source } })
+        dispatch({ type: 'apply', doc: { recipe: presets.find((each) => each.id === id)!.recipe, source: { kind, id } } })
       }
     },
-    [ensurePhoto, looks, present.recipe, presets],
+    [ensurePhoto, looks, presets],
   )
 
   const shuffleNow = useCallback(() => {
     ensurePhoto()
     const [seed, pick] = crypto.getRandomValues(new Uint32Array(2))
-    const { source } = present
     // Shuffling again varies the same look, not the last variation of it.
-    const base =
-      (source.kind === 'look' ? looks.find((each) => each.id === source.id) : undefined) ?? looks[pick! % looks.length]!
+    const base = look ?? looks[pick! % looks.length]!
     dispatch({ type: 'apply', doc: { recipe: shuffle(base, seed!, cutout), source: { kind: 'look', id: base.id } } })
     announce(`Shuffled ${base.name}`)
-  }, [ensurePhoto, present, looks, cutout])
+  }, [ensurePhoto, look, looks, cutout])
 
   const keep = useCallback((next: Preset[]) => {
     setPresets(next)
-    if (!storePresets(next)) toast.error('This browser could not keep the preset.')
+    if (!storePresets(next)) toast.error('This browser could not keep the look.')
   }, [])
 
-  const save = (name: string) => {
-    const preset = { id: newId(), name, recipe: settled.recipe }
-    const next = [...presets, preset]
+  const favorite = useCallback(
+    (id: string) => {
+      const next = favorites.includes(id) ? favorites.filter((each) => each !== id) : [...favorites, id]
+      setFavorites(next)
+      if (!storeFavorites(next)) toast.error('This browser could not keep the favorite.')
+    },
+    [favorites],
+  )
+
+  const name = (text: string) => {
+    const saved = naming === 'new' ? { id: newId(), name: text, recipe: settled.recipe } : { ...naming!, name: text }
+    const next = naming === 'new' ? [...presets, saved] : presets.map((each) => (each === naming ? saved : each))
     if (!storePresets(next)) return false
     setPresets(next)
-    dispatch({ type: 'apply', doc: { recipe: preset.recipe, source: { kind: 'preset', id: preset.id } } })
-    setSaving(false)
-    toast.success('Preset saved')
+    if (naming === 'new') {
+      dispatch({ type: 'apply', doc: { recipe: saved.recipe, source: { kind: 'preset', id: saved.id } } })
+      toast.success('Look saved to Favorites')
+    }
+    setNaming(undefined)
     return true
   }
 
@@ -116,12 +130,24 @@ export function App() {
           storePresets(next)
           return next
         })
-      toast('Preset deleted', { action: { label: 'Undo', onClick: restore } })
+      toast('Look deleted', { action: { label: 'Undo', onClick: restore } })
     },
     [presets, keep],
   )
 
-  const openSaving = useCallback(() => setSaving(true), [])
+  const openSaving = useCallback(() => setNaming('new'), [])
+  const toggleLooks = useCallback(() => setLooksOpen((open) => !open), [])
+  const strength = useCallback(
+    (value: number, transient?: boolean) => dispatch({ type: 'strength', value, transient }),
+    [],
+  )
+
+  useEffect(() => {
+    if (!looksOpen) return
+    const close = (event: KeyboardEvent) => event.key === 'Escape' && setLooksOpen(false)
+    addEventListener('keydown', close)
+    return () => removeEventListener('keydown', close)
+  }, [looksOpen])
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -169,8 +195,8 @@ export function App() {
 
   const faces = current && !current.seeking ? (current.photo.faces?.length ?? 0) : undefined
   // Thumbnails wait for the faces, so that they are drawn once.
-  const source = current ?? sample
-  const small = source && !source.seeking ? source.small : undefined
+  const pictured = current ?? sample
+  const small = pictured && !pictured.seeking ? pictured.small : undefined
 
   return (
     <TooltipProvider delay={400}>
@@ -179,11 +205,9 @@ export function App() {
           Skip to settings
         </a>
         <TopBar
-          name={current?.name}
           canUndo={history.past.length > 0 || history.before !== undefined}
           canRedo={history.future.length > 0}
           theme={theme}
-          onOpen={browse}
           onUndo={undo}
           onRedo={redo}
           onTheme={toggle}
@@ -201,22 +225,20 @@ export function App() {
           }}
         />
         <div className="editor-grid min-h-0 flex-1">
-          <nav aria-label="Gallery" className="min-h-0 min-w-0 border-t [grid-area:gallery] wide:border-t-0 wide:border-r">
-            <Gallery
-              tab={tab}
-              onTab={setTab}
+          <nav aria-label="Looks" data-open={looksOpen || undefined} className="looks-panel min-h-0 min-w-0 border-r [grid-area:looks] narrow:border-t narrow:border-r-0">
+            <Looks
               photo={small}
               looks={looks}
-              presets={presets}
+              saved={presets}
+              favorites={favorites}
               source={present.source}
-              recipe={settled.recipe}
               onSelect={select}
-              onShuffle={shuffleNow}
-              onSave={openSaving}
+              onFavorite={favorite}
+              onRename={setNaming}
               onDelete={remove}
             />
           </nav>
-          <main className="min-h-0 min-w-0 bg-canvas [grid-area:canvas]">
+          <main className="min-h-0 min-w-0 bg-canvas [grid-area:stage]">
             <Stage
               photo={current?.photo}
               name={current?.name}
@@ -224,13 +246,20 @@ export function App() {
               opening={opening}
               problem={problem}
               dragging={dragging}
+              looksOpen={looksOpen}
+              onLooks={toggleLooks}
               onOpen={browse}
               onSample={openSample}
+              onShuffle={shuffleNow}
               onStyleError={setStyleError}
             />
           </main>
-          <aside id="settings" aria-label="Settings" tabIndex={-1} className="min-h-0 min-w-0 border-t [grid-area:inspector] mid:border-t-0 mid:border-l">
+          <aside id="settings" aria-label="Settings" tabIndex={-1} className="min-h-0 min-w-0 border-l [grid-area:settings] narrow:border-t narrow:border-l-0">
             <Inspector
+              name={(look ?? preset)?.name ?? 'Custom look'}
+              own={own}
+              strength={present.strength?.value ?? 100}
+              onStrength={strength}
               recipe={present.recipe}
               cutout={cutout}
               disabled={!current}
@@ -238,6 +267,7 @@ export function App() {
               styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
               change={change}
               commit={commit}
+              onSave={openSaving}
             />
           </aside>
         </div>
@@ -246,10 +276,13 @@ export function App() {
         </p>
       </div>
       <SavePreset
-        open={saving}
-        suggestion={`${styleById(settled.recipe.style.id).label} preset ${presets.length + 1}`}
-        onClose={() => setSaving(false)}
-        onSave={save}
+        open={naming !== undefined}
+        title={naming === 'new' ? 'Save look' : 'Rename look'}
+        suggestion={
+          naming === 'new' || !naming ? `${styleById(settled.recipe.style.id).label} look ${presets.length + 1}` : naming.name
+        }
+        onClose={() => setNaming(undefined)}
+        onSave={name}
       />
       <Toaster theme={theme} position="top-center" />
     </TooltipProvider>

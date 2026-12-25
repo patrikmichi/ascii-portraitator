@@ -1,5 +1,5 @@
 import { palettes, type Param, type Recipe } from '../engine'
-import { parseRecipe, registry } from '../effects'
+import { parseRecipe, registry, styleGroups } from '../effects'
 import { looks, type Look } from '../looks'
 import type { Doc } from './history'
 
@@ -27,10 +27,6 @@ export const initialDoc: Doc = lookDoc(looks[0]!)
 /** Another style, with the colors, effects and adjustments kept. */
 export const withStyle = (recipe: Recipe, id: string): Recipe => parseRecipe({ ...recipe, style: { id } })
 
-/** What a style's thumbnail shows: the style as it comes, in the colors in use. */
-export const styleSample = ({ color, font }: Recipe, id: string): Recipe =>
-  parseRecipe({ version: 1, style: { id }, color, font })
-
 export const paletteList = Object.entries(palettes).map(([id, palette]) => ({
   id,
   label: palette.label,
@@ -54,27 +50,7 @@ export function stepOf(param: Param & { type: 'number' }): number {
 export const formatNumber = (value: number, step: number): string =>
   String(Number(value.toFixed(Math.max(0, -Math.floor(Math.log10(step))))))
 
-export function colorSummary(recipe: Recipe): string {
-  if (recipe.color.mode === 'photo') return 'Photo colors'
-  if (recipe.color.mode === 'photo-palette') return `${recipe.color.count} detected colors`
-  return paletteOf(recipe)?.label ?? 'Custom'
-}
-
-export function effectsSummary({ post }: Recipe): string {
-  if (!post.length) return 'Off'
-  if (post.length > 1) return `${post.length} on`
-  return registry.post.find((effect) => effect.id === post[0]!.id)!.label
-}
-
 export const defaultFaceDetail = parseRecipe({ version: 1, style: { id: 'ascii' } }).faceDetail
-
-export function adjustSummary({ adjust, faceDetail }: Recipe): string {
-  const changed =
-    faceDetail !== defaultFaceDetail ||
-    adjustParams.some((param) => param.id !== 'auto' && adjust[param.id] !== param.default)
-  if (changed) return 'Adjusted'
-  return adjust.auto ? 'Auto' : 'Off'
-}
 
 /** A long name with its middle left out; the whole one belongs in a `title`. */
 export function shortName(name: string, length = 28): string {
@@ -82,4 +58,74 @@ export function shortName(name: string, length = 28): string {
   if (characters.length <= length) return name
   const tail = Math.floor((length - 1) / 2)
   return `${characters.slice(0, length - 1 - tail).join('')}…${characters.slice(-tail).join('')}`
+}
+
+export const categories = ['All', 'Favorites', 'Text', 'Pixel', 'Print', 'Lines', 'Shapes'] as const
+
+export type Category = (typeof categories)[number]
+
+const groupCategory: Record<string, Category> = {
+  characters: 'Text',
+  pixels: 'Pixel',
+  print: 'Print',
+  lines: 'Lines',
+  shapes: 'Shapes',
+  craft: 'Pixel',
+  drawn: 'Shapes',
+}
+
+/** Looks listed apart from their style's group, by what they look like. */
+const placed: Record<string, Category> = {
+  'h-color': 'Pixel',
+  'block-duo': 'Pixel',
+  'engraved-note': 'Print',
+  wood: 'Lines',
+  'stipple-gold': 'Shapes',
+  pencil: 'Lines',
+}
+
+export const categoryOf = ({ id, recipe }: Look): Category =>
+  placed[id] ?? groupCategory[styleGroups.find((group) => group.styles.includes(recipe.style.id))!.id]!
+
+export interface Swatch {
+  id: string
+  label: string
+  /** The color of the round button. */
+  color: string
+  background: string
+  ink: string
+  accent?: string
+}
+
+/** Palettes offered beside a look's own colors, each with ink that reads on its ground. */
+export const swatches: readonly Swatch[] = [
+  { id: 'teal', label: 'Teal', color: '#2EC4B6', background: '#2EC4B6', ink: '#06211E', accent: '#0B4F49' },
+  { id: 'pink', label: 'Pink', color: '#FF6F91', background: '#FF6F91', ink: '#1F060E', accent: '#6B1230' },
+  { id: 'yellow', label: 'Yellow', color: '#FFD84D', background: '#FFD84D', ink: '#1B1233', accent: '#8A3200' },
+  { id: 'violet', label: 'Violet', color: '#23155B', background: '#23155B', ink: '#FFE3D3', accent: '#FF6F91' },
+  { id: 'paper', label: 'Paper', color: '#F5F1E8', background: '#F5F1E8', ink: '#1E1B18', accent: '#A8432E' },
+]
+
+const sameColors = (a: Recipe['color'], b: Recipe['color']) =>
+  a.mode === b.mode && a.background === b.background && a.ink === b.ink && a.accent === b.accent && a.count === b.count
+
+/** The swatch in use: `look` for the look's own colors, empty for colors set by hand. */
+export function swatchOf({ color }: Recipe, own: Recipe): string {
+  if (sameColors(color, own.color)) return 'look'
+  return (
+    swatches.find(
+      (each) =>
+        color.mode === 'palette' &&
+        each.background === color.background &&
+        each.ink === color.ink &&
+        each.accent === color.accent,
+    )?.id ?? ''
+  )
+}
+
+/** The recipe in a swatch's colors, or in the look's own for `look`. */
+export function withSwatch(recipe: Recipe, own: Recipe, id: string): Recipe {
+  if (id === 'look') return { ...recipe, color: own.color }
+  const { background, ink, accent } = swatches.find((each) => each.id === id)!
+  return { ...recipe, color: { mode: 'palette', count: recipe.color.count, background, ink, ...(accent && { accent }) } }
 }

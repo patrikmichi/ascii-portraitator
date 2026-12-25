@@ -1,17 +1,14 @@
-import { ChevronRightIcon } from 'lucide-react'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { fonts, type FontId, type Param } from '../../engine'
-import { styleById } from '../catalog'
+import { styleGroups } from '../../effects'
+import { styleById, withStyle } from '../catalog'
 import type { SectionProps } from './context'
+import { Field } from './Field'
 import { ParamSetting } from './ParamSetting'
 import { SelectSetting } from './SelectSetting'
 
-const shown = 5
-
 export function StyleSection({ recipe, disabled, change, commit, error }: SectionProps & { error: string | undefined }) {
   const style = styleById(recipe.style.id)
-  const primary = style.params.filter((param) => param.primary).slice(0, shown)
-  const more = style.params.filter((param) => !primary.includes(param))
   const setting = (param: Param) => (
     <ParamSetting
       key={`${style.id}.${param.id}`}
@@ -27,7 +24,29 @@ export function StyleSection({ recipe, disabled, change, commit, error }: Sectio
   )
   return (
     <div className="flex flex-col gap-4">
-      {primary.map(setting)}
+      <Field label="Style" disabled={disabled}>
+        {(ids) => (
+          <Select value={style.id} disabled={disabled} onValueChange={(id) => id !== null && change((now) => withStyle(now, id))}>
+            <SelectTrigger aria-labelledby={ids.label} className="w-full">
+              <SelectValue>{() => style.label}</SelectValue>
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false}>
+              {styleGroups.map((group) => (
+                <SelectGroup key={group.id}>
+                  <SelectLabel>{group.label}</SelectLabel>
+                  {group.styles.map((id) => (
+                    <SelectItem key={id} value={id}>
+                      {styleById(id).label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </Field>
+      {/* The column count is the Detail setting above. */}
+      {style.params.filter((param) => param.id !== 'columns').map(setting)}
       {style.characters && (
         <SelectSetting
           label="Font"
@@ -37,15 +56,6 @@ export function StyleSection({ recipe, disabled, change, commit, error }: Sectio
           disabled={disabled}
           onChange={(font) => change((now) => ({ ...now, font: font as FontId }))}
         />
-      )}
-      {more.length > 0 && (
-        <Collapsible className="flex flex-col gap-4">
-          <CollapsibleTrigger className="group/more flex min-h-(--control) items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
-            <ChevronRightIcon className="size-4 transition-transform group-aria-expanded/more:rotate-90" />
-            More settings
-          </CollapsibleTrigger>
-          <CollapsibleContent className="flex flex-col gap-4">{more.map(setting)}</CollapsibleContent>
-        </Collapsible>
       )}
     </div>
   )

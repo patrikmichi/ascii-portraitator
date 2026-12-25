@@ -38,3 +38,24 @@ export function storePresets(presets: readonly Preset[]): boolean {
     return false
   }
 }
+
+const favoritesKey = 'portraitator-favorites'
+
+/** The ids of the starred looks. */
+export function loadFavorites(): string[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(favoritesKey) ?? '[]')
+    return Array.isArray(stored) ? stored.filter((id) => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function storeFavorites(ids: readonly string[]): boolean {
+  try {
+    localStorage.setItem(favoritesKey, JSON.stringify(ids))
+    return true
+  } catch {
+    return false
+  }
+}

@@ -6,13 +6,14 @@ import { Label } from '@/components/ui/label'
 
 interface Props {
   open: boolean
+  title: string
   suggestion: string
   onClose(): void
   /** False when the browser kept nothing. */
   onSave(name: string): boolean
 }
 
-function Form({ suggestion, onClose, onSave }: Omit<Props, 'open'>) {
+function Form({ title, suggestion, onClose, onSave }: Omit<Props, 'open'>) {
   const [name, setName] = useState(suggestion)
   const [failed, setFailed] = useState(false)
   const submit = (event: FormEvent) => {
@@ -22,7 +23,7 @@ function Form({ suggestion, onClose, onSave }: Omit<Props, 'open'>) {
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       <DialogHeader>
-        <DialogTitle>Save current look</DialogTitle>
+        <DialogTitle>{title}</DialogTitle>
       </DialogHeader>
       <div className="flex flex-col gap-2">
         <Label htmlFor="preset-name">Name</Label>
@@ -36,7 +37,7 @@ function Form({ suggestion, onClose, onSave }: Omit<Props, 'open'>) {
         />
         {failed && (
           <p role="alert" className="text-xs text-destructive">
-            This browser could not keep the preset. Free some storage and try again.
+            This browser could not keep the look. Free some storage and try again.
           </p>
         )}
       </div>

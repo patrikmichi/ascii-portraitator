@@ -4,10 +4,22 @@
 
 @custom-variant dark (&:is(.dark *));
 
-@theme {
-  --breakpoint-mid: 43.75rem;
-  --breakpoint-wide: 68.75rem;
+/* Phones held upright and small windows; a short, wide screen is its own layout. */
+@custom-variant narrow {
+  @media (width <= 760px) {
+    @media not all and (height <= 480px) and (width >= 560px) {
+      @slot;
+    }
+  }
 }
+@custom-variant medium {
+  @media (760px < width <= 1100px) {
+    @media not all and (height <= 480px) {
+      @slot;
+    }
+  }
+}
+@custom-variant short (@media (height <= 480px) and (width >= 560px));
 
 @theme inline {
   --font-sans: ui-sans-serif, system-ui, sans-serif;
@@ -47,7 +59,7 @@
   --card-foreground: #18181b;
   --popover: #ffffff;
   --popover-foreground: #18181b;
-  --canvas: #fafafa;
+  --canvas: #e9e9ec;
   --primary: #18181b;
   --primary-foreground: #ffffff;
   --secondary: #f4f4f5;
@@ -62,8 +74,8 @@
   --ring: #52525b;
 
   --radius: 0.5rem;
-  --bar: 3.75rem;
-  --gallery: 15rem;
+  --bar: 3.5rem;
+  --gallery: 20rem;
   --inspector: 19rem;
   --fast: 150ms ease-out;
   /* The height of buttons, fields and tabs. */
@@ -133,37 +145,56 @@
   }
 }
 
-/* The gallery, the canvas and the inspector: one above the other, then side by side. */
+/* Looks, stage and settings side by side; stacked on a narrow screen. */
 .editor-grid {
   display: grid;
   grid-template:
-    'canvas' minmax(45dvh, 1.2fr)
-    'gallery' auto
-    'inspector' minmax(0, 1fr)
-    / minmax(0, 1fr);
+    'looks stage settings' minmax(0, 1fr)
+    / var(--gallery) minmax(0, 1fr) var(--inspector);
 }
 
-/* On a short screen the settings keep a usable height, and the editor scrolls to them. */
-@media (width < 43.75rem) {
+@media (width <= 1100px) {
+  :root {
+    --gallery: 14.5rem;
+    --inspector: 16.5rem;
+  }
+}
+
+/* The stage and the settings keep a usable height, and the editor scrolls to what does not fit. */
+@media (width <= 760px) {
+  :root {
+    --bar: 3.25rem;
+  }
   .editor-grid {
-    grid-template-rows: minmax(max(45dvh, 12rem), 1.2fr) max-content minmax(13rem, 1fr);
+    grid-template:
+      'stage' minmax(max(45dvh, 12rem), 1fr)
+      'looks' max-content
+      'settings' minmax(13rem, 38dvh)
+      / minmax(0, 1fr);
     overflow-y: auto;
   }
 }
 
-@media (width >= 43.75rem) {
-  .editor-grid {
-    grid-template:
-      'canvas inspector' minmax(0, 1fr)
-      'gallery inspector' auto
-      / minmax(0, 1fr) var(--inspector);
+/* A short, wide screen: the looks open over the stage from the dock. */
+@media (height <= 480px) and (width >= 560px) {
+  :root {
+    --bar: 3rem;
+    --inspector: 16.5rem;
   }
-}
-
-@media (width >= 68.75rem) {
   .editor-grid {
     grid-template:
-      'gallery canvas inspector' minmax(0, 1fr)
-      / var(--gallery) minmax(0, 1fr) var(--inspector);
+      'stage settings' minmax(0, 1fr)
+      / minmax(0, 1fr) var(--inspector);
+    overflow: hidden;
+  }
+  .looks-panel:not([data-open]) {
+    display: none;
+  }
+  .looks-panel {
+    position: fixed;
+    inset: var(--bar) auto 0 0;
+    z-index: 20;
+    width: 16.5rem;
+    background: var(--background);
   }
 }

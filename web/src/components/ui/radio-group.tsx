@@ -27,22 +27,46 @@ function RadioGroupCard({
       render={<button type="button" />}
       title={label}
       className={cn(
-        "group/card flex min-w-0 flex-col gap-1.5 rounded-lg p-1 text-left transition-colors hover:bg-accent active:bg-border data-disabled:opacity-45",
+        "group/card flex w-full min-w-0 flex-col gap-1.5 rounded-xl p-1 text-left transition-colors hover:bg-accent active:bg-border data-disabled:opacity-45",
         className
       )}
       {...props}
     >
-      <span className="relative block aspect-square w-full overflow-hidden rounded-md bg-muted ring-foreground group-data-checked/card:ring-2">
+      <span className="relative block aspect-square w-full overflow-hidden rounded-[0.625rem] bg-muted ring-foreground group-data-checked/card:ring-2">
         {children}
-        <RadioPrimitive.Indicator className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
+        <RadioPrimitive.Indicator className="absolute top-1.5 left-1.5 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
           <CheckIcon className="size-3.5" />
         </RadioPrimitive.Indicator>
       </span>
-      <span className="line-clamp-2 w-full px-0.5 text-xs leading-4 break-words text-muted-foreground group-data-checked/card:text-foreground">
+      <span className="line-clamp-2 w-full px-0.5 text-xs leading-4 break-words group-data-checked/card:font-medium narrow:line-clamp-1 narrow:break-all">
         {label}
       </span>
     </RadioPrimitive.Root>
   )
 }
 
-export { RadioGroup, RadioGroupCard }
+/** A choice shown as its color. */
+function RadioGroupSwatch({
+  className,
+  label,
+  color,
+  ...props
+}: RadioPrimitive.Root.Props & { label: string; color: string }) {
+  return (
+    <RadioPrimitive.Root
+      data-slot="radio-group-swatch"
+      nativeButton
+      render={<button type="button" />}
+      title={label}
+      aria-label={label}
+      className={cn(
+        "size-(--control) shrink-0 rounded-full border border-foreground/20 outline-offset-2 data-checked:outline-2 data-checked:outline-foreground data-disabled:opacity-45",
+        className
+      )}
+      style={{ background: color }}
+      {...props}
+    />
+  )
+}
+
+export { RadioGroup, RadioGroupCard, RadioGroupSwatch }
