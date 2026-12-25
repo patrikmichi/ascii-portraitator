@@ -10,21 +10,34 @@ type Point = readonly [number, number]
 /** The mean color of the samples inside a triangle, and how far they are from it. */
 function inside(sheet: Plate, [a, b, c]: readonly [Point, Point, Point]): [color: Rgb, spread: number] {
   const { columns, rows, color, light, cover } = sheet
-  const side = ([px, py]: Point, [qx, qy]: Point, x: number, y: number) => (qx - px) * (y - py) - (qy - py) * (x - px)
-  const sum = [0, 0, 0]
+  // Which side of each edge a point is on, from the edge's direction.
+  const [abx, aby, bcx, bcy, cax, cay] = [b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1], a[0] - c[0], a[1] - c[1]]
+  let red = 0
+  let green = 0
+  let blue = 0
   let total = 0
   let lights = 0
   let squares = 0
   const clampTo = (value: number, most: number) => Math.max(0, Math.min(most - 1, Math.floor(value)))
-  for (let row = clampTo(Math.min(a[1], b[1], c[1]), rows); row <= clampTo(Math.max(a[1], b[1], c[1]), rows); row++) {
-    for (let col = clampTo(Math.min(a[0], b[0], c[0]), columns); col <= clampTo(Math.max(a[0], b[0], c[0]), columns); col++) {
+  const bottom = clampTo(Math.max(a[1], b[1], c[1]), rows)
+  const left = clampTo(Math.min(a[0], b[0], c[0]), columns)
+  const right = clampTo(Math.max(a[0], b[0], c[0]), columns)
+  for (let row = clampTo(Math.min(a[1], b[1], c[1]), rows); row <= bottom; row++) {
+    const y = row + 0.5
+    const ab = abx * (y - a[1])
+    const bc = bcx * (y - b[1])
+    const ca = cax * (y - c[1])
+    for (let col = left; col <= right; col++) {
       const x = col + 0.5
-      const y = row + 0.5
-      const [u, v, w] = [side(a, b, x, y), side(b, c, x, y), side(c, a, x, y)]
+      const u = ab - aby * (x - a[0])
+      const v = bc - bcy * (x - b[0])
+      const w = ca - cay * (x - c[0])
       if ((u < 0 || v < 0 || w < 0) && (u > 0 || v > 0 || w > 0)) continue
       const cell = row * columns + col
       if (!cover[cell]) continue
-      for (let channel = 0; channel < 3; channel++) sum[channel]! += color[cell * 3 + channel]!
+      red += color[cell * 3]!
+      green += color[cell * 3 + 1]!
+      blue += color[cell * 3 + 2]!
       total++
       lights += light[cell]!
       squares += light[cell]! ** 2
@@ -34,7 +47,8 @@ function inside(sheet: Plate, [a, b, c]: readonly [Point, Point, Point]): [color
     const middle = clampTo((a[1] + b[1] + c[1]) / 3, rows) * columns + clampTo((a[0] + b[0] + c[0]) / 3, columns)
     return [colorAt(color, middle), 0]
   }
-  return [sum.map((each) => Math.round(each / total)) as [number, number, number], squares - lights ** 2 / total]
+  const mean: Rgb = [Math.round(red / total), Math.round(green / total), Math.round(blue / total)]
+  return [mean, squares - lights ** 2 / total]
 }
 
 export const lowPoly: StyleEffect = style({

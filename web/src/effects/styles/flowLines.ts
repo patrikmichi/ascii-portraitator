@@ -14,14 +14,21 @@ function streamlines(cos: Float32Array, sin: Float32Array, columns: number, seed
   const near = new Float32Array(cos.length).fill(1)
   const taken = (x: number, y: number) => near[Math.floor(y) * columns + Math.floor(x)]! < 0.65
   const mark = ([ax, ay]: readonly number[], [bx, by]: readonly number[]) => {
-    const along = [bx! - ax!, by! - ay!] as const
+    const alongX = bx! - ax!
+    const alongY = by! - ay!
+    const squared = alongX ** 2 + alongY ** 2 || 1
     for (let row = Math.max(0, Math.floor(ay!) - apart); row <= Math.min(rows - 1, Math.floor(ay!) + apart); row++) {
       for (let col = Math.max(0, Math.floor(ax!) - apart); col <= Math.min(columns - 1, Math.floor(ax!) + apart); col++) {
         const px = col + 0.5 - ax!
         const py = row + 0.5 - ay!
-        const t = Math.max(0, Math.min(1, (px * along[0] + py * along[1]) / (along[0] ** 2 + along[1] ** 2 || 1)))
-        const distance = Math.hypot(px - along[0] * t, py - along[1] * t) / apart
-        near[row * columns + col] = Math.min(near[row * columns + col]!, distance)
+        const t = Math.max(0, Math.min(1, (px * alongX + py * alongY) / squared))
+        const dx = px - alongX * t
+        const dy = py - alongY * t
+        const cell = row * columns + col
+        // Most cells are clearly farther than what they hold, which needs no exact distance.
+        const held = near[cell]! * apart
+        if (dx * dx + dy * dy > held * held * 1.000001) continue
+        near[cell] = Math.min(near[cell]!, Math.hypot(dx, dy) / apart)
       }
     }
   }

@@ -1,6 +1,6 @@
 import type { StyleEffect } from '../../engine'
 import { columnsParam, invertParam, level, ratioParam, style } from './common'
-import { blurred, blurredColor, directions, fields, fineGrid, gradient, plate, plateCells, signed } from './field'
+import { blurred, blurredColor, directions, fields, fineGrid, plate, plateCells, signed, steepness } from './field'
 
 export const oilPaint: StyleEffect = style({
   id: 'oil-paint',
@@ -21,12 +21,7 @@ export const oilPaint: StyleEffect = style({
     const radius = Math.max(1, Math.round(columns / 120))
     const soft = blurred(sheet.light, cover, columns, radius)
     const [cos, sin] = directions(soft, cover, columns, radius * 4, -1.1)
-    const steep = blurred(
-      Float32Array.from(soft, (_, cell) => Math.hypot(...gradient(soft, columns, cell))),
-      cover,
-      columns,
-      radius * 2,
-    )
+    const steep = blurred(steepness(soft, columns), cover, columns, radius * 2)
     return plateCells(sheet, sheet.tone, blurredColor(sheet.color, cover, columns, 1), (cell) => [
       signed(cos[cell]!),
       signed(sin[cell]!),

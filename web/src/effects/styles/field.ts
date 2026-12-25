@@ -2,7 +2,7 @@ import {
   clamp,
   createCellGrid,
   eachTone,
-  luma,
+  lumaOf,
   setCell,
   type CellContext,
   type CellGrid,
@@ -41,47 +41,92 @@ export interface Plate {
   cover: Uint8Array
 }
 
-/** Weighted average over a square of `radius` cells around, twice, which is close to a bell. */
-export function blurred(values: Float32Array, cover: Uint8Array, columns: number, radius: number): Float32Array {
+/**
+ * A box average of `radius` cells to each side, along the rows and then down the columns, with
+ * the edge cells repeated beyond the grid. Writes the result over `values`.
+ */
+function box(values: Float32Array, between: Float32Array, columns: number, radius: number): void {
   const rows = values.length / columns
-  let value = new Float32Array(values.length)
-  let weight = new Float32Array(values.length)
-  let total = 0
-  let weighted = 0
-  for (let i = 0; i < values.length; i++) {
-    weight[i] = cover[i]! / 255
-    value[i] = values[i]! * weight[i]!
-    total += weight[i]!
-    weighted += value[i]!
-  }
-  const slide = (from: Float32Array, length: number, lines: number, step: number, next: number) => {
-    const out = new Float32Array(from.length)
-    const reach = Math.min(radius, length)
-    for (let line = 0; line < lines; line++) {
-      let sum = 0
-      const at = (i: number) => from[line * next + Math.max(0, Math.min(length - 1, i)) * step]!
-      for (let i = -reach; i <= reach; i++) sum += at(i)
-      for (let i = 0; i < length; i++) {
-        out[line * next + i * step] = sum / (2 * reach + 1)
-        sum += at(i + reach + 1) - at(i - reach)
-      }
+  let reach = Math.min(radius, columns)
+  for (let row = 0; row < rows; row++) {
+    const start = row * columns
+    const last = start + columns - 1
+    let sum = 0
+    for (let i = -reach; i <= reach; i++) sum += values[Math.max(start, Math.min(last, start + i))]!
+    for (let at = start; at <= last; at++) {
+      between[at] = sum / (2 * reach + 1)
+      sum += values[Math.min(last, at + reach + 1)]! - values[Math.max(start, at - reach)]!
     }
-    return out
   }
-  for (let pass = 0; pass < 2; pass++) {
-    value = slide(slide(value, columns, rows, 1, columns), rows, columns, columns, 1)
-    weight = slide(slide(weight, columns, rows, 1, columns), rows, columns, columns, 1)
+  // All columns at once, row by row, which reads the memory in order.
+  reach = Math.min(radius, rows)
+  const sums = new Float64Array(columns)
+  const line = (row: number) => Math.max(0, Math.min(rows - 1, row)) * columns
+  for (let i = -reach; i <= reach; i++) {
+    const from = line(i)
+    for (let x = 0; x < columns; x++) sums[x] = sums[x]! + between[from + x]!
   }
-  const mean = total > 0 ? weighted / total : 0.5
-  return value.map((each, i) => (weight[i]! > 1e-4 ? each / weight[i]! : mean))
+  for (let row = 0; row < rows; row++) {
+    const enters = line(row + reach + 1)
+    const leaves = line(row - reach)
+    for (let x = 0; x < columns; x++) {
+      values[row * columns + x] = sums[x]! / (2 * reach + 1)
+      sums[x] = sums[x]! + (between[enters + x]! - between[leaves + x]!)
+    }
+  }
 }
 
-/** One channel of interleaved colors. */
-const channel = (colors: Float32Array, c: number) => Float32Array.from({ length: colors.length / 3 }, (_, i) => colors[i * 3 + c]!)
+/**
+ * Blurs grids of values that share a cover, as weighted averages over a square of `radius`
+ * cells around, twice, which is close to a bell.
+ */
+function blurring(cover: Uint8Array, columns: number, radius: number): (values: Float32Array) => Float32Array {
+  const count = cover.length
+  const between = new Float32Array(count)
+  const weight = new Float32Array(count)
+  let total = 0
+  let whole = true
+  for (let i = 0; i < count; i++) {
+    weight[i] = cover[i]! / 255
+    total += weight[i]!
+    if (cover[i] !== 255) whole = false
+  }
+  // The blur of weights that are all 1 is all 1.
+  const near = weight.slice()
+  if (!whole) {
+    box(near, between, columns, radius)
+    box(near, between, columns, radius)
+  }
+  return (values) => {
+    const value = new Float32Array(count)
+    let weighted = 0
+    for (let i = 0; i < count; i++) {
+      value[i] = values[i]! * weight[i]!
+      weighted += value[i]!
+    }
+    box(value, between, columns, radius)
+    box(value, between, columns, radius)
+    const mean = total > 0 ? weighted / total : 0.5
+    for (let i = 0; i < count; i++) value[i] = near[i]! > 1e-4 ? value[i]! / near[i]! : mean
+    return value
+  }
+}
 
-export function blurredColor(colors: Float32Array, cover: Uint8Array, columns: number, radius: number): Float32Array {
+export const blurred = (values: Float32Array, cover: Uint8Array, columns: number, radius: number): Float32Array =>
+  blurring(cover, columns, radius)(values)
+
+/** Blurs the three channels of interleaved colors. */
+export const blurredColor = (colors: Float32Array, cover: Uint8Array, columns: number, radius: number): Float32Array =>
+  eachChannel(blurring(cover, columns, radius), colors)
+
+function eachChannel(blur: (values: Float32Array) => Float32Array, colors: Float32Array): Float32Array {
   const out = new Float32Array(colors.length)
-  for (let c = 0; c < 3; c++) blurred(channel(colors, c), cover, columns, radius).forEach((v, i) => (out[i * 3 + c] = v))
+  const channel = new Float32Array(colors.length / 3)
+  for (let c = 0; c < 3; c++) {
+    for (let i = 0; i < channel.length; i++) channel[i] = colors[i * 3 + c]!
+    const soft = blur(channel)
+    for (let i = 0; i < soft.length; i++) out[i * 3 + c] = soft[i]!
+  }
   return out
 }
 
@@ -117,17 +162,18 @@ export function plate({ columns, rows, painter, params, sample }: CellContext): 
     },
     params.invert === true,
   )
-  const spread = Math.max(2, Math.round(columns / 64))
-  const toneAround = blurred(tone, cover, columns, spread)
-  const colorAround = blurredColor(color, cover, columns, spread)
-  for (let i = 0; i < count; i++) {
-    if (cover[i]) continue
-    tone[i] = toneAround[i]!
-    color.set(colorAround.subarray(i * 3, i * 3 + 3), i * 3)
+  if (cover.includes(0)) {
+    const blur = blurring(cover, columns, Math.max(2, Math.round(columns / 64)))
+    const toneAround = blur(tone)
+    const colorAround = eachChannel(blur, color)
+    for (let i = 0; i < count; i++) {
+      if (cover[i]) continue
+      tone[i] = toneAround[i]!
+      for (let c = i * 3; c < i * 3 + 3; c++) color[c] = colorAround[c]!
+    }
   }
-  const light = Float32Array.from({ length: count }, (_, i) =>
-    luma([color[i * 3]!, color[i * 3 + 1]!, color[i * 3 + 2]!]),
-  )
+  const light = new Float32Array(count)
+  for (let i = 0; i < count; i++) light[i] = lumaOf(color[i * 3]!, color[i * 3 + 1]!, color[i * 3 + 2]!)
   return { columns, rows, tone, color, light, cover }
 }
 
@@ -145,9 +191,12 @@ export function plateCells(
   ...extra: ((cell: number) => Rgb)[]
 ): CellGrid {
   const grid = createCellGrid(columns, rows, [], 1 + extra.length)
-  for (let cell = 0; cell < columns * rows; cell++) {
-    const planes = extra.map((each) => each(cell))
-    setCell(grid, cell, level(clamp(tone[cell]!)), cover[cell]!, colorAt(color, cell), ...planes)
+  const count = columns * rows
+  for (let cell = 0; cell < count; cell++) {
+    setCell(grid, cell, level(clamp(tone[cell]!)), cover[cell]!, colorAt(color, cell))
+    for (let plane = 0; plane < extra.length; plane++) {
+      grid.colors.set(extra[plane]!(cell), ((plane + 1) * count + cell) * 3)
+    }
   }
   return grid
 }
@@ -160,6 +209,13 @@ export function gradient(values: Float32Array, columns: number, cell: number): [
   const at = (x: number, y: number) =>
     values[Math.max(0, Math.min(rows - 1, y)) * columns + Math.max(0, Math.min(columns - 1, x))]!
   return [(at(column + 1, row) - at(column - 1, row)) / 2, (at(column, row + 1) - at(column, row - 1)) / 2]
+}
+
+/** The size of the change of each cell. */
+export function steepness(values: Float32Array, columns: number): Float32Array {
+  const out = new Float32Array(values.length)
+  for (let cell = 0; cell < values.length; cell++) out[cell] = Math.hypot(...gradient(values, columns, cell))
+  return out
 }
 
 /**
@@ -184,9 +240,11 @@ export function directions(
   const lean = 2e-5
   const across = blurred(cos, cover, columns, radius)
   const down = blurred(sin, cover, columns, radius)
+  const restX = Math.cos(2 * rest) * lean
+  const restY = Math.sin(2 * rest) * lean
   for (let cell = 0; cell < light.length; cell++) {
-    const x = across[cell]! + Math.cos(2 * rest) * lean
-    const y = down[cell]! + Math.sin(2 * rest) * lean
+    const x = across[cell]! + restX
+    const y = down[cell]! + restY
     const length = Math.hypot(x, y) || 1
     across[cell] = x / length
     down[cell] = y / length
@@ -201,7 +259,8 @@ export const signed = (value: number): number => Math.round(clamp(value * 0.5 + 
 export function creases(light: Float32Array, cover: Uint8Array, columns: number, radius: number): Float32Array {
   const near = blurred(light, cover, columns, Math.max(1, radius >> 1))
   const around = blurred(light, cover, columns, radius * 2)
-  return near.map((each, i) => clamp((around[i]! - each - 0.012) * 14))
+  for (let i = 0; i < near.length; i++) near[i] = clamp((around[i]! - near[i]! - 0.012) * 14)
+  return near
 }
 
 /** Declarations for reading the cells between their middles. */

@@ -1,6 +1,6 @@
 import { createCellGrid, hash, setCell, type Rgb, type StyleEffect } from '../../engine'
 import { columnsParam, invertParam, ratioParam, style } from './common'
-import { blurred, colorAt, fineGrid, gradient, plate, type Plate } from './field'
+import { blurred, colorAt, fineGrid, plate, steepness, type Plate } from './field'
 
 /** Cells across the width that a circle of medium size takes. */
 const fine = 6
@@ -11,46 +11,72 @@ interface Circle {
   radius: number
 }
 
+/** Whether `Math.hypot(dx, dy) >= reach`, which is only computed where the two nearly meet. */
+function apart(dx: number, dy: number, reach: number): boolean {
+  const squared = dx * dx + dy * dy
+  const bound = reach * reach
+  if (squared > bound * 1.000001) return true
+  if (squared < bound * 0.999999) return false
+  return Math.hypot(dx, dy) >= reach
+}
+
+/** Room for the index of a spot below its order. */
+const indices = 2 ** 24
+
 /**
  * Circles that do not overlap, the largest first, which leaves small ones for the gaps and for
  * the places where the photo has detail.
  */
 function pack(sheet: Plate, seed: number, largest: number): Circle[] {
   const { columns, rows, light, cover } = sheet
-  const detail = blurred(
-    Float32Array.from(light, (_, cell) => Math.hypot(...gradient(light, columns, cell))),
-    cover,
-    columns,
-    fine / 2,
-  )
-  const spots: [order: number, x: number, y: number][] = []
+  const detail = blurred(steepness(light, columns), cover, columns, fine / 2)
+  const orders: number[] = []
+  const xs: number[] = []
+  const ys: number[] = []
   for (let y = 0; y < rows; y += 2) {
     for (let x = 0; x < columns; x += 2) {
       if (!cover[y * columns + x]) continue
-      spots.push([hash(seed, x, y), x + 2 * hash(seed, y, x), y + 2 * hash(seed, x + 7, y)])
+      // The order is a number of 24 bits, so it and the index make one exact number to sort by.
+      orders.push(hash(seed, x, y) * 16777216 * indices + xs.length)
+      xs.push(x + 2 * hash(seed, y, x))
+      ys.push(y + 2 * hash(seed, x + 7, y))
     }
   }
-  spots.sort((a, b) => a[0] - b[0])
+  const spots = Float64Array.from(orders).sort()
   const bin = largest * 2
   const across = Math.ceil(columns / bin) + 2
   const bins: Circle[][] = Array.from({ length: across * (Math.ceil(rows / bin) + 2) }, () => [])
   const circles: Circle[] = []
   const smallest = Math.max(1.2, largest * 0.14)
-  for (let radius = largest; radius >= smallest; radius *= 0.8) {
-    for (const [, x, y] of spots) {
-      const cell = Math.min(rows - 1, Math.floor(y)) * columns + Math.min(columns - 1, Math.floor(x))
-      if (radius > smallest * 1.3 && radius > largest / (1 + detail[cell]! * 45)) continue
-      const column = Math.floor(x / bin) + 1
-      const row = Math.floor(y / bin) + 1
-      let free = true
-      for (let dy = -1; dy <= 1 && free; dy++) {
-        for (let dx = -1; dx <= 1 && free; dx++) {
-          free = bins[(row + dy) * across + column + dx]!.every((c) => Math.hypot(c.x - x, c.y - y) >= c.radius + radius)
+  /** Spots so far inside a circle that not even the smallest one fits. */
+  const taken = new Uint8Array(spots.length)
+  /** The largest radius that the detail at each spot allows. */
+  const allowed = Float64Array.from(xs, (x, i) => {
+    const cell = Math.min(rows - 1, Math.floor(ys[i]!)) * columns + Math.min(columns - 1, Math.floor(x))
+    return largest / (1 + detail[cell]! * 45)
+  })
+  const isFree = (i: number, radius: number): boolean => {
+    const x = xs[i]!
+    const y = ys[i]!
+    const column = Math.floor(x / bin) + 1
+    const row = Math.floor(y / bin) + 1
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        for (const c of bins[(row + dy) * across + column + dx]!) {
+          if (apart(c.x - x, c.y - y, c.radius + radius)) continue
+          if (!apart(c.x - x, c.y - y, c.radius + smallest)) taken[i] = 1
+          return false
         }
       }
-      if (!free) continue
-      const circle = { x, y, radius }
-      bins[row * across + column]!.push(circle)
+    }
+    return true
+  }
+  for (let radius = largest; radius >= smallest; radius *= 0.8) {
+    for (let n = 0; n < spots.length; n++) {
+      const i = spots[n]! % indices
+      if (taken[i] || (radius > smallest * 1.3 && radius > allowed[i]!) || !isFree(i, radius)) continue
+      const circle = { x: xs[i]!, y: ys[i]!, radius }
+      bins[(Math.floor(circle.y / bin) + 1) * across + Math.floor(circle.x / bin) + 1]!.push(circle)
       circles.push(circle)
     }
   }
@@ -76,7 +102,8 @@ export const circlePacking: StyleEffect = style({
       let total = 0
       for (let row = Math.max(0, Math.floor(y - radius)); row < Math.min(rows, y + radius); row++) {
         for (let col = Math.max(0, Math.floor(x - radius)); col < Math.min(columns, x + radius); col++) {
-          if (Math.hypot(col + 0.5 - x, row + 0.5 - y) > radius) continue
+          const [dx, dy] = [col + 0.5 - x, row + 0.5 - y]
+          if (dx * dx + dy * dy > radius * radius && Math.hypot(dx, dy) > radius) continue
           for (let c = 0; c < 3; c++) sum[c]! += sheet.color[(row * columns + col) * 3 + c]!
           total++
         }
@@ -90,8 +117,13 @@ export const circlePacking: StyleEffect = style({
       const out = radius + 2
       for (let row = Math.max(0, Math.floor(y - out)); row < Math.min(rows, y + out); row++) {
         for (let col = Math.max(0, Math.floor(x - out)); col < Math.min(columns, x + out); col++) {
-          const distance = Math.hypot(col + 0.5 - x, row + 0.5 - y) - radius
+          const dx = col + 0.5 - x
+          const dy = row + 0.5 - y
           const cell = row * columns + col
+          // Cells clearly farther than the circle they have need no exact distance.
+          const reach = near[cell]! + radius
+          if (reach < 0 || dx * dx + dy * dy > reach * reach * 1.000001) continue
+          const distance = Math.hypot(dx, dy) - radius
           if (distance < near[cell]!) [near[cell], own[cell]] = [distance, id]
         }
       }

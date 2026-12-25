@@ -20,7 +20,8 @@ export const pencilSketch: StyleEffect = style({
     const radius = Math.max(2, Math.round(columns / 150))
     const line = creases(sheet.light, cover, columns, radius)
     const ends = paletteEnds(context.painter)
-    const dark = sheet.light.map((each) => 1 - each)
+    const dark = new Float32Array(sheet.light.length)
+    for (let cell = 0; cell < dark.length; cell++) dark[cell] = 1 - sheet.light[cell]!
     const pencil = new Float32Array(sheet.color.length)
     for (let cell = 0; cell < cover.length; cell++) {
       pencil.set(ends ? ends.dark : blend(graphite, colorAt(sheet.color, cell), 0.3), cell * 3)
