@@ -1,5 +1,6 @@
 import type { Bitmap, Rect } from './bitmap'
 import { clamp } from './color'
+import type { Store } from './store'
 
 /**
  * Source pixels and weights that each of `size` outputs averages over `length` from `start`.
@@ -85,26 +86,18 @@ export function resample(
   return { width, height, data }
 }
 
-/** Averaged copies kept per bitmap, the latest used last. */
-const keptSizes = 6
-const kept = new WeakMap<Bitmap, Map<string, Bitmap>>()
-
 /**
- * `resample` of the whole bitmap, with `antialias` on request, remembered for as long as the
- * bitmap lives: its pixels must not change. The result is shared and must not change either.
+ * `resample` of the whole bitmap, with `antialias` on request, kept in the store: the bitmap's
+ * pixels must not change. The result is shared and must not change either.
  */
-export function averaged(source: Bitmap, width: number, height: number, smooth = false): Bitmap {
-  let copies = kept.get(source)
-  if (!copies) kept.set(source, (copies = new Map()))
-  const key = `${width}×${height}${smooth ? ' smooth' : ''}`
-  let copy = copies.get(key)
-  if (copy) copies.delete(key)
-  else {
+export function averaged(store: Store, source: Bitmap, width: number, height: number, smooth = false): Bitmap {
+  const name = `samples ${width}×${height}${smooth ? ' smooth' : ''}`
+  let copy = store.get<Bitmap>(source, name)
+  if (!copy) {
     copy = resample(source, width, height)
     if (smooth) antialias(source, copy)
-    if (copies.size >= keptSizes) copies.delete(copies.keys().next().value!)
+    store.set(source, name, copy, copy.data.byteLength)
   }
-  copies.set(key, copy)
   return copy
 }
 

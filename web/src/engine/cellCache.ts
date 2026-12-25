@@ -1,6 +1,7 @@
 import type { Bitmap } from './bitmap'
 import type { CellContext, Params, ParamValue, StyleEffect } from './effect'
 import type { CellGrid } from './grid'
+import type { Store } from './store'
 
 interface Kept {
   key: string
@@ -8,9 +9,6 @@ interface Kept {
   read: Map<string, ParamValue | undefined>
   grid: CellGrid
 }
-
-/** Grids kept per frame, the latest used last, since fine ones take megabytes. */
-const keptStyles = 8
 
 const copy = (grid: CellGrid): CellGrid => ({
   ...grid,
@@ -20,22 +18,17 @@ const copy = (grid: CellGrid): CellGrid => ({
 })
 
 /**
- * A style's cells, which keeps the last grid of each style for a frame. Many settings are read
- * only by the passes, so a grid holds until a setting that `cells` read changes. `key` names
- * everything else the context takes from outside the frame.
+ * A style's cells, which keeps the last grid of each style for a frame in the store. Many
+ * settings are read only by the passes, so a grid holds until a setting that `cells` read
+ * changes. `key` names everything else the context takes from
+ * outside the frame.
  */
-export function createCellCache() {
-  const frames = new WeakMap<Bitmap, Map<string, Kept>>()
+export function createCellCache(store: Store) {
   return (style: StyleEffect, context: CellContext, frame: Bitmap, key: readonly unknown[]): CellGrid => {
-    let styles = frames.get(frame)
-    if (!styles) frames.set(frame, (styles = new Map()))
+    const slot = `cells ${style.id}`
     const name = JSON.stringify([key, context.columns, context.rows, context.seed])
-    const last = styles.get(style.id)
-    styles.delete(style.id)
-    if (last?.key === name && [...last.read].every(([id, value]) => context.params[id] === value)) {
-      styles.set(style.id, last)
-      return copy(last.grid)
-    }
+    const last = store.get<Kept>(frame, slot)
+    if (last?.key === name && [...last.read].every(([id, value]) => context.params[id] === value)) return copy(last.grid)
     const read = new Map<string, ParamValue | undefined>()
     const params: Params = new Proxy(context.params, {
       get: (target, id: string) => {
@@ -44,8 +37,8 @@ export function createCellCache() {
       },
     })
     const grid = style.cells({ ...context, params })
-    if (styles.size >= keptStyles) styles.delete(styles.keys().next().value!)
-    styles.set(style.id, { key: name, read, grid })
+    const bytes = grid.index.byteLength + grid.coverage.byteLength + grid.colors.byteLength
+    store.set(frame, slot, { key: name, read, grid } satisfies Kept, bytes)
     return copy(grid)
   }
 }

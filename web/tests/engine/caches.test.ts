@@ -3,14 +3,17 @@ import { styles } from '../../src/effects/styles'
 import { createPainter, createRegistry, nth, parseRecipe, resample, zoneCoverage, type CellContext, type Params } from '../../src/engine'
 import { createCellCache } from '../../src/engine/cellCache'
 import { averaged } from '../../src/engine/sample'
+import { createStore } from '../../src/engine/store'
 import { portrait } from '../fixtures/portrait'
 
 describe('kept samples', () => {
   const { image } = portrait(60, 75)
 
   it('are the averages, however often and in whatever order they are asked for', () => {
-    for (const width of [3, 4, 5, 6, 7, 8, 9, 3, 9]) {
-      expect(averaged(image, width, 10).data).toEqual(resample(image, width, 10).data)
+    // Room for a few of them only.
+    const store = createStore(1000)
+    for (const width of [3, 4, 5, 6, 7, 8, 9, 3, 9, 40]) {
+      expect(averaged(store, image, width, 10).data).toEqual(resample(image, width, 10).data)
     }
   })
 
@@ -33,6 +36,26 @@ describe('kept samples', () => {
   })
 })
 
+describe('store', () => {
+  const owner = {}
+
+  it('drops what was used longest ago to stay within its budget', () => {
+    const store = createStore(10)
+    store.set(owner, 'a', 'A', 4)
+    store.set(owner, 'b', 'B', 4)
+    store.get(owner, 'a')
+    store.set({}, 'c', 'C', 4)
+    expect([store.get(owner, 'a'), store.get(owner, 'b')]).toEqual(['A', undefined])
+  })
+
+  it('does not keep what is over its budget, and drops nothing for it', () => {
+    const store = createStore(10)
+    store.set(owner, 'a', 'A', 10)
+    store.set(owner, 'b', 'B', 11)
+    expect([store.get(owner, 'a'), store.get(owner, 'b')]).toEqual(['A', undefined])
+  })
+})
+
 describe('kept cells', () => {
   const { image } = portrait(120, 150)
   // Any fixed coverage will do in place of a font's, which needs a canvas to measure.
@@ -41,7 +64,8 @@ describe('kept cells', () => {
   const colors = { mode: 'palette', background: '#2C0842', ink: '#F7FAFF' } as const
 
   it.each(styles)('are those of the current settings: $id', (style) => {
-    const cached = createCellCache()
+    const store = createStore(1_000_000)
+    const cached = createCellCache(store)
     const defaults: Params = {
       ...parseRecipe({ version: 1, style: { id: style.id } }, createRegistry([style])).style.params,
       columns: 24,
@@ -52,7 +76,7 @@ describe('kept cells', () => {
       seed: 1,
       painter: createPainter(colors, []),
       shapes: () => coverage([...(style.characters?.(params) ?? '')].length),
-      sample: (columns, rows, smooth) => averaged(image, columns, rows, smooth),
+      sample: (columns, rows, smooth) => averaged(store, image, columns, rows, smooth),
     })
     const changed = style.params.map((param): Params => {
       const value =

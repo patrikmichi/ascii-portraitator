@@ -13,6 +13,7 @@ import { backdrops, parseRecipe, RecipeError, scopes, type Recipe } from './reci
 import { averaged, blur, premultiply, resample } from './sample'
 import { zoneCoverage } from './shapeMatch'
 import { alphaShader, clipShader, composeShader, scopeShader } from './shaders'
+import { createStore, type Store } from './store'
 import { margin, planTiles } from './tiles'
 
 /**
@@ -47,6 +48,8 @@ const frameSize = 2048
 /** Longest edge of the copy that `reducedPixel` reads. */
 const reducedSize = 512
 const blurredSize = 96
+/** Averaged samples and cell grids kept for the next rendering, in bytes. */
+const keptBytes = 64 * 1024 * 1024
 
 interface Prepared {
   photo: Photo
@@ -160,8 +163,6 @@ function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, pho
   return { width, height, data }
 }
 
-const cellsOf = createCellCache()
-
 const swatches = new WeakMap<Bitmap, Map<number, Rgb[]>>()
 
 /** `detectSwatches`, remembered for as long as the bitmap lives. */
@@ -171,6 +172,11 @@ function swatchesOf(image: Bitmap, count: number): Rgb[] {
   let colors = found.get(count)
   if (!colors) found.set(count, (colors = detectSwatches(image, count)))
   return colors
+}
+
+interface Kept {
+  store: Store
+  cellsOf: ReturnType<typeof createCellCache>
 }
 
 function styleCells(
@@ -183,6 +189,7 @@ function styleCells(
   font: LoadedFont,
   face: Font,
   limit: number,
+  { store, cellsOf }: Kept,
 ): CellGrid {
   const { params } = recipe.style
   const characters = [...(style.characters?.(params) ?? '')]
@@ -203,7 +210,7 @@ function styleCells(
     // By the shape of the crop, so that the characters are the same at every size.
     shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
     sample: (sampleColumns, sampleRows, smooth) => {
-      const { width, height, data } = averaged(frame, sampleColumns, sampleRows, smooth)
+      const { width, height, data } = averaged(store, frame, sampleColumns, sampleRows, smooth)
       return { width, height, data: data.slice() }
     },
   }
@@ -426,6 +433,8 @@ interface Drawing {
 }
 
 export function createRenderer(registry: Registry) {
+  const store = createStore(keptBytes)
+  const kept: Kept = { store, cellsOf: createCellCache(store) }
   let gpu: Gpu | undefined
   let prepared: Prepared | undefined
   let uploaded: Upload | undefined
@@ -481,7 +490,7 @@ export function createRenderer(registry: Registry) {
       try {
         const held = upload(current, ready.photo)
         const { adjusted, frame } = develop(current, ready, recipe, photo.faces, held.mask)
-        const cells = styleCells(style, recipe, ready.crop, frame, adjusted, font, face, current.maxTexture)
+        const cells = styleCells(style, recipe, ready.crop, frame, adjusted, font, face, current.maxTexture, kept)
         return work({ gpu: current, recipe, style, cells, frame, ready, upload: held })
       } catch (error) {
         const lost = current.gl.isContextLost()
@@ -548,6 +557,7 @@ export function createRenderer(registry: Registry) {
       prepared = undefined
       uploaded = undefined
       developed = undefined
+      store.clear()
     },
   }
 }
