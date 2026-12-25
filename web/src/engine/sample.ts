@@ -1,22 +1,28 @@
 import type { Bitmap, Rect } from './bitmap'
 import { clamp } from './color'
 
-/** Source pixels and weights that each of `size` outputs averages over `length` from `start`. */
+/**
+ * Source pixels and weights that each of `size` outputs averages over `length` from `start`.
+ * Output `i` takes `shares[first[i]]` up to `shares[first[i + 1]]`, of the pixels at the same
+ * places in `pixels`.
+ */
 function spans(start: number, length: number, size: number, limit: number) {
   const step = length / size
-  return Array.from({ length: size }, (_, i) => {
+  const first = new Int32Array(size + 1)
+  const pixels: number[] = []
+  const shares: number[] = []
+  for (let i = 0; i < size; i++) {
     const from = start + i * step
     const to = from + step
-    const pixels: number[] = []
-    const shares: number[] = []
     for (let p = Math.max(0, Math.floor(from)); p < Math.min(limit, to); p++) {
       const share = (Math.min(to, p + 1) - Math.max(from, p)) / step
       if (share <= 0) continue
       pixels.push(p)
       shares.push(share)
     }
-    return { pixels, shares }
-  })
+    first[i + 1] = pixels.length
+  }
+  return { first, pixels: Int32Array.from(pixels), shares: Float64Array.from(shares) }
 }
 
 /**
@@ -30,31 +36,42 @@ export function resample(
   rect: Rect = { x: 0, y: 0, width: source.width, height: source.height },
 ): Bitmap {
   const data = new Uint8ClampedArray(width * height * 4)
-  const horizontal = spans(rect.x, rect.width, width, source.width)
-  const vertical = spans(rect.y, rect.height, height, source.height)
+  const from = source.data
+  const across = spans(rect.x, rect.width, width, source.width)
+  const down = spans(rect.y, rect.height, height, source.height)
   // One source row averaged horizontally, as alpha-weighted color and alpha.
   const row = new Float64Array(width * 4)
   let rowOf = -1
   const sum = new Float64Array(width * 4)
-  vertical.forEach(({ pixels, shares }, y) => {
+  for (let y = 0; y < height; y++) {
     sum.fill(0)
-    pixels.forEach((sourceY, n) => {
+    for (let n = down.first[y]!; n < down.first[y + 1]!; n++) {
+      const sourceY = down.pixels[n]!
       if (sourceY !== rowOf) {
-        row.fill(0)
-        horizontal.forEach((span, x) => {
-          for (let k = 0; k < span.pixels.length; k++) {
-            const i = (sourceY * source.width + span.pixels[k]!) * 4
-            const alpha = source.data[i + 3]! * span.shares[k]!
-            row[x * 4] = row[x * 4]! + source.data[i]! * alpha
-            row[x * 4 + 1] = row[x * 4 + 1]! + source.data[i + 1]! * alpha
-            row[x * 4 + 2] = row[x * 4 + 2]! + source.data[i + 2]! * alpha
-            row[x * 4 + 3] = row[x * 4 + 3]! + alpha
+        const base = sourceY * source.width
+        for (let x = 0; x < width; x++) {
+          let r = 0
+          let g = 0
+          let b = 0
+          let a = 0
+          for (let k = across.first[x]!, end = across.first[x + 1]!; k < end; k++) {
+            const i = (base + across.pixels[k]!) * 4
+            const alpha = from[i + 3]! * across.shares[k]!
+            r += from[i]! * alpha
+            g += from[i + 1]! * alpha
+            b += from[i + 2]! * alpha
+            a += alpha
           }
-        })
+          row[x * 4] = r
+          row[x * 4 + 1] = g
+          row[x * 4 + 2] = b
+          row[x * 4 + 3] = a
+        }
         rowOf = sourceY
       }
-      for (let i = 0; i < sum.length; i++) sum[i] = sum[i]! + row[i]! * shares[n]!
-    })
+      const share = down.shares[n]!
+      for (let i = 0; i < sum.length; i++) sum[i] = sum[i]! + row[i]! * share
+    }
     for (let x = 0; x < width; x++) {
       const alpha = sum[x * 4 + 3]!
       if (alpha <= 0) continue
@@ -64,8 +81,31 @@ export function resample(
       data[i + 2] = sum[x * 4 + 2]! / alpha
       data[i + 3] = alpha
     }
-  })
+  }
   return { width, height, data }
+}
+
+/** Averaged copies kept per bitmap, the latest used last. */
+const keptSizes = 6
+const kept = new WeakMap<Bitmap, Map<string, Bitmap>>()
+
+/**
+ * `resample` of the whole bitmap, with `antialias` on request, remembered for as long as the
+ * bitmap lives: its pixels must not change. The result is shared and must not change either.
+ */
+export function averaged(source: Bitmap, width: number, height: number, smooth = false): Bitmap {
+  let copies = kept.get(source)
+  if (!copies) kept.set(source, (copies = new Map()))
+  const key = `${width}×${height}${smooth ? ' smooth' : ''}`
+  let copy = copies.get(key)
+  if (copy) copies.delete(key)
+  else {
+    copy = resample(source, width, height)
+    if (smooth) antialias(source, copy)
+    if (copies.size >= keptSizes) copies.delete(copies.keys().next().value!)
+  }
+  copies.set(key, copy)
+  return copy
 }
 
 const taps = [1, 4, 18, 18, 4, 1]

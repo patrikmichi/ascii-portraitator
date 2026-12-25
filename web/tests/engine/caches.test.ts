@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest'
+import { styles } from '../../src/effects/styles'
+import { createPainter, createRegistry, nth, parseRecipe, resample, zoneCoverage, type CellContext, type Params } from '../../src/engine'
+import { createCellCache } from '../../src/engine/cellCache'
+import { averaged } from '../../src/engine/sample'
+import { portrait } from '../fixtures/portrait'
+
+describe('kept samples', () => {
+  const { image } = portrait(60, 75)
+
+  it('are the averages, however often and in whatever order they are asked for', () => {
+    for (const width of [3, 4, 5, 6, 7, 8, 9, 3, 9]) {
+      expect(averaged(image, width, 10).data).toEqual(resample(image, width, 10).data)
+    }
+  })
+
+  it('find the value that sorting would put at a place', () => {
+    const values = Array.from({ length: 501 }, (_, i) => (i * 7919) % 97)
+    const sorted = [...values].sort((a, b) => a - b)
+    for (const k of [0, 14, 250, 483, 500]) expect(nth(Float64Array.from(values), k)).toBe(sorted[k])
+  })
+})
+
+describe('kept cells', () => {
+  const { image } = portrait(120, 150)
+  // Any fixed coverage will do in place of a font's, which needs a canvas to measure.
+  const coverage = (characters: number) =>
+    zoneCoverage({ width: 6, height: 9, data: Uint8Array.from({ length: 54 * characters }, (_, i) => (i * 151) % 256) })
+  const colors = { mode: 'palette', background: '#2C0842', ink: '#F7FAFF' } as const
+
+  it.each(styles)('are those of the current settings: $id', (style) => {
+    const cached = createCellCache()
+    const defaults: Params = {
+      ...parseRecipe({ version: 1, style: { id: style.id } }, createRegistry([style])).style.params,
+      columns: 24,
+    }
+    const context = (params: Params): CellContext => ({
+      params,
+      ...style.grid(params, 1.25),
+      seed: 1,
+      painter: createPainter(colors, []),
+      shapes: () => coverage([...(style.characters?.(params) ?? '')].length),
+      sample: (columns, rows, smooth) => averaged(image, columns, rows, smooth),
+    })
+    const changed = style.params.map((param): Params => {
+      const value =
+        param.type === 'number'
+          ? param.id === 'columns'
+            ? 25
+            : param.default === param.max ? param.min : param.max
+          : param.type === 'boolean'
+            ? !param.default
+            : param.type === 'choice'
+              ? param.options.at(-1)!.value
+              : param.type === 'text'
+                ? '.:#'
+                : '#808080'
+      return { ...defaults, [param.id]: value }
+    })
+    for (const params of [defaults, ...changed, defaults]) {
+      const kept = cached(style, context(params), image, [])
+      expect(kept).toEqual(style.cells(context(params)))
+    }
+  })
+})

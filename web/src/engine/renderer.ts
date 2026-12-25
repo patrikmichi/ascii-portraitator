@@ -2,14 +2,15 @@ import type { Mask } from '../masking/types'
 import { enhanceFaces } from '../portrait/detail'
 import type { Face } from '../portrait/types'
 import type { Bitmap, Rect } from './bitmap'
-import { createPainter, detectSwatches, rgb } from './color'
-import type { Param, Params, Pass, Registry, StyleEffect } from './effect'
+import { createCellCache } from './cellCache'
+import { createPainter, detectSwatches, rgb, type Rgb } from './color'
+import type { CellContext, Param, Params, Pass, Registry, StyleEffect } from './effect'
 import { drawAtlas, fontById, loadFont, type Font, type LoadedFont } from './font'
 import { checkCrop, fitSize, maxSize } from './geometry'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
 import type { CellGrid } from './grid'
 import { backdrops, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
-import { antialias, blur, premultiply, resample } from './sample'
+import { averaged, blur, premultiply, resample } from './sample'
 import { zoneCoverage } from './shapeMatch'
 import { alphaShader, clipShader, composeShader, scopeShader } from './shaders'
 import { margin, planTiles } from './tiles'
@@ -159,6 +160,19 @@ function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, pho
   return { width, height, data }
 }
 
+const cellsOf = createCellCache()
+
+const swatches = new WeakMap<Bitmap, Map<number, Rgb[]>>()
+
+/** `detectSwatches`, remembered for as long as the bitmap lives. */
+function swatchesOf(image: Bitmap, count: number): Rgb[] {
+  let found = swatches.get(image)
+  if (!found) swatches.set(image, (found = new Map()))
+  let colors = found.get(count)
+  if (!colors) found.set(count, (colors = detectSwatches(image, count)))
+  return colors
+}
+
 function styleCells(
   style: StyleEffect,
   recipe: Recipe,
@@ -179,20 +193,21 @@ function styleCells(
   const { mode, count } = recipe.color
   const swatchCount = mode === 'photo-palette' ? count : mode === 'photo' ? style.swatches?.(params) : undefined
   const { columns, rows } = style.grid(params, crop.height / crop.width, limit)
-  return style.cells({
+  const detected = swatchCount === undefined ? [] : swatchesOf(colors, swatchCount)
+  const context: CellContext = {
     params,
     columns,
     rows,
     seed: recipe.seed,
-    painter: createPainter(recipe.color, swatchCount === undefined ? [] : detectSwatches(colors, swatchCount)),
+    painter: createPainter(recipe.color, detected),
     // By the shape of the crop, so that the characters are the same at every size.
     shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
     sample: (sampleColumns, sampleRows, smooth) => {
-      const samples = resample(frame, sampleColumns, sampleRows)
-      if (smooth) antialias(frame, samples)
-      return samples
+      const { width, height, data } = averaged(frame, sampleColumns, sampleRows, smooth)
+      return { width, height, data: data.slice() }
     },
-  })
+  }
+  return cellsOf(style, context, frame, [face.id, recipe.color, detected])
 }
 
 /** The grid as textures, with an atlas when the cells hold characters. */
@@ -201,10 +216,16 @@ function cellTextures(gpu: Gpu, cells: CellGrid, aspect: number, face: Font): Te
   const count = columns * rows
   const index = new Uint8Array(count * 4)
   for (let i = 0; i < count; i++) {
-    index.set([cells.index[i]! & 255, cells.index[i]! >> 8, cells.coverage[i]!, 0], i * 4)
+    index[i * 4] = cells.index[i]! & 255
+    index[i * 4 + 1] = cells.index[i]! >> 8
+    index[i * 4 + 2] = cells.coverage[i]!
   }
   const colors = new Uint8Array(count * planes * 4)
-  for (let i = 0; i < count * planes; i++) colors.set(cells.colors.subarray(i * 3, i * 3 + 3), i * 4)
+  for (let i = 0; i < count * planes; i++) {
+    colors[i * 4] = cells.colors[i * 3]!
+    colors[i * 4 + 1] = cells.colors[i * 3 + 1]!
+    colors[i * 4 + 2] = cells.colors[i * 3 + 2]!
+  }
   const textures: Textures = {
     u_cells: gpu.texture('RGBA8UI', columns, rows, index),
     u_colors: gpu.texture('RGBA8UI', columns, rows * planes, colors),
