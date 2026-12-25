@@ -7,6 +7,13 @@ const expect = baseExpect.configure({ timeout: 60_000 })
 
 const portrait = fileURLToPath(new URL('../../public/samples/grey-studio.jpg', import.meta.url))
 
+// The editor itself is tried on whole photos; the cutout has specs of its own.
+test.beforeEach(({ page }) =>
+  page.addInitScript(() => {
+    if (!localStorage.getItem('portraitator-cutout')) localStorage.setItem('portraitator-cutout', 'off')
+  }),
+)
+
 const artwork = (page: Page) => page.getByTestId('artwork')
 const pixels = (page: Page) => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
 const card = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
@@ -224,7 +231,7 @@ test('stars a look and narrows the list by category and name', async ({ page }) 
   await expect(looks(page)).toHaveCount(1)
   await expect(card(page, 'Risograph')).toBeVisible()
 
-  // Without a cutout, the two looks drawn over the photo itself are left out.
+  // With the cutout off, the two looks drawn behind the person are left out.
   await button(page, 'Shapes').click()
   await expect(looks(page)).toHaveCount(4)
   await page.getByRole('searchbox', { name: 'Search looks' }).fill('stain')
@@ -270,7 +277,7 @@ test('weakens the effects with one drag of Effect strength', async ({ page }) =>
   await expect(strength).toHaveCount(0)
 })
 
-test('offers a background behind the person only with a cutout', async ({ page }) => {
+test('offers a background behind the person of a transparent photo', async ({ page }) => {
   await openSample(page)
   await expect(button(page, 'Transparent')).toBeDisabled()
   await expect(page.getByText('Cut out the person first.')).toBeVisible()

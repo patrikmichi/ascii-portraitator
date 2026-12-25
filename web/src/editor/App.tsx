@@ -1,15 +1,24 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent } from 'react'
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useTheme } from '@/lib/theme'
 import { fonts, loadFont, type Recipe } from '../engine'
-import { shuffle } from '../looks'
-import { initialDoc, lookDoc, looksFor, styleById } from './catalog'
+import { looks as allLooks, shuffle } from '../looks'
+import type { Mask } from '../masking/types'
+import { cutDoc, initialDoc, lookDoc, looksFor, styleById } from './catalog'
+import type { Brush } from './cutout/BrushBar'
+import { CutoutSettings } from './cutout/CutoutSettings'
+import { CutoutStatus } from './cutout/CutoutStatus'
+import { full, paint, resizeMask, type Stroke } from './cutout/mask'
+import { useModels } from './cutout/models'
+import { cutoutWanted, useCutout } from './cutout/useCutout'
+import { moved, type Frame } from './frame/crop'
+import { FrameSettings } from './frame/FrameSettings'
 import { committed, reduce, start, type Source } from './history'
 import { Inspector } from './inspector/Inspector'
 import { Looks } from './Looks'
-import { acceptedTypes } from './photo'
+import { acceptedTypes, type EditorPhoto } from './photo'
 import { loadFavorites, loadPresets, storeFavorites, storePresets, type Preset } from './presets'
 import { SavePreset } from './SavePreset'
 import { samples } from './samples'
@@ -24,13 +33,24 @@ const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || target.matches('textarea, input:not([type="range"], [type="checkbox"], [type="radio"])'))
 
+/** The small copies with their masks, so that each pair is one object and its thumbnails are drawn once. */
+const cutCopies = new WeakMap<EditorPhoto, WeakMap<Mask, EditorPhoto>>()
+
+function cutCopy(small: EditorPhoto, mask: Mask): EditorPhoto {
+  let copies = cutCopies.get(small)
+  if (!copies) cutCopies.set(small, (copies = new WeakMap()))
+  let copy = copies.get(mask)
+  if (!copy) copies.set(mask, (copy = { ...small, mask: resizeMask(mask, small.image.width, small.image.height) }))
+  return copy
+}
+
 const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
 
 export function App() {
   const { theme, toggle } = useTheme()
   const [message, announce] = useState('')
   const { current, sample, opening, problem, openFile, openSample } = usePhotos(announce)
-  const [history, dispatch] = useReducer(reduce, initialDoc, start)
+  const [history, dispatch] = useReducer(reduce, undefined, () => start(cutoutWanted() ? cutDoc : initialDoc))
   const [presets, setPresets] = useState(loadPresets)
   const [favorites, setFavorites] = useState(loadFavorites)
   const [looksOpen, setLooksOpen] = useState(false)
@@ -43,8 +63,36 @@ export function App() {
 
   const { present } = history
   const settled = committed(history)
-  const cutout = current?.cutout ?? false
-  const looks = looksFor(cutout)
+  const { added, local, reload } = useModels()
+  const providers = useMemo(() => [...added, ...(local?.providers ?? [])], [added, local])
+  const cutout = useCutout(current, providers, announce)
+  const [brush, setBrush] = useState<Brush>()
+
+  const image = current?.photo.image
+  const { strokes, frame } = present
+  const { result } = cutout
+  const mask = useMemo(() => {
+    if (!result) return
+    // Where no subject was found the whole photo is shown, and can be brushed from there.
+    const base = result.empty ? full(result.mask) : result.mask
+    if (strokes) return paint(base, strokes)
+    return result.empty ? undefined : base
+  }, [result, strokes])
+  const hasCutout = cutout.transparent || mask !== undefined
+  // The looks that draw behind the person are offered as soon as a cutout is to be expected.
+  const looks = looksFor(cutout.on || cutout.transparent)
+  const photo = useMemo(
+    () => current && { ...current.photo, mask, crop: frame?.crop },
+    [current?.photo, mask, frame?.crop],
+  )
+
+  useEffect(() => {
+    dispatch({ type: 'photo' })
+    setBrush(undefined)
+  }, [image])
+  useEffect(() => {
+    if (!result) setBrush(undefined)
+  }, [result])
 
   useEffect(() => {
     // The other fonts, so that they are there when the connection no longer is.
@@ -67,7 +115,7 @@ export function App() {
   }, [current, opening, openSample])
 
   const { source } = present
-  const look = source.kind === 'look' ? looks.find((each) => each.id === source.id) : undefined
+  const look = source.kind === 'look' ? allLooks.find((each) => each.id === source.id) : undefined
   const preset = source.kind === 'preset' ? presets.find((each) => each.id === source.id) : undefined
   const own = (look ?? preset)?.recipe ?? present.recipe
 
@@ -89,9 +137,9 @@ export function App() {
     const [seed, pick] = crypto.getRandomValues(new Uint32Array(2))
     // Shuffling again varies the same look, not the last variation of it.
     const base = look ?? looks[pick! % looks.length]!
-    dispatch({ type: 'apply', doc: { recipe: shuffle(base, seed!, cutout), source: { kind: 'look', id: base.id } } })
+    dispatch({ type: 'apply', doc: { recipe: shuffle(base, seed!, hasCutout), source: { kind: 'look', id: base.id } } })
     announce(`Shuffled ${base.name}`)
-  }, [ensurePhoto, look, looks, cutout])
+  }, [ensurePhoto, look, looks, hasCutout])
 
   const keep = useCallback((next: Preset[]) => {
     setPresets(next)
@@ -141,6 +189,31 @@ export function App() {
     (value: number, transient?: boolean) => dispatch({ type: 'strength', value, transient }),
     [],
   )
+
+  const stroke = useCallback((next: Stroke) => dispatch({ type: 'stroke', stroke: next }), [])
+  const reframe = useCallback(
+    (next: Frame | undefined, transient?: boolean) => dispatch({ type: 'frame', frame: next, transient }),
+    [],
+  )
+  /** Where the crop was when the drag began. */
+  const panned = useRef<Frame>(undefined)
+  const pan = useCallback(
+    (dx: number, dy: number, done: boolean) => {
+      const from = panned.current ?? frame
+      if (!from || !image) return
+      panned.current = done ? undefined : from
+      reframe(moved(from, image, dx, dy), !done)
+    },
+    [frame, image, reframe],
+  )
+  const refine = useCallback(() => setBrush((now) => (now ? undefined : { erase: true, size: 40 })), [])
+
+  useEffect(() => {
+    if (!brush) return
+    const close = (event: KeyboardEvent) => event.key === 'Escape' && setBrush(undefined)
+    addEventListener('keydown', close)
+    return () => removeEventListener('keydown', close)
+  }, [brush])
 
   useEffect(() => {
     if (!looksOpen) return
@@ -194,9 +267,11 @@ export function App() {
   }
 
   const faces = current && !current.seeking ? (current.photo.faces?.length ?? 0) : undefined
-  // Thumbnails wait for the faces, so that they are drawn once.
+  // Thumbnails wait for the faces, so that they are drawn once. They show the model's cutout,
+  // not what is brushed over it, which would draw them all again at every stroke.
   const pictured = current ?? sample
-  const small = pictured && !pictured.seeking ? pictured.small : undefined
+  const shownMask = current ? (result?.empty ? undefined : result?.mask) : cutout.on ? sample?.ready : undefined
+  const small = !pictured || pictured.seeking ? undefined : shownMask ? cutCopy(pictured.small, shownMask) : pictured.small
 
   return (
     <TooltipProvider delay={400}>
@@ -240,8 +315,20 @@ export function App() {
           </nav>
           <main className="min-h-0 min-w-0 bg-canvas [grid-area:stage]">
             <Stage
-              photo={current?.photo}
+              photo={photo}
               name={current?.name}
+              brush={brush}
+              onBrush={setBrush}
+              onStroke={stroke}
+              onPan={pan}
+              status={
+                <CutoutStatus
+                  run={cutout.run}
+                  empty={result?.empty === true && !strokes}
+                  onCancel={cutout.cancel}
+                  onRetry={cutout.retry}
+                />
+              }
               recipe={present.recipe}
               opening={opening}
               problem={problem}
@@ -261,8 +348,31 @@ export function App() {
               strength={present.strength?.value ?? 100}
               onStrength={strength}
               recipe={present.recipe}
-              cutout={cutout}
+              cutout={hasCutout}
               disabled={!current}
+              framing={
+                <>
+                  <CutoutSettings
+                    cutout={cutout}
+                    added={added}
+                    local={local}
+                    image={image}
+                    refining={brush !== undefined}
+                    onRefine={refine}
+                    onReplaced={() => dispatch({ type: 'unbrush' })}
+                    onModelAdded={reload}
+                  />
+                  <FrameSettings
+                    image={image}
+                    mask={mask}
+                    cutout={hasCutout}
+                    faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
+                    frame={frame}
+                    onChange={reframe}
+                    onCommit={commit}
+                  />
+                </>
+              }
               faces={faces}
               styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
               change={change}

@@ -24,6 +24,9 @@ export const lookDoc = (look: Look): Doc => ({ recipe: look.recipe, source: { ki
 
 export const initialDoc: Doc = lookDoc(looks[0]!)
 
+/** The look the editor opens on while photos are cut out. */
+export const cutDoc: Doc = lookDoc(looks.find((look) => look.id === 'poster-sticker')!)
+
 /** Another style, with the colors, effects and adjustments kept. */
 export const withStyle = (recipe: Recipe, id: string): Recipe => parseRecipe({ ...recipe, style: { id } })
 

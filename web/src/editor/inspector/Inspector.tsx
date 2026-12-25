@@ -1,5 +1,5 @@
 import { BookmarkPlusIcon, ChevronRightIcon } from 'lucide-react'
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useState, type ReactNode } from 'react'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -37,10 +37,12 @@ interface Props extends SectionProps {
   /** Why the style's settings cannot be drawn. */
   styleError: string | undefined
   onSave(): void
+  /** The settings of the crop and the cutout. */
+  framing: ReactNode
 }
 
 export const Inspector = memo(function Inspector(props: Props) {
-  const { name, own, strength, onStrength, faces, styleError, onSave, ...section } = props
+  const { name, own, strength, onStrength, faces, styleError, onSave, framing, ...section } = props
   const { recipe, cutout, disabled, change, commit } = section
   const [more, setMore] = useState(false)
   const [groups, setGroups] = useState<unknown[]>([])
@@ -135,7 +137,14 @@ export const Inspector = memo(function Inspector(props: Props) {
             </>
           )}
         </Field>
-        <Collapsible open={more} onOpenChange={setMore} className="border-t pt-2">
+        <Collapsible className="border-t pt-2">
+          <CollapsibleTrigger className="group/more flex min-h-(--control) w-full items-center gap-1.5 rounded-md text-sm font-medium">
+            <ChevronRightIcon className="size-4 transition-transform group-aria-expanded/more:rotate-90" />
+            Crop and cutout
+          </CollapsibleTrigger>
+          <CollapsibleContent className="flex flex-col gap-3.5 pt-2">{framing}</CollapsibleContent>
+        </Collapsible>
+        <Collapsible open={more} onOpenChange={setMore} className="-mt-3.5 border-t pt-2 short:-mt-2">
           <CollapsibleTrigger className="group/more flex min-h-(--control) w-full items-center gap-1.5 rounded-md text-sm font-medium">
             <ChevronRightIcon className="size-4 transition-transform group-aria-expanded/more:rotate-90" />
             More settings

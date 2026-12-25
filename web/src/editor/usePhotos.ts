@@ -1,9 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { importedProvider } from '../masking'
 import { acceptedTypes, decodePhoto, withFaces, type LoadedPhoto } from './photo'
-import { samples, sampleUrl, type Sample } from './samples'
+import { maskUrl, samples, sampleUrl, type Sample } from './samples'
 
 const unreadable = 'This file could not be opened. Choose a PNG, JPEG or WebP.'
+
+/** Without the mask the sample is shown whole until a model has cut it out. */
+async function readyMask(image: ImageData, signal: AbortSignal) {
+  try {
+    const response = await fetch(maskUrl(samples[0].mask), { signal })
+    if (!response.ok) throw new Error(`status ${response.status}`)
+    return await importedProvider(await response.blob()).mask(image, signal)
+  } catch (error) {
+    signal.throwIfAborted()
+    console.warn('The mask of the sample could not be loaded', error)
+  }
+}
 
 /** The opened photo, and until there is one, a sample for the thumbnails. */
 export function usePhotos(announce: (message: string) => void) {
@@ -20,8 +33,9 @@ export function usePhotos(announce: (message: string) => void) {
     const load = async () => {
       const response = await fetch(sampleUrl(samples[0]))
       if (!response.ok) return
-      const found = await withFaces(await decodePhoto(await response.blob(), samples[0].name), abort.signal)
-      if (!abort.signal.aborted) setSample(found)
+      const decoded = await decodePhoto(await response.blob(), samples[0].name)
+      const [found, ready] = await Promise.all([withFaces(decoded, abort.signal), readyMask(decoded.photo.image, abort.signal)])
+      if (!abort.signal.aborted) setSample({ ...found, ready })
     }
     // Without it the gallery keeps its placeholders, and opening a photo still works.
     load().catch((error) => abort.signal.aborted || console.warn('The sample photo could not be loaded', error))

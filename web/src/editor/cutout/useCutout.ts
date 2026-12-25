@@ -1,0 +1,160 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { latest, modnetProvider, type MaskProvider } from '../../masking'
+import type { Mask } from '../../masking/types'
+import type { LoadedPhoto } from '../photo'
+import { isEmpty } from './mask'
+
+const key = 'portraitator-cutout'
+export const builtIn = 'modnet'
+
+export const cutoutWanted = (): boolean => {
+  try {
+    return localStorage.getItem(key) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+export type Run =
+  | { status: 'idle' }
+  | { status: 'running'; received?: number; total?: number }
+  | { status: 'cancelled' }
+  | { status: 'failed'; download: boolean; reason: string }
+
+/** A model's mask of one photo. */
+export interface CutResult {
+  image: ImageData
+  mask: Mask
+  /** Whether the model found no subject. */
+  empty: boolean
+}
+
+/** A chosen model. A fal.ai one comes with its provider and is good for the one photo it was chosen on. */
+type Choice = { model: string; image: ImageData; remote?: MaskProvider }
+
+/**
+ * Cuts the subject out of the open photo, without being asked. Only the newest request lands, and
+ * a new photo is never sent to fal.ai.
+ */
+export function useCutout(photo: LoadedPhoto | undefined, providers: readonly MaskProvider[], announce: (message: string) => void) {
+  const [on, setWanted] = useState(cutoutWanted)
+  const [auto, setAuto] = useState(builtIn)
+  const [choice, setChoice] = useState<Choice>()
+  const [result, setResult] = useState<CutResult>()
+  const [run, setRun] = useState<Run>({ status: 'idle' })
+  const [attempt, setAttempt] = useState(0)
+  const [queue] = useState(() => latest<Mask | undefined>())
+  const [made] = useState(() => new WeakMap<ImageData, Map<string, CutResult>>())
+  const turn = useRef(0)
+
+  const image = photo?.photo.image
+  // A photo that is transparent already is cut out by itself.
+  const transparent = photo?.cutout ?? false
+  const chosen = choice && choice.image === image ? choice : undefined
+  const model = chosen?.model ?? auto
+  const known = useRef(providers)
+  known.current = providers
+
+  const keep = useCallback(
+    (from: string, next: CutResult) => {
+      let results = made.get(next.image)
+      if (!results) made.set(next.image, (results = new Map()))
+      results.set(from, next)
+      setResult(next)
+    },
+    [made],
+  )
+
+  useEffect(() => {
+    const current = ++turn.current
+    const stop = () => void queue(async () => undefined).catch(() => {})
+    const settle = (next: Run) => {
+      stop()
+      setRun(next)
+    }
+    if (!image || !on || transparent) return settle({ status: 'idle' })
+    const cached = made.get(image)?.get(model)
+    const ready = model === builtIn && photo?.ready
+    if (cached || ready) {
+      keep(model, cached || { image, mask: ready as Mask, empty: false })
+      return settle({ status: 'idle' })
+    }
+    const report = (next: Run) => current === turn.current && setRun(next)
+    const provider = chosen?.remote
+      ? chosen.remote
+      : model === builtIn
+        ? modnetProvider((received, total) => report({ status: 'running', received, total }))
+        : known.current.find((each) => each.id === model)
+    if (!provider) return settle({ status: 'failed', download: false, reason: 'This model is no longer available.' })
+    let downloading = false
+    setRun({ status: 'running' })
+    queue((signal) => provider.mask(image, signal)).then(
+      (mask) => {
+        if (current !== turn.current || !mask) return
+        keep(model, { image, mask, empty: isEmpty(mask) })
+        setRun({ status: 'idle' })
+        announce('Cutout ready')
+      },
+      (error: unknown) => {
+        if (current !== turn.current) return
+        console.warn('The photo could not be cut out', error)
+        const reason = error instanceof Error ? error.message : String(error)
+        downloading = /download|fetch|network/i.test(reason)
+        setRun({ status: 'failed', download: downloading, reason })
+      },
+    )
+    // The photo object changes when its faces arrive, which is no reason to cut it out again.
+  }, [image, on, transparent, model, attempt])
+
+  const setOn = useCallback((next: boolean) => {
+    setWanted(next)
+    // Sending a photo again takes another choice of fal.ai.
+    setChoice((now) => (now?.remote ? undefined : now))
+    try {
+      localStorage.setItem(key, next ? 'on' : 'off')
+    } catch (error) {
+      console.warn('The browser could not keep the choice', error)
+    }
+  }, [])
+
+  const choose = useCallback(
+    (next: string) => {
+      setChoice(undefined)
+      setAuto(next)
+    },
+    [],
+  )
+  /** Choosing it sends the photo there, so it takes the user's word each time it is a new photo. */
+  const send = useCallback(
+    (remote: MaskProvider) => {
+      if (image) setChoice({ model: remote.id, image, remote })
+    },
+    [image],
+  )
+  /** A mask from a file stands in for the model's, under its own name. */
+  const supply = useCallback(
+    (mask: Mask) => {
+      if (!image) return
+      setChoice({ model: 'imported', image })
+      keep('imported', { image, mask, empty: false })
+    },
+    [image, keep],
+  )
+  const retry = useCallback(() => setAttempt((count) => count + 1), [])
+  const cancel = useCallback(() => {
+    turn.current++
+    void queue(async () => undefined).catch(() => {})
+    setRun({ status: 'cancelled' })
+  }, [queue])
+
+  // The shipped mask is there at once, so that the sample is never shown whole.
+  const shipped = useMemo(
+    () => (image && photo?.ready ? { image, mask: photo.ready, empty: false } : undefined),
+    [image, photo?.ready],
+  )
+  const latestResult = result && result.image === image ? result : model === builtIn ? shipped : undefined
+  const found = on && !transparent ? latestResult : undefined
+  return { on, setOn, model, remote: chosen?.remote, choose, send, supply, result: found, run, retry, cancel, transparent }
+}
+
+export type Cutout = ReturnType<typeof useCutout>

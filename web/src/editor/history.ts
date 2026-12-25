@@ -1,5 +1,7 @@
 import type { PostStep, Recipe } from '../engine'
 import { registry } from '../effects'
+import type { Stroke } from './cutout/mask'
+import type { Frame } from './frame/crop'
 
 /** The look or saved look the settings started from. */
 export interface Source {
@@ -12,6 +14,10 @@ export interface Doc {
   source: Source
   /** How strong the effects are, in percent of `full`, their main settings as made. Absent means 100. */
   strength?: { value: number; full: Readonly<Record<string, number>> } | undefined
+  /** What was brushed over the cutout of the open photo. */
+  strokes?: readonly Stroke[] | undefined
+  /** The part of the open photo to draw, all of it when absent. */
+  frame?: Frame | undefined
 }
 
 export interface History {
@@ -27,6 +33,12 @@ export type Action =
   | { type: 'edit'; update(recipe: Recipe): Recipe; transient?: boolean | undefined }
   | { type: 'apply'; doc: Doc }
   | { type: 'strength'; value: number; transient?: boolean | undefined }
+  | { type: 'stroke'; stroke: Stroke }
+  /** Forgets what was brushed, for example when another mask replaces the cutout. */
+  | { type: 'unbrush' }
+  | { type: 'frame'; frame: Frame | undefined; transient?: boolean | undefined }
+  /** Another photo: what was brushed and framed belonged to the one before. */
+  | { type: 'photo' }
   | { type: 'commit' }
   | { type: 'undo' }
   | { type: 'redo' }
@@ -38,10 +50,23 @@ export const start = (doc: Doc): History => ({ past: [], present: doc, future: [
 /** The settings without a change that is still being made. */
 export const committed = (history: History): Doc => history.before ?? history.present
 
+const same = (one: Doc, other: Doc) =>
+  one.strokes === other.strokes &&
+  JSON.stringify([one.recipe, one.frame]) === JSON.stringify([other.recipe, other.frame])
+
+/** Without what belongs to one photo, and without the steps that are then no steps. */
+function forget(history: History): History {
+  const bare = (doc: Doc): Doc => ({ ...doc, strokes: undefined, frame: undefined })
+  const present = bare(history.present)
+  const distinct = (docs: readonly Doc[]) =>
+    docs.map(bare).filter((doc, i, all) => !same(doc, all[i + 1] ?? present))
+  return { past: distinct(history.past), present, future: distinct(history.future.toReversed()).toReversed() }
+}
+
 function commit(history: History): History {
   const { before, present, past } = history
   if (!before) return history
-  if (JSON.stringify(before.recipe) === JSON.stringify(present.recipe)) {
+  if (same(before, present)) {
     return { ...history, before: undefined }
   }
   return { past: [...past, before].slice(-limit), present, future: [] }
@@ -97,8 +122,25 @@ export function reduce(history: History, action: Action): History {
       const next = change(history, withStrength(history.present, action.value))
       return action.transient ? next : commit(next)
     }
-    case 'apply':
-      return commit(change(commit(history), action.doc))
+    case 'apply': {
+      const { strokes, frame } = history.present
+      return commit(change(commit(history), { ...action.doc, strokes, frame }))
+    }
+    case 'stroke': {
+      const done = commit(history)
+      const strokes = [...(done.present.strokes ?? []), action.stroke]
+      return commit(change(done, { ...done.present, strokes }))
+    }
+    case 'unbrush': {
+      const done = commit(history)
+      return done.present.strokes ? commit(change(done, { ...done.present, strokes: undefined })) : done
+    }
+    case 'frame': {
+      const next = change(history, { ...history.present, frame: action.frame })
+      return action.transient ? next : commit(next)
+    }
+    case 'photo':
+      return forget(commit(history))
     case 'commit':
       return commit(history)
     case 'undo': {

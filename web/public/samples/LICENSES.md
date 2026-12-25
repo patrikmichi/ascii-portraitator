@@ -13,3 +13,6 @@ remains a trademark.
 
 The Unsplash photos were published there before 5 June 2017, under CC0 at the time, and are taken
 from Wikimedia Commons, which records that license.
+
+`curls-mask.png` is the mask that the built-in Portrait model made of `curls.jpg`. It lets the
+previews of the first screen show the person cut out before the model is downloaded.

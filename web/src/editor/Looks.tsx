@@ -12,10 +12,14 @@ import type { Source } from './history'
 import { IconButton } from './IconButton'
 import type { EditorPhoto } from './photo'
 import type { Preset } from './presets'
-import { useThumbnail } from './thumbnails'
+import { useThumbnail, type Thumbnail } from './thumbnails'
 
 function Picture({ photo, slot, recipe }: { photo: EditorPhoto | undefined; slot: string; recipe: Recipe }) {
-  const thumbnail = useThumbnail(photo, slot, recipe)
+  const drawn = useThumbnail(photo, slot, recipe)
+  // While the same photo is drawn anew, for example once it is cut out, the last picture stays.
+  const last = useRef<{ image: ImageData; thumbnail: Thumbnail }>(undefined)
+  if (photo && drawn) last.current = { image: photo.image, thumbnail: drawn }
+  const thumbnail = drawn ?? (last.current?.image === photo?.image ? last.current?.thumbnail : undefined)
   const canvas = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {

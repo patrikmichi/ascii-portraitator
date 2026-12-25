@@ -1,6 +1,9 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { BrushBar, type Brush } from './cutout/BrushBar'
+import { BrushLayer } from './cutout/BrushLayer'
+import type { Stroke } from './cutout/mask'
 import { RecipeError, type Recipe } from '../engine'
 import { Dock, type DockProps } from './Dock'
 import { DropArea, type DropProps } from './DropArea'
@@ -37,10 +40,18 @@ interface Props extends DropProps, DockProps {
   recipe: Recipe
   /** Why the style's settings cannot be drawn, or undefined once they can. */
   onStyleError(message: string | undefined): void
+  /** The brush, while edges are refined. */
+  brush: Brush | undefined
+  onBrush(brush: Brush | undefined): void
+  onStroke(stroke: Stroke): void
+  /** Moves the crop by so many photo pixels from where the drag began. `done` ends the drag. */
+  onPan(dx: number, dy: number, done: boolean): void
+  /** What is said about the cutout. */
+  status: ReactNode
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, onStyleError, opening, dragging, onOpen, onSample } = props
+  const { photo, name, recipe, onStyleError, opening, dragging, onOpen, onSample, brush, onBrush, onStroke, onPan } = props
   const [viewport, box] = useBox()
   const [comparing, setComparing] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -83,12 +94,14 @@ export const Stage = memo(function Stage(props: Props) {
   }, [onStyleError])
 
   const image = photo?.image
+  const cropped = photo?.crop
+  const crop = cropped ?? (image && { x: 0, y: 0, width: image.width, height: image.height })
 
   let fit: Size | undefined
   // The stage has no size until it is shown, and nothing is worth drawing for it.
-  if (image && box?.width && box.height) {
-    const scale = Math.min(box.width / image.width, box.height / image.height)
-    fit = { width: Math.floor(image.width * scale), height: Math.floor(image.height * scale) }
+  if (crop && box?.width && box.height) {
+    const scale = Math.min(box.width / crop.width, box.height / crop.height)
+    fit = { width: Math.floor(crop.width * scale), height: Math.floor(crop.height * scale) }
   }
   const size = fit
     ? Math.min(previewLimit, Math.max(64, Math.round(Math.max(fit.width, fit.height) * devicePixelRatio)))
@@ -108,16 +121,31 @@ export const Stage = memo(function Stage(props: Props) {
     return () => clearTimeout(timer)
   }, [busy])
 
-  const compare = (on: boolean) => {
+  // The photo under the artwork: shown while comparing, and faintly while edges are refined.
+  useEffect(() => {
     const target = original.current
-    if (on && target && image && canvas.current) {
-      const source = new OffscreenCanvas(image.width, image.height)
-      source.getContext('2d')!.putImageData(image, 0, 0)
-      target.width = canvas.current.width
-      target.height = canvas.current.height
-      target.getContext('2d')!.drawImage(source, 0, 0, target.width, target.height)
-    }
-    setComparing(on)
+    if (!(comparing || brush) || !target || !image || !crop || !fit) return
+    const source = new OffscreenCanvas(image.width, image.height)
+    source.getContext('2d')!.putImageData(image, 0, 0)
+    target.width = Math.round(fit.width * devicePixelRatio)
+    target.height = Math.round(fit.height * devicePixelRatio)
+    const scale = target.width / crop.width
+    target.getContext('2d')!.drawImage(source, -crop.x * scale, -crop.y * scale, image.width * scale, image.height * scale)
+  }, [comparing, brush, image, crop?.x, crop?.y, crop?.width, crop?.height, fit?.width, fit?.height])
+
+  const drag = useRef<{ x: number; y: number; scale: number }>(undefined)
+  const movable = cropped !== undefined && !brush
+  const pan = (event: PointerEvent, done: boolean) => {
+    const from = drag.current
+    if (!from) return
+    if (done) drag.current = undefined
+    onPan((from.x - event.clientX) * from.scale, (from.y - event.clientY) * from.scale, done)
+  }
+  const nudge = (event: KeyboardEvent) => {
+    const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key] ?? []
+    if (dx === undefined || !cropped) return
+    event.preventDefault()
+    onPan(dx * cropped.width * 0.02, dy! * cropped.height * 0.02, true)
   }
 
   if (!supported) {
@@ -137,19 +165,43 @@ export const Stage = memo(function Stage(props: Props) {
     <div className="relative flex size-full min-h-0 flex-col">
       {!photo && <DropArea {...props} />}
       <div className={photo ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+        {photo && brush && <BrushBar brush={brush} onChange={onBrush} onDone={() => onBrush(undefined)} />}
         <div className="relative min-h-0 flex-1 px-7 pt-7 pb-3 narrow:p-3 short:p-2.5">
-          <div ref={viewport} role="group" aria-label={name ? `Canvas, ${name}` : 'Canvas'} className="flex size-full overflow-hidden">
+          <div
+            ref={viewport}
+            role="group"
+            aria-label={name ? `Canvas, ${name}` : 'Canvas'}
+            aria-description={movable ? 'Drag or use the arrow keys to move the crop.' : undefined}
+            tabIndex={movable ? 0 : undefined}
+            onKeyDown={movable ? nudge : undefined}
+            className="flex size-full overflow-hidden"
+          >
             <div
-              className="relative m-auto shrink-0 bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px]"
+              className={`relative m-auto shrink-0 bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px] ${movable ? 'cursor-move touch-none' : ''}`}
               style={fit}
+              onPointerDown={(event) => {
+                if (!movable || event.button !== 0 || !fit) return
+                event.currentTarget.setPointerCapture(event.pointerId)
+                drag.current = { x: event.clientX, y: event.clientY, scale: cropped.width / fit.width }
+              }}
+              onPointerMove={(event) => pan(event, false)}
+              onPointerUp={(event) => pan(event, true)}
+              onPointerCancel={(event) => pan(event, true)}
             >
               <canvas ref={canvas} data-testid="artwork" role="img" aria-label="Artwork" className={`size-full ${shown && !comparing ? '' : 'invisible'}`} />
-              <canvas ref={original} data-testid="original" role="img" aria-label="Photo" className={`absolute inset-0 size-full ${comparing ? '' : 'invisible'}`} />
+              <canvas
+                ref={original}
+                data-testid="original"
+                role="img"
+                aria-label="Photo"
+                className={`absolute inset-0 size-full ${comparing ? '' : brush ? 'opacity-35' : 'invisible'}`}
+              />
+              {brush && crop && !comparing && <BrushLayer brush={brush} crop={crop} onStroke={onStroke} />}
             </div>
           </div>
         </div>
         <div className="flex shrink-0 justify-center pb-4.5 narrow:pb-2.5 short:pb-2">
-          {photo && <Dock {...props} onOpen={onOpen} onSample={onSample} comparing={comparing} onCompare={compare} />}
+          {photo && <Dock {...props} onOpen={onOpen} onSample={onSample} comparing={comparing} onCompare={setComparing} />}
         </div>
       </div>
       {photo && comparing && (
@@ -157,6 +209,7 @@ export const Stage = memo(function Stage(props: Props) {
           Original photo
         </p>
       )}
+      {photo && props.status}
       {photo && rendering && !comparing && (
         <p aria-hidden="true" data-testid="status" className="absolute top-4 left-1/2 -translate-x-1/2 rounded-full border bg-background px-3 py-1 text-xs shadow-sm">
           {opening ? 'Opening photo…' : 'Rendering…'}

@@ -72,3 +72,30 @@ it('makes one step of a drag of the strength and starts over after a change by h
   })
   expect(changed.present.strength).toBeUndefined()
 })
+
+const stroke = { erase: true, radius: 2, points: [1, 1] }
+const frame = { aspect: '1:1' as const, crop: { x: 0, y: 0, width: 4, height: 4 } }
+
+it('undoes brush strokes and framing, and keeps them when a look is applied', () => {
+  const brushed = reduce(phosphor, { type: 'stroke', stroke })
+  const framed = [frame, { ...frame, crop: { ...frame.crop, x: 1 } }].reduce(
+    (history, next) => reduce(history, { type: 'frame', frame: next, transient: true }),
+    brushed,
+  )
+  const dropped = reduce(framed, { type: 'commit' })
+  expect(dropped.past).toHaveLength(2)
+  const applied = reduce(dropped, { type: 'apply', doc: lookDoc(looks[1]!) })
+  expect(applied.present.strokes).toEqual([stroke])
+  expect(applied.present.frame?.crop.x).toBe(1)
+  expect(reduce(dropped, { type: 'undo' }).present.frame).toBeUndefined()
+  expect(reduce(reduce(brushed, { type: 'unbrush' }), { type: 'undo' }).present.strokes).toEqual([stroke])
+})
+
+it('forgets what belonged to the photo before, without leaving steps that change nothing', () => {
+  const changed = reduce(phosphor, { type: 'edit', update: (recipe) => ({ ...recipe, faceDetail: 0.9 }) })
+  const worked = reduce(reduce(changed, { type: 'stroke', stroke }), { type: 'frame', frame })
+  const next = reduce(worked, { type: 'photo' })
+  expect([next.present.strokes, next.present.frame]).toEqual([undefined, undefined])
+  expect(next.past).toHaveLength(1)
+  expect(reduce(next, { type: 'undo' }).present.recipe).toBe(phosphor.present.recipe)
+})
