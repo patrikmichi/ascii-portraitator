@@ -136,6 +136,10 @@ func (s *Server) job(args request) (renderhost.Job, error) {
 	if o.Matte == "key" && o.Key == "" {
 		return job, errors.New("A source background color is required for the key matte.")
 	}
+	// Nothing is drawn, or paid for, that could not be saved.
+	if err := s.workspace.current(); err != nil {
+		return job, err
+	}
 	var err error
 	if job.Photo, err = s.workspace.read(args.Photo); err != nil {
 		return job, err

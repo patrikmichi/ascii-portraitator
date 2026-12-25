@@ -26,19 +26,42 @@ func TestReplacedWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer w.close()
+	saved := func() {
+		t.Helper()
+		path, err := w.save("result", []byte("drawn"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != "drawn" {
+			t.Errorf("the reported path %s: %q, %v", path, data, err)
+		}
+	}
+	saved()
 	err = os.Rename(dir, moved)
 	// Windows does not let another directory take the path of one that is open.
 	if runtime.GOOS == "windows" {
 		if err == nil {
 			t.Error("the workspace was not held open")
 		}
+		saved()
 		return
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
+	refused := func() {
+		t.Helper()
+		if path, err := w.save("result", []byte("drawn")); err != errMoved {
+			t.Errorf("saved as %q, %v", path, err)
+		}
+		if _, err := (&Server{workspace: w}).job(request{Photo: "photo"}); err != errMoved {
+			t.Errorf("a job was taken: %v", err)
+		}
+	}
+	refused()
 	put(dir, "photo", "replacement")
 	put(dir, "other", "replacement")
+	refused()
 
 	for _, name := range []string{"photo", filepath.Join(w.dir, "photo")} {
 		if data, err := w.read(name); err != nil || string(data) != "authorized" {
@@ -48,11 +71,9 @@ func TestReplacedWorkspace(t *testing.T) {
 	if data, err := w.read("other"); err == nil {
 		t.Errorf("read a file of another directory: %q", data)
 	}
-	if _, err := w.save("result", []byte("drawn")); err != nil {
-		t.Fatal(err)
-	}
-	if found, _ := filepath.Glob(filepath.Join(moved, "portraits", "*", "result")); len(found) != 1 {
-		t.Errorf("results in the opened directory: %v", found)
+	// Only the result saved before the move is there.
+	if found, _ := filepath.Glob(filepath.Join(moved, "portraits", "*", "*")); len(found) != 1 {
+		t.Errorf("files in the opened directory: %v", found)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "portraits")); !os.IsNotExist(err) {
 		t.Errorf("the replacement was written to: %v", err)
