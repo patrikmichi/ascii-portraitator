@@ -19,6 +19,18 @@ describe('kept samples', () => {
     const sorted = [...values].sort((a, b) => a - b)
     for (const k of [0, 14, 250, 483, 500]) expect(nth(Float64Array.from(values), k)).toBe(sorted[k])
   })
+
+  it('find it in an order that makes every middle pivot the smallest value left', () => {
+    const length = 20_000
+    const places = Array.from({ length }, (_, i) => i)
+    const values = new Float64Array(length)
+    for (let low = 0; low < length; low++) {
+      const middle = (low + length - 1) >> 1
+      values[places[middle]!] = low
+      ;[places[low], places[middle]] = [places[middle]!, places[low]!]
+    }
+    for (const k of [0, 560, 10_000, 19_299, length - 1]) expect(nth(values.slice(), k)).toBe(k)
+  })
 })
 
 describe('kept cells', () => {
