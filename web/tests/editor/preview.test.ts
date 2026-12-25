@@ -3,9 +3,10 @@ import { createPreview, supportsWebGl2, type PreviewEvents, type PreviewJob } fr
 
 const engine = vi.hoisted(() => ({
   canvas: new EventTarget(),
-  rendered: [] as number[],
-  /** Settles the rendering in progress. */
-  finish: () => {},
+  /** The size asked of each rendering started. */
+  started: [] as number[],
+  /** Settles the renderings in progress, each of which can be settled once. */
+  pending: [] as (() => void)[],
 }))
 
 vi.mock('../../src/effects', () => ({ registry: {} }))
@@ -16,10 +17,8 @@ vi.mock('../../src/engine', () => ({
     dispose: () => {},
     render: (_photo: unknown, _recipe: unknown, { size }: { size: number }) =>
       new Promise((resolve) => {
-        engine.finish = () => {
-          engine.rendered.push(size)
-          resolve({ image: {} })
-        }
+        engine.started.push(size)
+        engine.pending.push(() => resolve({ image: {} }))
       }),
   }),
 }))
@@ -30,12 +29,15 @@ const frame = async () => {
   await Promise.resolve()
 }
 const settle = async () => {
-  engine.finish()
+  const finish = engine.pending.shift()
+  expect(finish, 'no rendering is in progress').toBeDefined()
+  finish!()
   await new Promise((resolve) => setTimeout(resolve))
 }
 
 beforeEach(() => {
-  engine.rendered = []
+  engine.started = []
+  engine.pending = []
   frames = []
   vi.stubGlobal('requestAnimationFrame', (run: () => void) => frames.push(run))
   vi.stubGlobal('cancelAnimationFrame', () => {})
@@ -57,7 +59,7 @@ it('draws the newest request after a context lost while an older one was drawing
   await settle()
   await frame()
   await settle()
-  expect(engine.rendered).toEqual([1, 2, 2])
+  expect(engine.started).toEqual([1, 2, 2])
 })
 
 it('reports no WebGL2 where there is no canvas off the page', () => {
