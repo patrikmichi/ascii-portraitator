@@ -38,7 +38,7 @@ function RadioGroupCard({
           <CheckIcon className="size-3.5" />
         </RadioPrimitive.Indicator>
       </span>
-      <span className="line-clamp-2 w-full px-0.5 text-xs leading-4 break-words group-data-checked/card:font-medium narrow:line-clamp-1 narrow:break-all">
+      <span className="line-clamp-2 w-full px-0.5 text-xs leading-4 break-words group-data-checked/card:font-medium">
         {label}
       </span>
     </RadioPrimitive.Root>
