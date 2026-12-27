@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitFace, inside, masked, moved, reshaped, zoomed, zoomOf } from '../../../src/editor/frame/crop'
+import { fitFace, inside, masked, moved, reshaped, zoomed, zoomOf, fitSubject } from '../../../src/editor/frame/crop'
 import { subjectCrop } from '../../../src/engine'
 import type { Face } from '../../../src/portrait/types'
 
@@ -83,4 +83,11 @@ describe('the frame', () => {
     const big = fitFace(photo, [face(0, 0, 90)], '9:16').crop
     expect([big.x, big.y, big.height]).toEqual([16.875, 0, 100])
   })
+})
+
+it('finds nothing to fit to in a cutout that holds no subject', () => {
+  const image = { width: 4, height: 4, data: new Uint8ClampedArray(64).fill(255) }
+  const none = { width: 4, height: 4, data: new Uint8Array(16) }
+  expect(fitSubject(image, none, '1:1')).toBeUndefined()
+  expect(fitSubject(image, undefined, '1:1')?.aspect).toBe('1:1')
 })

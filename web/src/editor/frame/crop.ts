@@ -1,5 +1,5 @@
 /** The part of the photo to draw: an aspect ratio, fitted, zoomed and moved. */
-import { framing, type Aspect, type Bitmap, type Rect } from '../../engine'
+import { framing, subjectCrop, type Aspect, type Bitmap, type Rect } from '../../engine'
 import type { Mask } from '../../masking/types'
 import type { Face } from '../../portrait/types'
 
@@ -33,6 +33,16 @@ export function masked(image: Bitmap, mask: Mask | undefined): Bitmap {
 }
 
 /** The largest crop of the aspect inside the photo, which is what 100 percent zoom shows. */
+/** The crop around the subject, or nothing where the cutout holds none. */
+export function fitSubject(image: Bitmap, mask: Mask | undefined, aspect: FrameAspect): Frame | undefined {
+  const photo = masked(image, mask)
+  try {
+    return { aspect, crop: subjectCrop(photo, aspect) }
+  } catch {
+    return
+  }
+}
+
 export const inside = (photo: Size, aspect: FrameAspect): Rect =>
   // Only the size of the photo counts here. An ImageData keeps it out of reach of a spread.
   framing({ width: photo.width, height: photo.height, data: new Uint8ClampedArray() }, aspect, true)

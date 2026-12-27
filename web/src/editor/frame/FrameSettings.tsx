@@ -1,10 +1,10 @@
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { subjectCrop } from '../../engine'
 import type { Mask } from '../../masking/types'
 import type { Face } from '../../portrait/types'
 import { NumberSetting } from '../inspector/NumberSetting'
 import { SelectSetting } from '../inspector/SelectSetting'
-import { aspects, fitFace, masked, reshaped, zoomed, zoomOf, type Frame, type FrameAspect } from './crop'
+import { aspects, fitFace, fitSubject, reshaped, zoomed, zoomOf, type Frame, type FrameAspect } from './crop'
 
 interface Props {
   image: ImageData | undefined
@@ -24,6 +24,12 @@ export function FrameSettings({ image, mask, cutout, faces, frame, onChange, onC
   const zoom = frame ? zoomOf(frame, size) : 100
   const whole: Frame = { aspect: 'original', crop: { x: 0, y: 0, width: size.width, height: size.height } }
 
+  const toSubject = () => {
+    const fitted = fitSubject(image!, mask, aspect)
+    if (fitted) onChange(fitted)
+    else toast.error('The cutout holds no subject to fit to. Import another mask or choose another model.')
+  }
+
   return (
     <>
       <SelectSetting
@@ -39,11 +45,7 @@ export function FrameSettings({ image, mask, cutout, faces, frame, onChange, onC
           Fit to face
         </Button>
         {image && faces?.length === 0 && <p className="text-xs text-muted-foreground">No face found</p>}
-        <Button
-          variant="outline"
-          disabled={!image || !cutout}
-          onClick={() => onChange({ aspect, crop: subjectCrop(masked(image!, mask), aspect) })}
-        >
+        <Button variant="outline" disabled={!image || !cutout} onClick={toSubject}>
           Fit to subject
         </Button>
         {image && !cutout && <p className="text-xs text-muted-foreground">Fit to subject needs the cutout.</p>}
