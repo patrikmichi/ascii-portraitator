@@ -51,6 +51,7 @@ export async function writesType(type: string): Promise<boolean> {
 export async function encodePicture(image: Bitmap, format: PictureFormat): Promise<Blob> {
   if (format === 'png') return encodePng(image)
   const canvas = new OffscreenCanvas(image.width, image.height)
-  canvas.getContext('2d')!.putImageData(image as ImageData, 0, 0)
+  const pixels = new ImageData(image.data as Uint8ClampedArray<ArrayBuffer>, image.width, image.height)
+  canvas.getContext('2d')!.putImageData(pixels, 0, 0)
   return convert(canvas, types[format])
 }

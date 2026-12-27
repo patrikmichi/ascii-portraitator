@@ -5,9 +5,24 @@ import { encodePicture, flatten, renderPicture, writesType } from '../../src/exp
 /** A canvas that writes the given types, and answers any other with PNG as browsers do. */
 function canvasWriting(...types: string[]) {
   vi.stubGlobal(
+    'ImageData',
+    class {
+      constructor(
+        readonly data: Uint8ClampedArray,
+        readonly width: number,
+        readonly height: number,
+      ) {}
+    },
+  )
+  vi.stubGlobal(
     'OffscreenCanvas',
     class {
-      getContext = () => ({ putImageData: () => {} })
+      getContext = () => ({
+        // As in a browser, which takes no other object for its pixels.
+        putImageData: (pixels: unknown) => {
+          if (!(pixels instanceof ImageData)) throw new TypeError('parameter 1 is not of type ImageData.')
+        },
+      })
       convertToBlob = async ({ type }: { type: string }) => new Blob([], { type: types.includes(type) ? type : 'image/png' })
     },
   )
