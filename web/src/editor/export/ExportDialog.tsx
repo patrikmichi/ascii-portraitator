@@ -189,7 +189,9 @@ function Form({ photo, name, recipe, announce, onClose, onSaveProject }: Require
 export function ExportDialog({ open, photo, name, onClose, ...form }: ExportDialogProps) {
   return (
     <Dialog open={open && photo !== undefined} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent>{photo && name !== undefined && <Form {...form} photo={photo} name={name} onClose={onClose} />}</DialogContent>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        {photo && name !== undefined && <Form {...form} photo={photo} name={name} onClose={onClose} />}
+      </DialogContent>
     </Dialog>
   )
 }

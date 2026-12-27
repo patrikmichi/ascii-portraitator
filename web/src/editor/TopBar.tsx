@@ -22,7 +22,7 @@ export const TopBar = memo(function TopBar({ canUndo, canRedo, theme, onUndo, on
   return (
     <header className="flex h-(--bar) shrink-0 items-center gap-3 border-b pr-3 pl-4.5">
       <div className="flex min-w-0 items-center gap-2.5">
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="size-6 shrink-0 fill-current">
+        <svg viewBox="0 0 24 24" aria-hidden="true" className="size-6 shrink-0 fill-current narrow:hidden">
           <circle cx="7" cy="7" r="4" />
           <circle cx="17" cy="7" r="2.5" />
           <circle cx="7" cy="17" r="2.5" />
