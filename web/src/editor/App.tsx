@@ -641,7 +641,7 @@ export function App() {
       <ShareDialog recipe={shared} onImport={bring} onClose={closeShare} announce={announce} />
       <ImportDialog open={importing} onImport={bring} onClose={() => setImporting(false)} />
       <ShortcutsDialog open={listing} onClose={() => setListing(false)} />
-      <Toaster theme={theme} position="top-center" />
+      <Toaster theme={theme} position="top-center" offset={{ top: 60 }} mobileOffset={{ top: 60 }} />
     </TooltipProvider>
   )
 }

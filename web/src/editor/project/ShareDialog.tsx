@@ -93,7 +93,7 @@ function Form({ recipe, onImport, onClose, announce }: Props & { recipe: Recipe 
         </DialogDescription>
       </DialogHeader>
       <div className="flex gap-2">
-        <Input readOnly aria-label={link ? 'Link' : 'Look'} value={text} onFocus={(event) => event.target.select()} />
+        <Input readOnly aria-label={link ? 'Link' : 'Look'} value={text} onFocus={(event) => event.target.setSelectionRange(0, event.target.value.length, 'backward')} />
         <Button onClick={() => void copy()}>
           <ClipboardCopyIcon />
           {state === 'copied' ? 'Copied' : link ? 'Copy link' : 'Copy look'}
