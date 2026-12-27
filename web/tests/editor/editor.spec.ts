@@ -251,6 +251,21 @@ test('keeps the search field on a phone while it filters, so that it can be clea
   await expect.poll(() => looks(page).count()).toBeGreaterThan(5)
 })
 
+for (const width of [1512, 900, 390]) {
+  test(`keeps the category chips on one line at ${width}px, and reaches the last by keyboard`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await openSample(page)
+    const chips = page.getByRole('group', { name: 'Categories' }).getByRole('button')
+    const tops = await chips.evaluateAll((all) => all.map((chip) => chip.getBoundingClientRect().top))
+    expect(new Set(tops).size).toBe(1)
+    await chips.first().focus()
+    for (let i = 1; i < (await chips.count()); i++) await page.keyboard.press('ArrowRight')
+    await expect(chips.last()).toBeFocused()
+    await expect(chips.last()).toBeInViewport({ ratio: 1 })
+    expect(await overflow(page)).toBeLessThanOrEqual(0)
+  })
+}
+
 test('changes a style in More settings and keeps the name of the look', async ({ page }) => {
   await openSample(page)
   const first = await pixels(page)

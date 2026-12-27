@@ -18,8 +18,9 @@ function RadioGroupCard({
   className,
   children,
   label,
+  detail,
   ...props
-}: RadioPrimitive.Root.Props & { label: string }) {
+}: RadioPrimitive.Root.Props & { label: string; detail?: string }) {
   return (
     <RadioPrimitive.Root
       data-slot="radio-group-card"
@@ -41,6 +42,7 @@ function RadioGroupCard({
       <span className="line-clamp-2 w-full px-0.5 text-xs leading-4 break-words group-data-checked/card:font-medium">
         {label}
       </span>
+      {detail && <span className="-mt-1 w-full truncate px-0.5 text-[0.6875rem] leading-4 text-muted-foreground narrow:hidden">{detail}</span>}
     </RadioPrimitive.Root>
   )
 }

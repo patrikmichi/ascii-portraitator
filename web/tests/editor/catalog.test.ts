@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { parseRecipe, registry } from '../../src/effects'
 import { rgb } from '../../src/engine'
-import { adjustParams, categories, categoryOf, looksFor, needsMask, paletteOf, shortName, stepOf, swatches, swatchOf, withStyle, withSwatch } from '../../src/editor/catalog'
+import { adjustParams, categories, categoryOf, listing, tagOf, looksFor, needsMask, paletteOf, shortName, stepOf, swatches, swatchOf, withStyle, withSwatch } from '../../src/editor/catalog'
 import { loadFavorites, loadPresets, storeFavorites, storePresets } from '../../src/editor/presets'
 import { looks } from '../../src/looks'
 
@@ -112,4 +112,31 @@ it('keeps the starred looks', () => {
   expect(loadFavorites()).toEqual(['comic'])
   storage('{', 'portraitator-favorites')
   expect(loadFavorites()).toEqual([])
+})
+
+it('tells a look colored by the photo from one in one ink or two', () => {
+  const recipe = parseRecipe({ version: 1, style: { id: 'ascii' } })
+  const color = (changes: object) => ({ ...recipe, color: { ...recipe.color, accent: undefined, ...changes } })
+  expect(tagOf(color({ mode: 'photo' }))).toBe('Color')
+  expect(tagOf(color({ mode: 'palette' }))).toBe('Mono')
+  expect(tagOf(color({ mode: 'palette', accent: '#FF0000' }))).toBe('Duotone')
+})
+
+it('lists a tab under headings, narrowed by category and by what is searched', () => {
+  const saved = [{ id: 'mine', name: 'Holiday', recipe: looks[0]!.recipe }]
+  const shown = (changes: Partial<Parameters<typeof listing>[0]>) =>
+    listing({ tab: 'Explore', category: 'All', query: '', looks, saved, favorites: ['riso'], ...changes })
+  const ids = (groups: ReturnType<typeof listing>) => groups.flatMap((group) => group.items.map((item) => item.id))
+
+  expect(shown({}).map((group) => group.title)).toEqual(['Text', 'Pixel', 'Print', 'Lines', 'Shapes'])
+  expect(ids(shown({}))).toHaveLength(looks.length)
+  expect(shown({ category: 'Print' })).toHaveLength(1)
+  expect(ids(shown({ tab: 'Favorites' }))).toEqual(['riso'])
+  expect(ids(shown({ tab: 'Saved' }))).toEqual(['mine'])
+  expect(ids(shown({ tab: 'Saved', query: 'holi' }))).toEqual(['mine'])
+  // A style's name and a tag are found, not only the look's name.
+  expect(ids(shown({ query: 'braille' }))).toEqual(['br-cyan', 'br-ink'])
+  const duotone = looks.filter((look) => tagOf(look.recipe) === 'Duotone').map((look) => look.id)
+  expect(ids(shown({ query: 'duotone' }))).toEqual(expect.arrayContaining(duotone))
+  expect(shown({ query: 'nothing like it' })).toEqual([])
 })

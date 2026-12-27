@@ -237,7 +237,7 @@ export function App() {
     setPresets(next)
     if (naming === 'new') {
       dispatch({ type: 'apply', doc: { recipe: saved.recipe, source: { kind: 'preset', id: saved.id } } })
-      toast.success('Look saved to Favorites')
+      toast.success('Look saved')
     }
     setNaming(undefined)
     return true

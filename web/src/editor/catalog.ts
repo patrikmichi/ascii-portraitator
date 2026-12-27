@@ -63,7 +63,7 @@ export function shortName(name: string, length = 28): string {
   return `${characters.slice(0, length - 1 - tail).join('')}…${characters.slice(-tail).join('')}`
 }
 
-export const categories = ['All', 'Favorites', 'Text', 'Pixel', 'Print', 'Lines', 'Shapes'] as const
+export const categories = ['All', 'Text', 'Pixel', 'Print', 'Lines', 'Shapes'] as const
 
 export type Category = (typeof categories)[number]
 
@@ -87,7 +87,7 @@ const placed: Record<string, Category> = {
   pencil: 'Lines',
 }
 
-export const categoryOf = ({ id, recipe }: Look): Category =>
+export const categoryOf = ({ id, recipe }: Pick<Look, 'id' | 'recipe'>): Category =>
   placed[id] ?? groupCategory[styleGroups.find((group) => group.styles.includes(recipe.style.id))!.id]!
 
 export interface Swatch {
@@ -131,4 +131,62 @@ export function withSwatch(recipe: Recipe, own: Recipe, id: string): Recipe {
   if (id === 'look') return { ...recipe, color: own.color }
   const { background, ink, accent } = swatches.find((each) => each.id === id)!
   return { ...recipe, color: { mode: 'palette', count: recipe.color.count, background, ink, ...(accent && { accent }) } }
+}
+
+export type Tag = 'Color' | 'Mono' | 'Duotone'
+
+/** How a look is colored: from the photo, in one ink, or in an ink and an accent. */
+export const tagOf = ({ color }: Recipe): Tag => (color.mode !== 'palette' ? 'Color' : color.accent ? 'Duotone' : 'Mono')
+
+export const tabs = ['Explore', 'Favorites', 'Saved'] as const
+
+export type Tab = (typeof tabs)[number]
+
+export interface Listed {
+  kind: 'look' | 'preset'
+  id: string
+  name: string
+  recipe: Recipe
+  category: Category
+  tag: Tag
+}
+
+interface Listing {
+  tab: Tab
+  category: Category
+  query: string
+  looks: readonly Look[]
+  saved: readonly { id: string; name: string; recipe: Recipe }[]
+  favorites: readonly string[]
+}
+
+const listed = (kind: Listed['kind'], { id, name, recipe }: Listing['saved'][number]): Listed => ({
+  kind,
+  id,
+  name,
+  recipe,
+  category: categoryOf({ id, recipe }),
+  tag: tagOf(recipe),
+})
+
+/**
+ * What a tab of the looks shows, under headings where all categories of the looks are explored.
+ * The search reads names, styles, categories and tags.
+ */
+export function listing({ tab, category, query, looks, saved, favorites }: Listing): { title?: Category; items: Listed[] }[] {
+  const words = query.trim().toLowerCase()
+  const all =
+    tab === 'Saved'
+      ? saved.map((preset) => listed('preset', preset))
+      : looks.filter((look) => tab === 'Explore' || favorites.includes(look.id)).map((look) => listed('look', look))
+  const items = all.filter(
+    (item) =>
+      (category === 'All' || item.category === category) &&
+      [item.name, styleById(item.recipe.style.id).label, item.category, item.tag].some((text) => text.toLowerCase().includes(words)),
+  )
+  if (tab !== 'Explore' || category !== 'All') return items.length ? [{ items }] : []
+  return categories.flatMap((title) => {
+    const under = items.filter((item) => item.category === title)
+    return under.length ? [{ title, items: under }] : []
+  })
 }

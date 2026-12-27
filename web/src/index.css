@@ -195,7 +195,7 @@
   display: grid;
   grid-template:
     'looks stage settings' minmax(0, 1fr)
-    / var(--gallery) minmax(0, 1fr) calc(var(--rail) + var(--inspector));
+    / auto minmax(0, 1fr) calc(var(--rail) + var(--inspector));
 }
 
 @media (width <= 1100px) {

@@ -59,3 +59,22 @@ export function storeFavorites(ids: readonly string[]): boolean {
     return false
   }
 }
+
+const collapsedKey = 'portraitator-looks'
+
+/** Whether the looks were left collapsed. */
+export function loadCollapsed(): boolean {
+  try {
+    return localStorage.getItem(collapsedKey) === 'collapsed'
+  } catch {
+    return false
+  }
+}
+
+export function storeCollapsed(collapsed: boolean): void {
+  try {
+    localStorage.setItem(collapsedKey, collapsed ? 'collapsed' : 'open')
+  } catch (error) {
+    console.warn('The browser could not keep the choice', error)
+  }
+}

@@ -1,17 +1,20 @@
-import { PencilIcon, StarIcon, Trash2Icon } from 'lucide-react'
+import { PanelLeftCloseIcon, PanelLeftOpenIcon, PencilIcon, SearchIcon, StarIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { memo, useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupCard } from '@/components/ui/radio-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { Recipe } from '../engine'
 import type { Look } from '../looks'
-import { categories, categoryOf, shortName, type Category } from './catalog'
+import { categories, listing, shortName, tabs, type Category, type Listed, type Tab } from './catalog'
 import type { Source } from './history'
+import { ChipRow } from './ChipRow'
 import { IconButton } from './IconButton'
 import type { EditorPhoto } from './photo'
-import type { Preset } from './presets'
+import { loadCollapsed, storeCollapsed, type Preset } from './presets'
 import { useThumbnail, type Thumbnail } from './thumbnails'
 
 function Picture({ photo, slot, recipe }: { photo: EditorPhoto | undefined; slot: string; recipe: Recipe }) {
@@ -40,7 +43,13 @@ function Picture({ photo, slot, recipe }: { photo: EditorPhoto | undefined; slot
 
 /** A button over a card's picture, shown on hover, on keyboard focus and on touch screens. */
 const overlay =
-  'size-8 border-0 bg-black/60 text-white opacity-0 group-hover/look:opacity-100 hover:bg-black/80 hover:text-white focus-visible:opacity-100 active:bg-black aria-pressed:bg-black/60 aria-pressed:text-white aria-pressed:opacity-100 pointer-coarse:opacity-100'
+  'size-7 border-0 bg-black/60 text-white opacity-0 group-hover/look:opacity-100 hover:bg-black/80 hover:text-white focus-visible:opacity-100 active:bg-black aria-pressed:bg-black/60 aria-pressed:text-white aria-pressed:opacity-100 pointer-coarse:size-9 pointer-coarse:opacity-100'
+
+const empty: Record<Tab, string> = {
+  Explore: 'No looks found.',
+  Favorites: 'Star a look to find it here.',
+  Saved: 'Save the current look to find it here.',
+}
 
 interface Props {
   photo: EditorPhoto | undefined
@@ -56,127 +65,157 @@ interface Props {
 
 export const Looks = memo(function Looks(props: Props) {
   const { photo, looks, saved, favorites, source, onSelect, onFavorite, onRename, onDelete } = props
+  const [tab, setTab] = useState<Tab>('Explore')
   const [category, setCategory] = useState<Category>('All')
   const [query, setQuery] = useState('')
+  const [collapsed, setCollapsed] = useState(loadCollapsed)
+  const collapse = (next: boolean) => {
+    setCollapsed(next)
+    storeCollapsed(next)
+  }
 
-  const matches = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase())
-  const listed = looks.filter(
-    (look) =>
-      matches(look.name) &&
-      (category === 'All' || (category === 'Favorites' ? favorites.includes(look.id) : categoryOf(look) === category)),
-  )
-  const kept = category === 'Favorites' ? saved.filter((preset) => matches(preset.name)) : []
+  const groups = listing({ tab, category, query, looks, saved, favorites })
   const chosen = `${source.kind}:${source.id}`
-  const slots = [...listed.map((look) => `look:${look.id}`), ...kept.map((preset) => `preset:${preset.id}`)]
+  const slots = groups.flatMap((group) => group.items.map((item) => `${item.kind}:${item.id}`))
   // The buttons of one card are in the tab order, so that the list stays a short walk.
   const tabbed = slots.includes(chosen) ? chosen : slots[0]
 
-  const card = (slot: string, label: string, title: string, recipe: Recipe) => {
-    const [kind, id] = slot.split(':') as [Source['kind'], string]
+  const card = ({ kind, id, name, recipe, category, tag }: Listed) => {
+    const slot = `${kind}:${id}`
+    const starred = favorites.includes(id)
+    const preset = kind === 'preset' ? saved.find((each) => each.id === id)! : undefined
     return (
-      <RadioGroupCard
-        value={slot}
-        label={label}
-        title={title}
-        // Choosing the selected look again puts its settings back.
-        onClick={chosen === slot ? () => onSelect({ kind, id }) : undefined}
-      >
-        <Picture photo={photo} slot={slot} recipe={recipe} />
-      </RadioGroupCard>
+      <div key={slot} className="group/look relative min-w-0 narrow:w-[5.75rem] narrow:shrink-0">
+        <RadioGroupCard
+          value={slot}
+          label={preset ? shortName(name, 20) : name}
+          title={name}
+          detail={`${category} · ${tag}`}
+          // Choosing the selected look again puts its settings back.
+          onClick={chosen === slot ? () => onSelect({ kind, id }) : undefined}
+        >
+          <Picture photo={photo} slot={slot} recipe={recipe} />
+        </RadioGroupCard>
+        <div className="absolute top-2 right-2 flex gap-1">
+          {preset ? (
+            <>
+              <IconButton label={`Rename ${name}`} hint="Rename" tabIndex={slot === tabbed ? 0 : -1} className={overlay} onClick={() => onRename(preset)}>
+                <PencilIcon />
+              </IconButton>
+              <IconButton label={`Delete ${name}`} hint="Delete" tabIndex={slot === tabbed ? 0 : -1} className={overlay} onClick={() => onDelete(preset)}>
+                <Trash2Icon />
+              </IconButton>
+            </>
+          ) : (
+            <IconButton
+              label={`Favorite ${name}`}
+              hint={starred ? 'Remove from favorites' : 'Add to favorites'}
+              aria-pressed={starred}
+              tabIndex={slot === tabbed ? 0 : -1}
+              className={overlay}
+              onClick={() => onFavorite(id)}
+            >
+              <StarIcon className={starred ? 'fill-current' : ''} />
+            </IconButton>
+          )}
+        </div>
+      </div>
     )
   }
-  const cell = 'group/look relative min-w-0 narrow:w-[5.75rem] narrow:shrink-0'
 
-  return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <div className="flex shrink-0 flex-col gap-2.5 px-3.5 pt-3.5 pb-2 narrow:px-2.5 narrow:pt-2 narrow:pb-0">
-        <Input
-          type="search"
-          aria-label="Search looks"
-          placeholder="Search looks"
-          // A filter in force keeps its field, so that it can be cleared.
-          className={query ? '' : 'narrow:hidden'}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <ToggleGroup
-          aria-label="Categories"
-          spacing={1}
-          className="w-full flex-wrap narrow:flex-nowrap narrow:overflow-x-auto"
-          value={[category]}
-          onValueChange={(next) => next[0] && setCategory(next[0] as Category)}
-        >
-          {categories.map((each) => (
-            <ToggleGroupItem key={each} value={each} className="h-7.5 rounded-full px-2.5 font-normal text-muted-foreground pointer-coarse:h-9">
+  if (collapsed) {
+    return (
+      <>
+        <div className="flex h-full w-12 justify-center pt-2 narrow:hidden short:hidden">
+          <IconButton label="Show looks" onClick={() => collapse(false)}>
+            <PanelLeftOpenIcon />
+          </IconButton>
+        </div>
+        {/* A narrow or short screen has its own place for the looks, which is never collapsed. */}
+        <div className="hidden h-full narrow:block short:block">{panel()}</div>
+      </>
+    )
+  }
+  return panel()
+
+  function panel() {
+    return (
+      <Tabs value={tab} onValueChange={(next) => setTab(next as Tab)} className="h-full w-(--gallery) min-w-0 narrow:w-full short:w-full">
+        <div className="flex h-12 shrink-0 items-center justify-between pr-2 pl-4 narrow:hidden short:hidden">
+          <h2 className="text-[0.9375rem] font-semibold">Looks</h2>
+          <IconButton label="Hide looks" onClick={() => collapse(true)}>
+            <PanelLeftCloseIcon />
+          </IconButton>
+        </div>
+        {/* A filter in force keeps its field, so that it can be cleared. */}
+        <div className={`relative mx-3 shrink-0 ${query ? 'narrow:mt-2' : 'narrow:hidden'} short:mt-2`}>
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            aria-label="Search looks"
+            placeholder="Search name or tag"
+            className="pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {query && (
+            <IconButton label="Clear search" size="icon-xs" className="absolute top-1/2 right-1.5 -translate-y-1/2" onClick={() => setQuery('')}>
+              <XIcon />
+            </IconButton>
+          )}
+        </div>
+        <TabsList variant="line" aria-label="Which looks" className="mt-1 shrink-0 px-4">
+          {tabs.map((each) => (
+            <TabsTrigger key={each} value={each}>
               {each}
-            </ToggleGroupItem>
+            </TabsTrigger>
           ))}
-        </ToggleGroup>
-      </div>
-      <ScrollArea className="min-h-0 flex-1">
-        <RadioGroup
-          aria-label="Looks"
-          className="grid w-full grid-cols-2 gap-x-0.5 gap-y-1 px-2.5 pt-1 pb-4 medium:grid-cols-1 narrow:flex narrow:w-max narrow:pb-2.5"
-          value={chosen}
-          onValueChange={(slot) => {
-            const [kind, id] = (slot as string).split(':') as [Source['kind'], string]
-            onSelect({ kind, id })
-          }}
-        >
-          {listed.map((look) => {
-            const slot = `look:${look.id}`
-            const starred = favorites.includes(look.id)
-            return (
-              <div key={slot} className={cell}>
-                {card(slot, look.name, look.name, look.recipe)}
-                <IconButton
-                  label={`Favorite ${look.name}`}
-                  hint={starred ? 'Remove from favorites' : 'Add to favorites'}
-                  aria-pressed={starred}
-                  tabIndex={slot === tabbed ? 0 : -1}
-                  className={`${overlay} absolute top-2.5 right-2.5`}
-                  onClick={() => onFavorite(look.id)}
-                >
-                  <StarIcon className={starred ? 'fill-current' : ''} />
-                </IconButton>
+        </TabsList>
+        <ChipRow chosen={category} className="shrink-0 py-2 narrow:py-1">
+          {/* The padding is inside, so that the focus ring of the outer chips is not cut off. */}
+          <ToggleGroup
+            aria-label="Categories"
+            spacing={0.5}
+            className="w-max flex-nowrap px-3"
+            value={[category]}
+            onValueChange={(next) => next[0] && setCategory(next[0] as Category)}
+          >
+            {categories.map((each) => (
+              <ToggleGroupItem key={each} value={each} className="h-7 shrink-0 rounded-full px-2.5 text-xs font-normal text-muted-foreground aria-pressed:bg-foreground aria-pressed:text-background pointer-coarse:h-9">
+                {each}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </ChipRow>
+        <ScrollArea className="min-h-0 flex-1">
+          <RadioGroup
+            aria-label="Looks"
+            className="flex w-full flex-col gap-1 px-2 pb-4 narrow:w-max narrow:flex-row narrow:pb-2"
+            value={chosen}
+            onValueChange={(slot) => {
+              const [kind, id] = (slot as string).split(':') as [Source['kind'], string]
+              onSelect({ kind, id })
+            }}
+          >
+            {groups.map(({ title, items }) => (
+              <div key={title ?? 'all'} className="contents">
+                {title && <h3 className="sticky top-0 z-10 bg-background px-1 py-2 text-xs font-medium text-muted-foreground narrow:hidden">{title}</h3>}
+                <div className="grid grid-cols-2 gap-x-0.5 gap-y-1 medium:grid-cols-1 narrow:contents">{items.map(card)}</div>
               </div>
-            )
-          })}
-          {kept.map((preset) => {
-            const slot = `preset:${preset.id}`
-            return (
-              <div key={slot} className={cell}>
-                {card(slot, shortName(preset.name, 20), preset.name, preset.recipe)}
-                <div className="absolute top-2.5 right-2.5 flex gap-1 narrow:top-1.5 narrow:right-1.5">
-                  <IconButton
-                    label={`Rename ${preset.name}`}
-                    hint="Rename"
-                    tabIndex={slot === tabbed ? 0 : -1}
-                    className={overlay}
-                    onClick={() => onRename(preset)}
-                  >
-                    <PencilIcon />
-                  </IconButton>
-                  <IconButton
-                    label={`Delete ${preset.name}`}
-                    hint="Delete"
-                    tabIndex={slot === tabbed ? 0 : -1}
-                    className={overlay}
-                    onClick={() => onDelete(preset)}
-                  >
-                    <Trash2Icon />
-                  </IconButton>
-                </div>
-              </div>
-            )
-          })}
-        </RadioGroup>
-        {!slots.length && (
-          <p className="px-3.5 py-2 text-xs text-muted-foreground" role="status">
-            {category === 'Favorites' && !query.trim() ? 'Save the current look to find it here.' : 'No looks found.'}
-          </p>
-        )}
-      </ScrollArea>
-    </div>
-  )
+            ))}
+          </RadioGroup>
+          {!slots.length && (
+            <div role="status" className="flex flex-col items-start gap-2 px-4 py-3 text-xs text-muted-foreground">
+              {query || category !== 'All' ? 'No looks found.' : empty[tab]}
+              {query && (
+                <Button variant="outline" className="h-8 text-xs text-foreground" onClick={() => setQuery('')}>
+                  Clear search
+                </Button>
+              )}
+            </div>
+          )}
+        </ScrollArea>
+      </Tabs>
+    )
+  }
 })
