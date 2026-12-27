@@ -16,10 +16,11 @@ export const posterInk: StyleEffect = style({
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
   cells: (context) => {
     const steps = (context.params.tones as number) - 1
-    return toneCells(context, { antialias: true }, ({ color, coverage, strength }) => [
-      level(strength),
-      context.painter.paint(color, coverage, Math.round(strength * steps) / steps),
-    ])
+    // The index is the level of the painted tone, from which the outlines read the same band.
+    return toneCells(context, { antialias: true }, ({ color, coverage, strength }) => {
+      const tone = Math.round(strength * steps) / steps
+      return [level(tone), context.painter.paint(color, coverage, tone)]
+    })
   },
   shader: `
 uniform float u_tones;

@@ -121,3 +121,32 @@ export async function layerChanges() {
   renderer.dispose()
   return { same, changed }
 }
+
+/**
+ * Draws bricks of one color with the largest studs, and looks just past every seam inside a
+ * brick, where the shadow of the stud before reaches. Gives the number of those seams, and how
+ * many of them are not darkened.
+ */
+export async function shadowAcrossSeams(registry = window.studio.effects.registry) {
+  const { engine, recipe } = window.studio
+  const renderer = engine.createRenderer(registry)
+  const data = new Uint8ClampedArray(120 * 150 * 4).map((_, i) => (i % 4 === 3 ? 255 : 180))
+  const photo = { image: { width: 120, height: 150, data } }
+  const look = recipe('toy-bricks', { params: { columns: 24, stud: 1.4, relief: 1 }, color: { mode: 'photo' } })
+  // Cells of 30 pixels.
+  const { image, cells } = await renderer.render(photo, look, { size: 900 })
+  const cell = image.width / cells.columns
+  const at = (x: number, y: number) => image.data[(y * image.width + x) * 4]!
+  let seams = 0
+  let cut = 0
+  for (let i = 0; i < cells.index.length; i++) {
+    if (!(cells.index[i]! & 1)) continue
+    const x = (i % cells.columns) * cell
+    const y = Math.floor(i / cells.columns) * cell
+    seams++
+    // Compared with a place in the same column of pixels that no shadow reaches.
+    if (at(x, y + cell * 0.6) > at(x, y + cell * 0.2) * 0.9) cut++
+  }
+  renderer.dispose()
+  return { seams, cut }
+}

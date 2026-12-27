@@ -32,6 +32,13 @@ export const toyBricks: StyleEffect = style({
   shader: `
 uniform float u_relief;
 uniform float u_stud;
+
+/** How much of the shadow of a stud falls on a point, from the top left of its cell. */
+float castOn(vec2 point) {
+  vec2 size = cellSize();
+  float radius = size.x * 0.31 * u_stud;
+  return clamp(radius - distance(point, size * 0.5 + size.x * 0.1) + size.x * 0.06, 0.0, size.x * 0.12) / (size.x * 0.12);
+}
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
   if (cellCoverage(cell) == 0.0) return vec4(0.0);
@@ -46,7 +53,9 @@ vec4 effect(vec2 position) {
   float shade = 1.0 + u_relief * (0.3 * lit - 0.4 * shaded);
   vec2 middle = size * 0.5;
   float radius = size.x * 0.31 * u_stud;
-  float cast_ = clamp(radius - distance(q, middle + size.x * 0.1) + size.x * 0.06, 0.0, size.x * 0.12) / (size.x * 0.12);
+  float cast_ = castOn(q);
+  // A large stud's shadow reaches on along the brick, into the next of its cells.
+  if ((joined & 1u) != 0u) cast_ = max(cast_, castOn(q + vec2(size.x, 0.0)));
   shade *= 1.0 - 0.42 * u_relief * cast_;
   float stud = disc(q, middle, radius);
   float rim = smoothstep(radius * 0.55, radius, distance(q, middle));

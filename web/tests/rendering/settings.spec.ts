@@ -40,3 +40,12 @@ test('layer settings apply where they should, the same in tiles', async ({ page 
   for (const [name, differing] of Object.entries(same)) expect.soft(differing, name).toBe(0)
   for (const [name, differing] of Object.entries(changed)) expect.soft(differing, name).toBeGreaterThan(0)
 })
+
+test('the shadow of a large stud goes on along its brick', async ({ page }) => {
+  const { seams, cut } = await page.evaluate(async () => {
+    const { shadowAcrossSeams } = await import('/tests/rendering/settings.ts' as string)
+    return shadowAcrossSeams() as Promise<{ seams: number; cut: number }>
+  })
+  expect(seams).toBeGreaterThan(0)
+  expect(cut).toBe(0)
+})
