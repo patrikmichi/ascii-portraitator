@@ -23,6 +23,8 @@ export function NumberSetting(props: Props) {
   const [draft, setDraft] = useState<string>()
   const [error, setError] = useState<string>()
 
+  const shown = draft ?? formatNumber(value, step)
+
   const discard = () => {
     setDraft(undefined)
     setError(undefined)
@@ -57,9 +59,10 @@ export function NumberSetting(props: Props) {
           inputMode="decimal"
           aria-label={`${label} value`}
           aria-invalid={error !== undefined}
-          className="h-7 w-16 px-2 text-right tabular-nums pointer-coarse:h-9"
+          className="-mr-1.5 box-content h-7 px-1.5 py-0 text-right tabular-nums not-aria-invalid:pointer-fine:not-hover:not-focus:border-transparent pointer-fine:not-hover:not-focus:bg-transparent pointer-coarse:mr-0 pointer-coarse:h-9"
+          style={{ width: `${Math.max(shown.length, 2)}ch` }}
           disabled={disabled}
-          value={draft ?? formatNumber(value, step)}
+          value={shown}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={enter}
           onKeyDown={(event) => {
