@@ -5,6 +5,7 @@ import { BrushBar, type Brush } from './cutout/BrushBar'
 import { BrushLayer } from './cutout/BrushLayer'
 import { CompareDivider } from './CompareDivider'
 import type { Frame } from './frame/crop'
+import { CropBar } from './frame/CropBar'
 import { CropStage } from './frame/CropStage'
 import type { Stroke } from './cutout/mask'
 import { fitSize, maxSize, RecipeError, type Recipe, type Rect } from '../engine'
@@ -271,7 +272,6 @@ export const Stage = memo(function Stage(props: Props) {
     <div className="relative flex size-full min-h-0 flex-col">
       {!photo && <DropArea {...props} />}
       <div className={photo ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-        {photo && brush && <BrushBar brush={brush} onChange={onBrush} onDone={() => onBrush(undefined)} />}
         <div className="relative min-h-0 flex-1 px-7 pt-7 pb-3 narrow:p-3 short:p-2.5">
           {compared && placed && seen && shown && !cropping && (
             <div className="pointer-events-none absolute inset-x-7 top-7 bottom-3 z-10 narrow:inset-3 short:inset-2.5">
@@ -289,8 +289,6 @@ export const Stage = memo(function Stage(props: Props) {
                 frame={cropping}
                 box={room}
                 onChange={props.onCrop}
-                onDone={props.onCropDone}
-                onCancel={props.onCropCancel}
               />
             </div>
           )}
@@ -299,7 +297,7 @@ export const Stage = memo(function Stage(props: Props) {
             role="group"
             aria-label={name ? `Canvas, ${name}` : 'Canvas'}
             aria-description={movable ? 'Drag, scroll or use the arrow keys to move the view.' : undefined}
-            tabIndex={movable ? 0 : undefined}
+            tabIndex={movable && !cropping ? 0 : undefined}
             onKeyDown={movable ? nudge : undefined}
             onPointerDown={(event) => {
               if (brush || event.button !== 0) return
@@ -347,8 +345,15 @@ export const Stage = memo(function Stage(props: Props) {
             </div>
           </div>
         </div>
-        <div className={`flex shrink-0 justify-center pb-4.5 narrow:pb-2.5 short:pb-2 ${cropping ? 'invisible' : ''}`}>
-          {photo && <Dock {...props} />}
+        <div className="flex shrink-0 justify-center pb-4.5 narrow:pb-2.5 short:pb-2">
+          {photo &&
+            (cropping ? (
+              <CropBar onDone={props.onCropDone} onCancel={props.onCropCancel} />
+            ) : brush ? (
+              <BrushBar brush={brush} onChange={onBrush} onDone={() => onBrush(undefined)} />
+            ) : (
+              <Dock {...props} />
+            ))}
         </div>
       </div>
       {photo && holding && (

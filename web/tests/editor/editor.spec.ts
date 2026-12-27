@@ -266,6 +266,29 @@ for (const width of [1512, 900, 390]) {
   })
 }
 
+for (const size of [
+  { width: 1512, height: 797 },
+  { width: 900, height: 800 },
+  { width: 390, height: 844 },
+  { width: 844, height: 390 },
+]) {
+  test(`keeps the bar in place when the crop opens, at ${size.width} by ${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await openSample(page)
+    const bar = page.getByTestId('bar')
+    const before = (await bar.boundingBox())!
+    await button(page, 'Crop').click()
+    const during = (await bar.boundingBox())!
+    expect({ y: during.y, height: during.height, middle: during.x + during.width / 2 }).toEqual({
+      y: before.y,
+      height: before.height,
+      middle: before.x + before.width / 2,
+    })
+    await page.keyboard.press('Escape')
+    await expect(button(page, 'Done')).toBeHidden()
+  })
+}
+
 test('changes a style in More settings and keeps the name of the look', async ({ page }) => {
   await openSample(page)
   const first = await pixels(page)

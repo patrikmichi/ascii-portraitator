@@ -1,5 +1,6 @@
 import { BookmarkPlusIcon, DownloadIcon, UploadIcon, ShuffleIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ActionBar } from './ActionBar'
 import { samples, sampleUrl, type Sample } from './samples'
 import { modifier } from './shortcuts'
 
@@ -20,7 +21,7 @@ export interface DockProps {
 export function Dock(props: DockProps) {
   const { name, looksOpen, onLooks, onOpen, onSample, onShuffle, onSave, onExport } = props
   return (
-    <div className="flex max-w-[calc(100%-1rem)] items-center gap-1 medium:gap-0.5 self-center rounded-[0.875rem] border bg-background p-1.5 shadow-lg">
+    <ActionBar>
       <Button variant="ghost" className="hidden text-foreground short:inline-flex" aria-expanded={looksOpen} onClick={onLooks}>
         Looks
       </Button>
@@ -56,6 +57,6 @@ export function Dock(props: DockProps) {
         <DownloadIcon />
         Export
       </Button>
-    </div>
+    </ActionBar>
   )
 }

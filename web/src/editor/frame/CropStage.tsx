@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { Button } from '@/components/ui/button'
 import { moved, resized, type Corner, type Frame } from './crop'
 
 interface Props {
@@ -8,8 +7,6 @@ interface Props {
   /** The stage's size. */
   box: { width: number; height: number }
   onChange(frame: Frame): void
-  onDone(): void
-  onCancel(): void
 }
 
 /** Room around the photo and the frame, for the handles. */
@@ -40,7 +37,7 @@ function fit({ crop }: Frame, image: ImageData, box: Props['box']) {
 }
 
 /** The whole photo with the crop on it, dragged by its inside and its corners. */
-export function CropStage({ image, frame, box, onChange, onDone, onCancel }: Props) {
+export function CropStage({ image, frame, box, onChange }: Props) {
   const photo = useRef<HTMLCanvasElement>(null)
   const [drag, setDrag] = useState<{ x: number; y: number; from: Frame; corner?: Corner; layout: ReturnType<typeof fit> }>()
   // The photo stays put while the frame is dragged past it.
@@ -114,12 +111,6 @@ export function CropStage({ image, frame, box, onChange, onDone, onCancel }: Pro
             className={`absolute size-3.5 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-white bg-black after:absolute after:-inset-3 pointer-coarse:size-5 ${className}`}
           />
         ))}
-      </div>
-      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1 rounded-xl border bg-background p-1.5 shadow-lg">
-        <Button variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button onClick={onDone}>Done</Button>
       </div>
     </div>
   )
