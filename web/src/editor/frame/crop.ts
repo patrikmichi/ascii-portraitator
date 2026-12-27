@@ -73,8 +73,12 @@ function held(crop: Rect, photo: Size): Rect {
   return { ...crop, x: hold(crop.x, crop.width, photo.width), y: hold(crop.y, crop.height, photo.height) }
 }
 
-const around = (cx: number, cy: number, width: number, height: number, photo: Size) =>
-  held({ x: cx - width / 2, y: cy - height / 2, width, height }, photo)
+/** A crop of this size around a center, over the photo, its shorter side no thinner than the renderer draws. */
+function around(cx: number, cy: number, width: number, height: number, photo: Size): Rect {
+  const scale = Math.max(1, 1 / Math.min(width, height))
+  const [across, down] = [width * scale, height * scale]
+  return held({ x: cx - across / 2, y: cy - down / 2, width: across, height: down }, photo)
+}
 
 /** A crop too large to draw, made smaller around the same center and in the same shape. */
 export function bounded({ aspect, crop }: Frame, photo: Size): Frame {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitFace, inside, masked, moved, reshaped, zoomed, zoomOf, fitSubject, resized, swapped, type Frame } from '../../../src/editor/frame/crop'
+import { fitFace, inside, masked, moved, reshaped, zoomed, zoomOf, fitSubject, aspects, bounded, resized, swapped, type Frame } from '../../../src/editor/frame/crop'
 import { checkCrop, subjectCrop } from '../../../src/engine'
 import type { Face } from '../../../src/portrait/types'
 
@@ -154,5 +154,19 @@ it('fits a face and takes another shape within the renderer limits, whatever the
   const thin = { x: 0, y: 0, width: 800, height: 4 }
   for (const each of [fitFace(photo, [face(10, 10, 90)], 'free', thin), swapped({ aspect: 'free', crop: thin }, photo)]) {
     expect(() => checkCrop(each.crop, photo)).not.toThrow()
+  }
+})
+
+it('keeps both sides of a crop at least a pixel long, whatever is done to it', () => {
+  for (const tiny of [{ width: 3, height: 3 }, { width: 1, height: 1 }, { width: 2000, height: 1 }, { width: 1, height: 900 }]) {
+    const whole: Frame = { aspect: 'free', crop: { x: 0, y: 0, ...tiny } }
+    for (const { value: aspect } of aspects) {
+      const frame = reshaped(whole, tiny, aspect) ?? whole
+      const zoom = zoomed(frame, tiny, 400)
+      const made = [frame, zoom, swapped(zoom, tiny), moved(zoom, tiny, 5, 5), resized(zoom, tiny, 'se', -100, -100), resized(zoom, tiny, 'e', -100, 0, true), bounded(zoom, tiny)]
+      for (const [index, { crop }] of made.entries()) {
+        expect(() => checkCrop(crop, tiny), `${tiny.width}x${tiny.height} ${aspect} ${index}: ${crop.width}x${crop.height}`).not.toThrow()
+      }
+    }
   }
 })
