@@ -6,7 +6,7 @@ const engine = vi.hoisted(() => ({
   /** The size asked of each rendering started. */
   started: [] as number[],
   /** Settles the renderings in progress, each of which can be settled once. */
-  pending: [] as (() => void)[],
+  pending: [] as ((error?: Error) => void)[],
 }))
 
 vi.mock('../../src/effects', () => ({ registry: {} }))
@@ -16,9 +16,9 @@ vi.mock('../../src/engine', () => ({
     context: { canvas: engine.canvas },
     dispose: () => {},
     render: (_photo: unknown, _recipe: unknown, { size }: { size: number }) =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
         engine.started.push(size)
-        engine.pending.push(() => resolve({ image: {} }))
+        engine.pending.push((error) => (error ? reject(error) : resolve({ image: {} })))
       }),
   }),
 }))
@@ -28,10 +28,10 @@ const frame = async () => {
   for (const run of frames.splice(0)) run()
   await Promise.resolve()
 }
-const settle = async () => {
+const settle = async (error?: Error) => {
   const finish = engine.pending.shift()
   expect(finish, 'no rendering is in progress').toBeDefined()
-  finish!()
+  finish!(error)
   await new Promise((resolve) => setTimeout(resolve))
 }
 
@@ -84,4 +84,22 @@ it('draws the whole picture before a part of it, and drops the part of an older 
   await frame()
   expect(engine.started).toEqual([1, 2, 4])
   preview.dispose()
+})
+
+it('keeps drawing the whole picture when a part of it is beyond what the GPU holds', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const told = events()
+  const preview = createPreview(told)
+  for (const size of [1, 2]) {
+    preview.request({ size, region: { x: 0, y: 0, width: 1, height: 1 } } as PreviewJob)
+    await frame()
+    await settle(new Error('The effects read too far for this size.'))
+  }
+  expect(told.failed).not.toHaveBeenCalled()
+  expect(told.lost).not.toHaveBeenCalled()
+  preview.request(job(3))
+  await frame()
+  await settle()
+  expect(told.drawn).toHaveBeenCalledOnce()
+  vi.restoreAllMocks()
 })

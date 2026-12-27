@@ -89,6 +89,8 @@ export function createPreview(events: PreviewEvents) {
     } catch (error) {
       // A rendering that failed discards its context, which is no loss of its own.
       unwatch()
+      // The whole picture still stands where only the sharp part of it could not be drawn.
+      if (job.region) return console.warn('The part in sight could not be drawn sharp', error)
       if (!(error instanceof RecipeError)) lose()
       if (!gaveUp) events.failed(error instanceof Error ? error : new Error(String(error)))
     } finally {
