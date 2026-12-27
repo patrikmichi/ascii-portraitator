@@ -75,18 +75,26 @@ test('opens from the keyboard, and offers only what the style can be', async ({ 
   await expect(dialog(page)).toBeHidden()
 })
 
-test('restores a shared look in another browser profile, without the photo', async ({ page, browser }) => {
+test('passes a look to another browser profile, without the photo', async ({ page, browser }) => {
   await open(page, 'Braille cyan')
   await button(page, 'Share').click()
-  const link = await dialog(page).getByRole('textbox', { name: 'Link' }).inputValue()
-  expect(link).not.toContain('grey')
+  // The editor is served from this computer, so there is no link that would open elsewhere.
+  await expect(dialog(page)).toContainText('a link to it would open nowhere else')
+  const look = await dialog(page).getByRole('textbox', { name: 'Look', exact: true }).inputValue()
+  expect(look).not.toContain('grey')
 
   const other = await browser.newContext()
   const visitor = await other.newPage()
-  await visitor.goto(link)
+  await visitor.goto('/')
+  await button(visitor, 'Share').click()
+  await dialog(visitor).getByRole('textbox', { name: 'Look to import' }).fill(look)
+  await button(visitor, 'Import look').click()
+  await expect(lookName(visitor)).toHaveText('Shared look')
+
+  await visitor.goto(`/#look=${Buffer.from(look).toString('base64url')}`)
   await expect(lookName(visitor)).toHaveText('Shared look')
   expect(new URL(visitor.url()).hash).toBe('')
-  await visitor.goto(`${new URL(link).origin}/#look=broken`)
+  await visitor.goto('/#look=broken')
   await expect(visitor.getByText('This share link could not be read.', { exact: false })).toBeVisible()
   await other.close()
 })

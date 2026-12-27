@@ -25,7 +25,7 @@ import { acceptedTypes, type EditorPhoto } from './photo'
 import { projectExtension, writeProject, type Project } from './project/file'
 import { loadFavorites, loadPresets, storeFavorites, storePresets, type Preset } from './presets'
 import { ShareDialog } from './project/ShareDialog'
-import { readLink, shareLink } from './project/share'
+import { readLink } from './project/share'
 import { SavePreset } from './SavePreset'
 import { samples } from './samples'
 import { Stage } from './Stage'
@@ -74,7 +74,7 @@ export function App() {
   const cutout = useCutout(current, providers, announce)
   const [brush, setBrush] = useState<Brush>()
   const [exporting, setExporting] = useState(false)
-  const [link, setLink] = useState<string>()
+  const [shared, setShared] = useState<Recipe>()
   /** The look that came from a link or a file, with the name it is shown under. */
   const [brought, setBrought] = useState<{ name: string; recipe: Recipe }>()
 
@@ -275,6 +275,12 @@ export function App() {
   )
   const refine = useCallback(() => setBrush((now) => (now ? undefined : { erase: true, size: 40 })), [])
 
+  const bring = useCallback((recipe: Recipe) => {
+    setBrought({ name: 'Shared look', recipe })
+    dispatch({ type: 'apply', doc: { recipe, source: { kind: 'opened', id: '' } } })
+    announce('Shared look opened')
+  }, [])
+
   // A shared look is taken from the address once, which then holds it no longer.
   useEffect(() => {
     const follow = () => {
@@ -285,16 +291,14 @@ export function App() {
         toast.error('This share link could not be read. It may be incomplete.', { id: 'link' })
         return
       }
-      setBrought({ name: 'Shared look', recipe: read })
-      dispatch({ type: 'apply', doc: { recipe: read, source: { kind: 'opened', id: '' } } })
-      announce('Shared look opened')
+      bring(read)
     }
     follow()
     addEventListener('hashchange', follow)
     return () => removeEventListener('hashchange', follow)
-  }, [])
-  const share = useCallback(() => setLink(shareLink(settled.recipe, location)), [settled.recipe])
-  const closeShare = useCallback(() => setLink(undefined), [])
+  }, [bring])
+  const share = useCallback(() => setShared(settled.recipe), [settled.recipe])
+  const closeShare = useCallback(() => setShared(undefined), [])
 
   useEffect(() => {
     if (!brush) return
@@ -500,7 +504,7 @@ export function App() {
         onSaveProject={saveProject}
         announce={announce}
       />
-      <ShareDialog link={link} onClose={closeShare} announce={announce} />
+      <ShareDialog recipe={shared} onImport={bring} onClose={closeShare} announce={announce} />
       <Toaster theme={theme} position="top-center" />
     </TooltipProvider>
   )
