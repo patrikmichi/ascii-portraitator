@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitted, maxZoom, minZoom, panned, place, sharpPlace, stepped, visiblePart, zoomedAt } from '../../src/editor/view'
+import { compareClips, fitted, maxZoom, minZoom, panned, place, sharpPlace, stepped, visiblePart, zoomedAt } from '../../src/editor/view'
 
 const picture = { width: 2000, height: 1000 }
 const box = { width: 1000, height: 800 }
@@ -46,4 +46,8 @@ it('cuts the picture away exactly under its sharp part, on whole screen pixels',
   for (const edge of [left, top, left + width, top + height]) expect(edge * 1.5).toBeCloseTo(Math.round(edge * 1.5), 8)
   expect(hole).toContain(`0 0, ${left}px ${top}px, ${left}px ${top + height}px, ${left + width}px ${top + height}px`)
   expect(hole.startsWith('polygon(evenodd, ')).toBe(true)
+})
+
+it('shows the artwork only on the After side of the comparison', () => {
+  expect(compareClips(120)).toEqual({ photo: 'inset(0 calc(100% - 120px) 0 0)', artwork: 'inset(0 0 0 120px)' })
 })

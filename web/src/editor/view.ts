@@ -117,3 +117,9 @@ export function sharpPlace(region: Rect, image: Size, picture: Size, ratio: numb
     hole: `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${hole})`,
   }
 }
+
+/** The two sides of the comparison at `x` pixels: the photo left of it, the artwork right of it alone. */
+export const compareClips = (x: number) => ({
+  photo: `inset(0 calc(100% - ${x}px) 0 0)`,
+  artwork: `inset(0 0 0 ${x}px)`,
+})

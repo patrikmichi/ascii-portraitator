@@ -14,7 +14,7 @@ import { Dock, type DockProps } from './Dock'
 import { DropArea, type DropProps } from './DropArea'
 import type { EditorPhoto } from './photo'
 import { createPreview, supportsWebGl2, type PreviewJob } from './preview'
-import { onPixels, panned, place, sharpPlace, visiblePart, zoomedAt, type Placement, type Point, type Size, type View } from './view'
+import { compareClips, onPixels, panned, place, sharpPlace, visiblePart, zoomedAt, type Placement, type Point, type Size, type View } from './view'
 
 const previewLimit = 1400
 /** How long the view holds still before the visible part is drawn at its own resolution. */
@@ -267,6 +267,8 @@ export const Stage = memo(function Stage(props: Props) {
     return { x: crop.x + seen.x * scale, y: crop.y + seen.y * scale, width: seen.width * scale, height: seen.height * scale }
   }, [crop?.x, crop?.y, crop?.width, placed?.width, seen?.x, seen?.y, seen?.width, seen?.height])
 
+  const sides = compared && seen ? compareClips(onPixels(seen.x + split * seen.width, devicePixelRatio)) : undefined
+
   if (!supported) {
     return (
       <div className="flex size-full items-center justify-center p-6">
@@ -327,28 +329,30 @@ export const Stage = memo(function Stage(props: Props) {
               className="absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px]"
               style={laid}
             >
-              <canvas
-                ref={canvas}
-                data-testid="artwork"
-                role="img"
-                aria-label="Artwork"
-                className={`size-full ${shown && !bare ? '' : 'invisible'}`}
-                style={sharpened && !bare ? { clipPath: sharpened.hole } : undefined}
-              />
-              <canvas
-                ref={detail}
-                data-testid="sharp"
-                aria-hidden="true"
-                className={`absolute ${current && !bare ? '' : 'invisible'}`}
-                style={sharpened?.style}
-              />
+              <div className="absolute inset-0" style={sides && { clipPath: sides.artwork }}>
+                <canvas
+                  ref={canvas}
+                  data-testid="artwork"
+                  role="img"
+                  aria-label="Artwork"
+                  className={`size-full ${shown && !bare ? '' : 'invisible'}`}
+                  style={sharpened && !bare ? { clipPath: sharpened.hole } : undefined}
+                />
+                <canvas
+                  ref={detail}
+                  data-testid="sharp"
+                  aria-hidden="true"
+                  className={`absolute ${current && !bare ? '' : 'invisible'}`}
+                  style={sharpened?.style}
+                />
+              </div>
               <canvas
                 ref={original}
                 data-testid="original"
                 role="img"
                 aria-label="Photo"
                 className={`absolute inset-0 size-full ${bare || compared ? '' : brush ? 'opacity-35' : 'invisible'}`}
-                style={compared && placed ? { clipPath: `inset(0 ${placed.width - seen!.x - split * seen!.width}px 0 0)` } : undefined}
+                style={sides && { clipPath: sides.photo }}
               />
               {brush && brushed && (
                 <div className="absolute" style={{ left: seen!.x, top: seen!.y, width: seen!.width, height: seen!.height }}>
