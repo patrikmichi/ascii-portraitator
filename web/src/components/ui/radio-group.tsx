@@ -3,6 +3,7 @@ import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group"
 import { cn } from "cn"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { CheckIcon } from "lucide-react"
+import { useId } from "react"
 
 function RadioGroup({ className, ...props }: RadioGroupPrimitive.Props) {
   return (
@@ -23,6 +24,8 @@ function RadioGroupCard({
   tooltip = label,
   ...props
 }: RadioPrimitive.Root.Props & { label: string; detail?: string; tooltip?: string }) {
+  // The name under the picture names the choice, and the line below it only describes it.
+  const id = useId()
   return (
     <Tooltip>
       <TooltipTrigger
@@ -31,6 +34,8 @@ function RadioGroupCard({
             data-slot="radio-group-card"
             nativeButton
             render={<button type="button" />}
+            aria-labelledby={`${id}name`}
+            aria-describedby={detail ? `${id}detail` : undefined}
             className={cn(
               "group/card flex w-full min-w-0 flex-col gap-1.5 rounded-xl p-1 text-left transition-colors hover:bg-accent active:bg-border data-disabled:opacity-45",
               className
@@ -43,10 +48,10 @@ function RadioGroupCard({
                 <CheckIcon className="size-3.5" />
               </RadioPrimitive.Indicator>
             </span>
-            <span className="line-clamp-2 w-full px-0.5 text-xs leading-4 break-words group-data-checked/card:font-medium">
+            <span id={`${id}name`} className="line-clamp-2 w-full px-0.5 text-xs leading-4 break-words group-data-checked/card:font-medium">
               {label}
             </span>
-            {detail && <span className="-mt-1 w-full truncate px-0.5 text-[0.6875rem] leading-4 text-muted-foreground narrow:hidden">{detail}</span>}
+            {detail && <span id={`${id}detail`} className="-mt-1 w-full truncate px-0.5 text-[0.6875rem] leading-4 text-muted-foreground narrow:hidden">{detail}</span>}
           </RadioPrimitive.Root>
         }
       />
