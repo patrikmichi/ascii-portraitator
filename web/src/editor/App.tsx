@@ -71,9 +71,6 @@ export function App() {
   const [favorites, setFavorites] = useState(loadFavorites)
   const [looksOpen, setLooksOpen] = useState(false)
   const shortLooks = useMedia(shortScreen)
-  /** The last time the looks panel was set sliding beside the stage, and by how much. */
-  const [slide, setSlide] = useState<{ grow: number }>()
-  const startSlide = useCallback((grow: number) => setSlide({ grow }), [])
   /** The name dialog: for the look in use, or for a saved one. */
   const [naming, setNaming] = useState<'new' | Preset>()
   const [dragging, setDragging] = useState(false)
@@ -561,7 +558,7 @@ export function App() {
             aria-label="Looks"
             data-open={looksOpen || undefined}
             inert={shortLooks && !looksOpen}
-            className="looks-panel min-h-0 min-w-0 border-r [grid-area:looks] narrow:border-t narrow:border-r-0"
+            className="looks-panel min-h-0 min-w-0 border-r border-r-transparent short:border-r-border [grid-area:looks] narrow:border-t narrow:border-r-0"
           >
             <Looks
               photo={small}
@@ -573,13 +570,11 @@ export function App() {
               onFavorite={favorite}
               onRename={setNaming}
               onDelete={remove}
-              onSlide={startSlide}
             />
           </nav>
           <main className="min-h-0 min-w-0 bg-canvas [grid-area:stage]">
             <Stage
               photo={photo}
-              slide={slide}
               introducing={introducing}
               onDismissIntro={dismissIntro}
               name={current?.name}
@@ -621,7 +616,7 @@ export function App() {
               onStyleError={setStyleError}
             />
           </main>
-          <aside id="settings" aria-label="Settings" tabIndex={-1} className="min-h-0 min-w-0 border-l [grid-area:settings] narrow:border-t narrow:border-l-0">
+          <aside id="settings" aria-label="Settings" tabIndex={-1} className="relative min-h-0 min-w-0 border-l bg-background [grid-area:settings] narrow:border-t narrow:border-l-0">
             <Inspector
               section={section}
               onSection={setSection}

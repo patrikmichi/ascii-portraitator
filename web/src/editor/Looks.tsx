@@ -1,5 +1,5 @@
 import { PanelLeftCloseIcon, PanelLeftOpenIcon, PencilIcon, SearchIcon, StarIcon, Trash2Icon, XIcon } from 'lucide-react'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useMedia } from '@/lib/media'
@@ -15,6 +15,7 @@ import type { Source } from './history'
 import { ChipRow } from './ChipRow'
 import { IconButton } from './IconButton'
 import { looksElsewhere, moveFocus } from './layout'
+import { slide } from './slide'
 import type { EditorPhoto } from './photo'
 import { loadCollapsed, storeCollapsed, type Preset } from './presets'
 import { useThumbnail, type Thumbnail } from './thumbnails'
@@ -63,37 +64,37 @@ interface Props {
   onFavorite(id: string): void
   onRename(preset: Preset): void
   onDelete(preset: Preset): void
-  /** The panel is about to slide, which makes the stage that many pixels wider, or narrower below zero. */
-  onSlide(grow: number): void
 }
 
 export const Looks = memo(function Looks(props: Props) {
-  const { photo, looks, saved, favorites, source, onSelect, onFavorite, onRename, onDelete, onSlide } = props
+  const { photo, looks, saved, favorites, source, onSelect, onFavorite, onRename, onDelete } = props
   const [tab, setTab] = useState<Tab>('Explore')
   const [category, setCategory] = useState<Category>('All')
   const [query, setQuery] = useState('')
-  const [collapsed, setCollapsed] = useState(loadCollapsed)
   // A narrow or short screen has its own place for the looks, which is never collapsed.
   const elsewhere = useMedia(looksElsewhere)
-  const folded = collapsed && !elsewhere
   const hide = useRef<HTMLButtonElement>(null)
   const show = useRef<HTMLButtonElement>(null)
+  const root = useRef<HTMLDivElement>(null)
   const slider = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLDivElement>(null)
-  /** Set when the user has asked, so that focus follows to the button that asks for the opposite. */
-  const toggled = useRef<{ keyboard: boolean }>(undefined)
-  const collapse = (next: boolean, keyboard: boolean) => {
-    toggled.current = { keyboard }
-    const grow = slider.current!.offsetWidth - rail.current!.offsetWidth
-    onSlide(next ? grow : -grow)
-    setCollapsed(next)
-    storeCollapsed(next)
+  // Kept beside React and put on the page by hand, so that opening and closing draws nothing anew.
+  const [collapsed] = useState(() => ({ current: loadCollapsed() }))
+  const apply = () => {
+    const folded = collapsed.current && !matchMedia(looksElsewhere).matches
+    root.current!.toggleAttribute('data-looks-collapsed', folded)
+    slider.current!.inert = folded
+    rail.current!.inert = !folded
   }
-  useEffect(() => {
-    if (!toggled.current) return
-    moveFocus((collapsed ? show : hide).current!, toggled.current.keyboard)
-    toggled.current = undefined
-  }, [collapsed])
+  useLayoutEffect(apply, [elsewhere])
+  const collapse = (next: boolean, keyboard: boolean) => {
+    slide(() => {
+      collapsed.current = next
+      apply()
+    })
+    storeCollapsed(next)
+    moveFocus((next ? show : hide).current!, keyboard)
+  }
 
   const groups = listing({ tab, category, query, looks, saved, favorites })
   const chosen = `${source.kind}:${source.id}`
@@ -145,11 +146,20 @@ export const Looks = memo(function Looks(props: Props) {
   }
 
   return (
-    <div className="relative h-full overflow-clip" data-looks-collapsed={folded || undefined}>
-      <div ref={slider} className="looks-slide absolute inset-y-0 right-0 w-(--gallery) narrow:w-full short:w-full" inert={folded}>
-        {panel()}
+    <div ref={root} className="relative h-full">
+      {/* What is left of the column when the panel is gone, under what slides over it. */}
+      <div aria-hidden="true" className="absolute inset-y-0 left-0 z-10 w-[calc(var(--rail)+1px)] border-r bg-background narrow:hidden short:hidden" />
+      <div
+        ref={slider}
+        data-slide="shift"
+        data-stays
+        className="looks-slide absolute inset-y-0 -right-px z-20 w-[calc(var(--gallery)+1px)] border-r bg-background narrow:right-0 narrow:w-full narrow:border-r-0 short:right-0 short:w-full short:border-r-0"
+      >
+        <div data-fade="0.5" className="looks-content h-full">
+          {panel()}
+        </div>
       </div>
-      <div ref={rail} className="looks-rail absolute inset-y-0 left-0 flex w-(--rail) justify-center pt-2 narrow:hidden short:hidden" inert={!folded}>
+      <div ref={rail} data-fade="0.333" data-stays className="looks-rail absolute inset-y-0 left-0 z-30 flex w-(--rail) justify-center pt-2 narrow:hidden short:hidden">
         <IconButton ref={show} label="Show looks" onClick={(event) => collapse(false, event.detail === 0)}>
           <PanelLeftOpenIcon />
         </IconButton>

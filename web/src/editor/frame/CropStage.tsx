@@ -78,50 +78,50 @@ export function CropStage({ image, frame, box, onChange }: Props) {
   }
   const dragged = { onPointerMove: move, onPointerUp: end, onPointerCancel: end }
 
-  // Given from the middle of the stage, so that it keeps up while the stage changes width.
-  const across = (at: number) => `calc(50% + ${at - box.width / 2}px)`
-  const down = (at: number) => `calc(50% + ${at - box.height / 2}px)`
-
   return (
     <div className="absolute inset-0 overflow-hidden" data-testid="crop">
-      <canvas
-        ref={photo}
-        aria-hidden="true"
-        className="travels absolute"
-        style={{ left: across(x), top: down(y), width: image.width * scale, height: image.height * scale }}
-      />
-      <div
-        role="group"
-        aria-label="Crop frame"
-        aria-description="Drag or use the arrow keys to move it, and its handles to size it."
-        tabIndex={0}
-        autoFocus
-        onKeyDown={nudge}
-        onPointerDown={start}
-        {...dragged}
-        className="travels absolute cursor-move touch-none border border-white shadow-[0_0_0_9999px_rgb(0_0_0/0.6)] outline-1 outline-black/60"
-        style={{ left: across(x + frame.crop.x * scale), top: down(y + frame.crop.y * scale), width: frame.crop.width * scale, height: frame.crop.height * scale }}
-      >
-        {[1, 2].map((third) => (
-          <span key={third} aria-hidden="true">
-            <span className="pointer-events-none absolute inset-y-0 w-px bg-white/45" style={{ left: `${(third * 100) / 3}%` }} />
-            <span className="pointer-events-none absolute inset-x-0 h-px bg-white/45" style={{ top: `${(third * 100) / 3}%` }} />
-          </span>
-        ))}
-        {/* A locked shape is sized from its corners; a free one from its edges too. */}
-        {handles
-          .filter(({ handle }) => frame.aspect === 'free' || handle.length === 2)
-          .map(({ handle, label, className }) => (
-            <button
-              key={handle}
-              type="button"
-              aria-label={`Resize from the ${label}`}
-              onKeyDown={(event) => nudge(event, handle)}
-              onPointerDown={(event) => start(event, handle)}
-              {...dragged}
-              className={`absolute size-3.5 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-white bg-black after:absolute after:-inset-3 pointer-coarse:size-5 ${className}`}
-            />
+      {/* The photo and its frame move as one when the panels beside the stage do. */}
+      <div className="absolute inset-0" data-slide="move">
+        <canvas
+          ref={photo}
+          data-slide-by
+          aria-hidden="true"
+          className="absolute"
+          style={{ left: x, top: y, width: image.width * scale, height: image.height * scale }}
+        />
+        <div
+          role="group"
+          aria-label="Crop frame"
+          aria-description="Drag or use the arrow keys to move it, and its handles to size it."
+          tabIndex={0}
+          autoFocus
+          onKeyDown={nudge}
+          onPointerDown={start}
+          {...dragged}
+          className="absolute cursor-move touch-none border border-white shadow-[0_0_0_9999px_rgb(0_0_0/0.6)] outline-1 outline-black/60"
+          style={{ left: x + frame.crop.x * scale, top: y + frame.crop.y * scale, width: frame.crop.width * scale, height: frame.crop.height * scale }}
+        >
+          {[1, 2].map((third) => (
+            <span key={third} aria-hidden="true">
+              <span className="pointer-events-none absolute inset-y-0 w-px bg-white/45" style={{ left: `${(third * 100) / 3}%` }} />
+              <span className="pointer-events-none absolute inset-x-0 h-px bg-white/45" style={{ top: `${(third * 100) / 3}%` }} />
+            </span>
           ))}
+          {/* A locked shape is sized from its corners; a free one from its edges too. */}
+          {handles
+            .filter(({ handle }) => frame.aspect === 'free' || handle.length === 2)
+            .map(({ handle, label, className }) => (
+              <button
+                key={handle}
+                type="button"
+                aria-label={`Resize from the ${label}`}
+                onKeyDown={(event) => nudge(event, handle)}
+                onPointerDown={(event) => start(event, handle)}
+                {...dragged}
+                className={`absolute size-3.5 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-white bg-black after:absolute after:-inset-3 pointer-coarse:size-5 ${className}`}
+              />
+            ))}
+        </div>
       </div>
     </div>
   )

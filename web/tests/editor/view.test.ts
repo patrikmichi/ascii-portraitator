@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareClips, fitted, maxZoom, minZoom, panned, place, sharpPlace, stepped, visiblePart, zoomedAt } from '../../src/editor/view'
+import { compareClips, fitted, maxZoom, minZoom, panned, place, sharpPlace, stepped, visiblePart, zoomedAt, drawnEnough } from '../../src/editor/view'
 
 const picture = { width: 2000, height: 1000 }
 const box = { width: 1000, height: 800 }
@@ -50,4 +50,21 @@ it('cuts the picture away exactly under its sharp part, on whole screen pixels',
 
 it('shows the artwork only on the After side of the comparison', () => {
   expect(compareClips(120)).toEqual({ photo: 'inset(0 calc(100% - 120px) 0 0)', artwork: 'inset(0 0 0 120px)' })
+})
+
+describe('a rendering the canvas already has', () => {
+  const [photo, recipe] = [{}, {}]
+  const drawn = { photo, recipe, size: 1000 }
+
+  it('serves the same picture in as few pixels or fewer', () => {
+    expect(drawnEnough(drawn, { photo, recipe, size: 1000 })).toBe(true)
+    expect(drawnEnough(drawn, { photo, recipe, size: 700 })).toBe(true)
+  })
+
+  it('does not serve more pixels, another picture, or a first one', () => {
+    expect(drawnEnough(drawn, { photo, recipe, size: 1001 })).toBe(false)
+    expect(drawnEnough(drawn, { photo: {}, recipe, size: 700 })).toBe(false)
+    expect(drawnEnough(drawn, { photo, recipe: {}, size: 700 })).toBe(false)
+    expect(drawnEnough(undefined, drawn)).toBe(false)
+  })
 })

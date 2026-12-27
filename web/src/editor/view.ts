@@ -123,3 +123,14 @@ export const compareClips = (x: number) => ({
   photo: `inset(0 calc(100% - ${x}px) 0 0)`,
   artwork: `inset(0 0 0 ${x}px)`,
 })
+
+/** A rendering of a whole picture: what it was made from, and its longest edge. */
+export interface Drawn {
+  photo: object
+  recipe: object
+  size: number
+}
+
+/** Whether the canvas already has what is asked: the same picture, in no fewer pixels. */
+export const drawnEnough = (drawn: Drawn | undefined, asked: Drawn): boolean =>
+  drawn !== undefined && drawn.photo === asked.photo && drawn.recipe === asked.recipe && drawn.size >= asked.size

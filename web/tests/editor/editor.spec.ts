@@ -305,6 +305,16 @@ test('shows no tooltip that repeats a printed name, and closes one when the list
   await expect(tooltip).toHaveCount(0)
 })
 
+test('slides the looks by transform and opacity alone, which a busy page does not stop', async ({ page }) => {
+  await openSample(page)
+  await button(page, 'Hide looks').click()
+  const animated = await page.evaluate(() =>
+    document.getAnimations().flatMap((each) => (each.effect as KeyframeEffect).getKeyframes().flatMap(Object.keys)),
+  )
+  const timing = ['offset', 'computedOffset', 'easing', 'composite', 'transformOrigin']
+  expect([...new Set(animated)].filter((key) => !timing.includes(key)).sort()).toEqual(['opacity', 'transform'])
+})
+
 test('collapses the looks to give the stage its width, and remembers that', async ({ page }) => {
   await openSample(page)
   const width = async () => (await page.getByRole('main').boundingBox())!.width
