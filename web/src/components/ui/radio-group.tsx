@@ -3,7 +3,8 @@ import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group"
 import { cn } from "cn"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { CheckIcon } from "lucide-react"
-import { useId } from "react"
+import { useId, useRef } from "react"
+import { isCut } from "@/lib/tooltipGuard"
 
 function RadioGroup({ className, ...props }: RadioGroupPrimitive.Props) {
   return (
@@ -26,8 +27,10 @@ function RadioGroupCard({
 }: RadioPrimitive.Root.Props & { label: string; detail?: string; tooltip?: string }) {
   // The name under the picture names the choice, and the line below it only describes it.
   const id = useId()
+  const name = useRef<HTMLSpanElement>(null)
   return (
-    <Tooltip>
+    // The name is printed under the picture, so a tooltip is wanted only where part of it is missing.
+    <Tooltip onOpenChange={(open, details) => open && !isCut(label, tooltip, name.current!) && details.cancel()}>
       <TooltipTrigger
         render={
           <RadioPrimitive.Root
@@ -48,7 +51,7 @@ function RadioGroupCard({
                 <CheckIcon className="size-3.5" />
               </RadioPrimitive.Indicator>
             </span>
-            <span id={`${id}name`} className="line-clamp-2 w-full px-0.5 text-xs leading-4 break-words group-data-checked/card:font-medium">
+            <span ref={name} id={`${id}name`} className="line-clamp-2 w-full px-0.5 text-xs leading-4 break-words group-data-checked/card:font-medium">
               {label}
             </span>
             {detail && <span id={`${id}detail`} className="-mt-1 w-full truncate px-0.5 text-[0.6875rem] leading-4 text-muted-foreground narrow:hidden">{detail}</span>}

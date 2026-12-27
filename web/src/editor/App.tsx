@@ -506,7 +506,7 @@ export function App() {
   const small = !pictured || pictured.seeking ? undefined : shownMask ? cutCopy(pictured.small, shownMask) : pictured.small
 
   return (
-    <TooltipProvider delay={400}>
+    <TooltipProvider delay={500}>
       <div className="flex h-dvh flex-col overflow-hidden" {...drag}>
         <a href="#settings" className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:absolute focus:top-2 focus:left-2">
           Skip to settings
