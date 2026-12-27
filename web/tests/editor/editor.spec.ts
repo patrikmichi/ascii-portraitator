@@ -292,6 +292,19 @@ test('stars a look and narrows the list by category and search', async ({ page }
   await expect(looks(page)).toHaveCount(5)
 })
 
+test('shows no tooltip that repeats a printed name, and closes one when the list scrolls', async ({ page }) => {
+  await openSample(page)
+  const tooltip = page.locator('[data-slot=tooltip-content]')
+  await card(page, 'Classic ASCII').hover()
+  // Longer than a tooltip waits before it opens.
+  await page.waitForTimeout(1000)
+  await expect(tooltip).toHaveCount(0)
+  await page.getByRole('button', { name: 'Switch to light theme' }).hover()
+  await expect(tooltip).toBeVisible()
+  await card(page, 'Risograph').evaluate((element) => element.scrollIntoView())
+  await expect(tooltip).toHaveCount(0)
+})
+
 test('collapses the looks to give the stage its width, and remembers that', async ({ page }) => {
   await openSample(page)
   const width = async () => (await page.getByRole('main').boundingBox())!.width
