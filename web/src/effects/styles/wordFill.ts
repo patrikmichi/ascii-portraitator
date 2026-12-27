@@ -1,5 +1,5 @@
 import type { Params, StyleEffect } from '../../engine'
-import { columnsParam, glyphsOf, invertParam, level, ratioParam, style, toneCells } from './common'
+import { columnsParam, glyphsOf, invertParam, level, ratioParam, isBlank, style, toneCells } from './common'
 import { textGrid } from './textGrid'
 
 const usual = 'portrait'
@@ -33,7 +33,7 @@ export const wordFill: StyleEffect = style({
     const glyphs = glyphsOf({ characters }, context.params)
     const letters = run(context.params)
     let next = 0
-    return toneCells(context, { glyphs, planes: 2 }, ({ color, coverage, strength }) => {
+    return toneCells(context, { glyphs, planes: 2, draws: ([index, color]) => glyphs[index] !== ' ' && !isBlank(context.painter, color!) }, ({ color, coverage, strength }) => {
       const letter = cased(letters[next++ % letters.length]!, strength > 0.58)
       const paint = context.painter.paint(color, coverage, strength ** 1.5 * coverage, 0.12)
       // The second plane keeps the tone, which sets how heavy the letter is.

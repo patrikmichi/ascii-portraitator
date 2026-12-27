@@ -11,7 +11,7 @@ export const braille: StyleEffect = style({
     rows: Math.max(4, 4 * Math.round(((columns as number) * aspect) / 2)),
   }),
   cells: (context) =>
-    toneCells(context, {}, ({ color, coverage, strength, noise }) =>
+    toneCells(context, { draws: ([dot]) => dot > 0 }, ({ color, coverage, strength, noise }) =>
       strength + (context.params.fill as number) > noise
         ? [255, context.painter.paint(color, coverage, 0.65 + 0.35 * strength, 0.12)]
         : [0, context.painter.paint(color, coverage, 0)],

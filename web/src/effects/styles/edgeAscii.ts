@@ -116,7 +116,6 @@ export const edgeAscii: StyleEffect = style({
       sample(columns, rows),
       painter,
       ({ cell, color, alpha, coverage, strength, noise }) => {
-        marked[cell] = strength
         const edge = edges[cell]!
         const step = edge.steep ? 1 : columns
         const column = cell % columns
@@ -128,12 +127,14 @@ export const edgeAscii: StyleEffect = style({
           // In the photo colors the line stands out from its own surroundings.
           const tint = painter.lightInk ? 0.5 : -0.35
           setCell(grid, cell, first + edge.line, alpha, painter.paint(color, coverage, coverage, tint))
+          marked[cell] = strength
         } else {
           const last = first - 1
           const byTone = Math.max(0, Math.min(last, Math.floor(strength * 0.9 * last + noise)))
           const index = choose(cell, byTone)
           const paint = painter.paint(color, coverage, (0.35 + 0.45 * strength) * coverage)
           setCell(grid, cell, index, alpha, paint)
+          if (glyphs[index] !== ' ') marked[cell] = strength
         }
       },
       params.invert === true,

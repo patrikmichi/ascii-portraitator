@@ -17,7 +17,7 @@ export const stipple: StyleEffect = style({
     const noise = blueNoise()
     const { seed } = context
     const shift = [Math.floor(hash(seed, 3, 0) * noiseSize), Math.floor(hash(seed, 4, 0) * noiseSize)] as const
-    return toneCells(context, {}, ({ color, coverage, strength, column, row }) => {
+    return toneCells(context, { draws: ([dot]) => dot > 0 }, ({ color, coverage, strength, column, row }) => {
       const threshold = noise[((row + shift[1]) % noiseSize) * noiseSize + ((column + shift[0]) % noiseSize)]!
       const dot = strength ** 1.8 * 0.9 > threshold
       return [dot ? level(strength) : 0, context.painter.paint(color, coverage, 0.7 + 0.3 * strength, 0.1)]

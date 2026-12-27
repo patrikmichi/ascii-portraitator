@@ -24,7 +24,7 @@ export const halftone: StyleEffect = style({
   ],
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
   cells: (context) =>
-    toneCells(context, { antialias: true }, ({ color, coverage, strength }) => [
+    toneCells(context, { antialias: true, draws: ([dot]) => dot > 0 }, ({ color, coverage, strength }) => [
       level(strength),
       context.painter.paint(color, coverage, (0.68 + 0.32 * strength) * coverage, 0.12),
     ]),

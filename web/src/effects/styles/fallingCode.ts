@@ -1,5 +1,5 @@
 import { createCellGrid, eachTone, noMarks, hash, setCell, type StyleEffect } from '../../engine'
-import { columnsParam, invertParam, level, ratioParam, style } from './common'
+import { columnsParam, invertParam, level, ratioParam, isBlank, style } from './common'
 import { textGrid } from './textGrid'
 
 const symbols = ' 0123456789ZXKVTYHЖИЯЛФЭ:.=*+-<>¦|╎'
@@ -22,7 +22,6 @@ export const fallingCode: StyleEffect = style({
       sample(columns, rows),
       painter,
       ({ cell, column, row, color, alpha, coverage, strength }) => {
-        marked[cell] = strength
         const long = Math.round(5 + (params.trail as number) * 30 * (0.5 + hash(seed, column, 11)))
         const step = (row + Math.floor(hash(seed, column, 12) * long)) % long
         const along = step / (long - 1)
@@ -32,6 +31,7 @@ export const fallingCode: StyleEffect = style({
         const index = 1 + Math.floor(hash(seed, column, row) * (glyphs.length - 1))
         const paint = painter.paint(color, coverage, Math.min(1, lit), head ? 0.6 : (bright - 1) * 0.6)
         setCell(grid, cell, index, alpha, paint, [level(head ? 1 : bright * 0.6), 0, 0])
+        if (!isBlank(painter, paint)) marked[cell] = strength
       },
       params.invert === true,
     )

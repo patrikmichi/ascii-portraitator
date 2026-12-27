@@ -77,6 +77,60 @@ describe('coverage', () => {
   )
 })
 
+describe('coverage of the marks that show', () => {
+  /** Black on the left beside a ramp of light, as large as the grid asked for. */
+  const dim = (width: number, height: number): Bitmap => {
+    const data = new Uint8ClampedArray(width * height * 4).fill(255)
+    for (let i = 0; i < width * height; i++) data.fill(Math.max(0, (i % width) / width - 0.4) * 425, i * 4, i * 4 + 3)
+    return { width, height, data }
+  }
+  const even = (width: number, height: number): Bitmap => {
+    const data = new Uint8ClampedArray(width * height * 4).fill(128)
+    for (let i = 3; i < data.length; i += 4) data[i] = 255
+    return { width, height, data }
+  }
+
+  it.each(['ascii', 'edge-ascii', 'word-fill', 'typewriter', 'braille', 'stipple', 'halftone', 'dither', 'full-block'])(
+    'are what coverage takes its share of in %s',
+    (id) => {
+      const style = registry.styles.find((each) => each.id === id)!
+      const params = { ...parseRecipe({ version: 1, style: { id } }).style.params, columns: 48 }
+      const { columns, rows } = style.grid(params, 1)
+      for (const [sample, contrast] of [[dim, 0], [even, -1]] as const) {
+        const drawn = (coverage: number) => {
+          const intensity = { brightness: 0, contrast, coverage }
+          const painter = createPainter({ mode: 'palette', background: '#000000', ink: '#FFFFFF' }, [], intensity)
+          // Character shapes that differ, so that matching by shape has something to choose by.
+          const shapes = () =>
+            Float32Array.from({ length: (style.characters?.(params)?.length ?? 0) * 9 }, (_, i) => Math.floor(i / 9) / 100)
+          const context: CellContext = { params, columns, rows, seed: 1, shapes, painter, sample }
+          const grid = leaveOut(style.cells(context), coverage)
+          const shows = (cell: number): boolean => {
+            if (grid.glyphs.length) {
+              const struck = Array.from({ length: grid.planes - 1 }, (_, i) => grid.colors[((i + 1) * columns * rows + cell) * 3]!)
+              const marks = id === 'typewriter' ? [grid.index[cell]!, ...struck] : [grid.index[cell]!]
+              // Word fill paints faint letters in the color of the sheet.
+              return marks.some((mark) => grid.glyphs[mark] !== ' ') && (id !== 'word-fill' || grid.colors[cell * 3]! > 0)
+            }
+            if (['braille', 'stipple', 'halftone'].includes(id)) return grid.index[cell]! > 0
+            return grid.colors[cell * 3]! > 0
+          }
+          return [...grid.coverage.keys()].filter((cell) => grid.coverage[cell] && (coverage < 1 || shows(cell))).map((cell) => ({
+            cell,
+            shows: shows(cell),
+          }))
+        }
+        const all = new Set(drawn(1).map(({ cell }) => cell))
+        for (const coverage of [0.25, 0.5]) {
+          const part = drawn(coverage)
+          expect(part.filter(({ cell, shows }) => !shows || !all.has(cell))).toHaveLength(0)
+          expect(part.length / all.size).toBeCloseTo(coverage, 2)
+        }
+      }
+    },
+  )
+})
+
 describe('no coverage', () => {
   // A subject in the middle, with nothing around it.
   const cutOut = (width: number, height: number): Bitmap => {

@@ -1,6 +1,6 @@
 import { createCellGrid, eachTone, noMarks, hash, setCell, type CellGrid, type StyleEffect, type Tone } from '../../engine'
 import { blueNoise, noiseSize } from './blueNoise'
-import { columnsParam, invertParam, squareGrid, style } from './common'
+import { columnsParam, invertParam, squareGrid, isBlank, style } from './common'
 
 type Algorithm = 'ordered' | 'blue-noise' | 'floyd-steinberg' | 'atkinson'
 
@@ -108,7 +108,7 @@ export const dither: StyleEffect = style({
       const value = chosen / steps
       // The photo color modes keep each cell's color, so the pattern shows as tints of it.
       setCell(grid, cell, chosen, alpha, painter.paint(color, coverage, value, 0.65 * (value - strength)))
-      marked[cell] = strength
+      if (!isBlank(painter, grid.colors.subarray(cell * 3, cell * 3 + 3) as unknown as Parameters<typeof isBlank>[1])) marked[cell] = strength
     }
     grid.marks = { strength: marked }
     return grid

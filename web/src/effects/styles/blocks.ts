@@ -1,5 +1,5 @@
 import type { Rgb, StyleEffect } from '../../engine'
-import { columnsParam, invertParam, level, ratioParam, squareGrid, style, toneCells } from './common'
+import { columnsParam, invertParam, level, ratioParam, squareGrid, isBlank, style, toneCells } from './common'
 
 /** Flat rectangles of tone. */
 const blocks = (
@@ -24,7 +24,7 @@ const blocks = (
       const step = Math.round((context.params.flat as number) * 96)
       const banded = (color: Rgb): Rgb =>
         step > 1 ? (color.map((each) => Math.min(255, Math.round(each / step) * step)) as [number, number, number]) : color
-      return toneCells(context, { antialias: true }, ({ color, coverage, strength }) => [
+      return toneCells(context, { antialias: true, draws: ([, color]) => !isBlank(context.painter, color!) }, ({ color, coverage, strength }) => [
         level(strength),
         banded(context.painter.paint(color, coverage, strength)),
       ])

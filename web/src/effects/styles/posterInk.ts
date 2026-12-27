@@ -1,5 +1,5 @@
 import type { StyleEffect } from '../../engine'
-import { columnsParam, invertParam, level, ratioParam, squareGrid, style, toneCells } from './common'
+import { columnsParam, invertParam, level, ratioParam, squareGrid, isBlank, style, toneCells } from './common'
 
 export const posterInk: StyleEffect = style({
   id: 'poster-ink',
@@ -17,7 +17,7 @@ export const posterInk: StyleEffect = style({
   cells: (context) => {
     const steps = (context.params.tones as number) - 1
     // The index is the level of the painted tone, from which the outlines read the same band.
-    return toneCells(context, { antialias: true }, ({ color, coverage, strength }) => {
+    return toneCells(context, { antialias: true, draws: ([, color]) => !isBlank(context.painter, color!) }, ({ color, coverage, strength }) => {
       const tone = Math.round(strength * steps) / steps
       return [level(tone), context.painter.paint(color, coverage, tone)]
     })

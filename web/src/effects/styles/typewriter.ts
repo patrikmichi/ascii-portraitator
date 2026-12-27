@@ -30,7 +30,6 @@ export const typewriter: StyleEffect = style({
       sample(columns, rows),
       painter,
       ({ cell, column, row, color, alpha, coverage, strength, noise }) => {
-        marked[cell] = strength
         const last = ramp.length - 1
         const first = Math.min(last, Math.floor(strength ** (strikes > 1 ? 1.25 : 1) * last + noise))
         const worn = (params.wear as number) * hash(seed, column, row) * 0.45
@@ -41,6 +40,8 @@ export const typewriter: StyleEffect = style({
           return [dense ? glyphs.indexOf(letter) : 0, 0, 0] as const
         })
         setCell(grid, cell, glyphs.indexOf(ramp[first]!), alpha, paint, ...struck)
+        // A space struck over with nothing shows nothing.
+        if (ramp[first] !== ' ' || struck.some(([index]) => index)) marked[cell] = strength
       },
       params.invert === true,
     )

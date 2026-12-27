@@ -1,5 +1,5 @@
 import type { StyleEffect } from '../../engine'
-import { columnsParam, invertParam, level, ratioParam, style, toneCells } from './common'
+import { columnsParam, invertParam, level, ratioParam, isBlank, style, toneCells } from './common'
 
 export const hexMosaic: StyleEffect = style({
   id: 'hex-mosaic',
@@ -12,7 +12,7 @@ export const hexMosaic: StyleEffect = style({
     rows: Math.max(1, Math.round(((columns as number) * aspect * 2) / Math.sqrt(3))),
   }),
   cells: (context) =>
-    toneCells(context, { antialias: true }, ({ color, coverage, strength, column, row }) =>
+    toneCells(context, { antialias: true, draws: ([, color]) => !isBlank(context.painter, color!) }, ({ color, coverage, strength, column, row }) =>
       column % 2 === row % 2 ? [level(strength), context.painter.paint(color, coverage, strength)] : undefined,
     ),
   shader: `
