@@ -31,7 +31,8 @@ export function shareLink(
 
 /** The recipe of a copied look, or of a link pasted in its place. */
 export function readLook(text: string): Recipe | 'malformed' {
-  const at = text.indexOf(prefix)
+  // A look's own words may spell out a link's fragment, so a copied look is read as one first.
+  const at = text.trimStart().startsWith('{') ? -1 : text.indexOf(prefix)
   if (at >= 0) return readLink(text.slice(at).trim()) ?? 'malformed'
   if (text.length > longest) return 'malformed'
   try {

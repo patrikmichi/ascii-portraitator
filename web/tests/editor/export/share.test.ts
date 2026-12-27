@@ -48,3 +48,8 @@ describe('share links', () => {
     }
   })
 })
+
+it('reads a copied look whose own text holds a link fragment', () => {
+  const recipe = parseRecipe({ version: 1, style: { id: 'word-fill', params: { words: 'see #look=abc' } } })
+  expect(readLook(JSON.stringify(recipe))).toEqual(recipe)
+})
