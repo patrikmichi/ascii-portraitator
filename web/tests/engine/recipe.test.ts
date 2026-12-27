@@ -21,6 +21,7 @@ describe('recipes', () => {
       version: 1,
       adjust: { lift: 0, shade: 0 },
       faceDetail: 0.5,
+      intensity: { brightness: 0, contrast: 0, coverage: 1 },
       font: 'dejavu',
       style: { id: 'tone', params: { columns: 96, mark: 'glyph', characters: ' .,:;-+=*%#@', invert: false, tint: '#FFFFFF' } },
       color: { mode: 'palette', background: '#2C0842', ink: '#F7FAFF', accent: '#BBA4D3', count: 8 },

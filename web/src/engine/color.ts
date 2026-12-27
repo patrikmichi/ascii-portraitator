@@ -1,5 +1,6 @@
 import type { Bitmap } from './bitmap'
 import { resample } from './sample'
+import type { Intensity } from './tone'
 
 export type Rgb = readonly [number, number, number]
 
@@ -112,6 +113,8 @@ export interface Colors {
 }
 
 export interface Painter {
+  /** How strongly the style takes the picture; as it comes when missing. */
+  intensity?: Intensity
   /** Whether marks are lighter than the background, so that bright parts of the photo get more of them. */
   lightInk: boolean
   /** Whether marks take the photo's colors, and not those of the recipe's palette. */

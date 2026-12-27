@@ -207,7 +207,7 @@ function styleCells(
     columns,
     rows,
     seed: recipe.seed,
-    painter: createPainter(recipe.color, detected),
+    painter: { ...createPainter(recipe.color, detected), intensity: recipe.intensity },
     // By the shape of the crop, so that the characters are the same at every size.
     shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
     sample: (sampleColumns, sampleRows, smooth) => {
@@ -215,7 +215,7 @@ function styleCells(
       return { width, height, data: data.slice() }
     },
   }
-  return cellsOf(style, context, frame, [face.id, recipe.color, detected])
+  return cellsOf(style, context, frame, [face.id, recipe.color, recipe.intensity, detected])
 }
 
 /** The grid as textures, with an atlas when the cells hold characters. */

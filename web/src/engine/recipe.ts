@@ -2,6 +2,7 @@ import { normalizeColor, palettes, type ColorMode, type Colors } from './color'
 import { curvePoints, type Curve, type CurvePoint } from './curve'
 import type { Param, Params, ParamValue, Registry } from './effect'
 import { fonts, type FontId } from './font'
+import { usualIntensity, type Intensity } from './tone'
 
 export type Backdrop = 'palette' | 'transparent' | 'original' | 'blurred'
 export type Scope = 'all' | 'subject' | 'background'
@@ -26,6 +27,8 @@ export interface Recipe {
   /** The font of the styles that draw characters. */
   font: FontId
   style: { id: string; params: Params }
+  /** How strongly the style takes the picture. */
+  intensity: Intensity
   color: Colors & { count: number }
   backdrop: Backdrop
   /** How blurred the blurred backdrop is, 1 being the usual. */
@@ -155,6 +158,15 @@ function colors(value: unknown): Recipe['color'] {
   }
 }
 
+function intensity(value: unknown): Intensity {
+  const given = object(value, 'intensity', ['brightness', 'contrast', 'coverage'])
+  return {
+    brightness: number(or(given.brightness, usualIntensity.brightness), 'intensity.brightness', -1, 1),
+    contrast: number(or(given.contrast, usualIntensity.contrast), 'intensity.contrast', -1, 1),
+    coverage: number(or(given.coverage, usualIntensity.coverage), 'intensity.coverage', 0, 1),
+  }
+}
+
 function postSteps(value: unknown, registry: Registry): PostStep[] {
   if (value === undefined) return []
   if (!Array.isArray(value)) throw new RecipeError('post', 'must be a list')
@@ -180,6 +192,7 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
     'faceDetail',
     'font',
     'style',
+    'intensity',
     'color',
     'backdrop',
     'backdropSoftness',
@@ -207,6 +220,7 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
       fonts.map((each) => each.id),
     ),
     style: { id: effect.id, params: params(effect.params, style.params, 'style.params') },
+    intensity: intensity(recipe.intensity),
     color: colors(recipe.color),
     backdrop: choice(or(recipe.backdrop, 'palette'), 'backdrop', backdrops),
     backdropSoftness: number(or(recipe.backdropSoftness, 1), 'backdropSoftness', 0.25, 4),
