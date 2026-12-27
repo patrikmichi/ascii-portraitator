@@ -66,3 +66,22 @@ it('reports no WebGL2 where there is no canvas off the page', () => {
   vi.stubGlobal('OffscreenCanvas', undefined)
   expect(supportsWebGl2()).toBe(false)
 })
+
+it('draws the whole picture before a part of it, and drops the part of an older one', async () => {
+  const preview = createPreview(events())
+  preview.request(job(1))
+  preview.request({ size: 2, region: { x: 0, y: 0, width: 1, height: 1 } } as PreviewJob)
+  await frame()
+  await settle()
+  await frame()
+  await settle()
+  expect(engine.started).toEqual([1, 2])
+
+  preview.request({ size: 3, region: { x: 0, y: 0, width: 1, height: 1 } } as PreviewJob)
+  preview.request(job(4))
+  await frame()
+  await settle()
+  await frame()
+  expect(engine.started).toEqual([1, 2, 4])
+  preview.dispose()
+})

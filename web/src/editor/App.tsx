@@ -16,7 +16,7 @@ import { baseName } from './export/formats'
 import { full, paint, resizeMask, type Stroke } from './cutout/mask'
 import { useModels } from './cutout/models'
 import { cutoutWanted, useCutout } from './cutout/useCutout'
-import { moved, type Frame } from './frame/crop'
+import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
 import { committed, reduce, start, type Source } from './history'
 import { Inspector } from './inspector/Inspector'
@@ -33,6 +33,7 @@ import { ShortcutsDialog } from './ShortcutsDialog'
 import { Stage } from './Stage'
 import { TopBar } from './TopBar'
 import { usePhotos } from './usePhotos'
+import { fitted, stepped } from './view'
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 
@@ -81,6 +82,9 @@ export function App() {
   const [listing, setListing] = useState(false)
   const [comparing, setComparing] = useState(false)
   const projectInput = useRef<HTMLInputElement>(null)
+  const [view, setView] = useState(fitted)
+  /** The zoom the stage shows the picture at, once it has drawn it. */
+  const [zoom, setZoom] = useState<number>()
   /** The look that came from a link or a file, with the name it is shown under. */
   const [brought, setBrought] = useState<{ name: string; recipe: Recipe }>()
 
@@ -153,7 +157,12 @@ export function App() {
   useEffect(() => {
     dispatch({ type: 'photo', doc: arrived(arriving, image) })
     setBrush(undefined)
+    setView(fitted)
   }, [image])
+  /** Zooms about the middle of the stage; without a level the picture fits it again. */
+  const zoomTo = useCallback((level: number | undefined) => {
+    setView((now) => (level === undefined ? fitted : { ...now, zoom: level }))
+  }, [])
   useEffect(() => {
     if (!result) setBrush(undefined)
   }, [result])
@@ -294,17 +303,6 @@ export function App() {
     },
     [act],
   )
-  /** Where the crop was when the drag began. */
-  const panned = useRef<Frame>(undefined)
-  const pan = useCallback(
-    (dx: number, dy: number, done: boolean) => {
-      const from = panned.current ?? frame
-      if (!from || !image) return
-      panned.current = done ? undefined : from
-      reframe(moved(from, image, dx, dy), !done)
-    },
-    [frame, image, reframe],
-  )
   const refine = useCallback(() => setBrush((now) => (now ? undefined : { erase: true, size: 40 })), [])
 
   const bring = useCallback((recipe: Recipe) => {
@@ -350,7 +348,10 @@ export function App() {
     const press = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || typing(event.target)) return
       const key = event.key.toLowerCase()
-      if (key === 'z') travel(event.shiftKey ? 'redo' : 'undo')
+      if ((key === '+' || key === '=') && zoom) zoomTo(stepped(zoom, 1))
+      else if (key === '-' && zoom) zoomTo(stepped(zoom, -1))
+      else if (key === '0') zoomTo(undefined)
+      else if (key === 'z') travel(event.shiftKey ? 'redo' : 'undo')
       else if (key === 'e' && openExport) openExport()
       else return
       event.preventDefault()
@@ -367,7 +368,7 @@ export function App() {
       removeEventListener('keydown', press)
       removeEventListener('paste', paste)
     }
-  }, [openFile, travel, openExport])
+  }, [openFile, travel, openExport, zoom, zoomTo])
 
   const drag = {
     onDragEnter: (event: DragEvent) => {
@@ -409,6 +410,8 @@ export function App() {
           canUndo={history.past.length > 0 || history.before !== undefined}
           canRedo={history.future.length > 0}
           theme={theme}
+          zoom={current ? zoom : undefined}
+          onZoom={zoomTo}
           onUndo={undo}
           onRedo={redo}
           onTheme={toggle}
@@ -466,7 +469,9 @@ export function App() {
               brush={brush}
               onBrush={setBrush}
               onStroke={stroke}
-              onPan={pan}
+              view={view}
+              onView={setView}
+              onZoom={setZoom}
               status={
                 <CutoutStatus
                   run={cutout.run}

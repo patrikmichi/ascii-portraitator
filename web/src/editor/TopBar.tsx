@@ -11,6 +11,8 @@ import {
   SquareSplitHorizontalIcon,
   SunIcon,
   Undo2Icon,
+  ZoomInIcon,
+  ZoomOutIcon,
 } from 'lucide-react'
 import { memo } from 'react'
 import { Button } from '@/components/ui/button'
@@ -19,6 +21,7 @@ import { Separator } from '@/components/ui/separator'
 import type { Theme } from '@/lib/theme'
 import { IconButton } from './IconButton'
 import { modifier } from './shortcuts'
+import { maxZoom, minZoom, stepped } from './view'
 
 interface Props {
   canUndo: boolean
@@ -27,6 +30,10 @@ interface Props {
   /** The photo is laid over part of the artwork. Absent while there is nothing to compare. */
   comparing: boolean | undefined
   onCompare(on: boolean): void
+  /** Screen pixels for each picture pixel. Absent while there is no picture. */
+  zoom: number | undefined
+  /** Without a level the picture fits the stage. */
+  onZoom(zoom: number | undefined): void
   onUndo(): void
   onRedo(): void
   onTheme(): void
@@ -42,7 +49,7 @@ interface Props {
 const keys = (...rest: string[]) => [modifier, ...rest].join('+')
 
 export const TopBar = memo(function TopBar(props: Props) {
-  const { canUndo, canRedo, theme, comparing, onCompare, onUndo, onRedo, onTheme, onShare } = props
+  const { canUndo, canRedo, theme, comparing, onCompare, onUndo, onRedo, onTheme, onShare, zoom, onZoom } = props
   return (
     <header className="grid h-(--bar) shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-3">
       <div className="flex min-w-0 items-center gap-2.5 pl-1">
@@ -55,6 +62,41 @@ export const TopBar = memo(function TopBar(props: Props) {
         <h1 className="truncate font-mono text-[0.9375rem] font-semibold tracking-tight narrow:sr-only">ASCII Portraitator</h1>
       </div>
       <div role="toolbar" aria-label="Tools" className="flex items-center gap-0.5">
+        <div className="flex items-center narrow:hidden">
+          <IconButton
+            label="Zoom out"
+            hint={`Zoom out (${keys('-')})`}
+            disabled={zoom === undefined || zoom <= minZoom}
+            onClick={() => onZoom(stepped(zoom!, -1))}
+          >
+            <ZoomOutIcon />
+          </IconButton>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              disabled={zoom === undefined}
+              render={<Button variant="ghost" aria-label="Zoom level" className="w-16 px-0 font-mono text-xs tabular-nums" />}
+            >
+              {zoom === undefined ? '–' : `${Math.round(zoom * 100)}%`}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="center">
+              <DropdownMenuItem onClick={() => onZoom(undefined)}>Fit</DropdownMenuItem>
+              {[0.5, 1, 2].map((level) => (
+                <DropdownMenuItem key={level} onClick={() => onZoom(level)}>
+                  {level * 100}%
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <IconButton
+            label="Zoom in"
+            hint={`Zoom in (${keys('+')})`}
+            disabled={zoom === undefined || zoom >= maxZoom}
+            onClick={() => onZoom(stepped(zoom!, 1))}
+          >
+            <ZoomInIcon />
+          </IconButton>
+          <Separator orientation="vertical" className="mx-1.5 h-5 data-vertical:self-center" />
+        </div>
         <IconButton
           label="Compare"
           hint="Compare with the photo"

@@ -1,23 +1,33 @@
-import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { BrushBar, type Brush } from './cutout/BrushBar'
 import { BrushLayer } from './cutout/BrushLayer'
 import type { Stroke } from './cutout/mask'
-import { RecipeError, type Recipe } from '../engine'
+import { fitSize, maxSize, RecipeError, type Recipe, type Rect } from '../engine'
 import { Dock, type DockProps } from './Dock'
 import { DropArea, type DropProps } from './DropArea'
 import type { EditorPhoto } from './photo'
-import { createPreview, supportsWebGl2 } from './preview'
+import { createPreview, supportsWebGl2, type PreviewJob } from './preview'
+import { panned, place, visiblePart, zoomedAt, type Placement, type Point, type Size, type View } from './view'
 
 const previewLimit = 1400
+/** How long the view holds still before the visible part is drawn at its own resolution. */
+const rest = 200
 /** How long a rendering may take before the canvas says so. */
 const patience = 200
 const supported = supportsWebGl2()
 
-interface Size {
-  width: number
-  height: number
+/** The part in sight, in the pixels of an image whose longest edge is `size`. */
+function regionOf(placed: Placement, box: Size, crop: Size, size: number): Rect | undefined {
+  const image = fitSize(crop, size)
+  const seen = visiblePart(placed, box)
+  const scale = image.width / placed.width
+  const x = Math.max(0, Math.floor(seen.x * scale))
+  const y = Math.max(0, Math.floor(seen.y * scale))
+  const width = Math.min(maxSize, image.width - x, Math.ceil(seen.width * scale))
+  const height = Math.min(maxSize, image.height - y, Math.ceil(seen.height * scale))
+  return width > 0 && height > 0 ? { x, y, width, height } : undefined
 }
 
 function useBox() {
@@ -44,8 +54,10 @@ interface Props extends DropProps, DockProps {
   brush: Brush | undefined
   onBrush(brush: Brush | undefined): void
   onStroke(stroke: Stroke): void
-  /** Moves the crop by so many photo pixels from where the drag began. `done` ends the drag. */
-  onPan(dx: number, dy: number, done: boolean): void
+  view: View
+  onView(update: (view: View) => View): void
+  /** Told the screen pixels of each picture pixel as the picture is shown. */
+  onZoom(zoom: number): void
   /** What is said about the cutout. */
   status: ReactNode
   /** The first cutout is being made, and the photo is shown as it is until then. */
@@ -54,7 +66,7 @@ interface Props extends DropProps, DockProps {
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, onPan, waiting, comparing } = props
+  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, view, onView, onZoom, waiting, comparing } = props
   const [viewport, box] = useBox()
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
@@ -62,6 +74,9 @@ export const Stage = memo(function Stage(props: Props) {
   const [drawn, setDrawn] = useState<ImageData>()
   const canvas = useRef<HTMLCanvasElement>(null)
   const original = useRef<HTMLCanvasElement>(null)
+  const detail = useRef<HTMLCanvasElement>(null)
+  /** What the sharp part on screen was drawn from. */
+  const [sharp, setSharp] = useState<PreviewJob>()
   const preview = useRef<ReturnType<typeof createPreview>>(undefined)
 
   useEffect(() => {
@@ -69,13 +84,14 @@ export const Stage = memo(function Stage(props: Props) {
     const created = createPreview({
       busy: setBusy,
       drawn: (image, job) => {
-        const target = canvas.current
+        const target = job.region ? detail.current : canvas.current
         if (!target) return
         if (target.width !== image.width || target.height !== image.height) {
           target.width = image.width
           target.height = image.height
         }
         target.getContext('2d')!.putImageData(image, 0, 0)
+        if (job.region) return setSharp(job)
         setDrawn(job.photo.image)
         setProblem(undefined)
         onStyleError(undefined)
@@ -99,15 +115,24 @@ export const Stage = memo(function Stage(props: Props) {
   const cropped = photo?.crop
   const crop = cropped ?? (image && { x: 0, y: 0, width: image.width, height: image.height })
 
-  let fit: Size | undefined
+  // At 100 percent one picture pixel, which is one of the cropped photo, is one screen pixel.
+  const picture = crop && { width: crop.width / devicePixelRatio, height: crop.height / devicePixelRatio }
   // The stage has no size until it is shown, and nothing is worth drawing for it.
-  if (crop && box?.width && box.height) {
-    const scale = Math.min(box.width / crop.width, box.height / crop.height)
-    fit = { width: Math.floor(crop.width * scale), height: Math.floor(crop.height * scale) }
-  }
-  const size = fit
-    ? Math.min(previewLimit, Math.max(64, Math.round(Math.max(fit.width, fit.height) * devicePixelRatio)))
+  const room = box?.width && box.height ? box : undefined
+  const placed = picture && room && place(view, picture, room)
+  const fitting = picture && room && place({ ...view, zoom: undefined }, picture, room)
+  const size = fitting
+    ? Math.min(previewLimit, Math.max(64, Math.round(Math.max(fitting.width, fitting.height) * devicePixelRatio)))
     : 0
+  const zoom = placed?.zoom
+  useEffect(() => {
+    if (zoom !== undefined) onZoom(zoom)
+  }, [zoom, onZoom])
+
+  // Where the preview has fewer pixels than the screen shows, the part in sight is drawn again.
+  const shownSize = placed ? Math.min(8 * maxSize, Math.round(Math.max(placed.width, placed.height) * devicePixelRatio)) : 0
+  const part = placed && room && shownSize > size * 1.01 ? regionOf(placed, room, crop!, shownSize) : undefined
+  const region = part && JSON.stringify(part)
 
   const request = useCallback(() => {
     if (!photo || !size) return
@@ -118,6 +143,18 @@ export const Stage = memo(function Stage(props: Props) {
   useEffect(request, [request])
 
   useEffect(() => {
+    if (!photo || !region) return
+    const timer = setTimeout(
+      () => preview.current?.request({ photo, recipe, size: shownSize, region: JSON.parse(region) as Rect }),
+      rest,
+    )
+    return () => clearTimeout(timer)
+  }, [photo, recipe, shownSize, region])
+  // A part drawn earlier stays while the view moves, at the place it was drawn for.
+  const current = sharp && sharp.photo === photo && sharp.recipe === recipe && sharp.size === shownSize ? sharp : undefined
+  const whole = current && fitSize(crop!, current.size)
+
+  useEffect(() => {
     if (!busy) return setSlow(false)
     const timer = setTimeout(() => setSlow(true), patience)
     return () => clearTimeout(timer)
@@ -126,31 +163,84 @@ export const Stage = memo(function Stage(props: Props) {
   const bare = comparing || waiting
 
   // The photo under the artwork: shown in its place, and faintly while edges are refined.
+  const width = placed ? Math.min(Math.round(placed.width * devicePixelRatio), Math.round(crop!.width)) : 0
   useEffect(() => {
     const target = original.current
-    if (!(bare || brush) || !target || !image || !crop || !fit) return
+    if (!(bare || brush) || !target || !image || !crop || !width) return
     const source = new OffscreenCanvas(image.width, image.height)
     source.getContext('2d')!.putImageData(image, 0, 0)
-    target.width = Math.round(fit.width * devicePixelRatio)
-    target.height = Math.round(fit.height * devicePixelRatio)
-    const scale = target.width / crop.width
+    const scale = width / crop.width
+    target.width = width
+    target.height = Math.round(crop.height * scale)
     target.getContext('2d')!.drawImage(source, -crop.x * scale, -crop.y * scale, image.width * scale, image.height * scale)
-  }, [bare, brush, image, crop?.x, crop?.y, crop?.width, crop?.height, fit?.width, fit?.height])
+  }, [bare, brush, image, crop?.x, crop?.y, crop?.width, crop?.height, width])
 
-  const drag = useRef<{ x: number; y: number; scale: number }>(undefined)
-  const movable = cropped !== undefined && !brush
-  const pan = (event: PointerEvent, done: boolean) => {
-    const from = drag.current
-    if (!from) return
-    if (done) drag.current = undefined
-    onPan((from.x - event.clientX) * from.scale, (from.y - event.clientY) * from.scale, done)
+  const movable = placed?.movable === true && !brush
+  const stage = useRef<HTMLDivElement | null>(null)
+  const attach = useCallback(
+    (element: HTMLDivElement | null) => {
+      stage.current = element
+      viewport(element)
+    },
+    [viewport],
+  )
+  /** A place in the window, in the stage's own pixels. */
+  const local = ({ clientX, clientY }: { clientX: number; clientY: number }): Point => {
+    const bounds = stage.current!.getBoundingClientRect()
+    return { x: clientX - bounds.left, y: clientY - bounds.top }
   }
+  const latest = useRef({ picture, room })
+  latest.current = { picture, room }
+  const pointers = useRef(new Map<number, Point>())
+
+  const zoomBy = (factor: number, point: Point) => {
+    const { picture, room } = latest.current
+    if (!picture || !room) return
+    onView((now) => zoomedAt(now, place(now, picture, room).zoom * factor, point, picture, room))
+  }
+  const panBy = (dx: number, dy: number) => {
+    const { picture, room } = latest.current
+    if (picture && room) onView((now) => panned(now, dx, dy, picture, room))
+  }
+
+  // Listened to by hand: React cannot keep the browser from zooming the page instead.
+  useEffect(() => {
+    const element = stage.current
+    if (!element) return
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault()
+      if (event.ctrlKey || event.metaKey) zoomBy(Math.exp(-Math.max(-50, Math.min(50, event.deltaY)) / 100), local(event))
+      else panBy(-event.deltaX, -event.deltaY)
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => element.removeEventListener('wheel', wheel)
+  }, [photo !== undefined])
+
+  const drag = (event: PointerEvent) => {
+    const last = pointers.current.get(event.pointerId)
+    if (!last) return
+    const at = local(event)
+    const other = [...pointers.current].find(([id]) => id !== event.pointerId)?.[1]
+    pointers.current.set(event.pointerId, at)
+    if (!other) return panBy(at.x - last.x, at.y - last.y)
+    const apart = (from: Point) => Math.hypot(from.x - other.x, from.y - other.y)
+    zoomBy(apart(at) / Math.max(1, apart(last)), { x: (at.x + other.x) / 2, y: (at.y + other.y) / 2 })
+  }
+  const release = (event: PointerEvent) => void pointers.current.delete(event.pointerId)
   const nudge = (event: KeyboardEvent) => {
-    const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key] ?? []
-    if (dx === undefined || !cropped) return
+    const [dx, dy] = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key] ?? []
+    if (dx === undefined || !movable) return
     event.preventDefault()
-    onPan(dx * cropped.width * 0.02, dy! * cropped.height * 0.02, true)
+    panBy(dx * 40, dy! * 40)
   }
+
+  // The brush paints on the part in sight, which keeps its canvas no larger than the stage.
+  const seen = placed && room ? visiblePart(placed, room) : undefined
+  const brushed = useMemo(() => {
+    if (!seen || !placed || !crop) return
+    const scale = crop.width / placed.width
+    return { x: crop.x + seen.x * scale, y: crop.y + seen.y * scale, width: seen.width * scale, height: seen.height * scale }
+  }, [crop?.x, crop?.y, crop?.width, placed?.width, seen?.x, seen?.y, seen?.width, seen?.height])
 
   if (!supported) {
     return (
@@ -172,27 +262,42 @@ export const Stage = memo(function Stage(props: Props) {
         {photo && brush && <BrushBar brush={brush} onChange={onBrush} onDone={() => onBrush(undefined)} />}
         <div className="relative min-h-0 flex-1 px-7 pt-7 pb-3 narrow:p-3 short:p-2.5">
           <div
-            ref={viewport}
+            ref={attach}
             role="group"
             aria-label={name ? `Canvas, ${name}` : 'Canvas'}
-            aria-description={movable ? 'Drag or use the arrow keys to move the crop.' : undefined}
+            aria-description={movable ? 'Drag, scroll or use the arrow keys to move the view.' : undefined}
             tabIndex={movable ? 0 : undefined}
             onKeyDown={movable ? nudge : undefined}
-            className="flex size-full overflow-hidden"
+            onPointerDown={(event) => {
+              if (brush || event.button !== 0) return
+              event.currentTarget.setPointerCapture(event.pointerId)
+              pointers.current.set(event.pointerId, local(event))
+            }}
+            onPointerMove={drag}
+            onPointerUp={release}
+            onPointerCancel={release}
+            className={`relative size-full overflow-hidden ${movable ? 'cursor-grab touch-none active:cursor-grabbing' : 'touch-none'}`}
           >
             <div
-              className={`relative m-auto shrink-0 bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px] ${movable ? 'cursor-move touch-none' : ''}`}
-              style={fit}
-              onPointerDown={(event) => {
-                if (!movable || event.button !== 0 || !fit) return
-                event.currentTarget.setPointerCapture(event.pointerId)
-                drag.current = { x: event.clientX, y: event.clientY, scale: cropped.width / fit.width }
-              }}
-              onPointerMove={(event) => pan(event, false)}
-              onPointerUp={(event) => pan(event, true)}
-              onPointerCancel={(event) => pan(event, true)}
+              data-testid="picture"
+              className="absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px]"
+              style={placed && { left: placed.left, top: placed.top, width: placed.width, height: placed.height }}
             >
               <canvas ref={canvas} data-testid="artwork" role="img" aria-label="Artwork" className={`size-full ${shown && !bare ? '' : 'invisible'}`} />
+              <canvas
+                ref={detail}
+                data-testid="sharp"
+                aria-hidden="true"
+                className={`absolute ${current && !bare ? '' : 'invisible'}`}
+                style={
+                  current && {
+                    left: `${(current.region!.x / whole!.width) * 100}%`,
+                    top: `${(current.region!.y / whole!.height) * 100}%`,
+                    width: `${(current.region!.width / whole!.width) * 100}%`,
+                    height: `${(current.region!.height / whole!.height) * 100}%`,
+                  }
+                }
+              />
               <canvas
                 ref={original}
                 data-testid="original"
@@ -200,7 +305,11 @@ export const Stage = memo(function Stage(props: Props) {
                 aria-label="Photo"
                 className={`absolute inset-0 size-full ${bare ? '' : brush ? 'opacity-35' : 'invisible'}`}
               />
-              {brush && crop && !comparing && <BrushLayer brush={brush} crop={crop} onStroke={onStroke} />}
+              {brush && brushed && !comparing && (
+                <div className="absolute" style={{ left: seen!.x, top: seen!.y, width: seen!.width, height: seen!.height }}>
+                  <BrushLayer brush={brush} crop={brushed} onStroke={onStroke} />
+                </div>
+              )}
             </div>
           </div>
         </div>

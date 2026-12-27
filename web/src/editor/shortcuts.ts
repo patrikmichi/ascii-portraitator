@@ -5,6 +5,9 @@ export const shortcuts: readonly { action: string; keys: readonly string[] }[] =
   { action: 'Undo', keys: [modifier, 'Z'] },
   { action: 'Redo', keys: [modifier, 'Shift', 'Z'] },
   { action: 'Export', keys: [modifier, 'E'] },
+  { action: 'Zoom in', keys: [modifier, '+'] },
+  { action: 'Zoom out', keys: [modifier, '-'] },
+  { action: 'Fit the picture', keys: [modifier, '0'] },
   { action: 'Paste a photo', keys: [modifier, 'V'] },
   { action: 'Close the brush or the looks', keys: ['Esc'] },
 ]

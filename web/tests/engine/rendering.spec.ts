@@ -474,3 +474,22 @@ test('glyphs come from the bundled font, and others are refused', async ({ page 
   expect(result.loaded.join()).toContain('Portraitator Mono')
   expect(result.refused).toContain('style.params')
 })
+
+test('a region of an image is that part of the whole image', async ({ page }) => {
+  const differing = await page.evaluate(async () => {
+    const { engine, registry, recipe, compare, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const photo = portrait()
+    const look = recipe({ style: { id: 'soft' }, post: [{ id: 'spread' }] })
+    const { image: whole } = await renderer.render(photo, look, { size: 900 })
+    const region = { x: 111, y: 77, width: 400, height: 333 }
+    const { image: part } = await renderer.render(photo, look, { size: 900, tileSize: 128, region })
+    const cut = new ImageData(region.width, region.height)
+    for (let y = 0; y < region.height; y++) {
+      const from = ((region.y + y) * whole.width + region.x) * 4
+      cut.data.set(whole.data.subarray(from, from + region.width * 4), y * region.width * 4)
+    }
+    return compare(cut, part).differing
+  })
+  expect(differing).toBe(0)
+})
