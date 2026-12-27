@@ -1,5 +1,5 @@
 /** The part of the photo to draw: an aspect ratio, fitted, zoomed and moved. */
-import { framing, subjectCrop, type Bitmap, type Rect } from '../../engine'
+import { checkCrop, framing, subjectCrop, type Bitmap, type Rect } from '../../engine'
 import type { Mask } from '../../masking/types'
 import type { Face } from '../../portrait/types'
 
@@ -46,11 +46,16 @@ function ratioOf(aspect: FrameAspect, photo: Size, crop: Size = photo): number {
   return across! / down!
 }
 
-/** The crop around the subject, or nothing where the cutout holds none. */
+/** The longest side the renderer draws a crop with: four times the photo's longest. */
+const longest = (photo: Size) => 4 * Math.max(photo.width, photo.height)
+
+/** The crop around the subject, or nothing where the cutout holds none or the renderer would refuse it. */
 export function fitSubject(image: Bitmap, mask: Mask | undefined, aspect: FrameAspect, now?: Rect): Frame | undefined {
   const photo = masked(image, mask)
   try {
-    return { aspect, crop: subjectCrop(photo, ratioOf(aspect, image, now)) }
+    const crop = subjectCrop(photo, ratioOf(aspect, image, now))
+    checkCrop(crop, image)
+    return { aspect, crop }
   } catch {
     return
   }
@@ -70,6 +75,14 @@ function held(crop: Rect, photo: Size): Rect {
 
 const around = (cx: number, cy: number, width: number, height: number, photo: Size) =>
   held({ x: cx - width / 2, y: cy - height / 2, width, height }, photo)
+
+/** A crop too large to draw, made smaller around the same center and in the same shape. */
+export function bounded({ aspect, crop }: Frame, photo: Size): Frame {
+  const scale = longest(photo) / Math.max(crop.width, crop.height)
+  if (scale >= 1) return { aspect, crop }
+  const [width, height] = [Math.max(1, crop.width * scale), Math.max(1, crop.height * scale)]
+  return { aspect, crop: around(crop.x + crop.width / 2, crop.y + crop.height / 2, width, height, photo) }
+}
 
 export const zoomOf = ({ aspect, crop }: Frame, photo: Size): number =>
   Math.round((100 * inside(photo, aspect, crop).width) / crop.width)
@@ -96,8 +109,7 @@ const smallest = 16
  * locked one, and a free one asked to `keep` its shape, grows from the opposite side or corner.
  */
 export function resized({ aspect, crop }: Frame, photo: Size, handle: Handle, dx: number, dy: number, keep = false): Frame {
-  // The renderer draws no crop with a side over four times the photo's longest.
-  const largest = 4 * Math.max(photo.width, photo.height)
+  const largest = longest(photo)
   const across = handle.includes('w') ? -1 : handle.includes('e') ? 1 : 0
   const down = handle.includes('n') ? -1 : handle.includes('s') ? 1 : 0
   const held = (side: number) => Math.min(largest, Math.max(smallest, side))
@@ -137,7 +149,8 @@ export function swapped({ aspect, crop }: Frame, photo: Size): Frame {
   const scale = Math.min(1, Math.max(photo.width, crop.width) / crop.height, Math.max(photo.height, crop.height) / crop.width)
   return {
     aspect: aspects.find((each) => each.value === turned)?.value ?? 'free',
-    crop: around(crop.x + crop.width / 2, crop.y + crop.height / 2, crop.height * scale, crop.width * scale, photo),
+    // A sliver turned inside a narrow photo would be thinner than the pixel the renderer needs.
+    crop: around(crop.x + crop.width / 2, crop.y + crop.height / 2, Math.max(1, crop.height * scale), Math.max(1, crop.width * scale), photo),
   }
 }
 

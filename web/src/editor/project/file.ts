@@ -3,7 +3,7 @@ import { parseRecipe } from '../../effects'
 import { framing, maxSize, type Bitmap, type Recipe, type Rect } from '../../engine'
 import { encodePicture, encodePng } from '../../export'
 import type { Mask } from '../../masking/types'
-import { aspects, masked, type Frame, type FrameAspect } from '../frame/crop'
+import { aspects, bounded, masked, type Frame, type FrameAspect } from '../frame/crop'
 
 export const projectExtension = '.portraitator'
 
@@ -120,7 +120,7 @@ function checkedFrame(value: unknown): Frame | undefined {
   const sides = [x, y, width, height]
   if (
     !aspects.some((each) => each.value === aspect) ||
-    !sides.every((side) => typeof side === 'number' && Number.isFinite(side) && Math.abs(side) <= 8 * maxSize) ||
+    !sides.every((side) => typeof side === 'number' && Number.isFinite(side)) ||
     (width as number) < 1 ||
     (height as number) < 1
   ) {
@@ -231,7 +231,8 @@ export async function readProject(file: Blob, decode: Decode = decodePixels): Pr
     if (!oldAspects.includes(aspect)) throw invalid()
     frame = oldFrame(pixels, mask, aspect, edit.frame)
   } else {
-    frame = checkedFrame(fields.frame)
+    const checked = checkedFrame(fields.frame)
+    frame = checked && bounded(checked, pixels)
   }
   return { name, photo, mask, cutout, frame, recipe: recipeOf(old ? oldRecipe(fields) : fields.recipe) }
 }

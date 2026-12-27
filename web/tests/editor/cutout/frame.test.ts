@@ -144,3 +144,15 @@ it('stops growing a crop where the renderer stops drawing it', () => {
     expect(() => checkCrop(frame.crop, photo)).not.toThrow()
   }
 })
+
+it('keeps the frame it has rather than fit the subject into a crop the renderer refuses', () => {
+  // A tall subject, in a shape ten times as wide as high.
+  expect(fitSubject(cutout(90, 10, 20, 80), undefined, 'free', { x: 0, y: 0, width: 200, height: 20 })).toBeUndefined()
+})
+
+it('fits a face and takes another shape within the renderer limits, whatever the shape was', () => {
+  const thin = { x: 0, y: 0, width: 800, height: 4 }
+  for (const each of [fitFace(photo, [face(10, 10, 90)], 'free', thin), swapped({ aspect: 'free', crop: thin }, photo)]) {
+    expect(() => checkCrop(each.crop, photo)).not.toThrow()
+  }
+})

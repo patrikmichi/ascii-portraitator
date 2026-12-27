@@ -2,7 +2,7 @@ import { inflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { pictureSize, readProject, writeProject, type Decode } from '../../../src/editor/project/file'
 import { parseRecipe } from '../../../src/effects'
-import type { Bitmap } from '../../../src/engine'
+import { checkCrop, type Bitmap } from '../../../src/engine'
 import { encodePng } from '../../../src/export'
 
 /** Reads the PNG that `encodePng` writes. */
@@ -58,6 +58,14 @@ describe('projects', () => {
     const frame = { aspect: 'free' as const, crop: { x: 3, y: 2, width: 57, height: 91 } }
     const saved = { name: 'me.jpg', mask: undefined, cutout: false, frame, recipe }
     expect((await readProject(await writeProject(image, saved), decode)).frame).toEqual(frame)
+  })
+
+  it('open with a crop too large to draw brought within what the renderer takes', async () => {
+    const frame = { aspect: 'free' as const, crop: { x: -100_000, y: 0, width: 200_000, height: 25_000 } }
+    const saved = { name: 'me.jpg', mask: undefined, cutout: false, frame, recipe }
+    const { crop } = (await readProject(await writeProject(image, saved), decode)).frame!
+    expect([crop.width, crop.height]).toEqual([800, 100])
+    expect(() => checkCrop(crop, image)).not.toThrow()
   })
 
   /** A file as version 0.4.0 wrote it: the subject is the rectangle from 40,20 to 120,100. */
@@ -119,7 +127,7 @@ describe('projects', () => {
       [{ ...good, version: 3 }, 'newer version'],
       [{ ...good, photo: 'https://example.test/x.png' }, 'damaged'],
       [{ ...good, mask: small }, 'damaged'],
-      [{ ...good, frame: { aspect: '1:1', crop: { x: 0, y: 0, width: 1e9, height: 1 } } }, 'damaged'],
+      [{ ...good, frame: { aspect: '1:1', crop: { x: 0, y: 0, width: 0, height: 1 } } }, 'damaged'],
       [{ ...good, recipe: { version: 1, style: { id: 'none' } } }, 'cannot draw'],
     ] as const) {
       await expect(readProject(file(content), decode), reason).rejects.toThrow(reason)

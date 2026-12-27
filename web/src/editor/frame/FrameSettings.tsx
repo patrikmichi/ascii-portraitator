@@ -28,7 +28,7 @@ export function FrameSettings({ image, mask, cutout, faces, frame, onChange, onC
   const toSubject = () => {
     const fitted = fitSubject(image!, mask, aspect, frame?.crop)
     if (fitted) onChange(fitted)
-    else toast.error('The cutout holds no subject to fit to. Import another mask or choose another model.')
+    else toast.error('The subject cannot be fitted. The cutout holds none, or this shape would be larger than a crop can be.')
   }
 
   return (
