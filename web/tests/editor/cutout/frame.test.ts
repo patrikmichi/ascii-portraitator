@@ -22,17 +22,37 @@ const face = (x: number, y: number, size: number): Face => ({
 })
 
 describe('fitting the subject', () => {
-  it('fits its bounds to the ratio with room around them', () => {
+  it('fits the bounds of a subject clear of the edges to the ratio, with room around them', () => {
     // Padding of 0.1 widens the bounds by an eighth on each side.
-    expect(subjectCrop(cutout(50, 20, 40, 80), '1:1', 0.1)).toEqual({ x: 20, y: 10, width: 100, height: 100 })
+    expect(subjectCrop(cutout(50, 10, 40, 80), '1:1', 0.1)).toEqual({ x: 20, y: 0, width: 100, height: 100 })
     expect(subjectCrop(cutout(50, 20, 40, 40), 'original', 0)).toEqual({ x: 30, y: 20, width: 80, height: 40 })
+    // Room beyond an edge the subject does not reach stays.
+    expect(subjectCrop(cutout(1, 1, 40, 40), '1:1', 0.1)).toEqual({ x: -4, y: -4, width: 50, height: 50 })
+  })
+
+  it.each([
+    ['left', cutout(0, 30, 40, 40), { x: 0, y: 25 }],
+    ['top', cutout(80, 0, 40, 40), { x: 75, y: 0 }],
+    ['right', cutout(160, 30, 40, 40), { x: 150, y: 25 }],
+    ['bottom', cutout(80, 60, 40, 40), { x: 75, y: 50 }],
+  ])('keeps a subject cut by the %s edge against it', (_, image, at) => {
+    expect(subjectCrop(image, '1:1', 0.1)).toEqual({ ...at, width: 50, height: 50 })
+  })
+
+  it('is no longer than the photo between two edges that both cut the subject', () => {
+    expect(subjectCrop(cutout(80, 0, 40, 100), '1:1')).toEqual({ x: 50, y: 0, width: 100, height: 100 })
+    expect(subjectCrop(cutout(0, 80, 200, 20), '16:9', 0.1)).toEqual({ x: 0, y: -12.5, width: 200, height: 112.5 })
+  })
+
+  it('takes a photo with nothing hidden for no cutout, and keeps room around all of it', () => {
+    expect(subjectCrop(cutout(0, 0, 200, 100), '1:1', 0.1)).toEqual({ x: -25, y: -75, width: 250, height: 250 })
   })
 
   it('counts the mask and refuses one that hides everything', () => {
     const whole = cutout(0, 0, 200, 100)
     const data = new Uint8Array(200 * 100)
     data.fill(255, 0, 200 * 50)
-    expect(subjectCrop(masked(whole, { ...photo, data }), '4:5', 0).height).toBe(250)
+    expect(subjectCrop(masked(whole, { ...photo, data }), '4:5', 0)).toEqual({ x: 0, y: 0, width: 200, height: 250 })
     expect(() => subjectCrop(masked(whole, { ...photo, data: new Uint8Array(200 * 100) }), '1:1')).toThrow('empty')
   })
 })
