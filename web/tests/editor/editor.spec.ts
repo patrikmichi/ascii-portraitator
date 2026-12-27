@@ -732,6 +732,22 @@ test('draws no artwork while the crop is set, and one when it is done', async ({
   expect(await renders()).toBe(1)
 })
 
+for (const [width, orientation, key] of [
+  [1512, 'vertical', 'ArrowDown'],
+  [390, 'horizontal', 'ArrowRight'],
+] as const) {
+  test(`moves through the settings tabs the way they are laid out at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await openSample(page)
+    const tabs = page.getByRole('complementary').getByRole('tablist')
+    // A tab list that says nothing is a horizontal one.
+    await expect.poll(async () => (await tabs.getAttribute('aria-orientation')) ?? 'horizontal').toBe(orientation)
+    await tabs.getByRole('tab', { name: /^Style/ }).focus()
+    await page.keyboard.press(key)
+    await expect(tabs.getByRole('tab', { name: /^Colors/ })).toBeFocused()
+  })
+}
+
 test('has no serious accessibility problem in either theme', async ({ page }) => {
   // Colors caught halfway through a change of theme have the contrast of neither.
   await page.emulateMedia({ reducedMotion: 'reduce' })

@@ -3,10 +3,12 @@ import { memo, useEffect, type ReactNode } from 'react'
 import { RadioGroup, RadioGroupSwatch } from '@/components/ui/radio-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { useMedia } from '@/lib/media'
 import { styleGroups } from '../../effects'
 import type { Recipe } from '../../engine'
 import { styleById, swatches, swatchOf, withStyle, withSwatch } from '../catalog'
 import { IconButton } from '../IconButton'
+import { stackedScreen } from '../layout'
 import { AdjustSection } from './AdjustSection'
 import { ColorSection } from './ColorSection'
 import { LookColors } from './ColorSetting'
@@ -116,14 +118,16 @@ export const Inspector = memo(function Inspector(props: Props) {
     crop: <Group>{cropSettings}</Group>,
   }
 
+  const stacked = useMedia(stackedScreen)
   const { background, ink, accent } = recipe.color
   return (
     <LookColors value={accent ? [background, ink, accent] : [background, ink]}>
       <Tabs
         value={section}
         onValueChange={(next) => onSection(next as Section)}
-        orientation="vertical"
-        className="h-full flex-row narrow:flex-col"
+        // The rail turns into a row where the panels are stacked, and the arrow keys with it.
+        orientation={stacked ? 'horizontal' : 'vertical'}
+        className={`h-full ${stacked ? 'flex-col' : 'flex-row'}`}
       >
         <h2 className="sr-only">{name}</h2>
         <Rail effects={recipe.post.length} />
