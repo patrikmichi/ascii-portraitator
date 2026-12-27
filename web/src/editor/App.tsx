@@ -18,10 +18,11 @@ import { useModels } from './cutout/models'
 import { cutoutWanted, useCutout } from './cutout/useCutout'
 import { moved, type Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
-import { committed, reduce, start, type Doc, type Source } from './history'
+import { committed, reduce, start, type Source } from './history'
 import { Inspector } from './inspector/Inspector'
 import { Looks } from './Looks'
 import { acceptedTypes, type EditorPhoto } from './photo'
+import { arrived, type Arrival } from './project/arrival'
 import { projectExtension, writeProject, type Project } from './project/file'
 import { loadFavorites, loadPresets, storeFavorites, storePresets, type Preset } from './presets'
 import { ShareDialog } from './project/ShareDialog'
@@ -126,7 +127,7 @@ export function App() {
   const closeExport = useCallback(() => setExporting(false), [])
 
   /** The settings of a project whose photo is about to be shown. */
-  const arriving = useRef<{ image: ImageData; doc: Doc }>(undefined)
+  const arriving = useRef<Arrival>(undefined)
   const { setOn } = cutout
   const restore = useCallback(
     ({ recipe, frame, cutout }: Project, image: ImageData) => {
@@ -145,8 +146,7 @@ export function App() {
   )
 
   useEffect(() => {
-    const project = arriving.current
-    dispatch({ type: 'photo', doc: project && project.image === image ? project.doc : undefined })
+    dispatch({ type: 'photo', doc: arrived(arriving, image) })
     setBrush(undefined)
   }, [image])
   useEffect(() => {
