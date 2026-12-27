@@ -382,7 +382,8 @@ export const Stage = memo(function Stage(props: Props) {
             </div>
           </div>
         </div>
-        <div className="flex shrink-0 justify-center pb-4.5 narrow:pb-2.5 short:pb-2">
+        {/* The bars fit themselves to the width of the stage, which the panels beside it take from. */}
+        <div className="@container flex shrink-0 justify-center pb-4.5 narrow:pb-2.5 short:pb-2">
           {photo &&
             (cropping ? (
               <CropBar image={image!} frame={cropping} onChange={props.onCrop} onDone={props.onCropDone} onCancel={props.onCropCancel} />

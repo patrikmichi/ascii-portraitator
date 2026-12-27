@@ -1,4 +1,4 @@
-import { BookmarkPlusIcon, DownloadIcon, ImagesIcon, ShuffleIcon, UploadIcon } from 'lucide-react'
+import { BookmarkPlusIcon, DownloadIcon, ImagesIcon, LayoutGridIcon, ShuffleIcon, UploadIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -20,23 +20,27 @@ export interface DockProps {
   onExport: (() => void) | undefined
 }
 
+/** On the narrowest stage the buttons close up. */
+const tight = '@max-[23rem]:px-2'
+
 /** The actions on the photo, under the artwork. */
 export function Dock(props: DockProps) {
   const { name, looksOpen, onLooks, onOpen, onSample, onShuffle, onSave, onExport } = props
   const [samplesOpen, setSamplesOpen] = useState(false)
   return (
-    <ActionBar>
-      <Button variant="ghost" className="hidden text-foreground short:inline-flex" aria-expanded={looksOpen} data-looks-toggle onClick={onLooks}>
-        Looks
+    <ActionBar className="@max-[23rem]:gap-0 @max-[23rem]:p-1">
+      <Button variant="ghost" className={`hidden text-foreground short:inline-flex ${tight}`} aria-expanded={looksOpen} data-looks-toggle onClick={onLooks}>
+        <LayoutGridIcon className="hidden @max-[23rem]:block" />
+        <span className="@max-[23rem]:sr-only">Looks</span>
       </Button>
-      <Button variant="ghost" className="text-foreground medium:px-2 narrow:px-2.5" onClick={onOpen}>
+      <Button variant="ghost" className={`text-foreground @max-2xl:px-2.5 ${tight}`} onClick={onOpen}>
         <UploadIcon />
-        <span className="medium:sr-only narrow:sr-only short:sr-only">Open photo</span>
+        <span className="@max-2xl:sr-only">Open photo</span>
       </Button>
       <Popover open={samplesOpen} onOpenChange={setSamplesOpen}>
-        <PopoverTrigger render={<Button variant="ghost" className="text-foreground medium:px-2 narrow:px-2.5" />}>
+        <PopoverTrigger render={<Button variant="ghost" className={`text-foreground @max-2xl:px-2.5 ${tight}`} />}>
           <ImagesIcon />
-          <span className="medium:sr-only narrow:sr-only short:sr-only">Samples</span>
+          <span className="@max-2xl:sr-only">Samples</span>
         </PopoverTrigger>
         <PopoverContent side="top" sideOffset={10} aria-label="Sample portraits" className="w-auto flex-row gap-2">
           {samples.map((sample) => (
@@ -62,19 +66,19 @@ export function Dock(props: DockProps) {
           ))}
         </PopoverContent>
       </Popover>
-      <span aria-hidden="true" className="mx-1 h-5.5 w-px medium:mx-0.5 shrink-0 bg-border" />
-      <Button variant="ghost" className="text-foreground medium:gap-1.5 medium:px-1.5 max-[400px]:px-2.5" onClick={onShuffle}>
+      <span aria-hidden="true" className="mx-1 h-5.5 w-px shrink-0 bg-border @max-2xl:mx-0.5" />
+      <Button variant="ghost" className={`text-foreground @max-md:px-2.5 ${tight}`} onClick={onShuffle}>
         <ShuffleIcon />
-        <span className="max-[400px]:sr-only">Shuffle</span>
+        <span className="@max-md:sr-only">Shuffle</span>
       </Button>
-      <Button variant="ghost" className="text-foreground medium:px-2 narrow:px-2.5" disabled={!name} onClick={onSave}>
+      <Button variant="ghost" className={`text-foreground @max-2xl:px-2.5 ${tight}`} disabled={!name} onClick={onSave}>
         <BookmarkPlusIcon />
-        <span className="medium:sr-only narrow:sr-only short:sr-only">Save look</span>
+        <span className="@max-2xl:sr-only">Save look</span>
       </Button>
       <Tooltip>
-        <TooltipTrigger render={<Button className="medium:px-2 narrow:px-2.5" disabled={!onExport} onClick={onExport} />}>
+        <TooltipTrigger render={<Button className={`@max-md:px-2.5 ${tight}`} disabled={!onExport} onClick={onExport} />}>
           <DownloadIcon />
-          Export
+          <span className="@max-[23rem]:sr-only">Export</span>
         </TooltipTrigger>
         <TooltipContent>{`Export (${modifier}+E)`}</TooltipContent>
       </Tooltip>

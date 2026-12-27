@@ -20,10 +20,10 @@ interface Props {
 /** The shapes of the crop, in one line that scrolls, with Cancel and Done always in sight. */
 export function CropBar({ image, frame, onChange, onDone, onCancel }: Props) {
   return (
-    <ActionBar role="group" aria-label="Crop" className="min-w-0">
+    <ActionBar role="group" aria-label="Crop" className="min-w-0 @max-[23rem]:gap-0.5">
       {/* Too narrow for a line of shapes, the bar offers them in a list. */}
       <Select items={aspects} value={frame.aspect} onValueChange={(next) => onChange(reshaped(frame, image, next as FrameAspect))}>
-        <SelectTrigger aria-label="Aspect ratio" className="hidden min-w-0 medium:flex narrow:flex">
+        <SelectTrigger aria-label="Aspect ratio" className="hidden min-w-0 @max-xl:flex">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -34,7 +34,7 @@ export function CropBar({ image, frame, onChange, onDone, onCancel }: Props) {
           ))}
         </SelectContent>
       </Select>
-      <ChipRow chosen={frame.aspect} className="medium:hidden narrow:hidden">
+      <ChipRow chosen={frame.aspect} className="@max-xl:hidden">
         <ToggleGroup
           aria-label="Aspect ratio"
           spacing={0.5}
@@ -53,10 +53,10 @@ export function CropBar({ image, frame, onChange, onDone, onCancel }: Props) {
         <ArrowLeftRightIcon />
       </IconButton>
       <Separator orientation="vertical" className="mx-1 h-5 data-vertical:self-center" />
-      <Button variant="ghost" className="shrink-0 narrow:px-2" onClick={onCancel}>
+      <Button variant="ghost" className="shrink-0 @max-xl:px-2" onClick={onCancel}>
         Cancel
       </Button>
-      <Button className="shrink-0 narrow:px-2.5" onClick={onDone}>
+      <Button className="shrink-0 @max-xl:px-2" onClick={onDone}>
         Done
       </Button>
     </ActionBar>

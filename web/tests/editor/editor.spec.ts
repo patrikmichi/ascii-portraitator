@@ -645,11 +645,18 @@ for (const size of [
     expect(canvas.x + canvas.width).toBeLessThanOrEqual(settings.x)
     await expect(detail(page)).toBeInViewport({ ratio: 1 })
     expect(await overflow(page)).toBeLessThanOrEqual(0)
+    const action = (await button(page, 'Export').boundingBox())!
+    expect(action.x + action.width).toBeLessThanOrEqual(canvas.x + canvas.width)
+    await button(page, 'Export').click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toBeHidden()
 
     await button(page, 'Looks').click()
     await expect(page.getByRole('navigation')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('navigation')).toBeHidden()
+    await expect(button(page, 'Looks')).toBeFocused()
     await button(page, 'Looks').click()
     await card(page, 'Green terminal').click()
     await expect(page.getByRole('navigation')).toBeHidden()
