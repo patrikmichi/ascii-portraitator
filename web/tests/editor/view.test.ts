@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitted, maxZoom, minZoom, panned, place, stepped, visiblePart, zoomedAt } from '../../src/editor/view'
+import { fitted, maxZoom, minZoom, panned, place, sharpPlace, stepped, visiblePart, zoomedAt } from '../../src/editor/view'
 
 const picture = { width: 2000, height: 1000 }
 const box = { width: 1000, height: 800 }
@@ -38,4 +38,12 @@ describe('the view of the stage', () => {
     expect(visiblePart(placed, box)).toEqual({ x: 500, y: 100, width: 1000, height: 800 })
     expect(visiblePart(place(fitted, picture, box), box)).toEqual({ x: 0, y: 0, width: 1000, height: 500 })
   })
+})
+
+it('cuts the picture away exactly under its sharp part, on whole screen pixels', () => {
+  const { style, hole } = sharpPlace({ x: 101, y: 0, width: 333, height: 500 }, { width: 1000, height: 500 }, { width: 737.4, height: 368.7 }, 1.5)
+  const { left, top, width, height } = style
+  for (const edge of [left, top, left + width, top + height]) expect(edge * 1.5).toBeCloseTo(Math.round(edge * 1.5), 8)
+  expect(hole).toContain(`0 0, ${left}px ${top}px, ${left}px ${top + height}px, ${left + width}px ${top + height}px`)
+  expect(hole.startsWith('polygon(evenodd, ')).toBe(true)
 })

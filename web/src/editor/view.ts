@@ -1,4 +1,5 @@
 /** Zoom and pan of the stage. */
+import type { Rect } from '../engine'
 
 export interface Size {
   width: number
@@ -88,4 +89,31 @@ export function visiblePart({ left, top, width, height }: Placement, box: Size) 
   const x = Math.max(0, -left)
   const y = Math.max(0, -top)
   return { x, y, width: Math.min(width, box.width - left) - x, height: Math.min(height, box.height - top) - y }
+}
+
+/** A length on whole screen pixels, where two layers can meet without a seam. */
+export const onPixels = (length: number, ratio: number) => Math.round(length * ratio) / ratio
+
+/**
+ * Where the sharp part goes on the picture as shown, and the hole in the picture under it that
+ * it fills, so that no pixel of a see-through picture is drawn twice.
+ */
+export function sharpPlace(region: Rect, image: Size, picture: Size, ratio: number) {
+  const across = (x: number) => onPixels((x / image.width) * picture.width, ratio)
+  const down = (y: number) => onPixels((y / image.height) * picture.height, ratio)
+  const [left, top] = [across(region.x), down(region.y)]
+  const [right, bottom] = [across(region.x + region.width), down(region.y + region.height)]
+  const hole = [
+    [left, top],
+    [left, bottom],
+    [right, bottom],
+    [right, top],
+    [left, top],
+  ]
+    .map(([x, y]) => `${x}px ${y}px`)
+    .join(', ')
+  return {
+    style: { left, top, width: right - left, height: bottom - top },
+    hole: `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${hole})`,
+  }
 }

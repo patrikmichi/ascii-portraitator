@@ -14,7 +14,7 @@ import { Dock, type DockProps } from './Dock'
 import { DropArea, type DropProps } from './DropArea'
 import type { EditorPhoto } from './photo'
 import { createPreview, supportsWebGl2, type PreviewJob } from './preview'
-import { panned, place, visiblePart, zoomedAt, type Placement, type Point, type Size, type View } from './view'
+import { onPixels, panned, place, sharpPlace, visiblePart, zoomedAt, type Placement, type Point, type Size, type View } from './view'
 
 const previewLimit = 1400
 /** How long the view holds still before the visible part is drawn at its own resolution. */
@@ -168,7 +168,14 @@ export const Stage = memo(function Stage(props: Props) {
   }, [photo, recipe, shownSize, region])
   // A part drawn earlier stays while the view moves, at the place it was drawn for.
   const current = sharp && sharp.photo === photo && sharp.recipe === recipe && sharp.size === shownSize ? sharp : undefined
-  const whole = current && fitSize(crop!, current.size)
+  // Laid on whole screen pixels, so that the sharp part and the hole under it meet exactly.
+  const laid = placed && {
+    left: onPixels(placed.left, devicePixelRatio),
+    top: onPixels(placed.top, devicePixelRatio),
+    width: onPixels(placed.width, devicePixelRatio),
+    height: onPixels(placed.height, devicePixelRatio),
+  }
+  const sharpened = current && laid && sharpPlace(current.region!, fitSize(crop!, current.size), laid, devicePixelRatio)
 
   useEffect(() => {
     if (!busy) return setSlow(false)
@@ -318,22 +325,22 @@ export const Stage = memo(function Stage(props: Props) {
             <div
               data-testid="picture"
               className="absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px]"
-              style={placed && { left: placed.left, top: placed.top, width: placed.width, height: placed.height }}
+              style={laid}
             >
-              <canvas ref={canvas} data-testid="artwork" role="img" aria-label="Artwork" className={`size-full ${shown && !bare ? '' : 'invisible'}`} />
+              <canvas
+                ref={canvas}
+                data-testid="artwork"
+                role="img"
+                aria-label="Artwork"
+                className={`size-full ${shown && !bare ? '' : 'invisible'}`}
+                style={sharpened && !bare ? { clipPath: sharpened.hole } : undefined}
+              />
               <canvas
                 ref={detail}
                 data-testid="sharp"
                 aria-hidden="true"
                 className={`absolute ${current && !bare ? '' : 'invisible'}`}
-                style={
-                  current && {
-                    left: `${(current.region!.x / whole!.width) * 100}%`,
-                    top: `${(current.region!.y / whole!.height) * 100}%`,
-                    width: `${(current.region!.width / whole!.width) * 100}%`,
-                    height: `${(current.region!.height / whole!.height) * 100}%`,
-                  }
-                }
+                style={sharpened?.style}
               />
               <canvas
                 ref={original}
