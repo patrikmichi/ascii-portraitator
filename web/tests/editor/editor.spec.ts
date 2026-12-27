@@ -240,6 +240,17 @@ test('stars a look and narrows the list by category and name', async ({ page }) 
   await expect(page.getByText('No looks found.')).toBeVisible()
 })
 
+test('keeps the search field on a phone while it filters, so that it can be cleared', async ({ page }) => {
+  await openSample(page)
+  const search = page.getByRole('searchbox', { name: 'Search looks' })
+  await search.fill('riso')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(search).toBeVisible()
+  await search.fill('')
+  await expect(search).toBeHidden()
+  await expect.poll(() => looks(page).count()).toBeGreaterThan(5)
+})
+
 test('changes a style in More settings and keeps the name of the look', async ({ page }) => {
   await openSample(page)
   const first = await pixels(page)

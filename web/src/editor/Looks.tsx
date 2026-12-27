@@ -94,7 +94,8 @@ export const Looks = memo(function Looks(props: Props) {
           type="search"
           aria-label="Search looks"
           placeholder="Search looks"
-          className="narrow:hidden"
+          // A filter in force keeps its field, so that it can be cleared.
+          className={query ? '' : 'narrow:hidden'}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
