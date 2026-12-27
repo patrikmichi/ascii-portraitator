@@ -69,7 +69,29 @@ export function App() {
   const [brush, setBrush] = useState<Brush>()
 
   const image = current?.photo.image
+  /** The photo whose settings or look the user has touched since it was opened. */
+  const [actedOn, setActedOn] = useState<ImageData>()
+  const opened = useRef(image)
+  opened.current = image
+  const act = useCallback(() => setActedOn(opened.current), [])
   const { strokes, frame } = present
+  const change = useCallback(
+    (update: (recipe: Recipe) => Recipe, transient?: boolean) => {
+      act()
+      dispatch({ type: 'edit', update, transient })
+    },
+    [act],
+  )
+  const commit = useCallback(() => dispatch({ type: 'commit' }), [])
+  const travel = useCallback(
+    (type: 'undo' | 'redo') => {
+      act()
+      dispatch({ type })
+    },
+    [act],
+  )
+  const undo = useCallback(() => travel('undo'), [travel])
+  const redo = useCallback(() => travel('redo'), [travel])
   const { result } = cutout
   const mask = useMemo(() => {
     if (!result) return
@@ -79,6 +101,10 @@ export function App() {
     return result.empty ? undefined : base
   }, [result, strokes])
   const hasCutout = cutout.transparent || mask !== undefined
+  // The photo is shown as it is until its first cutout, unless the user wants a picture sooner.
+  const waiting =
+    cutout.on && !cutout.transparent && !result && actedOn !== image &&
+    (cutout.run.status === 'idle' || cutout.run.status === 'running')
   // The looks that draw behind the person are offered as soon as a cutout is to be expected.
   const looks = looksFor(cutout.on || cutout.transparent)
   const photo = useMemo(
@@ -100,13 +126,6 @@ export function App() {
     return () => clearTimeout(idle)
   }, [])
 
-  const change = useCallback(
-    (update: (recipe: Recipe) => Recipe, transient?: boolean) => dispatch({ type: 'edit', update, transient }),
-    [],
-  )
-  const commit = useCallback(() => dispatch({ type: 'commit' }), [])
-  const undo = useCallback(() => dispatch({ type: 'undo' }), [])
-  const redo = useCallback(() => dispatch({ type: 'redo' }), [])
   const browse = useCallback(() => input.current?.click(), [])
 
   /** Choosing in the gallery before a photo is open shows the choice on the first sample. */
@@ -122,6 +141,7 @@ export function App() {
   const select = useCallback(
     ({ kind, id }: Source) => {
       ensurePhoto()
+      act()
       setLooksOpen(false)
       if (kind === 'look') {
         dispatch({ type: 'apply', doc: lookDoc(looks.find((each) => each.id === id)!) })
@@ -129,17 +149,18 @@ export function App() {
         dispatch({ type: 'apply', doc: { recipe: presets.find((each) => each.id === id)!.recipe, source: { kind, id } } })
       }
     },
-    [ensurePhoto, looks, presets],
+    [ensurePhoto, act, looks, presets],
   )
 
   const shuffleNow = useCallback(() => {
     ensurePhoto()
+    act()
     const [seed, pick] = crypto.getRandomValues(new Uint32Array(2))
     // Shuffling again varies the same look, not the last variation of it.
     const base = look ?? looks[pick! % looks.length]!
     dispatch({ type: 'apply', doc: { recipe: shuffle(base, seed!, hasCutout), source: { kind: 'look', id: base.id } } })
     announce(`Shuffled ${base.name}`)
-  }, [ensurePhoto, look, looks, hasCutout])
+  }, [ensurePhoto, act, look, looks, hasCutout])
 
   const keep = useCallback((next: Preset[]) => {
     setPresets(next)
@@ -186,14 +207,20 @@ export function App() {
   const openSaving = useCallback(() => setNaming('new'), [])
   const toggleLooks = useCallback(() => setLooksOpen((open) => !open), [])
   const strength = useCallback(
-    (value: number, transient?: boolean) => dispatch({ type: 'strength', value, transient }),
-    [],
+    (value: number, transient?: boolean) => {
+      act()
+      dispatch({ type: 'strength', value, transient })
+    },
+    [act],
   )
 
   const stroke = useCallback((next: Stroke) => dispatch({ type: 'stroke', stroke: next }), [])
   const reframe = useCallback(
-    (next: Frame | undefined, transient?: boolean) => dispatch({ type: 'frame', frame: next, transient }),
-    [],
+    (next: Frame | undefined, transient?: boolean) => {
+      act()
+      dispatch({ type: 'frame', frame: next, transient })
+    },
+    [act],
   )
   /** Where the crop was when the drag began. */
   const panned = useRef<Frame>(undefined)
@@ -227,7 +254,7 @@ export function App() {
       const undoKey = (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'z'
       if (!undoKey || typing(event.target)) return
       event.preventDefault()
-      dispatch({ type: event.shiftKey ? 'redo' : 'undo' })
+      travel(event.shiftKey ? 'redo' : 'undo')
     }
     const paste = (event: ClipboardEvent) => {
       const file = [...(event.clipboardData?.files ?? [])].find((each) => each.type.startsWith('image/'))
@@ -241,7 +268,7 @@ export function App() {
       removeEventListener('keydown', press)
       removeEventListener('paste', paste)
     }
-  }, [openFile])
+  }, [openFile, travel])
 
   const drag = {
     onDragEnter: (event: DragEvent) => {
@@ -326,13 +353,17 @@ export function App() {
                   run={cutout.run}
                   empty={result?.empty === true && !strokes}
                   onCancel={cutout.cancel}
-                  onRetry={cutout.retry}
+                  onRetry={() => {
+                    act()
+                    cutout.retry()
+                  }}
                 />
               }
               recipe={present.recipe}
               opening={opening}
               problem={problem}
               dragging={dragging}
+              waiting={waiting}
               looksOpen={looksOpen}
               onLooks={toggleLooks}
               onOpen={browse}
@@ -354,6 +385,7 @@ export function App() {
                 <>
                   <CutoutSettings
                     cutout={cutout}
+                    onAct={act}
                     added={added}
                     local={local}
                     image={image}

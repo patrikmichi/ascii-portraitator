@@ -59,31 +59,57 @@ test('shows the first screen cut out without asking for the model', async ({ pag
   expect(asked).toEqual([])
 })
 
-test('cuts out an opened photo by itself and draws the whole photo meanwhile', async ({ page }) => {
+/** Holds the model back until released, so that the editor can be watched before the cutout. */
+async function holdModel(page: Page) {
   let release = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
   await page.route(modelUrl, async (route) => {
     await held
     await route.continue()
   })
+  return release
+}
+
+const original = (page: Page) => page.getByTestId('original')
+
+test('cuts out an opened photo by itself and shows the photo meanwhile', async ({ page }) => {
+  const release = await holdModel(page)
   const posted: string[] = []
   page.on('request', (request) => request.method() !== 'GET' && posted.push(request.url()))
   await page.goto('/')
-  await openFile(page)
+  await page.getByLabel('Photo file').setInputFiles(portrait)
+  await expect(original(page)).toBeVisible()
+  await expect(artwork(page)).toBeHidden()
   await expect(status(page)).toContainText('Cutting out the person…')
   await expect(lookName(page)).toHaveText('Poster sticker')
   await expect(looks(page)).toHaveCount(36)
   await expect(button(page, 'Transparent')).toBeDisabled()
-  const whole = await corner(page)
   release()
+  await expect(artwork(page)).toBeVisible()
+  await expect(original(page)).toBeHidden()
   await teal(page)
-  expect(await corner(page)).not.toEqual(whole)
   await expect(status(page)).toHaveCount(0)
   await expect(page.getByRole('status').filter({ hasText: 'Cutout ready' })).toHaveCount(1)
   await button(page, 'Transparent').click()
   await expect.poll(async () => (await corner(page))[3]).toBe(0)
   expect(posted).toEqual([])
 })
+
+for (const [how, act] of [
+  ['a look is picked', (page: Page) => page.getByRole('radio', { name: 'Classic ASCII', exact: true }).click()],
+  ['a setting is changed', (page: Page) => page.getByRole('radio', { name: 'Pink', exact: true }).click()],
+  ['the cutout is cancelled', (page: Page) => status(page).getByRole('button', { name: 'Cancel' }).click()],
+] as const) {
+  test(`styles the whole photo when ${how} before the cutout is ready`, async ({ page }) => {
+    await holdModel(page)
+    await page.goto('/')
+    await page.getByLabel('Photo file').setInputFiles(portrait)
+    await expect(original(page)).toBeVisible()
+    await act(page)
+    await expect(artwork(page)).toBeVisible()
+    await expect(original(page)).toBeHidden()
+  })
+}
 
 test('offers to try again when the model cannot be downloaded', async ({ page }) => {
   await page.route(modelUrl, (route) => route.abort())

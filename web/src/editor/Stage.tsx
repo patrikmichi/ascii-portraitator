@@ -48,10 +48,12 @@ interface Props extends DropProps, DockProps {
   onPan(dx: number, dy: number, done: boolean): void
   /** What is said about the cutout. */
   status: ReactNode
+  /** The first cutout is being made, and the photo is shown as it is until then. */
+  waiting: boolean
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, onStyleError, opening, dragging, onOpen, onSample, brush, onBrush, onStroke, onPan } = props
+  const { photo, name, recipe, onStyleError, opening, dragging, onOpen, onSample, brush, onBrush, onStroke, onPan, waiting } = props
   const [viewport, box] = useBox()
   const [comparing, setComparing] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -121,17 +123,19 @@ export const Stage = memo(function Stage(props: Props) {
     return () => clearTimeout(timer)
   }, [busy])
 
-  // The photo under the artwork: shown while comparing, and faintly while edges are refined.
+  const bare = comparing || waiting
+
+  // The photo under the artwork: shown in its place, and faintly while edges are refined.
   useEffect(() => {
     const target = original.current
-    if (!(comparing || brush) || !target || !image || !crop || !fit) return
+    if (!(bare || brush) || !target || !image || !crop || !fit) return
     const source = new OffscreenCanvas(image.width, image.height)
     source.getContext('2d')!.putImageData(image, 0, 0)
     target.width = Math.round(fit.width * devicePixelRatio)
     target.height = Math.round(fit.height * devicePixelRatio)
     const scale = target.width / crop.width
     target.getContext('2d')!.drawImage(source, -crop.x * scale, -crop.y * scale, image.width * scale, image.height * scale)
-  }, [comparing, brush, image, crop?.x, crop?.y, crop?.width, crop?.height, fit?.width, fit?.height])
+  }, [bare, brush, image, crop?.x, crop?.y, crop?.width, crop?.height, fit?.width, fit?.height])
 
   const drag = useRef<{ x: number; y: number; scale: number }>(undefined)
   const movable = cropped !== undefined && !brush
@@ -188,13 +192,13 @@ export const Stage = memo(function Stage(props: Props) {
               onPointerUp={(event) => pan(event, true)}
               onPointerCancel={(event) => pan(event, true)}
             >
-              <canvas ref={canvas} data-testid="artwork" role="img" aria-label="Artwork" className={`size-full ${shown && !comparing ? '' : 'invisible'}`} />
+              <canvas ref={canvas} data-testid="artwork" role="img" aria-label="Artwork" className={`size-full ${shown && !bare ? '' : 'invisible'}`} />
               <canvas
                 ref={original}
                 data-testid="original"
                 role="img"
                 aria-label="Photo"
-                className={`absolute inset-0 size-full ${comparing ? '' : brush ? 'opacity-35' : 'invisible'}`}
+                className={`absolute inset-0 size-full ${bare ? '' : brush ? 'opacity-35' : 'invisible'}`}
               />
               {brush && crop && !comparing && <BrushLayer brush={brush} crop={crop} onStroke={onStroke} />}
             </div>
@@ -210,7 +214,7 @@ export const Stage = memo(function Stage(props: Props) {
         </p>
       )}
       {photo && props.status}
-      {photo && rendering && !comparing && (
+      {photo && rendering && !bare && (
         <p aria-hidden="true" data-testid="status" className="absolute top-4 left-1/2 -translate-x-1/2 rounded-full border bg-background px-3 py-1 text-xs shadow-sm">
           {opening ? 'Opening photo…' : 'Rendering…'}
         </p>

@@ -26,13 +26,15 @@ interface Props {
   /** The open photo. */
   image: ImageData | undefined
   refining: boolean
+  /** The user changed how the photo is cut out. */
+  onAct(): void
   onRefine(): void
   /** A mask replaced the one that was brushed on. */
   onReplaced(): void
   onModelAdded(): Promise<void>
 }
 
-export function CutoutSettings({ cutout, added, local, image, refining, onRefine, onReplaced, onModelAdded }: Props) {
+export function CutoutSettings({ cutout, added, local, image, refining, onAct, onRefine, onReplaced, onModelAdded }: Props) {
   const [adding, setAdding] = useState(false)
   /** The fal.ai model waiting for the user's word. */
   const [asking, setAsking] = useState<MaskProvider>()
@@ -54,6 +56,7 @@ export function CutoutSettings({ cutout, added, local, image, refining, onRefine
   }
 
   const pick = (value: string) => {
+    onAct()
     if (value === addNew) return setAdding(true)
     if (value === custom) return setEndpoint('')
     setEndpoint(undefined)
@@ -73,7 +76,15 @@ export function CutoutSettings({ cutout, added, local, image, refining, onRefine
 
   return (
     <>
-      <SwitchSetting label="Cut out person" checked={on || transparent} disabled={!image || transparent} onChange={cutout.setOn} />
+      <SwitchSetting
+        label="Cut out person"
+        checked={on || transparent}
+        disabled={!image || transparent}
+        onChange={(next) => {
+          onAct()
+          cutout.setOn(next)
+        }}
+      />
       {transparent && <p className="text-xs text-muted-foreground">This photo is already cut out.</p>}
       <Field label="Cutout model" disabled={off}>
         {(ids) => (
