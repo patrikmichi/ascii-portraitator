@@ -2,10 +2,11 @@ import type { ParamValue } from './effect'
 
 /** Input and output of a tone, both from 0 to 255. */
 export type CurvePoint = readonly [x: number, y: number]
-/** 2 to 8 points with x strictly rising. */
+/** 2 to 8 points with x strictly rising, by at least `curvePoints.gap`. */
 export type Curve = readonly CurvePoint[]
 
-export const curvePoints = { min: 2, max: 8 }
+/** A gap between points keeps the slopes between them finite. */
+export const curvePoints = { min: 2, max: 8, gap: 1 / 256 }
 
 /**
  * The curve through the points: a monotone cubic, which never goes beyond the two points it is

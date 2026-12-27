@@ -91,7 +91,7 @@ function color(value: unknown, field: string): string {
 }
 
 function curve(value: unknown, field: string): Curve {
-  const { min, max } = curvePoints
+  const { min, max, gap } = curvePoints
   if (!Array.isArray(value) || value.length < min || value.length > max) {
     throw new RecipeError(field, `must be a list of ${min} to ${max} points, each [x, y]`)
   }
@@ -99,8 +99,8 @@ function curve(value: unknown, field: string): Curve {
     const at = `${field}[${i}]`
     if (!Array.isArray(point) || point.length !== 2) throw new RecipeError(at, 'must be a point [x, y]')
     const x = number(point[0], `${at}[0]`, 0, 255)
-    if (i && !(x > (value[i - 1] as number[])[0]!)) {
-      throw new RecipeError(`${at}[0]`, 'must be above the x of the point before')
+    if (i && !(x - (value[i - 1] as number[])[0]! >= gap)) {
+      throw new RecipeError(`${at}[0]`, `must be above the x of the point before by at least ${gap}`)
     }
     return [x, number(point[1], `${at}[1]`, 0, 255)]
   })

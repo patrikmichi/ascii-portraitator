@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { curvesPresets, parseRecipe } from '../../src/effects'
-import { curveFunction, sameValue, type Curve } from '../../src/engine'
+import { curveFunction, curvePoints, sameValue, type Curve } from '../../src/engine'
 
 const inputs = Array.from({ length: 256 }, (_, x) => x)
 const recipe = (params: object) =>
@@ -37,6 +37,22 @@ describe('curves', () => {
         before = value
       }
     })
+  })
+
+  it('stays within its points however close they are allowed to be', () => {
+    const rgb: Curve = [
+      [0, 0],
+      [curvePoints.gap, 255],
+      [2 * curvePoints.gap, 0],
+      [255, 255],
+    ]
+    expect(recipe({ rgb }).post[0]!.params.rgb).toEqual(rgb)
+    const curve = curveFunction(rgb)
+    for (const x of [...inputs, curvePoints.gap / 2, 1.5 * curvePoints.gap]) {
+      expect(curve(x)).toBeGreaterThanOrEqual(0)
+      expect(curve(x)).toBeLessThanOrEqual(255)
+    }
+    expect(() => recipe({ rgb: [[0, 0], [1e-310, 128], [255, 255]] })).toThrow('rgb[1][0]: must be above the x')
   })
 
   it('keeps the value of the end points beyond them', () => {
