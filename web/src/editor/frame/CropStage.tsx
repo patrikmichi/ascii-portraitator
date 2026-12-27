@@ -55,7 +55,7 @@ export function CropStage({ image, frame, box, onChange }: Props) {
   }, [image])
 
   const change = (from: Frame, handle: Handle | undefined, dx: number, dy: number, keep = false) =>
-    onChange(handle ? resized(from, handle, dx, dy, keep) : moved(from, image, dx, dy))
+    onChange(handle ? resized(from, image, handle, dx, dy, keep) : moved(from, image, dx, dy))
 
   const start = (event: PointerEvent, handle?: Handle) => {
     if (event.button !== 0) return

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { fitFace, inside, masked, moved, reshaped, zoomed, zoomOf, fitSubject, resized, swapped } from '../../../src/editor/frame/crop'
-import { subjectCrop } from '../../../src/engine'
+import { fitFace, inside, masked, moved, reshaped, zoomed, zoomOf, fitSubject, resized, swapped, type Frame } from '../../../src/editor/frame/crop'
+import { checkCrop, subjectCrop } from '../../../src/engine'
 import type { Face } from '../../../src/portrait/types'
 
 const photo = { width: 200, height: 100 }
@@ -94,10 +94,10 @@ it('finds nothing to fit to in a cutout that holds no subject', () => {
 
 it('resizes from a corner, keeping the shape and the opposite corner', () => {
   const frame = { aspect: '1:1' as const, crop: { x: 100, y: 100, width: 200, height: 200 } }
-  expect(resized(frame, 'se', 100, 10).crop).toEqual({ x: 100, y: 100, width: 300, height: 300 })
-  expect(resized(frame, 'nw', 50, 0).crop).toEqual({ x: 150, y: 150, width: 150, height: 150 })
-  expect(resized(frame, 'ne', 0, -100).crop).toEqual({ x: 100, y: 0, width: 300, height: 300 })
-  expect(resized(frame, 'sw', 1000, -1000).crop.width).toBe(16)
+  expect(resized(frame, photo, 'se', 100, 10).crop).toEqual({ x: 100, y: 100, width: 300, height: 300 })
+  expect(resized(frame, photo, 'nw', 50, 0).crop).toEqual({ x: 150, y: 150, width: 150, height: 150 })
+  expect(resized(frame, photo, 'ne', 0, -100).crop).toEqual({ x: 100, y: 0, width: 300, height: 300 })
+  expect(resized(frame, photo, 'sw', 1000, -1000).crop.width).toBe(16)
 })
 
 describe('a free frame', () => {
@@ -105,14 +105,14 @@ describe('a free frame', () => {
   const frame = { aspect: 'free' as const, crop: { x: 100, y: 50, width: 200, height: 100 } }
 
   it('takes each side as it is dragged, and stops short of nothing', () => {
-    expect(resized(frame, 'e', 40, 999).crop).toEqual({ x: 100, y: 50, width: 240, height: 100 })
-    expect(resized(frame, 'nw', 50, -10).crop).toEqual({ x: 150, y: 40, width: 150, height: 110 })
-    expect(resized(frame, 'w', 1000, 0).crop).toEqual({ x: 284, y: 50, width: 16, height: 100 })
+    expect(resized(frame, photo, 'e', 40, 999).crop).toEqual({ x: 100, y: 50, width: 240, height: 100 })
+    expect(resized(frame, photo, 'nw', 50, -10).crop).toEqual({ x: 150, y: 40, width: 150, height: 110 })
+    expect(resized(frame, photo, 'w', 1000, 0).crop).toEqual({ x: 284, y: 50, width: 16, height: 100 })
   })
 
   it('keeps its shape when asked to, about the middle of the sides not dragged', () => {
-    expect(resized(frame, 'e', 100, 0, true).crop).toEqual({ x: 100, y: 25, width: 300, height: 150 })
-    expect(resized(frame, 's', 0, 50, true).crop).toEqual({ x: 50, y: 50, width: 300, height: 150 })
+    expect(resized(frame, photo, 'e', 100, 0, true).crop).toEqual({ x: 100, y: 25, width: 300, height: 150 })
+    expect(resized(frame, photo, 's', 0, 50, true).crop).toEqual({ x: 50, y: 50, width: 300, height: 150 })
   })
 
   it('is what freeing a locked frame gives, and zooms and fits in its own shape', () => {
@@ -134,4 +134,13 @@ describe('a free frame', () => {
     expect(swapped({ ...frame, aspect: '5:4' }, photo).aspect).toBe('4:5')
     expect(swapped({ ...frame, aspect: 'original' }, photo).aspect).toBe('free')
   })
+})
+
+it('stops growing a crop where the renderer stops drawing it', () => {
+  for (const [aspect, keep] of [['free', false], ['free', true], ['1:1', false]] as const) {
+    let frame: Frame = { aspect, crop: { x: 0, y: 0, width: 100, height: 100 } }
+    for (let press = 0; press < 40; press++) frame = resized(frame, photo, 'se', frame.crop.width * 0.1, frame.crop.width * 0.1, keep)
+    expect(Math.max(frame.crop.width, frame.crop.height)).toBe(800)
+    expect(() => checkCrop(frame.crop, photo)).not.toThrow()
+  }
 })

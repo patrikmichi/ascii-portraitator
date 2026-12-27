@@ -95,16 +95,19 @@ const smallest = 16
  * An edge or a corner dragged by so many photo pixels. A free crop takes each side as dragged; a
  * locked one, and a free one asked to `keep` its shape, grows from the opposite side or corner.
  */
-export function resized({ aspect, crop }: Frame, handle: Handle, dx: number, dy: number, keep = false): Frame {
+export function resized({ aspect, crop }: Frame, photo: Size, handle: Handle, dx: number, dy: number, keep = false): Frame {
+  // The renderer draws no crop with a side over four times the photo's longest.
+  const largest = 4 * Math.max(photo.width, photo.height)
   const across = handle.includes('w') ? -1 : handle.includes('e') ? 1 : 0
   const down = handle.includes('n') ? -1 : handle.includes('s') ? 1 : 0
-  let width = Math.max(smallest, crop.width + across * dx)
-  let height = Math.max(smallest, crop.height + down * dy)
+  const held = (side: number) => Math.min(largest, Math.max(smallest, side))
+  let width = held(crop.width + across * dx)
+  let height = held(crop.height + down * dy)
   if (aspect !== 'free' || keep) {
     const [wider, higher] = [width / crop.width, height / crop.height]
     // At a corner the direction dragged further decides.
     const chosen = !down || (across && Math.abs(wider - 1) > Math.abs(higher - 1)) ? wider : higher
-    const scale = Math.max(chosen, smallest / Math.min(crop.width, crop.height))
+    const scale = Math.min(largest / Math.max(crop.width, crop.height), Math.max(chosen, smallest / Math.min(crop.width, crop.height)))
     width = crop.width * scale
     height = crop.height * scale
   }
