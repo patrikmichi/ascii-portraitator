@@ -32,7 +32,7 @@ const sizes = [
 function Form({ photo, name, recipe, announce, onClose }: Required<Omit<ExportDialogProps, 'open' | 'photo' | 'name'>> & { photo: Photo; name: string }) {
   const [chosen, setFormat] = useState<Format>('png')
   const [size, setSize] = useState<PngSize>('4k')
-  const [transparent, setTransparent] = useState(false)
+  const [transparent, setTransparent] = useState(recipe.backdrop === 'transparent')
   const [webp, setWebp] = useState(false)
   const [running, setRunning] = useState<'download' | 'copy'>()
   const [problem, setProblem] = useState('')
@@ -43,7 +43,8 @@ function Form({ photo, name, recipe, announce, onClose }: Required<Omit<ExportDi
 
   const format = unavailable(chosen, recipe.style) ? 'png' : chosen
   const reason = unavailable('text', recipe.style)
-  const settings: Settings = { format, size, transparent: transparent && (format === 'png' || format === 'webp') }
+  const clearable = format === 'png' || format === 'webp' || format === 'svg'
+  const settings: Settings = { format, size, transparent: clearable && transparent }
   const pixels = exportSize(size, photo)
   const file = fileName(name, recipe.style.id, format)
   const sized = isPicture(format) || format === 'svg'
@@ -124,7 +125,7 @@ function Form({ photo, name, recipe, announce, onClose }: Required<Omit<ExportDi
             </p>
           </div>
         )}
-        {(format === 'png' || format === 'webp') && (
+        {clearable && (
           <SwitchSetting label="Transparent background" checked={transparent} disabled={running !== undefined} onChange={setTransparent} />
         )}
         {format === 'jpg' && recipe.backdrop === 'transparent' && (

@@ -1,6 +1,6 @@
 import { createRenderer, type Photo, type Recipe } from '../../engine'
 import { registry } from '../../effects'
-import { encodePicture, encodePng, longestEdge, renderGrid, renderPicture, toSvg, toText, type PngSize, type TextStyle } from '../../export'
+import { backed, encodePicture, encodePng, longestEdge, renderGrid, renderPicture, toSvg, toText, type PngSize, type TextStyle } from '../../export'
 import { isPicture, type Format } from './formats'
 
 export interface Settings {
@@ -38,7 +38,7 @@ export async function produce(
       signal.throwIfAborted()
       blob = await encodePng(image)
     } else if (format === 'svg') {
-      const { svg } = await toSvg(renderer, photo, recipe, { size: longestEdge(size, photo) })
+      const { svg } = await toSvg(renderer, photo, backed(recipe, transparent), { size: longestEdge(size, photo) })
       blob = new Blob([svg], { type: 'image/svg+xml' })
     } else {
       const cells = await renderer.cells(photo, recipe)

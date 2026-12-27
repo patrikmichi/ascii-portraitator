@@ -19,6 +19,12 @@ export function flatten(data: Uint8ClampedArray, [r, g, b]: Rgb): void {
   }
 }
 
+/** The look as a file holds it: without a backdrop when asked, and over its background color otherwise. */
+export function backed(recipe: Recipe, transparent: boolean): Recipe {
+  if (transparent) return { ...recipe, backdrop: 'transparent' }
+  return recipe.backdrop === 'transparent' ? { ...recipe, backdrop: 'palette' } : recipe
+}
+
 /** The pixels of a picture to be written. JPG holds no transparency, so the look's background color fills it. */
 export async function renderPicture(
   renderer: Renderer,
@@ -26,7 +32,7 @@ export async function renderPicture(
   recipe: Recipe,
   { size, format, transparent }: PngOptions & { format: PictureFormat },
 ): Promise<ImageData> {
-  const look: Recipe = transparent && format !== 'jpg' ? { ...recipe, backdrop: 'transparent' } : recipe
+  const look = format === 'jpg' ? recipe : backed(recipe, transparent === true)
   const { image } = await renderer.render(photo, look, { size: longestEdge(size, photo) })
   if (format === 'jpg') flatten(image.data, rgb(renderer.parse(recipe).color.background))
   return image
