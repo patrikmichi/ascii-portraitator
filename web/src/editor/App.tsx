@@ -13,7 +13,7 @@ import { CutoutStatus } from './cutout/CutoutStatus'
 import { ExportDialog } from './export/ExportDialog'
 import { download } from './export/files'
 import { baseName } from './export/formats'
-import { full, paint, resizeMask, type Stroke } from './cutout/mask'
+import { editedMask, resizeMask, type Stroke } from './cutout/mask'
 import { useModels } from './cutout/models'
 import { cutoutWanted, useCutout } from './cutout/useCutout'
 import type { Frame } from './frame/crop'
@@ -25,6 +25,7 @@ import { Looks } from './Looks'
 import { acceptedTypes, type EditorPhoto } from './photo'
 import { arrived, type Arrival } from './project/arrival'
 import { projectExtension, writeProject, type Project } from './project/file'
+import { snapshot } from './project/snapshot'
 import { loadFavorites, loadPresets, storeFavorites, storePresets, type Preset } from './presets'
 import { ImportDialog, ShareDialog } from './project/ShareDialog'
 import { readLink } from './project/share'
@@ -118,13 +119,7 @@ export function App() {
   const undo = useCallback(() => travel('undo'), [travel])
   const redo = useCallback(() => travel('redo'), [travel])
   const { result } = cutout
-  const mask = useMemo(() => {
-    if (!result) return
-    // Where no subject was found the whole photo is shown, and can be brushed from there.
-    const base = result.empty ? full(result.mask) : result.mask
-    if (strokes) return paint(base, strokes)
-    return result.empty ? undefined : base
-  }, [result, strokes])
+  const mask = useMemo(() => editedMask(result, strokes), [result, strokes])
   const hasCutout = cutout.transparent || mask !== undefined
   // The photo is shown as it is until its first cutout, unless the user wants a picture sooner.
   const waiting =
@@ -269,7 +264,7 @@ export function App() {
 
   const saveProject = async () => {
     const { image } = current!.photo
-    const project = { name: current!.name, mask, cutout: cutout.on, frame, recipe: settled.recipe }
+    const project = snapshot(current!.name, cutout, strokes, frame, settled.recipe)
     download(await writeProject(image, project), `${baseName(current!.name)}${projectExtension}`)
   }
 

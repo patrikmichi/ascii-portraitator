@@ -177,7 +177,7 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
   const shipped = useMemo(() => (image && held ? { image, mask: held, empty: false } : undefined), [image, held])
   const latestResult = result && result.image === image ? result : shipped
   const found = on && !transparent ? latestResult : undefined
-  return { on, setOn, model, remote: chosen?.remote, choose, send, supply, result: found, run, retry, cancel, transparent }
+  return { on, setOn, model, remote: chosen?.remote, choose, send, supply, result: found, kept: latestResult, run, retry, cancel, transparent }
 }
 
 export type Cutout = ReturnType<typeof useCutout>

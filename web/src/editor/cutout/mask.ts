@@ -66,3 +66,12 @@ export function resizeMask(mask: Mask, width: number, height: number): Mask {
   const { data } = resample({ width: mask.width, height: mask.height, data: rgba }, width, height)
   return { width, height, data: Uint8Array.from({ length: width * height }, (_, i) => data[i * 4]!) }
 }
+
+/** The mask as it stands: the one found or read, with what was brushed over it. */
+export function editedMask(result: { mask: Mask; empty: boolean } | undefined, strokes: readonly Stroke[] | undefined): Mask | undefined {
+  if (!result) return
+  // Where no subject was found the whole photo is shown, and can be brushed from there.
+  const base = result.empty ? full(result.mask) : result.mask
+  if (strokes) return paint(base, strokes)
+  return result.empty ? undefined : base
+}
