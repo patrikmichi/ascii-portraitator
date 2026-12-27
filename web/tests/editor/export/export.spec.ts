@@ -69,7 +69,7 @@ test('copies the text that it downloads, and a picture', async ({ page, context 
 })
 
 test('opens from the keyboard, and offers only what the style can be', async ({ page }) => {
-  await open(page, 'Poster sticker')
+  await open(page, 'Screenprint')
   await page.keyboard.press('ControlOrMeta+e')
   await expect(button(page, 'Text')).toBeDisabled()
   await expect(button(page, 'SVG')).toBeDisabled()
