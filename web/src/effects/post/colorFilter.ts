@@ -33,9 +33,11 @@ vec3 relit(vec3 color, float light) {
   color += light - luminance(color);
   float low = min(color.r, min(color.g, color.b));
   float high = max(color.r, max(color.g, color.b));
-  if (low < 0.0) color = light + (color - light) * light / (light - low);
-  if (high > 1.0) color = light + (color - light) * (1.0 - light) / (high - light);
-  return color;
+  // Once, by whichever side is further out, or the color would fade twice.
+  float fit = 1.0;
+  if (low < 0.0) fit = light / (light - low);
+  if (high > 1.0) fit = min(fit, (1.0 - light) / (high - light));
+  return fit < 1.0 ? light + (color - light) * fit : color;
 }
 vec4 effect(vec2 position) {
   vec4 color = pixel(position);
