@@ -45,7 +45,7 @@ vec2 thread(vec2 point, vec2 a, vec2 b, float half_) {
 }
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
-  if (cellCoverage(cell) == 0.0) return vec4(0.0);
+  if (!drawn(cell)) return vec4(0.0);
   vec2 size = cellSize();
   vec2 q = position - vec2(cell) * size;
   vec2 weave = abs(fract(q / size * 3.0) - 0.5);

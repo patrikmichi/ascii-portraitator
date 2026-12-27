@@ -43,7 +43,7 @@ export const fallingCode: StyleEffect = style({
 uniform float u_glow;
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
-  if (cellCoverage(cell) == 0.0) return vec4(0.0);
+  if (!drawn(cell)) return vec4(0.0);
   vec2 q = position / cellSize() - vec2(cell);
   uint index = cellIndex(cell);
   float ink = crispGlyph(index, q);

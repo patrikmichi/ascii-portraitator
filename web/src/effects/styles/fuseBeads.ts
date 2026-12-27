@@ -19,7 +19,7 @@ uniform float u_hole;
 uniform float u_melt;
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
-  if (cellCoverage(cell) == 0.0) return vec4(0.0);
+  if (!drawn(cell)) return vec4(0.0);
   vec2 size = cellSize();
   float half_ = size.x * 0.5;
   vec2 p = position - (vec2(cell) + 0.5) * size;

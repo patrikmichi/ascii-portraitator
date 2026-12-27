@@ -84,7 +84,8 @@ vec4 effect(vec2 position) {
     float inA = cellCoverage(a);
     float inB = cellCoverage(b);
     float covered = mix(inA, inB, along);
-    if (covered <= 0.0) continue;
+    // The line is shaped by both cells and drawn where the nearer one is kept.
+    if (covered <= 0.0 || leftOut(along < 0.5 ? a : b)) continue;
     // An empty cell has no tone or height of its own.
     float t = inB == 0.0 ? 0.0 : inA == 0.0 ? 1.0 : along;
     float raised = mix(cellColor(a, 1).r, cellColor(b, 1).r, t);

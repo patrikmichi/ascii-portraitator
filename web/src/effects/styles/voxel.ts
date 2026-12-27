@@ -54,7 +54,7 @@ vec4 effect(vec2 position) {
   vec4 layer = vec4(0.0);
   for (int dy = -1; dy <= 0; dy++) {
     ivec2 cell = home + ivec2(0, dy);
-    if (!inGrid(cell) || cellCoverage(cell) == 0.0) continue;
+    if (!inGrid(cell) || !drawn(cell)) continue;
     vec2 q = position - vec2(cell) * size;
     // The cube spans from 0 to here, so mirroring it moves the dark side to the left.
     if (u_flipLight == 1.0) q.x = back * w - q.x;

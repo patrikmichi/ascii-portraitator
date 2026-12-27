@@ -93,6 +93,91 @@ test('the fields that free styles draw from are the same at any coverage', async
   expect(failed).toEqual([])
 })
 
+test('what coverage keeps is drawn the same up to where it leaves marks out, in every style', async ({ page }) => {
+  test.slow()
+  const failed = await page.evaluate(async () => {
+    const { effects, engine, recipe } = window.studio
+    // Rings of light and dark, opaque, so that every cell is in a mark.
+    const image = new ImageData(768, 768)
+    for (let i = 0; i < 768 * 768; i++) {
+      const tone = 128 + 90 * Math.sin(Math.hypot((i % 768) - 300, Math.floor(i / 768) - 340) / 34)
+      image.data.set([tone, tone * 0.8, tone * 0.65, 255], i * 4)
+    }
+    /** How far the marks of a style reach beyond their own cell, in cells; the others stay inside it. */
+    const reach: Record<string, number> = {
+      halftone: 1, stipple: 1, 'hex-mosaic': 1, knit: 1, mosaic: 1, led: 2, 'toy-bricks': 4, 'circle-packing': 14,
+      'low-poly': 2, 'stained-glass': 2, triangles: 4, 'cmyk-halftone': 1, comic: 1, 'concentric-rings': 1,
+      'contour-map': 1, 'flow-lines': 1, 'oil-paint': 1, 'paper-cut': 12, 'pencil-sketch': 1, risograph: 1,
+      spiral: 1, woodcut: 1,
+    }
+    const failed: string[] = []
+    for (const style of effects.registry.styles) {
+      // Keeps the marks of the left half, whichever the style would rather keep.
+      const halved: typeof style = {
+        ...style,
+        cells: (context) => {
+          const grid = style.cells(context)
+          const { columns, coverage, marks } = grid
+          if (!marks) return grid
+          const across = new Float64Array(marks.strength.length)
+          const size = new Float64Array(marks.strength.length)
+          coverage.forEach((covered, cell) => {
+            const mark = marks.of ? marks.of[cell]! : cell
+            if (mark < 0 || !covered) return
+            const column = cell % columns
+            // The cells of the triangle lattice run along a slant.
+            const x = style.id === 'triangles' ? Math.floor(column / 2) - Math.floor(cell / columns / 2) / 1 - 1 + Math.floor(cell / columns) / 2 : column
+            across[mark]! += x + 0.5
+            size[mark]!++
+          })
+          const middle = style.id === 'triangles' ? (columns / 2 - 2) / 2 : columns / 2
+          let left = 0
+          let all = 0
+          const strength = marks.strength.map((value, mark) => {
+            if (Number.isNaN(value) || !size[mark]) return NaN
+            const kept = across[mark]! / size[mark]! < middle
+            const weight = (marks as { weight?: Float64Array }).weight?.[mark] ?? size[mark]!
+            all += weight
+            if (kept) left += weight
+            return kept ? 1 : 0
+          })
+          grid.marks = { ...marks, strength }
+          engine.leaveOut(grid, left / all)
+          delete grid.marks
+          return grid
+        },
+      }
+      const registry = { ...effects.registry, styles: effects.registry.styles.map((each) => (each === style ? halved : each)) }
+      // Cells are kept from one rendering to the next, so each picture has a renderer of its own.
+      const draw = async (of: typeof effects.registry, coverage: number) => {
+        const renderer = engine.createRenderer(of)
+        // On the sheet, where a cell in its color and no cell at all are alike.
+        const look = recipe(style.id, { intensity: { coverage } })
+        const drawn = await renderer.render({ image }, look, { size: 768 })
+        renderer.dispose()
+        return drawn
+      }
+      const whole = await draw(effects.registry, 1)
+      const part = await draw(registry, 0.5)
+      const { columns } = part.cells
+      const across = style.id === 'triangles' ? columns / 2 - 2 : columns
+      const end = Math.floor(768 / 2 - (reach[style.id] ?? 0) * (768 / across))
+      let other = 0
+      let drawn = 0
+      for (let y = 0; y < 768; y++) {
+        for (let x = 0; x < end; x++) {
+          const i = (y * 768 + x) * 4
+          if ([0, 1, 2].some((c) => whole.image.data[i + c] !== whole.image.data[c])) drawn++
+          if ([0, 1, 2, 3].some((c) => part.image.data[i + c] !== whole.image.data[i + c])) other++
+        }
+      }
+      if (other || drawn < 2000) failed.push(`${style.id}: ${other} of ${drawn} drawn pixels differ`)
+    }
+    return failed
+  })
+  expect(failed).toEqual([])
+})
+
 test('the visible marks kept are the share of those there are, in every style', async ({ page }) => {
   test.slow()
   const failed = await page.evaluate(async () => {

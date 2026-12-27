@@ -80,7 +80,7 @@ vec4 effect(vec2 position) {
   for (int row = home - 1; row <= home + 1; row++) {
     if (row < 0 || row >= u_grid.y) continue;
     ivec2 cell = ivec2(cellAt(position).x, row);
-    if (cellCoverage(cell) == 0.0) continue;
+    if (!drawn(cell)) continue;
     float width = max(0.8, pitch * (0.02 + 0.44 * strengthOf(cell) * strengthOf(cell)) * u_weight);
     float away = pitch * 2.0;
     vec2 from = vec2(position.x - 5.0 * step_, wave(position.x - 5.0 * step_, row));

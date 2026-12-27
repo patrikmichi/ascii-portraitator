@@ -66,7 +66,7 @@ uniform float u_mark;
 vec4 effect(vec2 position) {
   vec2 at = position * vec2(u_grid) / u_size;
   ivec2 cell = min(ivec2(at), u_grid - 1);
-  if (cellCoverage(cell) == 0.0) return vec4(0.0);
+  if (!drawn(cell)) return vec4(0.0);
   float ink = u_mark == 0.0 ? glyph(cellIndex(cell), at - vec2(cell)) : 1.0;
   return vec4(cellColor(cell, 0), ink);
 }`,

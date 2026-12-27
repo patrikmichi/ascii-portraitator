@@ -32,7 +32,7 @@ vec4 effect(vec2 position) {
   for (int dy = -2; dy <= 2; dy++) {
     for (int dx = -2; dx <= 2; dx++) {
       ivec2 cell = home + ivec2(dx, dy);
-      if (!inGrid(cell) || cellCoverage(cell) == 0.0) continue;
+      if (!inGrid(cell) || !drawn(cell)) continue;
       vec2 away = (position - (vec2(cell) + 0.5) * size) / size;
       float strength = strengthOf(cell);
       float amount = strength * strength * exp(-dot(away, away) * 1.6);
@@ -41,7 +41,7 @@ vec4 effect(vec2 position) {
     }
   }
   vec4 layer = halo > 0.0 ? vec4(light / halo, min(1.0, halo * u_glow * 0.55)) : vec4(0.0);
-  if (cellCoverage(home) == 0.0) return layer;
+  if (!drawn(home)) return layer;
   float lamp = disc(position, (vec2(home) + 0.5) * size, radius);
   float lit = smoothstep(0.1, 0.75, strengthOf(home));
   return over(layer, mix(cellColor(home, 1), cellColor(home, 0), lit), lamp);

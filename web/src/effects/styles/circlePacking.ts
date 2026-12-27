@@ -161,7 +161,7 @@ vec4 effect(vec2 position) {
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       ivec2 cell = home + ivec2(dx, dy);
-      if (!inGrid(cell) || cellCoverage(cell) == 0.0) continue;
+      if (!inGrid(cell) || !drawn(cell)) continue;
       ivec3 a = ivec3(cellColor(cell, 1) * 255.0 + 0.5);
       ivec3 b = ivec3(cellColor(cell, 2) * 255.0 + 0.5);
       vec2 middle = (vec2(cell) + (vec2(a.r * 256 + a.g, a.b * 256 + b.r) - 32768.0) / 16.0) * unit;

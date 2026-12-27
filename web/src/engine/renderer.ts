@@ -228,7 +228,7 @@ function cellTextures(gpu: Gpu, cells: CellGrid, aspect: number, face: Font): Te
   for (let i = 0; i < count; i++) {
     index[i * 4] = cells.index[i]! & 255
     index[i * 4 + 1] = cells.index[i]! >> 8
-    index[i * 4 + 2] = cells.coverage[i]!
+    index[i * 4 + 2] = (cells.whole ?? cells.coverage)[i]!
     index[i * 4 + 3] = cells.kept?.[i] ?? 0
   }
   const colors = new Uint8Array(count * planes * 4)

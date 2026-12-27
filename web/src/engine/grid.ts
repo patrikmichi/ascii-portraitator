@@ -18,6 +18,8 @@ export interface CellGrid {
   planes: number
   /** The marks that coverage chooses among. Without them nothing is left out. */
   marks?: Marks
+  /** The coverage of every cell, those left out too, which passes shape their marks by. */
+  whole?: Uint8Array
   /** What coverage did to each cell, when it leaves some out: 0 is in no mark, 1 left out, 2 kept. */
   kept?: Uint8Array
 }

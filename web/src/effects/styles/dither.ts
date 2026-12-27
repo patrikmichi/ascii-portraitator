@@ -116,6 +116,6 @@ export const dither: StyleEffect = style({
   shader: `
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
-  return cellCoverage(cell) == 0.0 ? vec4(0.0) : vec4(cellColor(cell, 0), 1.0);
+  return !drawn(cell) ? vec4(0.0) : vec4(cellColor(cell, 0), 1.0);
 }`,
 })

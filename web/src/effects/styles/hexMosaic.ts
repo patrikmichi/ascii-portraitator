@@ -32,7 +32,7 @@ vec4 effect(vec2 position) {
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       ivec2 cell = home + ivec2(dx, dy);
-      if (!inGrid(cell) || cellCoverage(cell) == 0.0) continue;
+      if (!inGrid(cell) || !drawn(cell)) continue;
       vec2 reach = size * vec2(0.95, 0.63) * (1.0 - u_gap);
       vec2 point = position - (vec2(cell) + 0.5) * size;
       vec3 color = cellColor(cell, 0);
