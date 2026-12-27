@@ -1,4 +1,17 @@
-import { drawAtlas, fitSize, font, fontById, resample, type Bitmap, type Font, type CellGrid, type Photo, type Recipe, type Renderer } from '../engine'
+import {
+  drawAtlas,
+  fitSize,
+  font,
+  fontById,
+  resample,
+  type Bitmap,
+  type Blend,
+  type CellGrid,
+  type Font,
+  type Photo,
+  type Recipe,
+  type Renderer,
+} from '../engine'
 import { isTextStyle, type TextStyle } from './text'
 
 export const postNotice = 'Post effects are not part of SVG.'
@@ -67,10 +80,15 @@ export interface SvgInput {
   /** Color behind everything, left out for a transparent image. */
   background?: string
   /**
-   * Photo behind the marks as a data URL, how far to blur it in pixels, and how far it reaches
-   * beyond each side of the image, as a share of the image's side.
+   * Photo behind the marks as a data URL, how far to blur it in pixels, how far it reaches
+   * beyond each side of the image, as a share of the image's side, and how much of the
+   * background it covers.
    */
-  photo?: { href: string; blur: number; bleed: readonly [number, number] }
+  photo?: { href: string; blur: number; bleed: readonly [number, number]; opacity?: number }
+  /** How much of the marks covers what is behind them, 1 by default. */
+  opacity?: number
+  /** How the marks mix with what is behind them. */
+  blend?: Blend
   /** Grayscale data URL over the whole image; the marks show where it is white. */
   mask?: string
 }
@@ -78,6 +96,10 @@ export interface SvgInput {
 /** The cell grid as SVG, each mark a text element in the embedded font. */
 export function buildSvg(input: SvgInput): string {
   const { cells, style, params, width, height, tones, face = font, fontData, background, photo, mask } = input
+  const { opacity = 1, blend = 'normal' } = input
+  // A group is drawn as one layer before it is faded or mixed, as the renderer's is.
+  const layer = `${opacity < 1 ? ` opacity="${round(opacity)}"` : ''}${blend !== 'normal' ? ` style="mix-blend-mode:${blend}"` : ''}`
+  const covers = photo?.opacity !== undefined && photo.opacity < 1 ? ` opacity="${round(photo.opacity)}"` : ''
   const { columns, rows, glyphs, index, coverage, colors } = cells
   const cellWidth = width / columns
   const cellHeight = height / rows
@@ -146,10 +168,10 @@ export function buildSvg(input: SvgInput): string {
 ${background ? `<rect width="${width}" height="${height}" fill="${background}"/>` : ''}
 ${glow ? `<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${round(cellWidth * 0.11)}"/></filter>` : ''}
 ${photo?.blur ? `<filter id="blur" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${round(photo.blur)}"/></filter>` : ''}
-${photo ? image(photo.href, photo.bleed, photo.blur ? ' filter="url(#blur)"' : '') : ''}
+${photo ? image(photo.href, photo.bleed, `${photo.blur ? ' filter="url(#blur)"' : ''}${covers}`) : ''}
 ${clips.join('')}
 ${mask ? `<mask id="subject" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}">${image(mask)}</mask>` : ''}
-<g font-size="${round(size)}"${characters ? ' text-anchor="middle"' : ''}${mask ? ' mask="url(#subject)"' : ''}>
+<g font-size="${round(size)}"${characters ? ' text-anchor="middle"' : ''}${mask ? ' mask="url(#subject)"' : ''}${layer}>
 ${[...blocks, ...content].filter(Boolean).join('\n')}
 </g>
 </svg>
@@ -164,7 +186,10 @@ function base64(bytes: Uint8Array): string {
 
 /** Longest edge of the photo or mask embedded in an SVG. */
 const embedded = 2048
-/** Longest edge of the copy behind a blurred backdrop, and its blur in those pixels, as the renderer draws it. */
+/**
+ * Longest edge of the copy behind a blurred backdrop at the usual softness, and its blur in that
+ * copy's pixels, as the renderer draws it.
+ */
 const blurredSize = 96
 const blurredSigma = 2.45
 /** Pixels of that copy repeated around it, so that the blur does not fade at the border. */
@@ -221,7 +246,7 @@ export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { 
   const response = await fetch(import.meta.env.BASE_URL + face.file)
   if (!response.ok) throw new Error(`The font could not be loaded: ${response.status}`)
 
-  const { backdrop } = look
+  const { backdrop, backdropSoftness, backdropOpacity, styleOpacity, blend } = look
   // Scaled by the viewer from the photo's own pixels, as the renderer does.
   const native = fitSize(crop, Math.min(embedded, Math.round(Math.max(crop.width, crop.height))))
   const copy = (longest: number) => {
@@ -232,13 +257,15 @@ export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { 
   if (backdrop === 'original') {
     behind = { href: await dataUrl(copy(Math.max(native.width, native.height))), blur: 0, bleed: [0, 0] }
   } else if (backdrop === 'blurred') {
-    const small = copy(blurredSize)
+    const longest = Math.round(blurredSize / backdropSoftness)
+    const small = copy(longest)
     behind = {
       href: await dataUrl(extended(small, blurredBleed)),
-      blur: (blurredSigma * Math.max(width, height)) / blurredSize,
+      blur: (blurredSigma * Math.max(width, height)) / longest,
       bleed: [blurredBleed / small.width, blurredBleed / small.height],
     }
   }
+  if (behind) behind.opacity = backdropOpacity
 
   const omitted = look.post.map((step) => step.id)
   return {
@@ -253,6 +280,9 @@ export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { 
       fontData: base64(new Uint8Array(await response.arrayBuffer())),
       ...(backdrop !== 'transparent' && { background: look.color.background }),
       ...(behind && { photo: behind }),
+      opacity: styleOpacity,
+      // A transparent image has nothing to mix with.
+      ...(backdrop !== 'transparent' && { blend }),
       ...(backdrop === 'transparent' && { mask: await dataUrl(subjectMask(photo, crop, native.width, native.height)) }),
     }),
     omitted,
