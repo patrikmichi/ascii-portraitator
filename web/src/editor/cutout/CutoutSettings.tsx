@@ -5,11 +5,12 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { falProvider, importedProvider, type LocalApi, type MaskProvider } from '../../masking'
+import { importedProvider, type LocalApi, type MaskProvider } from '../../masking'
 import { Field } from '../inspector/Field'
 import { SwitchSetting } from '../inspector/SwitchSetting'
 import { acceptedTypes } from '../photo'
 import { AddModel } from './AddModel'
+import { customModel } from './custom'
 import { builtIn, type Cutout } from './useCutout'
 
 const addNew = 'add'
@@ -131,7 +132,7 @@ export function CutoutSettings({ cutout, added, local, image, refining, onAct, o
           className="flex flex-col gap-1.5"
           onSubmit={(event) => {
             event.preventDefault()
-            if (endpoint.trim()) send(falProvider(endpoint.trim(), returns))
+            if (endpoint.trim()) send(customModel(endpoint.trim(), returns))
           }}
         >
           <Input
