@@ -28,7 +28,15 @@ function Form({ image, onClose, onAdded }: Props) {
   const [state, setState] = useState<'new' | 'testing' | 'tested' | 'adding'>('new')
   const [error, setError] = useState<string>()
   const running = useRef<AbortController>(undefined)
-  useEffect(() => () => running.current?.abort(), [])
+  // A test says something about the photo it ran on, and about no other. Also aborts on closing.
+  useEffect(
+    () => () => {
+      running.current?.abort()
+      setState('new')
+      setError(undefined)
+    },
+    [image],
+  )
 
   const inputSize = Number(size)
   const valid = file && Number.isInteger(inputSize) && inputSize >= 32 && inputSize <= 2048
