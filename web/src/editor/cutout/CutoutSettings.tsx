@@ -72,8 +72,7 @@ export function CutoutSettings({ cutout, added, local, image, refining, onAct, o
 
   const importMask = async (chosenFile: File) => {
     try {
-      cutout.supply(await importedProvider(chosenFile).mask(image!, new AbortController().signal))
-      onReplaced()
+      if (await cutout.supply((image) => importedProvider(chosenFile).mask(image, new AbortController().signal))) onReplaced()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'The mask could not be read.')
     }

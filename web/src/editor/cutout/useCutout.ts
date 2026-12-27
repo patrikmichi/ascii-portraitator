@@ -3,6 +3,7 @@ import { latest, modnetProvider, type MaskProvider } from '../../masking'
 import type { Mask } from '../../masking/types'
 import type { LoadedPhoto } from '../photo'
 import { isEmpty } from './mask'
+import { createClaims } from './stale'
 
 const key = 'portraitator-cutout'
 export const builtIn = 'modnet'
@@ -57,6 +58,10 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
   const chosen: Choice | undefined =
     choice && choice.image === image ? choice : image && photo?.saved ? { model: 'imported', image } : undefined
   const model = chosen?.model ?? auto
+  const opened = useRef(image)
+  opened.current = image
+  /** Masks read from files, each of which may arrive after what it was meant for has gone. */
+  const [imports] = useState(() => createClaims(() => opened.current))
   const known = useRef(providers)
   known.current = providers
 
@@ -112,6 +117,7 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
   }, [image, on, transparent, model, attempt])
 
   const setOn = useCallback((next: boolean) => {
+    imports.drop()
     setWanted(next)
     // Sending a photo again takes another choice of fal.ai.
     setChoice((now) => (now?.remote ? undefined : now))
@@ -120,30 +126,44 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
     } catch (error) {
       console.warn('The browser could not keep the choice', error)
     }
-  }, [])
+  }, [imports])
 
   const choose = useCallback(
     (next: string) => {
+      imports.drop()
       setChoice(image && { model: next, image })
       setAuto(next)
     },
-    [image],
+    [image, imports],
   )
   /** Choosing it sends the photo there, so it takes the user's word each time it is a new photo. */
   const send = useCallback(
     (remote: MaskProvider) => {
+      imports.drop()
       if (image) setChoice({ model: remote.id, image, remote })
     },
-    [image],
+    [image, imports],
   )
-  /** A mask from a file stands in for the model's, under its own name. */
+  /**
+   * A mask from a file stands in for the model's, under its own name. Says whether it did: one
+   * read too late, for a photo or a choice that has changed, is dropped, its failure included.
+   */
   const supply = useCallback(
-    (mask: Mask) => {
-      if (!image) return
-      setChoice({ model: 'imported', image })
-      keep('imported', { image, mask, empty: false })
+    async (read: (image: ImageData) => Promise<Mask>) => {
+      if (!image) return false
+      const current = imports.claim()
+      try {
+        const mask = await read(image)
+        if (!current()) return false
+        setChoice({ model: 'imported', image })
+        keep('imported', { image, mask, empty: false })
+        return true
+      } catch (error) {
+        if (current()) throw error
+        return false
+      }
     },
-    [image, keep],
+    [image, imports, keep],
   )
   const retry = useCallback(() => setAttempt((count) => count + 1), [])
   const cancel = useCallback(() => {
