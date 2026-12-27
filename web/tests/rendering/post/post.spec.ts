@@ -98,6 +98,8 @@ const added = [
   'posterize',
   'duotone',
   'color-filter',
+  'levels',
+  'curves',
   'halftone-overlay',
   'drop-shadow',
   'wave',
@@ -110,13 +112,16 @@ const added = [
   'paper-texture',
 ]
 
+/** These have no strength to take away: their defaults are what changes nothing. */
+const grades = ['color-filter', 'levels', 'curves']
+
 for (const id of added) {
   test(`${id} leaves the image unchanged at zero strength`, async ({ page }) => {
-    const differing = await page.evaluate(async (id) => {
+    const differing = await page.evaluate(async ({ id, grade }) => {
       const { effects, engine, portrait, recipe, compare } = window.studio
       const renderer = engine.createRenderer(effects.registry)
       const photo = portrait()
-      const params = id === 'drop-shadow' ? { opacity: 0 } : { amount: 0 }
+      const params = grade ? {} : id === 'drop-shadow' ? { opacity: 0 } : { amount: 0 }
       // A transparent image too, whose soft edge and clear pixels a pass could disturb.
       const counts = []
       for (const backdrop of ['palette', 'transparent']) {
@@ -125,7 +130,7 @@ for (const id of added) {
         counts.push(compare(await draw([]), await draw([{ id, params }])).differing)
       }
       return counts
-    }, id)
+    }, { id, grade: grades.includes(id) })
     expect(differing).toEqual([0, 0])
   })
 }
