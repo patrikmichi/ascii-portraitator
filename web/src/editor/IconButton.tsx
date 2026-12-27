@@ -9,14 +9,22 @@ export function IconButton({
   children,
   variant = 'ghost',
   size = 'icon',
+  leaves = false,
   ...props
-}: ComponentProps<typeof Button> & { label: string; hint?: string; children: ReactNode }) {
+}: ComponentProps<typeof Button> & { label: string; hint?: string; leaves?: boolean; children: ReactNode }) {
   return (
-    <Tooltip>
+    <Tooltip
+      onOpenChange={(open, details) => {
+        // Focus that was handed to the button is not the user asking what it does.
+        const handed = details.reason === 'trigger-focus' && (details.event.target as HTMLElement).dataset.quiet !== undefined
+        if (open && handed) details.cancel()
+      }}
+    >
       <TooltipTrigger render={<Button variant={variant} size={size} aria-label={label} {...props} />}>
         {children}
       </TooltipTrigger>
-      <TooltipContent>{hint}</TooltipContent>
+      {/* One whose button leaves when pressed goes at once, not fading over what takes its place. */}
+      <TooltipContent className={leaves ? 'data-closed:animate-none' : ''}>{hint}</TooltipContent>
     </Tooltip>
   )
 }

@@ -78,13 +78,17 @@ export function CropStage({ image, frame, box, onChange }: Props) {
   }
   const dragged = { onPointerMove: move, onPointerUp: end, onPointerCancel: end }
 
+  // Given from the middle of the stage, so that it keeps up while the stage changes width.
+  const across = (at: number) => `calc(50% + ${at - box.width / 2}px)`
+  const down = (at: number) => `calc(50% + ${at - box.height / 2}px)`
+
   return (
     <div className="absolute inset-0 overflow-hidden" data-testid="crop">
       <canvas
         ref={photo}
         aria-hidden="true"
-        className="absolute"
-        style={{ left: x, top: y, width: image.width * scale, height: image.height * scale }}
+        className="travels absolute"
+        style={{ left: across(x), top: down(y), width: image.width * scale, height: image.height * scale }}
       />
       <div
         role="group"
@@ -95,8 +99,8 @@ export function CropStage({ image, frame, box, onChange }: Props) {
         onKeyDown={nudge}
         onPointerDown={start}
         {...dragged}
-        className="absolute cursor-move touch-none border border-white shadow-[0_0_0_9999px_rgb(0_0_0/0.6)] outline-1 outline-black/60"
-        style={{ left: x + frame.crop.x * scale, top: y + frame.crop.y * scale, width: frame.crop.width * scale, height: frame.crop.height * scale }}
+        className="travels absolute cursor-move touch-none border border-white shadow-[0_0_0_9999px_rgb(0_0_0/0.6)] outline-1 outline-black/60"
+        style={{ left: across(x + frame.crop.x * scale), top: down(y + frame.crop.y * scale), width: frame.crop.width * scale, height: frame.crop.height * scale }}
       >
         {[1, 2].map((third) => (
           <span key={third} aria-hidden="true">

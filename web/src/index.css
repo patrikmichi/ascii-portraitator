@@ -124,8 +124,8 @@
   --inspector: 18rem;
   --fast: 150ms ease-out;
   /* A panel that opens or closes, and what makes room for it. */
-  --slide-time: 220ms;
-  --slide: var(--slide-time) ease-out;
+  --slide-time: 250ms;
+  --slide: var(--slide-time) cubic-bezier(0.3, 0, 0.1, 1);
   /* The height of buttons, fields and tabs. */
   --control: 2.25rem;
 }
@@ -206,30 +206,44 @@
   --looks: calc(var(--rail) + 1px);
 }
 
-/* The panel keeps its width and slides out of the narrowing column, and a button takes its place. */
+/*
+ * The panel keeps its width and hangs from the column's edge, so that the two move as one. It has
+ * faded out by half way, and the button that shows it again fades in over the last third. Opening
+ * is the same backwards.
+ */
 .looks-slide {
   transition:
-    translate var(--slide),
+    opacity var(--slide-time) linear(0, 0 50%, 1),
     visibility 0s;
 }
 .looks-rail {
   visibility: hidden;
   opacity: 0;
   transition:
-    opacity var(--slide),
+    opacity var(--slide-time) linear(0, 1 33.3%, 1),
     visibility 0s linear var(--slide-time);
 }
 [data-looks-collapsed] > .looks-slide {
   visibility: hidden;
-  translate: -100% 0;
+  opacity: 0;
   transition:
-    translate var(--slide),
+    opacity var(--slide-time) linear(0, 1 50%, 1),
     visibility 0s linear var(--slide-time);
 }
 [data-looks-collapsed] > .looks-rail {
   visibility: visible;
   opacity: 1;
-  transition: opacity var(--slide);
+  transition: opacity var(--slide-time) linear(0, 0 66.7%, 1);
+}
+
+/* What the stage lays over itself travels with the panel, placed from the middle of the stage. */
+[data-sliding] .travels {
+  transition:
+    left var(--slide),
+    top var(--slide),
+    width var(--slide),
+    height var(--slide),
+    clip-path var(--slide);
 }
 
 @media (width <= 1100px) {

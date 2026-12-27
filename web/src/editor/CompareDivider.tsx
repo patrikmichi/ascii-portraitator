@@ -1,9 +1,9 @@
 import { ChevronsLeftRightIcon } from 'lucide-react'
-import type { PointerEvent } from 'react'
+import type { CSSProperties, PointerEvent } from 'react'
 
 interface Props {
-  /** The part of the picture on the stage, in the stage's pixels. */
-  area: { left: number; top: number; width: number; height: number }
+  /** Where the part of the picture on the stage is. */
+  area: CSSProperties
   /** Where the divider stands, as a share of that part's width. */
   split: number
   onSplit(split: number): void
@@ -21,7 +21,7 @@ export function CompareDivider({ area, split, onSplit }: Props) {
     onSplit(held((event.clientX - bounds.left) / bounds.width))
   }
   return (
-    <div className="pointer-events-none absolute" style={area}>
+    <div className="travels pointer-events-none absolute" style={area}>
       <span className={`${tag} left-3`}>Before</span>
       <span className={`${tag} right-3`}>After</span>
       <div

@@ -23,7 +23,7 @@ import { FrameSettings } from './frame/FrameSettings'
 import { committed, openedDoc, reduce, start, type Source } from './history'
 import { Inspector } from './inspector/Inspector'
 import type { Section } from './inspector/sections'
-import { shortScreen } from './layout'
+import { moveFocus, shortScreen } from './layout'
 import { Looks } from './Looks'
 import { acceptedTypes, type EditorPhoto } from './photo'
 import { arrived, type Arrival } from './project/arrival'
@@ -71,6 +71,9 @@ export function App() {
   const [favorites, setFavorites] = useState(loadFavorites)
   const [looksOpen, setLooksOpen] = useState(false)
   const shortLooks = useMedia(shortScreen)
+  /** The last time the looks panel was set sliding beside the stage, and by how much. */
+  const [slide, setSlide] = useState<{ grow: number }>()
+  const startSlide = useCallback((grow: number) => setSlide({ grow }), [])
   /** The name dialog: for the look in use, or for a saved one. */
   const [naming, setNaming] = useState<'new' | Preset>()
   const [dragging, setDragging] = useState(false)
@@ -313,7 +316,10 @@ export function App() {
     finishCrop()
     setNaming('new')
   }, [finishCrop])
-  const toggleLooks = useCallback(() => setLooksOpen((open) => !open), [])
+  const toggleLooks = useCallback(() => {
+    closedByKey.current = false
+    setLooksOpen((open) => !open)
+  }, [])
   const strength = useCallback(
     (value: number, transient?: boolean) => {
       act()
@@ -423,16 +429,22 @@ export function App() {
   // Closed from inside, the looks leave the focus with the button that opens them.
   const looksPanel = useRef<HTMLElement>(null)
   const wasOpen = useRef(false)
+  const closedByKey = useRef(false)
   useEffect(() => {
     if (wasOpen.current && !looksOpen && (document.activeElement === document.body || looksPanel.current!.contains(document.activeElement))) {
-      document.querySelector<HTMLElement>('[data-looks-toggle]')?.focus({ preventScroll: true })
+      const toggle = document.querySelector<HTMLElement>('[data-looks-toggle]')
+      if (toggle) moveFocus(toggle, closedByKey.current)
     }
     wasOpen.current = looksOpen
   }, [looksOpen])
 
   useEffect(() => {
     if (!looksOpen) return
-    const close = (event: KeyboardEvent) => event.key === 'Escape' && setLooksOpen(false)
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      closedByKey.current = true
+      setLooksOpen(false)
+    }
     addEventListener('keydown', close)
     return () => removeEventListener('keydown', close)
   }, [looksOpen])
@@ -561,11 +573,13 @@ export function App() {
               onFavorite={favorite}
               onRename={setNaming}
               onDelete={remove}
+              onSlide={startSlide}
             />
           </nav>
           <main className="min-h-0 min-w-0 bg-canvas [grid-area:stage]">
             <Stage
               photo={photo}
+              slide={slide}
               introducing={introducing}
               onDismissIntro={dismissIntro}
               name={current?.name}

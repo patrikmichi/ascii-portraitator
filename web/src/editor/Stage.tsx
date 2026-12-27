@@ -1,5 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
-import { flushSync } from 'react-dom'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { BrushBar, type Brush } from './cutout/BrushBar'
@@ -39,27 +38,63 @@ function regionOf(placed: Placement, box: Size, crop: Size, size: number): Rect 
 }
 
 /** The size once it has held still, at once for the first one. What is drawn anew for a size waits for this. */
-function useResting(size: Size | undefined): Size | undefined {
+function useResting(size: Size | undefined, moving: boolean): Size | undefined {
   const [held, setHeld] = useState(size)
   useEffect(() => {
+    if (moving) return
     if (!held) return setHeld(size)
     const timer = setTimeout(() => setHeld(size), quiet)
     return () => clearTimeout(timer)
-  }, [size?.width, size?.height])
+  }, [moving, size?.width, size?.height])
   return size && (held ?? size)
 }
 
-function useBox() {
+/**
+ * The size of the stage. While a panel slides beside it, this is at once the size it will have:
+ * everything is laid out for the end, and the stylesheet takes it there along with the panel.
+ */
+function useBox(slide: { grow: number } | undefined) {
   const [element, setElement] = useState<HTMLElement | null>(null)
-  const [box, setBox] = useState<Size>()
+  const [measured, setMeasured] = useState<Size>()
+  const [seen, setSeen] = useState(slide)
+  const [target, setTarget] = useState<Size>()
+  const sliding = useRef(false)
+  if (slide !== seen) {
+    setSeen(slide)
+    const from = target ?? measured
+    if (slide && from) setTarget({ width: from.width + slide.grow, height: from.height })
+  }
+  sliding.current = target !== undefined
   useEffect(() => {
     if (!element) return
-    // Drawn in the frame the size changed in, so that the picture does not trail a panel that moves.
-    const observer = new ResizeObserver(([entry]) => flushSync(() => setBox(entry!.contentRect)))
+    // The sizes passed through on the way are of no interest.
+    const observer = new ResizeObserver(([entry]) => sliding.current || setMeasured(entry!.contentRect))
     observer.observe(element)
     return () => observer.disconnect()
   }, [element])
-  return [setElement, box] as const
+  useLayoutEffect(() => {
+    if (!target) return
+    // None where motion is reduced, and then the stage is there already.
+    const running = document
+      .getAnimations()
+      .filter((each) => each instanceof CSSTransition && each.transitionProperty === 'grid-template-columns')
+    let current = true
+    Promise.all(running.map((each) => each.finished)).then(
+      () => {
+        if (!current) return
+        sliding.current = false
+        const { width, height } = element!.getBoundingClientRect()
+        setMeasured({ width, height })
+        setTarget(undefined)
+      },
+      // Turned around midway: the run that replaced this one is waited for instead.
+      () => {},
+    )
+    return () => {
+      current = false
+    }
+  }, [target])
+  return [setElement, target ?? measured, target !== undefined] as const
 }
 
 /** Why there is no current rendering: it failed, the style's settings cannot be drawn, or the context is gone. */
@@ -79,6 +114,8 @@ interface Props extends DropProps, DockProps {
   onStroke(stroke: Stroke): void
   view: View
   onView(update: (view: View) => View): void
+  /** The last time a panel was set sliding beside the stage, and how much wider it makes the stage. */
+  slide: { grow: number } | undefined
   /** Told the screen pixels of each picture pixel as the picture is shown. */
   onZoom(zoom: number): void
   /** What is said about the cutout. */
@@ -98,7 +135,7 @@ interface Props extends DropProps, DockProps {
 
 export const Stage = memo(function Stage(props: Props) {
   const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, view, onView, onZoom, waiting, comparing, holding, cropping } = props
-  const [viewport, box] = useBox()
+  const [viewport, box, sliding] = useBox(props.slide)
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
   const [problem, setProblem] = useState<Problem>()
@@ -152,10 +189,9 @@ export const Stage = memo(function Stage(props: Props) {
   const room = box?.width && box.height ? box : undefined
   const placed = picture && room && place(view, picture, room)
   // While a panel moves the canvases are only scaled.
-  const resting = useResting(room)
+  const resting = useResting(room, sliding)
   const fitting = picture && resting && place({ ...view, zoom: undefined }, picture, resting)
   const atRest = picture && resting && place(view, picture, resting)
-  const moving = room !== undefined && (room.width !== resting!.width || room.height !== resting!.height)
   const size = fitting
     ? Math.min(previewLimit, Math.max(64, Math.round(Math.max(fitting.width, fitting.height) * devicePixelRatio)))
     : 0
@@ -178,16 +214,15 @@ export const Stage = memo(function Stage(props: Props) {
   useEffect(request, [request])
 
   useEffect(() => {
-    if (!photo || !region) return
+    if (!photo || !region || sliding) return
     const timer = setTimeout(
       () => preview.current?.request({ photo, recipe, size: shownSize, region: JSON.parse(region) as Rect }),
       rest,
     )
     return () => clearTimeout(timer)
-  }, [photo, recipe, shownSize, region])
+  }, [photo, recipe, shownSize, region, sliding])
   // A part drawn earlier stays while the view moves, at the place it was drawn for.
-  // While the stage changes size the part keeps its place by its share of the picture.
-  const current = sharp && sharp.photo === photo && sharp.recipe === recipe && (sharp.size === shownSize || moving) && part ? sharp : undefined
+  const current = sharp && sharp.photo === photo && sharp.recipe === recipe && sharp.size === shownSize ? sharp : undefined
   // Laid on whole screen pixels, so that the sharp part and the hole under it meet exactly.
   const laid = placed && {
     left: onPixels(placed.left, devicePixelRatio),
@@ -289,6 +324,10 @@ export const Stage = memo(function Stage(props: Props) {
 
   const sides = compared && seen ? compareClips(onPixels(seen.x + split * seen.width, devicePixelRatio)) : undefined
 
+  /** A place on the stage, given from its middle, so that it keeps up while the stage changes width. */
+  const fromMiddle = <T extends { left: number; top: number }>(at: T) =>
+    box && { ...at, left: `calc(50% + ${at.left - box.width / 2}px)`, top: `calc(50% + ${at.top - box.height / 2}px)` }
+
   if (!supported) {
     return (
       <div className="flex size-full items-center justify-center p-6">
@@ -303,7 +342,7 @@ export const Stage = memo(function Stage(props: Props) {
   const shown = drawn !== undefined && drawn === image
   const rendering = opening || ((slow || !shown) && !problem)
   return (
-    <div className="relative flex size-full min-h-0 flex-col">
+    <div className="relative flex size-full min-h-0 flex-col" data-sliding={sliding || undefined}>
       {!photo && <DropArea {...props} />}
       <div className={photo ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         {photo && props.introducing && <SampleBar onOpen={props.onOpen} onClose={props.onDismissIntro} />}
@@ -311,7 +350,7 @@ export const Stage = memo(function Stage(props: Props) {
           {compared && placed && seen && shown && !cropping && (
             <div className="pointer-events-none absolute inset-x-7 top-7 bottom-3 z-10 narrow:inset-3 short:inset-2.5">
               <CompareDivider
-                area={{ left: placed.left + seen.x, top: placed.top + seen.y, width: seen.width, height: seen.height }}
+                area={fromMiddle({ left: placed.left + seen.x, top: placed.top + seen.y, width: seen.width, height: seen.height })!}
                 split={split}
                 onSplit={setSplit}
               />
@@ -346,10 +385,10 @@ export const Stage = memo(function Stage(props: Props) {
           >
             <div
               data-testid="picture"
-              className="absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px]"
-              style={laid}
+              className="travels absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px]"
+              style={laid && fromMiddle(laid)}
             >
-              <div className="absolute inset-0" style={sides && { clipPath: sides.artwork }}>
+              <div className="travels absolute inset-0" style={sides && { clipPath: sides.artwork }}>
                 <canvas
                   ref={canvas}
                   data-testid="artwork"
@@ -371,7 +410,7 @@ export const Stage = memo(function Stage(props: Props) {
                 data-testid="original"
                 role="img"
                 aria-label="Photo"
-                className={`absolute inset-0 size-full ${bare || compared ? '' : brush ? 'opacity-35' : 'invisible'}`}
+                className={`travels absolute inset-0 size-full ${bare || compared ? '' : brush ? 'opacity-35' : 'invisible'}`}
                 style={sides && { clipPath: sides.photo }}
               />
               {brush && brushed && (

@@ -14,7 +14,7 @@ import { categories, listing, shortName, tabs, type Category, type Listed, type 
 import type { Source } from './history'
 import { ChipRow } from './ChipRow'
 import { IconButton } from './IconButton'
-import { looksElsewhere } from './layout'
+import { looksElsewhere, moveFocus } from './layout'
 import type { EditorPhoto } from './photo'
 import { loadCollapsed, storeCollapsed, type Preset } from './presets'
 import { useThumbnail, type Thumbnail } from './thumbnails'
@@ -63,10 +63,12 @@ interface Props {
   onFavorite(id: string): void
   onRename(preset: Preset): void
   onDelete(preset: Preset): void
+  /** The panel is about to slide, which makes the stage that many pixels wider, or narrower below zero. */
+  onSlide(grow: number): void
 }
 
 export const Looks = memo(function Looks(props: Props) {
-  const { photo, looks, saved, favorites, source, onSelect, onFavorite, onRename, onDelete } = props
+  const { photo, looks, saved, favorites, source, onSelect, onFavorite, onRename, onDelete, onSlide } = props
   const [tab, setTab] = useState<Tab>('Explore')
   const [category, setCategory] = useState<Category>('All')
   const [query, setQuery] = useState('')
@@ -76,17 +78,21 @@ export const Looks = memo(function Looks(props: Props) {
   const folded = collapsed && !elsewhere
   const hide = useRef<HTMLButtonElement>(null)
   const show = useRef<HTMLButtonElement>(null)
+  const slider = useRef<HTMLDivElement>(null)
+  const rail = useRef<HTMLDivElement>(null)
   /** Set when the user has asked, so that focus follows to the button that asks for the opposite. */
-  const toggled = useRef(false)
-  const collapse = (next: boolean) => {
-    toggled.current = true
+  const toggled = useRef<{ keyboard: boolean }>(undefined)
+  const collapse = (next: boolean, keyboard: boolean) => {
+    toggled.current = { keyboard }
+    const grow = slider.current!.offsetWidth - rail.current!.offsetWidth
+    onSlide(next ? grow : -grow)
     setCollapsed(next)
     storeCollapsed(next)
   }
   useEffect(() => {
     if (!toggled.current) return
-    toggled.current = false
-    ;(collapsed ? show : hide).current?.focus({ preventScroll: true })
+    moveFocus((collapsed ? show : hide).current!, toggled.current.keyboard)
+    toggled.current = undefined
   }, [collapsed])
 
   const groups = listing({ tab, category, query, looks, saved, favorites })
@@ -140,11 +146,11 @@ export const Looks = memo(function Looks(props: Props) {
 
   return (
     <div className="relative h-full overflow-clip" data-looks-collapsed={folded || undefined}>
-      <div className="looks-slide h-full w-(--gallery) narrow:w-full short:w-full" inert={folded}>
+      <div ref={slider} className="looks-slide absolute inset-y-0 right-0 w-(--gallery) narrow:w-full short:w-full" inert={folded}>
         {panel()}
       </div>
-      <div className="looks-rail absolute inset-y-0 left-0 flex w-(--rail) justify-center pt-2 narrow:hidden short:hidden" inert={!folded}>
-        <IconButton ref={show} label="Show looks" onClick={() => collapse(false)}>
+      <div ref={rail} className="looks-rail absolute inset-y-0 left-0 flex w-(--rail) justify-center pt-2 narrow:hidden short:hidden" inert={!folded}>
+        <IconButton ref={show} label="Show looks" onClick={(event) => collapse(false, event.detail === 0)}>
           <PanelLeftOpenIcon />
         </IconButton>
       </div>
@@ -156,7 +162,7 @@ export const Looks = memo(function Looks(props: Props) {
       <Tabs value={tab} onValueChange={(next) => setTab(next as Tab)} className="h-full w-(--gallery) min-w-0 narrow:w-full short:w-full">
         <div className="flex h-12 shrink-0 items-center justify-between pr-2 pl-4 narrow:hidden short:hidden">
           <h2 className="text-[0.9375rem] font-semibold">Looks</h2>
-          <IconButton ref={hide} label="Hide looks" onClick={() => collapse(true)}>
+          <IconButton ref={hide} label="Hide looks" leaves onClick={(event) => collapse(true, event.detail === 0)}>
             <PanelLeftCloseIcon />
           </IconButton>
         </div>
