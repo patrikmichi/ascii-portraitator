@@ -36,7 +36,7 @@ export const triangles: StyleEffect = style({
     const color = new Float32Array(count * 3)
     const cover = new Uint8Array(count)
     const light = new Float32Array(count)
-    const asked = new Float64Array(count)
+    const strength = new Float64Array(count)
     // Triangles of each size that a smallest one lies in.
     const groups: number[][][] = [[], [], []]
     const group = [new Map<string, number>(), new Map<string, number>()]
@@ -52,7 +52,7 @@ export const triangles: StyleEffect = style({
       color.set(colorAt(sheet.color, from), cell * 3)
       cover[cell] = sheet.cover[from]!
       light[cell] = sheet.light[from]!
-      asked[cell] = sheet.strength[from]!
+      strength[cell] = sheet.strength[from]!
       for (const depth of [0, 1]) {
         const size = splits >> depth
         const [a, b] = [u / size, v / size]
@@ -73,12 +73,17 @@ export const triangles: StyleEffect = style({
     }
     const even = 0.13 - 0.115 * (params.detail as number)
     const done = new Uint8Array(count)
+    // Each leaf is a mark, as strong as the triangles of it in the subject are on average.
+    const of = new Int32Array(count)
+    const leaves: number[] = []
     const leaf = (cells: number[], depth: number) => {
       const shown = cells.filter((cell) => cover[cell])
       const used = shown.length ? shown : cells
       const mean = [0, 1, 2].map((c) => Math.round(used.reduce((sum, cell) => sum + color[cell * 3 + c]!, 0) / used.length))
+      const mark = leaves.push(shown.reduce((sum, cell) => sum + strength[cell]!, 0) / (shown.length || NaN)) - 1
       for (const cell of cells) {
         done[cell] = 1
+        of[cell] = mark
         setCell(grid, cell, depth, cover[cell]!, mean as unknown as Rgb)
       }
     }
@@ -86,7 +91,7 @@ export const triangles: StyleEffect = style({
       for (const cells of groups[depth]!) if (!done[cells[0]!] && spread(cells) <= even) leaf(cells, depth)
     }
     for (let cell = 0; cell < count; cell++) if (!done[cell]) leaf([cell], 2)
-    grid.marks = { strength: asked }
+    grid.marks = { of, strength: Float64Array.from(leaves) }
     return grid
   },
   shader: `

@@ -1,4 +1,4 @@
-import { createCellGrid, eachTone, noMarks, hash, setCell, type Rgb, type StyleEffect } from '../../engine'
+import { createCellGrid, eachTone, hash, setCell, type Rgb, type StyleEffect } from '../../engine'
 import { columnsParam, invertParam, ratioParam, squareGrid, style } from './common'
 import { stocked } from './craft'
 
@@ -13,22 +13,28 @@ export const toyBricks: StyleEffect = style({
   cells: ({ columns, rows, seed, painter, params, sample }) => {
     const grid = createCellGrid(columns, rows)
     let before: { cell: number; color: string; long: number } | undefined
-    const marked = noMarks(columns * rows)
+    // Each brick is a mark, as strong as its studs are on average.
+    const of = new Int32Array(columns * rows).fill(-1)
+    const bricks: { sum: number; studs: number }[] = []
     eachTone(
       sample(columns, rows, true),
       painter,
       ({ cell, column, row, color, alpha, coverage, strength }) => {
-        marked[cell] = strength
         const paint: Rgb = stocked(painter, color, strength, coverage)
         const joins =
           column > 0 && before?.cell === cell - 1 && before.color === String(paint) && before.long < 4 && hash(seed, column, row) < 0.75
         if (joins) grid.index[cell - 1]! |= 2
         setCell(grid, cell, joins ? 1 : 0, alpha, paint)
+        if (!joins) bricks.push({ sum: 0, studs: 0 })
+        const brick = bricks.at(-1)!
+        brick.sum += strength
+        brick.studs++
+        of[cell] = bricks.length - 1
         before = { cell, color: String(paint), long: joins ? before!.long + 1 : 1 }
       },
       params.invert === true,
     )
-    grid.marks = { strength: marked }
+    grid.marks = { of, strength: Float64Array.from(bricks, ({ sum, studs }) => sum / studs) }
     return grid
   },
   // Seams around each brick, and round studs that cast a shadow to the lower right.

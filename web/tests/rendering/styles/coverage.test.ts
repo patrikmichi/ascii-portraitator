@@ -76,3 +76,45 @@ describe('coverage', () => {
     expectTheRestUnchanged,
   )
 })
+
+/** Cells that are drawn as one mark, numbered alike. */
+const marksOf = {
+  // The lattice of smallest triangles, of which each cell says how many times its leaf was halved.
+  triangles: ({ columns, rows, index }: CellGrid) =>
+    Array.from({ length: columns * rows }, (_, cell) => {
+      const up = cell % 2
+      const j = Math.floor(cell / columns)
+      const i = Math.floor((cell % columns) / 2) - Math.floor(j / 2) - 1
+      const size = 4 >> index[cell]!
+      const [a, b] = [(i + (up ? 2 : 1) / 3) / size, (j + (up ? 2 : 1) / 3) / size]
+      return `${size},${Math.floor(a)},${Math.floor(b)},${(((a % 1) + 1) % 1) + (((b % 1) + 1) % 1) > 1}`
+    }),
+  // Studs joined to the one before make one brick with it.
+  'toy-bricks': ({ columns, rows, index }: CellGrid) => {
+    let brick = 0
+    return Array.from({ length: columns * rows }, (_, cell) => (index[cell]! & 1 ? brick : ++brick))
+  },
+}
+
+describe('coverage of marks of several cells', () => {
+  it.each(['triangles', 'toy-bricks'] as const)('keeps or leaves out every mark of %s whole', (id) => {
+    const changes: Params = id === 'triangles' ? { columns: 24, detail: 0.2 } : {}
+    const whole = cells(id, 1, changes)
+    const marks = marksOf[id](whole)
+    for (const coverage of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+      const part = cells(id, coverage, changes)
+      const kept = new Map<unknown, Set<boolean>>()
+      marks.forEach((mark, cell) => {
+        // Cells outside the subject are never drawn by themselves.
+        if (!whole.coverage[cell]) return
+        const found = kept.get(mark) ?? kept.set(mark, new Set()).get(mark)!
+        found.add(part.kept![cell] === 2)
+      })
+      expect(kept.size).toBeLessThan(covered(whole))
+      expect([...kept.values()].filter((found) => found.size > 1)).toHaveLength(0)
+      expect(Math.abs(covered(part) / covered(whole) - coverage)).toBeLessThan(0.1)
+      expect(part.index).toEqual(whole.index)
+      expect(part.colors).toEqual(whole.colors)
+    }
+  })
+})
