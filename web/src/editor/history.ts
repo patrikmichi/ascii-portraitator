@@ -7,6 +7,8 @@ import type { Frame } from './frame/crop'
 export interface Source {
   kind: 'look' | 'preset' | 'opened'
   id: string
+  /** What was opened from a link or a file, which no list holds: its name and settings as they came. */
+  opened?: { name: string; recipe: Recipe } | undefined
 }
 
 export interface Doc {
@@ -51,6 +53,12 @@ export type Action =
   | { type: 'redo' }
 
 const limit = 200
+
+export const openedDoc = (name: string, recipe: Recipe, frame?: Frame): Doc => ({
+  recipe,
+  frame,
+  source: { kind: 'opened', id: '', opened: { name, recipe } },
+})
 
 export const start = (doc: Doc): History => ({ past: [], present: doc, future: [] })
 

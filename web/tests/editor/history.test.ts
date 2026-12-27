@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { initialDoc, lookDoc } from '../../src/editor/catalog'
-import { committed, reduce, start, type Action, type History } from '../../src/editor/history'
+import { committed, openedDoc, reduce, start, type Action, type History } from '../../src/editor/history'
 import { looks } from '../../src/looks'
 
 const after = (...actions: Action[]): History => actions.reduce(reduce, start(initialDoc))
@@ -54,6 +54,12 @@ it('does not end cropping when a slider lets go, and gives the crop up on cancel
   expect(given.present.frame).toBeUndefined()
   expect(given.past).toHaveLength(0)
   expect(reduce(history, { type: 'cropped' }).past).toHaveLength(1)
+})
+
+it('goes back to what an earlier opened look resets to when a later one is undone', () => {
+  const look = (faceDetail: number) => openedDoc('Shared look', { ...initialDoc.recipe, faceDetail })
+  const history = after({ type: 'apply', doc: look(0.1) }, { type: 'apply', doc: look(0.2) }, { type: 'undo' })
+  expect(history.present.source.opened?.recipe.faceDetail).toBe(0.1)
 })
 
 it('keeps a change still being made when undoing', () => {

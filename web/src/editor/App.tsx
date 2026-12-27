@@ -18,7 +18,7 @@ import { useModels } from './cutout/models'
 import { cutoutWanted, useCutout } from './cutout/useCutout'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
-import { committed, reduce, start, type Source } from './history'
+import { committed, openedDoc, reduce, start, type Source } from './history'
 import { Inspector } from './inspector/Inspector'
 import type { Section } from './inspector/sections'
 import { Looks } from './Looks'
@@ -92,8 +92,6 @@ export function App() {
   const [view, setView] = useState(fitted)
   /** The zoom the stage shows the picture at, once it has drawn it. */
   const [zoom, setZoom] = useState<number>()
-  /** The look that came from a link or a file, with the name it is shown under. */
-  const [brought, setBrought] = useState<{ name: string; recipe: Recipe }>()
 
   const image = current?.photo.image
   /** The photo whose settings or look the user has touched since it was opened. */
@@ -158,8 +156,7 @@ export function App() {
   const { setOn } = cutout
   const restore = useCallback(
     ({ recipe, frame, cutout }: Project, image: ImageData) => {
-      arriving.current = { image, doc: { recipe, frame, source: { kind: 'opened', id: '' } } }
-      setBrought({ name: 'Saved project', recipe })
+      arriving.current = { image, doc: openedDoc('Saved project', recipe, frame) }
       setOn(cutout)
     },
     [setOn],
@@ -201,7 +198,7 @@ export function App() {
   const { source } = present
   const look = source.kind === 'look' ? allLooks.find((each) => each.id === source.id) : undefined
   const preset = source.kind === 'preset' ? presets.find((each) => each.id === source.id) : undefined
-  const shown = source.kind === 'opened' ? brought : undefined
+  const shown = source.opened
   const own = (look ?? preset ?? shown)?.recipe ?? present.recipe
 
   const select = useCallback(
@@ -355,8 +352,7 @@ export function App() {
   }, [finishCrop])
 
   const bring = useCallback((recipe: Recipe) => {
-    setBrought({ name: 'Shared look', recipe })
-    dispatch({ type: 'apply', doc: { recipe, source: { kind: 'opened', id: '' } } })
+    dispatch({ type: 'apply', doc: openedDoc('Shared look', recipe) })
     announce('Shared look opened')
   }, [])
 
