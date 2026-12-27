@@ -67,6 +67,12 @@ export function ImportDialog({ open, onImport, onClose }: Pick<Props, 'onImport'
   )
 }
 
+/** Selects the whole text and keeps its start in sight, after the browser has scrolled to its end. */
+function showFromStart(input: HTMLInputElement) {
+  input.select()
+  requestAnimationFrame(() => (input.scrollLeft = 0))
+}
+
 function Form({ recipe, onImport, onClose, announce }: Props & { recipe: Recipe }) {
   const link = shareLink(recipe, location, publicAddress)
   const text = link ?? JSON.stringify(recipe)
@@ -93,7 +99,7 @@ function Form({ recipe, onImport, onClose, announce }: Props & { recipe: Recipe 
         </DialogDescription>
       </DialogHeader>
       <div className="flex gap-2">
-        <Input readOnly aria-label={link ? 'Link' : 'Look'} value={text} onFocus={(event) => event.target.setSelectionRange(0, event.target.value.length, 'backward')} />
+        <Input readOnly aria-label={link ? 'Link' : 'Look'} value={text} onFocus={(event) => showFromStart(event.target)} />
         <Button onClick={() => void copy()}>
           <ClipboardCopyIcon />
           {state === 'copied' ? 'Copied' : link ? 'Copy link' : 'Copy look'}
