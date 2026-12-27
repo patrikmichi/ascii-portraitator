@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { fade, revealed } from './chipRow'
+import { fade, revealed } from './chipScroll'
 
 /**
  * One line of chips that scrolls sideways, by touch, wheel and keyboard, without a scroll bar. The

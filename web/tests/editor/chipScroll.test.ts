@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { fade, revealed } from '../../src/editor/chipRow'
+import { fade, revealed } from '../../src/editor/chipScroll'
 
 it('fades only the edges that hide more', () => {
   const row = { clientWidth: 100, scrollWidth: 300 }
