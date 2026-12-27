@@ -20,7 +20,7 @@ const photo = (width: number, height: number): Bitmap => {
 }
 
 /** The cells a style draws at a coverage, as the renderer makes them. */
-function cells(id: string, coverage: number, changes: Params = {}): CellGrid {
+function cells(id: string, coverage: number, changes: Params = {}, sample = photo): CellGrid {
   const style = registry.styles.find((each) => each.id === id)!
   const params = { ...parseRecipe({ version: 1, style: { id } }).style.params, columns: 32, ...changes }
   const { columns, rows } = style.grid(params, 1.25)
@@ -32,7 +32,7 @@ function cells(id: string, coverage: number, changes: Params = {}): CellGrid {
     seed: 1,
     shapes: () => new Float32Array((style.characters?.(params)?.length ?? 0) * 9),
     painter: createPainter({ mode: 'photo', background: '#000000', ink: '#FFFFFF' }, [], intensity),
-    sample: photo,
+    sample,
   }
   return leaveOut(style.cells(context), coverage)
 }
@@ -74,6 +74,25 @@ describe('coverage', () => {
   it.each(['dither', 'engraved', 'wave-lines', 'word-fill'])(
     'leaves the other cells of %s as they are',
     expectTheRestUnchanged,
+  )
+})
+
+describe('no coverage', () => {
+  // A subject in the middle, with nothing around it.
+  const cutOut = (width: number, height: number): Bitmap => {
+    const drawn = photo(width, height)
+    for (let i = 0; i < width * height; i++) {
+      if (Math.hypot((i % width) / width - 0.5, Math.floor(i / width) / height - 0.5) > 0.3) drawn.data[i * 4 + 3] = 0
+    }
+    return drawn
+  }
+
+  it.each(registry.styles.map(({ id }) => id))(
+    'leaves no cell of %s',
+    (id) => {
+      expect(covered(cells(id, 0, {}, cutOut))).toBe(0)
+    },
+    60_000,
   )
 })
 

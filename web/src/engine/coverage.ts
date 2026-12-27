@@ -70,9 +70,9 @@ export function leaveOut(grid: CellGrid, share: number): CellGrid {
   const kept = new Uint8Array(columns * rows)
   for (let cell = 0; cell < columns * rows; cell++) {
     const mark = of ? of[cell]! : cell
-    if (mark < 0 || Number.isNaN(strength[mark]!)) continue
-    kept[cell] = chosen[mark] ? 2 : 1
-    if (!chosen[mark]) coverage[cell] = 0
+    const there = mark >= 0 && !Number.isNaN(strength[mark]!)
+    if (there) kept[cell] = chosen[mark] ? 2 : 1
+    if (!there || !chosen[mark]) coverage[cell] = 0
   }
   grid.kept = kept
   return grid

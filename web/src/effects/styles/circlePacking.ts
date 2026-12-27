@@ -139,10 +139,11 @@ export const circlePacking: StyleEffect = style({
       const r = Math.round(radius * 16)
       setCell(grid, cell, 0, 255, colors[id]!, [cx! >> 8, cx! & 255, cy! >> 8], [cy! & 255, r! >> 8, r! & 255])
     }
-    // A circle is one mark, as strong as the cell under its middle.
+    // A circle is one mark, as strong as the cell under its middle. A middle just outside the
+    // subject has the tone of the cells around.
     const strength = Float64Array.from(circles, ({ x, y }) => {
       const middle = Math.min(rows - 1, Math.floor(y)) * columns + Math.min(columns - 1, Math.floor(x))
-      return sheet.strength[middle]!
+      return Number.isNaN(sheet.strength[middle]!) ? sheet.tone[middle]! : sheet.strength[middle]!
     })
     grid.marks = { of: own, strength }
     return grid
