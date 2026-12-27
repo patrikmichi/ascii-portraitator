@@ -15,12 +15,62 @@ interface Props {
   announce(message: string): void
 }
 
+/** Where a copied look is pasted to be used. */
+function ImportForm({ onImport, onClose }: Pick<Props, 'onImport' | 'onClose'>) {
+  const [pasted, setPasted] = useState('')
+  const [refused, setRefused] = useState(false)
+  return (
+    <>
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const read = readLook(pasted)
+          if (read === 'malformed') return setRefused(true)
+          onImport(read)
+          onClose()
+        }}
+      >
+        <Input
+          aria-label="Look to import"
+          placeholder="Paste a copied look"
+          value={pasted}
+          onChange={(event) => {
+            setPasted(event.target.value)
+            setRefused(false)
+          }}
+        />
+        <Button type="submit" variant="outline" disabled={!pasted.trim()}>
+          Import look
+        </Button>
+      </form>
+      {refused && (
+        <p role="alert" className="text-xs text-destructive">
+          This is not a look that can be read. Copy it again, whole.
+        </p>
+      )}
+    </>
+  )
+}
+
+export function ImportDialog({ open, onImport, onClose }: Pick<Props, 'onImport' | 'onClose'> & { open: boolean }) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Import a look</DialogTitle>
+          <DialogDescription>Paste a look or a link that was copied from this editor. Your photo stays.</DialogDescription>
+        </DialogHeader>
+        <ImportForm onImport={onImport} onClose={onClose} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function Form({ recipe, onImport, onClose, announce }: Props & { recipe: Recipe }) {
   const link = shareLink(recipe, location, publicAddress)
   const text = link ?? JSON.stringify(recipe)
   const [state, setState] = useState<'copied' | 'failed'>()
-  const [pasted, setPasted] = useState('')
-  const [refused, setRefused] = useState(false)
 
   const copy = async () => {
     try {
@@ -31,13 +81,6 @@ function Form({ recipe, onImport, onClose, announce }: Props & { recipe: Recipe 
       console.warn('The look could not be copied', error)
       setState('failed')
     }
-  }
-
-  const add = () => {
-    const read = readLook(pasted)
-    if (read === 'malformed') return setRefused(true)
-    onImport(read)
-    onClose()
   }
 
   return (
@@ -61,33 +104,7 @@ function Form({ recipe, onImport, onClose, announce }: Props & { recipe: Recipe 
           It could not be copied. Select it and copy it by hand.
         </p>
       )}
-      {!link && (
-        <form
-          className="flex gap-2"
-          onSubmit={(event) => {
-            event.preventDefault()
-            add()
-          }}
-        >
-          <Input
-            aria-label="Look to import"
-            placeholder="Paste a copied look"
-            value={pasted}
-            onChange={(event) => {
-              setPasted(event.target.value)
-              setRefused(false)
-            }}
-          />
-          <Button type="submit" variant="outline" disabled={!pasted.trim()}>
-            Import look
-          </Button>
-        </form>
-      )}
-      {refused && (
-        <p role="alert" className="text-xs text-destructive">
-          This is not a look that can be read. Copy it again, whole.
-        </p>
-      )}
+      {!link && <ImportForm onImport={onImport} onClose={onClose} />}
     </>
   )
 }

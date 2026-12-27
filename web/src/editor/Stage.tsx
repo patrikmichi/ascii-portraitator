@@ -50,12 +50,12 @@ interface Props extends DropProps, DockProps {
   status: ReactNode
   /** The first cutout is being made, and the photo is shown as it is until then. */
   waiting: boolean
+  comparing: boolean
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, onStyleError, opening, dragging, onOpen, onSample, brush, onBrush, onStroke, onPan, waiting } = props
+  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, onPan, waiting, comparing } = props
   const [viewport, box] = useBox()
-  const [comparing, setComparing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
   const [problem, setProblem] = useState<Problem>()
@@ -205,7 +205,7 @@ export const Stage = memo(function Stage(props: Props) {
           </div>
         </div>
         <div className="flex shrink-0 justify-center pb-4.5 narrow:pb-2.5 short:pb-2">
-          {photo && <Dock {...props} onOpen={onOpen} onSample={onSample} comparing={comparing} onCompare={setComparing} />}
+          {photo && <Dock {...props} />}
         </div>
       </div>
       {photo && comparing && (

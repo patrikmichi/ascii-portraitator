@@ -1,53 +1,114 @@
-import { DownloadIcon, MoonIcon, Redo2Icon, Share2Icon, SunIcon, Undo2Icon } from 'lucide-react'
+import {
+  ClipboardCopyIcon,
+  ClipboardPasteIcon,
+  FolderOpenIcon,
+  KeyboardIcon,
+  MenuIcon,
+  MoonIcon,
+  Redo2Icon,
+  SaveIcon,
+  Share2Icon,
+  SquareSplitHorizontalIcon,
+  SunIcon,
+  Undo2Icon,
+} from 'lucide-react'
 import { memo } from 'react'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Separator } from '@/components/ui/separator'
 import type { Theme } from '@/lib/theme'
 import { IconButton } from './IconButton'
-
-const modifier = /Mac|iP(hone|ad)/.test(navigator.userAgent) ? '⌘' : 'Ctrl+'
+import { modifier } from './shortcuts'
 
 interface Props {
   canUndo: boolean
   canRedo: boolean
   theme: Theme
+  /** The photo is laid over part of the artwork. Absent while there is nothing to compare. */
+  comparing: boolean | undefined
+  onCompare(on: boolean): void
   onUndo(): void
   onRedo(): void
   onTheme(): void
   onShare(): void
-  /** Absent while there is no picture to export. */
-  onExport: (() => void) | undefined
+  onOpenProject(): void
+  /** Absent while there is no picture. */
+  onSaveProject: (() => void) | undefined
+  onImportLook(): void
+  onCopyLook(): void
+  onShortcuts(): void
 }
 
-export const TopBar = memo(function TopBar({ canUndo, canRedo, theme, onUndo, onRedo, onTheme, onShare, onExport }: Props) {
+const keys = (...rest: string[]) => [modifier, ...rest].join('+')
+
+export const TopBar = memo(function TopBar(props: Props) {
+  const { canUndo, canRedo, theme, comparing, onCompare, onUndo, onRedo, onTheme, onShare } = props
   return (
-    <header className="flex h-(--bar) shrink-0 items-center gap-3 border-b pr-3 pl-4.5">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="size-6 shrink-0 fill-current narrow:hidden">
+    <header className="grid h-(--bar) shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-3">
+      <div className="flex min-w-0 items-center gap-2.5 pl-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 shrink-0 fill-current">
           <circle cx="7" cy="7" r="4" />
           <circle cx="17" cy="7" r="2.5" />
           <circle cx="7" cy="17" r="2.5" />
           <circle cx="17" cy="17" r="4" />
         </svg>
-        <h1 className="truncate text-[0.9375rem] font-semibold tracking-tight">ASCII Portraitator</h1>
+        <h1 className="truncate font-mono text-[0.9375rem] font-semibold tracking-tight narrow:sr-only">ASCII Portraitator</h1>
       </div>
-      <div className="ml-auto flex items-center gap-1">
-        <IconButton label="Undo" hint={`Undo (${modifier}Z)`} disabled={!canUndo} onClick={onUndo}>
+      <div role="toolbar" aria-label="Tools" className="flex items-center gap-0.5">
+        <IconButton
+          label="Compare"
+          hint="Compare with the photo"
+          aria-pressed={comparing === true}
+          disabled={comparing === undefined}
+          onClick={() => onCompare(!comparing)}
+        >
+          <SquareSplitHorizontalIcon />
+        </IconButton>
+        <Separator orientation="vertical" className="mx-1.5 h-5 data-vertical:self-center narrow:mx-0.5" />
+        <IconButton label="Undo" hint={`Undo (${keys('Z')})`} disabled={!canUndo} onClick={onUndo}>
           <Undo2Icon />
         </IconButton>
-        <IconButton label="Redo" hint={`Redo (${modifier}Shift+Z)`} disabled={!canRedo} onClick={onRedo}>
+        <IconButton label="Redo" hint={`Redo (${keys('Shift', 'Z')})`} disabled={!canRedo} onClick={onRedo}>
           <Redo2Icon />
         </IconButton>
+      </div>
+      <div className="flex items-center justify-end gap-0.5">
         <IconButton label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={onTheme}>
           {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
         </IconButton>
-        <Button variant="ghost" className="text-foreground narrow:px-2" onClick={onShare}>
+        <Button variant="ghost" className="text-foreground narrow:w-(--control) narrow:px-0" onClick={onShare}>
           <Share2Icon />
           <span className="narrow:sr-only">Share</span>
         </Button>
-        <Button className="ml-1 narrow:px-2.5" disabled={!onExport} title={`Export (${modifier}E)`} onClick={onExport}>
-          <DownloadIcon className="hidden narrow:block" />
-          <span className="narrow:sr-only">Export</span>
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Main menu" />}>
+            <MenuIcon />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={props.onOpenProject}>
+              <FolderOpenIcon />
+              Open project
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!props.onSaveProject} onClick={props.onSaveProject}>
+              <SaveIcon />
+              Save project
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={props.onImportLook}>
+              <ClipboardPasteIcon />
+              Import look
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={props.onCopyLook}>
+              <ClipboardCopyIcon />
+              Copy look
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={props.onShortcuts}>
+              <KeyboardIcon />
+              Keyboard shortcuts
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </header>
   )

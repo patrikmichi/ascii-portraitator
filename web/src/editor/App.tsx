@@ -25,10 +25,11 @@ import { acceptedTypes, type EditorPhoto } from './photo'
 import { arrived, type Arrival } from './project/arrival'
 import { projectExtension, writeProject, type Project } from './project/file'
 import { loadFavorites, loadPresets, storeFavorites, storePresets, type Preset } from './presets'
-import { ShareDialog } from './project/ShareDialog'
+import { ImportDialog, ShareDialog } from './project/ShareDialog'
 import { readLink } from './project/share'
 import { SavePreset } from './SavePreset'
 import { samples } from './samples'
+import { ShortcutsDialog } from './ShortcutsDialog'
 import { Stage } from './Stage'
 import { TopBar } from './TopBar'
 import { usePhotos } from './usePhotos'
@@ -76,6 +77,10 @@ export function App() {
   const [brush, setBrush] = useState<Brush>()
   const [exporting, setExporting] = useState(false)
   const [shared, setShared] = useState<Recipe>()
+  const [importing, setImporting] = useState(false)
+  const [listing, setListing] = useState(false)
+  const [comparing, setComparing] = useState(false)
+  const projectInput = useRef<HTMLInputElement>(null)
   /** The look that came from a link or a file, with the name it is shown under. */
   const [brought, setBrought] = useState<{ name: string; recipe: Recipe }>()
 
@@ -244,6 +249,33 @@ export function App() {
     download(await writeProject(image, project), `${baseName(current!.name)}${projectExtension}`)
   }
 
+  const openProjectFile = useCallback(() => projectInput.current?.click(), [])
+  // The menu keeps one handler while the project it saves changes with every edit.
+  const saving = useRef(saveProject)
+  saving.current = saveProject
+  const save = useCallback(async () => {
+    try {
+      await saving.current()
+      toast.success('Project saved')
+      announce('Project saved')
+    } catch (error) {
+      console.warn('The project could not be saved', error)
+      toast.error(`The project could not be saved. ${error instanceof Error ? error.message : ''}`)
+    }
+  }, [])
+  const copyLook = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(settled.recipe))
+      toast.success('Look copied')
+    } catch (error) {
+      console.warn('The look could not be copied', error)
+      // The dialog shows the text, to be copied by hand.
+      setShared(settled.recipe)
+    }
+  }, [settled.recipe])
+  const openImport = useCallback(() => setImporting(true), [])
+  const openShortcuts = useCallback(() => setListing(true), [])
+
   const openSaving = useCallback(() => setNaming('new'), [])
   const toggleLooks = useCallback(() => setLooksOpen((open) => !open), [])
   const strength = useCallback(
@@ -381,7 +413,25 @@ export function App() {
           onRedo={redo}
           onTheme={toggle}
           onShare={share}
-          onExport={openExport}
+          comparing={current ? comparing : undefined}
+          onCompare={setComparing}
+          onOpenProject={openProjectFile}
+          onSaveProject={current && save}
+          onImportLook={openImport}
+          onCopyLook={copyLook}
+          onShortcuts={openShortcuts}
+        />
+        <input
+          ref={projectInput}
+          type="file"
+          accept={projectExtension}
+          aria-label="Project file"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (file) open(file)
+            event.target.value = ''
+          }}
         />
         <input
           ref={input}
@@ -438,6 +488,8 @@ export function App() {
               onOpen={browse}
               onSample={openSample}
               onShuffle={shuffleNow}
+              onExport={openExport}
+              comparing={comparing}
               onStyleError={setStyleError}
             />
           </main>
@@ -501,10 +553,11 @@ export function App() {
         name={current?.name}
         recipe={present.recipe}
         onClose={closeExport}
-        onSaveProject={saveProject}
         announce={announce}
       />
       <ShareDialog recipe={shared} onImport={bring} onClose={closeShare} announce={announce} />
+      <ImportDialog open={importing} onImport={bring} onClose={() => setImporting(false)} />
+      <ShortcutsDialog open={listing} onClose={() => setListing(false)} />
       <Toaster theme={theme} position="top-center" />
     </TooltipProvider>
   )

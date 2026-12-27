@@ -1,7 +1,7 @@
-import { UploadIcon, ShuffleIcon, SquareSplitHorizontalIcon } from 'lucide-react'
-import type { KeyboardEvent } from 'react'
+import { DownloadIcon, UploadIcon, ShuffleIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { samples, sampleUrl, type Sample } from './samples'
+import { modifier } from './shortcuts'
 
 export interface DockProps {
   /** The name of the open photo. */
@@ -11,13 +11,13 @@ export interface DockProps {
   onOpen(): void
   onSample(sample: Sample): void
   onShuffle(): void
+  /** Absent while there is no picture to export. */
+  onExport: (() => void) | undefined
 }
 
-const holds = (event: KeyboardEvent) => event.key === ' ' || event.key === 'Enter'
-
 /** The actions on the photo, under the artwork. */
-export function Dock(props: DockProps & { comparing: boolean; onCompare(on: boolean): void }) {
-  const { name, looksOpen, onLooks, onOpen, onSample, onShuffle, comparing, onCompare } = props
+export function Dock(props: DockProps) {
+  const { name, looksOpen, onLooks, onOpen, onSample, onShuffle, onExport } = props
   return (
     <div className="flex max-w-[calc(100%-1rem)] items-center gap-1 medium:gap-0.5 self-center rounded-[0.875rem] border bg-background p-1.5 shadow-lg">
       <Button variant="ghost" className="hidden text-foreground short:inline-flex" aria-expanded={looksOpen} onClick={onLooks}>
@@ -47,23 +47,9 @@ export function Dock(props: DockProps & { comparing: boolean; onCompare(on: bool
         <ShuffleIcon />
         Shuffle
       </Button>
-      <Button
-        variant="ghost"
-        aria-pressed={comparing}
-        title="Hold to see the photo"
-        className="touch-none text-foreground medium:gap-1.5 medium:px-1.5"
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId)
-          onCompare(true)
-        }}
-        onLostPointerCapture={() => onCompare(false)}
-        onContextMenu={(event) => event.preventDefault()}
-        onKeyDown={(event) => holds(event) && !event.repeat && onCompare(true)}
-        onKeyUp={(event) => holds(event) && onCompare(false)}
-        onBlur={() => onCompare(false)}
-      >
-        <SquareSplitHorizontalIcon />
-        Compare
+      <Button className="medium:px-2 narrow:px-2.5" disabled={!onExport} title={`Export (${modifier}+E)`} onClick={onExport}>
+        <DownloadIcon />
+        Export
       </Button>
     </div>
   )

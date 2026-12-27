@@ -102,8 +102,12 @@ test('passes a look to another browser profile, without the photo', async ({ pag
 test('opens a saved project as it was', async ({ page }) => {
   await open(page, 'Braille cyan')
   const drawn = await pixels(page)
-  await button(page, 'Export').click()
-  const file = await download(page, 'Save project')
+  await button(page, 'Main menu').click()
+  const [saved] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('menuitem', { name: 'Save project' }).click(),
+  ])
+  const file = { name: saved.suggestedFilename(), bytes: await readFile(await saved.path()) }
   expect(file.name).toBe('grey-studio.portraitator')
 
   await page.goto('/')
