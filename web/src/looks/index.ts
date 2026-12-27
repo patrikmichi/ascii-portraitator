@@ -50,7 +50,6 @@ export const looks: readonly Look[] = [
   look('poster-sticker', 'Poster sticker', 'poster-ink', { columns: 260, tones: 7 }, { ...swatches('#2EC4B6', 12), adjust: asTaken, post: [post('drop-shadow', { distance: 0.03, opacity: 0.4 }), post('outline', { width: 0.016, gap: 0, color: '#FFFFFF' })] }),
   look('stipple-gold', 'Stipple gold', 'stipple', { columns: 170, dot: 0.66 }, { ...inks('#0E1530', '#FFE7A8', '#C9962C'), adjust: { gamma: 1.2 } }),
   look('wood', 'Woodcut', 'woodcut', { columns: 90 }, inks('#EDE3CC', '#17110D')),
-  look('engrave-night', 'Night engraving', 'engraved', { columns: 120, weight: 1.2 }, inks('#0E1B2A', '#E9D8A6')),
   look('comic', 'Comic ink', 'comic', { columns: 130, contour: 0.35 }, inks('#FFFFFF', '#000000')),
   look('comic-sticker', 'Comic sticker', 'comic', { columns: 130, contour: 0.35 }, { ...inks('#FFF1E0', '#1D1A39', '#E8505B'), post: [post('drop-shadow', { distance: 0.03, opacity: 0.4 }), post('outline', { width: 0.014, gap: 0, color: '#FFD23F' })] }),
   look('engraved-note', 'Banknote', 'engraved', { columns: 130, weight: 1.15 }, { ...inks('#E8EBD8', '#0F3324'), adjust: { contrast: 0.2 }, post: [post('paper-texture', { amount: 0.4 })] }),
