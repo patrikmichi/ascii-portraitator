@@ -6,7 +6,7 @@ export const toyBricks: StyleEffect = style({
   id: 'toy-bricks',
   label: 'Toy bricks',
   solid: true,
-  params: [columnsParam(58), ratioParam('relief', 'Relief', 0.7, 0, 1), invertParam],
+  params: [columnsParam(58), ratioParam('relief', 'Relief', 0.7, 0, 1), ratioParam('stud', 'Stud size', 1, 0.5, 1.4), invertParam],
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
   // Neighbors in a row with one color make up a brick of up to four studs: bit 1 of the index
   // joins a stud to the one before, bit 2 to the one after.
@@ -31,6 +31,7 @@ export const toyBricks: StyleEffect = style({
   // Seams around each brick, and round studs that cast a shadow to the lower right.
   shader: `
 uniform float u_relief;
+uniform float u_stud;
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
   if (cellCoverage(cell) == 0.0) return vec4(0.0);
@@ -44,7 +45,7 @@ vec4 effect(vec2 position) {
   float shaded = clamp(1.0 - min(right, size.y - q.y) / bevel, 0.0, 1.0);
   float shade = 1.0 + u_relief * (0.3 * lit - 0.4 * shaded);
   vec2 middle = size * 0.5;
-  float radius = size.x * 0.31;
+  float radius = size.x * 0.31 * u_stud;
   float cast_ = clamp(radius - distance(q, middle + size.x * 0.1) + size.x * 0.06, 0.0, size.x * 0.12) / (size.x * 0.12);
   shade *= 1.0 - 0.42 * u_relief * cast_;
   float stud = disc(q, middle, radius);

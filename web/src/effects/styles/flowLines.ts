@@ -69,7 +69,7 @@ function streamlines(cos: Float32Array, sin: Float32Array, columns: number, seed
 export const flowLines: StyleEffect = style({
   id: 'flow-lines',
   label: 'Flow lines',
-  params: [columnsParam(80), ratioParam('weight', 'Line weight', 1, 0.6, 1.5), invertParam],
+  params: [columnsParam(80), ratioParam('weight', 'Line weight', 1, 0.6, 1.5), ratioParam('wash', 'Color between lines', 0, 0, 1), invertParam],
   planes: 2,
   grid: ({ columns }, aspect) => fineGrid(columns as number, aspect, apart),
   cells: (context) => {
@@ -85,6 +85,7 @@ export const flowLines: StyleEffect = style({
   },
   shader: `${fields}
 uniform float u_weight;
+uniform float u_wash;
 
 vec4 effect(vec2 position) {
   float alpha = subjectAt(position);
@@ -93,6 +94,6 @@ vec4 effect(vec2 position) {
   float strength = smoothstep(0.14, 0.92, toneAt(position));
   float half_ = pitch * min(0.46, (0.03 + 0.42 * strength) * u_weight);
   float ink = clamp(half_ - fieldAt(position, 1).r * pitch + 0.5, 0.0, 1.0);
-  return vec4(fieldAt(position, 0), ink * alpha);
+  return vec4(fieldAt(position, 0), (ink + (1.0 - ink) * u_wash * 0.6) * alpha);
 }`,
 })

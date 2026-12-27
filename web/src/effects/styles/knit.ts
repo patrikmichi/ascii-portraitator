@@ -6,7 +6,7 @@ export const knit: StyleEffect = style({
   id: 'knit',
   label: 'Knit',
   solid: true,
-  params: [columnsParam(68), ratioParam('weight', 'Yarn width', 1, 0.75, 1.25), invertParam],
+  params: [columnsParam(68), ratioParam('weight', 'Yarn width', 1, 0.75, 1.25), ratioParam('twist', 'Yarn twist', 1, 0, 5), invertParam],
   // Stitches are wider than tall.
   grid: ({ columns }, aspect) => ({
     columns: columns as number,
@@ -20,6 +20,7 @@ export const knit: StyleEffect = style({
   // Each stitch is a V of two plump loops of yarn, tucked under the row above.
   shader: `
 uniform float u_weight;
+uniform float u_twist;
 vec4 effect(vec2 position) {
   vec2 size = cellSize();
   ivec2 home = cellAt(position);
@@ -39,7 +40,7 @@ vec4 effect(vec2 position) {
       if (ink == 0.0) continue;
       float twist = sin((local.y * 7.0 + local.x * 2.6 * float(side)) * 2.0);
       float round_ = sqrt(max(0.0, 1.0 - local.x * local.x * 0.85));
-      float shade = (0.52 + 0.55 * round_) * (1.0 - 0.22 * local.y * local.y) + 0.07 * twist;
+      float shade = (0.52 + 0.55 * round_) * (1.0 - 0.22 * local.y * local.y) + 0.07 * u_twist * twist;
       layer = over(layer, clamp(cellColor(cell, 0) * shade, 0.0, 1.0), ink);
     }
   }

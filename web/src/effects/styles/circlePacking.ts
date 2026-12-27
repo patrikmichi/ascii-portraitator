@@ -87,7 +87,7 @@ export const circlePacking: StyleEffect = style({
   id: 'circle-packing',
   label: 'Circle packing',
   solid: true,
-  params: [columnsParam(62), ratioParam('gap', 'Gap', 0.08, 0, 0.3), invertParam],
+  params: [columnsParam(62), ratioParam('gap', 'Gap', 0.08, 0, 0.3), ratioParam('dome', 'Disc shading', 1, 0, 3), invertParam],
   planes: 3,
   grid: ({ columns }, aspect) => fineGrid(columns as number, aspect, fine),
   // Each cell holds the circle nearest to it: its color, then where its middle is from the cell
@@ -143,6 +143,7 @@ export const circlePacking: StyleEffect = style({
   },
   shader: `
 uniform float u_gap;
+uniform float u_dome;
 
 vec4 effect(vec2 position) {
   float alpha = subjectAt(position);
@@ -162,7 +163,7 @@ vec4 effect(vec2 position) {
       if (ink <= layer.a) continue;
       // Each disc is a little domed, lit from the upper left.
       float light = dot(position - middle, vec2(-0.6, -0.8)) / max(radius, 1.0);
-      layer = vec4(clamp(cellColor(cell, 0) * (1.0 + 0.16 * light), 0.0, 1.0), ink);
+      layer = vec4(clamp(cellColor(cell, 0) * (1.0 + 0.16 * u_dome * light), 0.0, 1.0), ink);
     }
   }
   return vec4(layer.rgb, layer.a * alpha);

@@ -1,4 +1,4 @@
-import type { StyleEffect } from '../../engine'
+import type { Rgb, StyleEffect } from '../../engine'
 import { columnsParam, invertParam, level, ratioParam, squareGrid, style, toneCells } from './common'
 
 /** Flat rectangles of tone. */
@@ -12,13 +12,23 @@ const blocks = (
     id,
     label,
     solid: true,
-    params: [columnsParam(columns), ratioParam('gap', 'Gap', 0, 0, 0.4), invertParam],
+    params: [
+      columnsParam(columns),
+      ratioParam('gap', 'Gap', 0, 0, 0.4),
+      ratioParam('flat', 'Flat color bands', 0, 0, 1),
+      invertParam,
+    ],
     grid: (params, aspect) => ({ columns: params.columns as number, rows: rows(params.columns as number, aspect) }),
-    cells: (context) =>
-      toneCells(context, { antialias: true }, ({ color, coverage, strength }) => [
+    cells: (context) => {
+      // Colors rounded to steps this far apart, which turns gradients into bands.
+      const step = Math.round((context.params.flat as number) * 96)
+      const banded = (color: Rgb): Rgb =>
+        step > 1 ? (color.map((each) => Math.min(255, Math.round(each / step) * step)) as [number, number, number]) : color
+      return toneCells(context, { antialias: true }, ({ color, coverage, strength }) => [
         level(strength),
-        context.painter.paint(color, coverage, strength),
-      ]),
+        banded(context.painter.paint(color, coverage, strength)),
+      ])
+    },
     shader: `
 uniform float u_gap;
 vec4 effect(vec2 position) {
