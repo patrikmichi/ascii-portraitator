@@ -42,7 +42,7 @@ export function ColorSetting({ label, value, initial, disabled, onChange, onComm
       label={label}
       disabled={disabled}
       onReset={initial === undefined || value === initial ? undefined : () => onChange(initial)}
-    >
+      value={
       <Popover
         onOpenChange={(open) => {
           if (open) return
@@ -52,12 +52,14 @@ export function ColorSetting({ label, value, initial, disabled, onChange, onComm
       >
         <PopoverTrigger
           disabled={disabled}
-          render={<Button variant="outline" className="w-full justify-start font-normal" aria-label={`${label}: ${value}`} />}
+          render={
+            <Button variant="ghost" className="h-8 bg-muted px-2 font-mono text-xs font-normal text-foreground pointer-coarse:h-11" aria-label={`${label}: ${value}`} />
+          }
         >
-          <span aria-hidden="true" className="size-5 shrink-0 rounded-sm border" style={{ background: value }} />
+          <span aria-hidden="true" className="size-4 shrink-0 rounded-sm border" style={{ background: value }} />
           <span className="tabular-nums">{value}</span>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-56 p-3" aria-label={label}>
+        <PopoverContent align="end" className="w-56 p-3" aria-label={label}>
           <input
             ref={setPicker}
             type="color"
@@ -82,6 +84,7 @@ export function ColorSetting({ label, value, initial, disabled, onChange, onComm
           )}
         </PopoverContent>
       </Popover>
-    </Field>
+      }
+    />
   )
 }

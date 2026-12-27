@@ -195,7 +195,7 @@
   display: grid;
   grid-template:
     'looks stage settings' minmax(0, 1fr)
-    / var(--gallery) minmax(0, 1fr) var(--inspector);
+    / var(--gallery) minmax(0, 1fr) calc(var(--rail) + var(--inspector));
 }
 
 @media (width <= 1100px) {
@@ -226,7 +226,7 @@
   .editor-grid {
     grid-template:
       'stage settings' minmax(0, 1fr)
-      / minmax(0, 1fr) var(--inspector);
+      / minmax(0, 1fr) calc(var(--rail) + var(--inspector));
     overflow: hidden;
   }
   .looks-panel:not([data-open]) {

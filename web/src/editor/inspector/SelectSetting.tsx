@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Field } from './Field'
+import { SearchSelect } from './SearchSelect'
 
 interface Option {
   value: string
@@ -19,7 +20,7 @@ interface Props {
   onChange(value: string): void
 }
 
-/** Four or fewer short options are shown side by side, others in a list. */
+/** Four or fewer short options are shown side by side, others in a list, with a search when it is long. */
 export function SelectSetting({ label, value, initial, options, disabled, onChange }: Props) {
   const segmented = options.length <= 4 && options.reduce((sum, option) => sum + option.label.length, 0) <= 26
   const chosen = options.find((option) => option.value === value)
@@ -58,6 +59,9 @@ export function SelectSetting({ label, value, initial, options, disabled, onChan
       disabled={disabled}
       onReset={onReset}
       value={
+        options.length > 8 ? (
+          <SearchSelect label={label} value={value} groups={[{ label: '', items: options }]} disabled={disabled} className="max-w-40 text-xs" onChange={onChange} />
+        ) : (
         <Select value={value} disabled={disabled} onValueChange={(next) => next !== null && onChange(next)}>
           <SelectTrigger aria-label={label} size="sm" className="max-w-40 text-xs">
             <SelectValue>
@@ -78,6 +82,7 @@ export function SelectSetting({ label, value, initial, options, disabled, onChan
             ))}
           </SelectContent>
         </Select>
+        )
       }
     />
   )

@@ -87,44 +87,45 @@ export function CutoutSettings({ cutout, added, local, image, refining, onAct, o
         }}
       />
       {transparent && <p className="text-xs text-muted-foreground">This photo is already cut out.</p>}
-      <Field label="Cutout model" disabled={off}>
-        {(ids) => (
-          <>
-            <Select value={cutout.model} disabled={off} onValueChange={(next) => next !== null && pick(next)}>
-              <SelectTrigger aria-labelledby={ids.label} className="w-full">
-                <SelectValue>{() => chosen ?? 'Portrait'}</SelectValue>
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
-                {models.map(({ id, label }) => (
-                  <SelectItem key={id} value={id}>
-                    {label}
-                  </SelectItem>
-                ))}
-                {local?.fal && (
-                  <SelectGroup>
-                    <SelectLabel>fal.ai</SelectLabel>
-                    {fal.map(({ id, label }) => (
-                      <SelectItem key={id} value={id}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                    <SelectItem value={custom}>Custom model…</SelectItem>
-                  </SelectGroup>
-                )}
-                <SelectItem value={addNew}>Add a model…</SelectItem>
-              </SelectContent>
-            </Select>
-            {local && !local.fal && (
-              <p className="text-xs text-muted-foreground">
-                Add a fal.ai key with <code>portraitator fal login</code>.
-              </p>
-            )}
-            {local?.folderError && (
-              <p role="alert" className="text-xs break-words text-destructive">
-                {local.folderError}
-              </p>
-            )}
-          </>
+      <Field
+        label="Cutout model"
+        disabled={off}
+        value={
+          <Select value={cutout.model} disabled={off} onValueChange={(next) => next !== null && pick(next)}>
+            <SelectTrigger aria-label="Cutout model" size="sm" className="max-w-40 text-xs">
+              <SelectValue>{() => chosen ?? 'Portrait'}</SelectValue>
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false} align="end" className="w-auto">
+              {models.map(({ id, label }) => (
+                <SelectItem key={id} value={id}>
+                  {label}
+                </SelectItem>
+              ))}
+              {local?.fal && (
+                <SelectGroup>
+                  <SelectLabel>fal.ai</SelectLabel>
+                  {fal.map(({ id, label }) => (
+                    <SelectItem key={id} value={id}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value={custom}>Custom model…</SelectItem>
+                </SelectGroup>
+              )}
+              <SelectItem value={addNew}>Add a model…</SelectItem>
+            </SelectContent>
+          </Select>
+        }
+      >
+        {local && !local.fal && (
+          <p className="text-xs text-muted-foreground">
+            Add a fal.ai key with <code>portraitator fal login</code>.
+          </p>
+        )}
+        {local?.folderError && (
+          <p role="alert" className="text-xs break-words text-destructive">
+            {local.folderError}
+          </p>
         )}
       </Field>
       {endpoint !== undefined && !off && (

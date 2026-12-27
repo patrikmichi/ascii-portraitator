@@ -11,7 +11,6 @@ function Slider({
     <SliderPrimitive.Root
       className={cn("data-horizontal:w-full data-vertical:h-full", className)}
       data-slot="slider"
-      thumbAlignment="edge"
       {...props}
     >
       <SliderPrimitive.Control className="group/slider relative flex h-6 w-full cursor-pointer pointer-coarse:h-11 touch-none items-center select-none data-disabled:opacity-50 data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col">

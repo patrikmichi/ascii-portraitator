@@ -20,6 +20,7 @@ import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
 import { committed, reduce, start, type Source } from './history'
 import { Inspector } from './inspector/Inspector'
+import type { Section } from './inspector/sections'
 import { Looks } from './Looks'
 import { acceptedTypes, type EditorPhoto } from './photo'
 import { arrived, type Arrival } from './project/arrival'
@@ -85,6 +86,7 @@ export function App() {
   /** The crop is being set on the stage, as one change that can still be given up. */
   const [cropping, setCropping] = useState(false)
   const projectInput = useRef<HTMLInputElement>(null)
+  const [section, setSection] = useState<Section>('style')
   const [view, setView] = useState(fitted)
   /** The zoom the stage shows the picture at, once it has drawn it. */
   const [zoom, setZoom] = useState<number>()
@@ -307,6 +309,7 @@ export function App() {
     },
     [act, cropping],
   )
+  const uncrop = useCallback(() => reframe(undefined), [reframe])
   // While the crop is being set, nothing about it is final before Done.
   const keepCropping = useCallback(() => {}, [])
   const startCrop = useCallback(() => {
@@ -314,6 +317,7 @@ export function App() {
     setBrush(undefined)
     setComparing(false)
     setCropping(true)
+    setSection('crop')
   }, [commit])
   const finishCrop = useCallback(() => {
     commit()
@@ -556,6 +560,7 @@ export function App() {
               onOpen={browse}
               onSample={openSample}
               onShuffle={shuffleNow}
+              onSave={openSaving}
               onExport={openExport}
               comparing={comparing}
               holding={holding}
@@ -568,6 +573,8 @@ export function App() {
           </main>
           <aside id="settings" aria-label="Settings" tabIndex={-1} className="min-h-0 min-w-0 border-l [grid-area:settings] narrow:border-t narrow:border-l-0">
             <Inspector
+              section={section}
+              onSection={setSection}
               name={(look ?? preset ?? shown)?.name ?? 'Custom look'}
               own={own}
               strength={present.strength?.value ?? 100}
@@ -575,35 +582,35 @@ export function App() {
               recipe={present.recipe}
               cutout={hasCutout}
               disabled={!current}
-              framing={
-                <>
-                  <CutoutSettings
-                    cutout={cutout}
-                    onAct={act}
-                    added={added}
-                    local={local}
-                    image={image}
-                    refining={brush !== undefined}
-                    onRefine={refine}
-                    onReplaced={() => dispatch({ type: 'unbrush' })}
-                    onModelAdded={reload}
-                  />
-                  <FrameSettings
-                    image={image}
-                    mask={mask}
-                    cutout={hasCutout}
-                    faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
-                    frame={frame}
-                    onChange={reframe}
-                    onCommit={cropping ? keepCropping : commit}
-                  />
-                </>
-              }
               faces={faces}
               styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
               change={change}
               commit={commit}
-              onSave={openSaving}
+              onUncrop={frame && uncrop}
+              cutoutSettings={
+                <CutoutSettings
+                  cutout={cutout}
+                  onAct={act}
+                  added={added}
+                  local={local}
+                  image={image}
+                  refining={brush !== undefined}
+                  onRefine={refine}
+                  onReplaced={() => dispatch({ type: 'unbrush' })}
+                  onModelAdded={reload}
+                />
+              }
+              cropSettings={
+                <FrameSettings
+                  image={image}
+                  mask={mask}
+                  cutout={hasCutout}
+                  faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
+                  frame={frame}
+                  onChange={reframe}
+                  onCommit={cropping ? keepCropping : commit}
+                />
+              }
             />
           </aside>
         </div>
