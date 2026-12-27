@@ -10,6 +10,7 @@ const effects = [
   'posterize',
   'duotone',
   'color-filter',
+  'levels',
   'halftone-overlay',
   'drop-shadow',
   'outline',

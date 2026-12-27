@@ -10,6 +10,7 @@ import { glitch } from './glitch'
 import { grain } from './grain'
 import { halftoneOverlay } from './halftoneOverlay'
 import { lensDistortion } from './lensDistortion'
+import { levels } from './levels'
 import { lightLeak } from './lightLeak'
 import { outline } from './outline'
 import { paperTexture } from './paperTexture'
@@ -33,6 +34,7 @@ export const post: PostEffect[] = [
   posterize,
   duotone,
   colorFilter,
+  levels,
   halftoneOverlay,
   dropShadow,
   outline,
