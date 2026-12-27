@@ -236,3 +236,42 @@ test('the visible marks kept are the share of those there are, in every style', 
   })
   expect(failed).toEqual([])
 })
+
+test('a risograph drum inks only from the marks kept, however far it is printed off', async ({ page }) => {
+  const { inside, near, past, whole } = await page.evaluate(async () => {
+    const { effects, engine, recipe } = window.studio
+    const image = new ImageData(600, 600)
+    for (let i = 0; i < image.data.length; i += 4) image.data.set([60, 60, 60, 255], i)
+    const risograph = effects.registry.styles.find((each) => each.id === 'risograph')!
+    // Keeps the cells of the left half, so that each drum reads across one straight edge.
+    const halved: typeof risograph = {
+      ...risograph,
+      cells: (context) => {
+        const grid = risograph.cells(context)
+        if (context.painter.intensity?.coverage === 1) return grid
+        const strength = Float64Array.from(grid.coverage, (_, cell) => Number(cell % grid.columns < grid.columns / 2))
+        grid.marks = { strength }
+        engine.leaveOut(grid, 0.5)
+        delete grid.marks
+        return grid
+      },
+    }
+    const draw = async (style: typeof risograph, coverage: number) => {
+      const renderer = engine.createRenderer({ ...effects.registry, styles: [style] })
+      const look = recipe('risograph', { params: { offset: 1, grain: 0 }, intensity: { coverage } })
+      const { data } = (await renderer.render({ image }, look, { size: 600 })).image
+      renderer.dispose()
+      // A row of pixels through the middle, at a distance from the edge.
+      return (x: number) => [...data.slice((300 * 600 + 300 + x) * 4, (300 * 600 + 300 + x) * 4 + 3)]
+    }
+    const all = await draw(risograph, 1)
+    const half = await draw(halved, 0.5)
+    // The drums are printed 4.8 pixels to each side.
+    return { inside: half(-10), near: half(-3), past: half(2), whole: all(-10) }
+  })
+  const lightness = (color: number[]) => color.reduce((sum, channel) => sum + channel, 0)
+  expect(inside).toEqual(whole)
+  // Within that reach of the edge, one drum reads a mark left out and lays nothing.
+  for (let c = 0; c < 3; c++) expect(Math.abs(near[c]! - past[c]!)).toBeLessThan(3)
+  expect(lightness(near)).toBeGreaterThan(lightness(whole) + 30)
+})
