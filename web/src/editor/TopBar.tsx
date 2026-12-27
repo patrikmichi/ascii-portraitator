@@ -2,9 +2,9 @@ import {
   ClipboardCopyIcon,
   ClipboardPasteIcon,
   CropIcon,
+  EllipsisVerticalIcon,
   FolderOpenIcon,
   KeyboardIcon,
-  MenuIcon,
   MoonIcon,
   Redo2Icon,
   SaveIcon,
@@ -143,7 +143,7 @@ export const TopBar = memo(function TopBar(props: Props) {
         )}
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Main menu" />}>
-            <MenuIcon />
+            <EllipsisVerticalIcon />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {compact && (
