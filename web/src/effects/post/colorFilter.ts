@@ -79,11 +79,11 @@ const preset = (id: string, label: string, changes: Params) => ({
 
 /** Named settings of the color filter. Each one sets every param. */
 export const colorFilterPresets: readonly { id: string; label: string; params: Params }[] = [
-  preset('bw', 'B&W', { grayscale: 1, contrast: 0.18 }),
+  preset('bw', 'B&W', { grayscale: 1, contrast: 0.1, fade: 0.08 }),
   preset('sepia', 'Sepia', { grayscale: 1, tint: '#B07A45', tintStrength: 0.6, contrast: 0.06, fade: 0.1 }),
-  preset('warm', 'Warm', { tint: '#E8923A', tintStrength: 0.22, vibrance: 0.2 }),
+  preset('warm', 'Warm', { tint: '#F0901E', tintStrength: 0.32, vibrance: 0.3 }),
   preset('cool', 'Cool', { tint: '#3F7FD0', tintStrength: 0.22, saturation: 0.95, contrast: 0.06 }),
-  preset('vintage', 'Vintage', { saturation: 0.7, tint: '#C29A52', tintStrength: 0.25, contrast: -0.08, fade: 0.35 }),
-  preset('fade', 'Fade', { saturation: 0.65, contrast: -0.2, fade: 0.75 }),
-  preset('cyber', 'Cyber', { hue: -14, saturation: 1.35, tint: '#8A4FF0', tintStrength: 0.3, contrast: 0.22 }),
+  preset('vintage', 'Vintage', { saturation: 0.7, tint: '#C8A23C', tintStrength: 0.34, contrast: -0.04, fade: 0.3 }),
+  preset('fade', 'Fade', { saturation: 0.7, contrast: -0.15, fade: 0.9 }),
+  preset('cyber', 'Cyber', { hue: -10, saturation: 1.35, tint: '#7A55F5', tintStrength: 0.22, contrast: 0.18 }),
 ]
