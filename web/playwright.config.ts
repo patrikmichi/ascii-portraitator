@@ -14,6 +14,8 @@ export default defineConfig({
   use: {
     baseURL: page,
     channel: 'chrome',
+    // A locator that finds nothing fails here, not at the end of the test's time.
+    actionTimeout: 30_000,
     // Without a usable GPU, Chrome has no WebGL unless software drawing is allowed.
     launchOptions: { args: ['--enable-unsafe-swiftshader'] },
   },
