@@ -68,6 +68,23 @@ describe('projects', () => {
     expect(() => checkCrop(crop, image)).not.toThrow()
   })
 
+  it('from version 0.4.0 open with a crop grown past what the renderer takes brought within it', async () => {
+    // A panorama whose subject reaches both ends: the square around it, widened to 6 to 1, is 3600 across.
+    const panorama = picture(600, 100, () => [1, 2, 3, 255])
+    const subject = picture(600, 100, () => [255, 255, 255, 255])
+    const old = file({
+      format: 'ascii-portraitator',
+      version: 1,
+      photo: { name: 'wide', png: await png(panorama) },
+      edit: { mask: await png(subject), frame: null },
+      aspect: 'original',
+      style: 'braille',
+    })
+    const { crop } = (await readProject(old, decode)).frame!
+    expect([crop.width, crop.height]).toEqual([2400, 400])
+    expect(() => checkCrop(crop, panorama)).not.toThrow()
+  })
+
   /** A file as version 0.4.0 wrote it: the subject is the rectangle from 40,20 to 120,100. */
   const version1 = async (changes: Record<string, unknown> = {}, frame: unknown = null) => {
     const opacity = picture(200, 100, (x, y) => [255, 255, 255, x >= 40 && x < 120 && y >= 20 ? 255 : 0])

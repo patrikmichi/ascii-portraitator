@@ -225,14 +225,14 @@ export async function readProject(file: Blob, decode: Decode = decodePixels): Pr
     ? maskOf(await decode(await withinLimit(await blobOf(stored, ['image/png']))), pixels, old ? 3 : 0)
     : undefined
 
-  let frame: Frame | undefined
+  let framed: Frame | undefined
   if (old) {
     const aspect = (fields.aspect ?? '1:1') as OldAspect
     if (!oldAspects.includes(aspect)) throw invalid()
-    frame = oldFrame(pixels, mask, aspect, edit.frame)
+    framed = oldFrame(pixels, mask, aspect, edit.frame)
   } else {
-    const checked = checkedFrame(fields.frame)
-    frame = checked && bounded(checked, pixels)
+    framed = checkedFrame(fields.frame)
   }
+  const frame = framed && bounded(framed, pixels)
   return { name, photo, mask, cutout, frame, recipe: recipeOf(old ? oldRecipe(fields) : fields.recipe) }
 }
