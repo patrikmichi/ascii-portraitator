@@ -1,8 +1,9 @@
 import type { Bitmap } from './bitmap'
 import type { Painter } from './color'
+import type { Curve } from './curve'
 import type { CellGrid } from './grid'
 
-export type ParamValue = number | string | boolean
+export type ParamValue = number | string | boolean | Curve
 export type Params = Readonly<Record<string, ParamValue>>
 
 /** One setting of an effect. Controls, validation, presets and the command line are built from it. */
@@ -17,6 +18,7 @@ export type Param = {
   | { type: 'boolean'; default: boolean }
   | { type: 'color'; default: string }
   | { type: 'text'; default: string; maxLength: number }
+  | { type: 'curve'; default: Curve }
 )
 
 export interface PassInput {
@@ -29,7 +31,8 @@ export interface PassInput {
  * One full-image draw. `shader` is GLSL that defines `vec4 effect(vec2 position)`, where
  * position is in pixels of the whole image, and may use the declarations in `shaders.ts`.
  * Number, boolean, choice and color params arrive as uniforms named `u_<id>`: a float, a
- * float 0 or 1, the float index of the option, and a vec3.
+ * float 0 or 1, the float index of the option, and a vec3. Curve and text params do not: a pass
+ * that needs them makes its own uniforms.
  */
 export interface Pass {
   shader: string

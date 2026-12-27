@@ -1,4 +1,5 @@
 import type { Bitmap } from './bitmap'
+import { sameValue } from './curve'
 import type { CellContext, Params, ParamValue, StyleEffect } from './effect'
 import type { CellGrid } from './grid'
 import type { Store } from './store'
@@ -30,7 +31,7 @@ export function createCellCache(store: Store) {
     const characters = style.characters?.(context.params)
     const name = JSON.stringify([key, characters, context.columns, context.rows, context.seed])
     const last = store.get<Kept>(frame, slot)
-    if (last?.key === name && [...last.read].every(([id, value]) => context.params[id] === value)) return copy(last.grid)
+    if (last?.key === name && [...last.read].every(([id, value]) => sameValue(context.params[id], value))) return copy(last.grid)
     const read = new Map<string, ParamValue | undefined>()
     const params: Params = new Proxy(context.params, {
       get: (target, id: string) => {

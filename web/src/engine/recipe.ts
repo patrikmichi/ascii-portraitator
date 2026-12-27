@@ -1,4 +1,5 @@
 import { normalizeColor, palettes, type ColorMode, type Colors } from './color'
+import { curvePoints, type Curve, type CurvePoint } from './curve'
 import type { Param, Params, ParamValue, Registry } from './effect'
 import { fonts, type FontId } from './font'
 
@@ -86,6 +87,22 @@ function color(value: unknown, field: string): string {
   return normalized
 }
 
+function curve(value: unknown, field: string): Curve {
+  const { min, max } = curvePoints
+  if (!Array.isArray(value) || value.length < min || value.length > max) {
+    throw new RecipeError(field, `must be a list of ${min} to ${max} points, each [x, y]`)
+  }
+  return value.map((point: unknown, i): CurvePoint => {
+    const at = `${field}[${i}]`
+    if (!Array.isArray(point) || point.length !== 2) throw new RecipeError(at, 'must be a point [x, y]')
+    const x = number(point[0], `${at}[0]`, 0, 255)
+    if (i && !(x > (value[i - 1] as number[])[0]!)) {
+      throw new RecipeError(`${at}[0]`, 'must be above the x of the point before')
+    }
+    return [x, number(point[1], `${at}[1]`, 0, 255)]
+  })
+}
+
 function paramValue(param: Param, value: unknown, field: string): ParamValue {
   if (value === undefined) return param.default
   switch (param.type) {
@@ -107,6 +124,8 @@ function paramValue(param: Param, value: unknown, field: string): ParamValue {
         throw new RecipeError(field, `must be text of at most ${param.maxLength} characters`)
       }
       return value
+    case 'curve':
+      return curve(value, field)
   }
 }
 

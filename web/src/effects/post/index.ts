@@ -3,6 +3,7 @@ import { bloom } from './bloom'
 import { chromaticAberration } from './chromaticAberration'
 import { colorFilter } from './colorFilter'
 import { crt } from './crt'
+import { curves } from './curves'
 import { dropShadow } from './dropShadow'
 import { duotone } from './duotone'
 import { dustScratches } from './dustScratches'
@@ -23,6 +24,7 @@ import { wave } from './wave'
 import { zoomBlur } from './zoomBlur'
 
 export { colorFilterPresets } from './colorFilter'
+export { curvesPresets } from './curves'
 
 /**
  * In the order they apply: what is part of the artwork, then the lens and screen, then the film
@@ -35,6 +37,7 @@ export const post: PostEffect[] = [
   duotone,
   colorFilter,
   levels,
+  curves,
   halftoneOverlay,
   dropShadow,
   outline,

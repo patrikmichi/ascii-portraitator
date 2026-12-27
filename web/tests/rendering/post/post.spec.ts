@@ -11,6 +11,7 @@ const effects = [
   'duotone',
   'color-filter',
   'levels',
+  'curves',
   'halftone-overlay',
   'drop-shadow',
   'outline',
