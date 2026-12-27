@@ -3,9 +3,9 @@ import { registry } from '../effects'
 import type { Stroke } from './cutout/mask'
 import type { Frame } from './frame/crop'
 
-/** The look or saved look the settings started from. */
+/** The look, saved look or opened file the settings started from. */
 export interface Source {
-  kind: 'look' | 'preset'
+  kind: 'look' | 'preset' | 'opened'
   id: string
 }
 

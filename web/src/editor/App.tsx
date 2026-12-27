@@ -21,6 +21,8 @@ import { Inspector } from './inspector/Inspector'
 import { Looks } from './Looks'
 import { acceptedTypes, type EditorPhoto } from './photo'
 import { loadFavorites, loadPresets, storeFavorites, storePresets, type Preset } from './presets'
+import { ShareDialog } from './project/ShareDialog'
+import { readLink, shareLink } from './project/share'
 import { SavePreset } from './SavePreset'
 import { samples } from './samples'
 import { Stage } from './Stage'
@@ -69,6 +71,9 @@ export function App() {
   const cutout = useCutout(current, providers, announce)
   const [brush, setBrush] = useState<Brush>()
   const [exporting, setExporting] = useState(false)
+  const [link, setLink] = useState<string>()
+  /** The look that came from a link or a file, with the name it is shown under. */
+  const [brought, setBrought] = useState<{ name: string; recipe: Recipe }>()
 
   const image = current?.photo.image
   /** The photo whose settings or look the user has touched since it was opened. */
@@ -141,7 +146,8 @@ export function App() {
   const { source } = present
   const look = source.kind === 'look' ? allLooks.find((each) => each.id === source.id) : undefined
   const preset = source.kind === 'preset' ? presets.find((each) => each.id === source.id) : undefined
-  const own = (look ?? preset)?.recipe ?? present.recipe
+  const shown = source.kind === 'opened' ? brought : undefined
+  const own = (look ?? preset ?? shown)?.recipe ?? present.recipe
 
   const select = useCallback(
     ({ kind, id }: Source) => {
@@ -240,6 +246,27 @@ export function App() {
   )
   const refine = useCallback(() => setBrush((now) => (now ? undefined : { erase: true, size: 40 })), [])
 
+  // A shared look is taken from the address once, which then holds it no longer.
+  useEffect(() => {
+    const follow = () => {
+      const read = readLink(location.hash)
+      if (read === undefined) return
+      window.history.replaceState(null, '', location.pathname + location.search)
+      if (read === 'malformed') {
+        toast.error('This share link could not be read. It may be incomplete.', { id: 'link' })
+        return
+      }
+      setBrought({ name: 'Shared look', recipe: read })
+      dispatch({ type: 'apply', doc: { recipe: read, source: { kind: 'opened', id: '' } } })
+      announce('Shared look opened')
+    }
+    follow()
+    addEventListener('hashchange', follow)
+    return () => removeEventListener('hashchange', follow)
+  }, [])
+  const share = useCallback(() => setLink(shareLink(settled.recipe, location)), [settled.recipe])
+  const closeShare = useCallback(() => setLink(undefined), [])
+
   useEffect(() => {
     if (!brush) return
     const close = (event: KeyboardEvent) => event.key === 'Escape' && setBrush(undefined)
@@ -320,6 +347,7 @@ export function App() {
           onUndo={undo}
           onRedo={redo}
           onTheme={toggle}
+          onShare={share}
           onExport={openExport}
         />
         <input
@@ -382,7 +410,7 @@ export function App() {
           </main>
           <aside id="settings" aria-label="Settings" tabIndex={-1} className="min-h-0 min-w-0 border-l [grid-area:settings] narrow:border-t narrow:border-l-0">
             <Inspector
-              name={(look ?? preset)?.name ?? 'Custom look'}
+              name={(look ?? preset ?? shown)?.name ?? 'Custom look'}
               own={own}
               strength={present.strength?.value ?? 100}
               onStrength={strength}
@@ -442,6 +470,7 @@ export function App() {
         onClose={closeExport}
         announce={announce}
       />
+      <ShareDialog link={link} onClose={closeShare} announce={announce} />
       <Toaster theme={theme} position="top-center" />
     </TooltipProvider>
   )

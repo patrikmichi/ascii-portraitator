@@ -1,4 +1,4 @@
-import { DownloadIcon, MoonIcon, Redo2Icon, SunIcon, Undo2Icon } from 'lucide-react'
+import { DownloadIcon, MoonIcon, Redo2Icon, Share2Icon, SunIcon, Undo2Icon } from 'lucide-react'
 import { memo } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Theme } from '@/lib/theme'
@@ -13,11 +13,12 @@ interface Props {
   onUndo(): void
   onRedo(): void
   onTheme(): void
+  onShare(): void
   /** Absent while there is no picture to export. */
   onExport: (() => void) | undefined
 }
 
-export const TopBar = memo(function TopBar({ canUndo, canRedo, theme, onUndo, onRedo, onTheme, onExport }: Props) {
+export const TopBar = memo(function TopBar({ canUndo, canRedo, theme, onUndo, onRedo, onTheme, onShare, onExport }: Props) {
   return (
     <header className="flex h-(--bar) shrink-0 items-center gap-3 border-b pr-3 pl-4.5">
       <div className="flex min-w-0 items-center gap-2.5">
@@ -39,6 +40,10 @@ export const TopBar = memo(function TopBar({ canUndo, canRedo, theme, onUndo, on
         <IconButton label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={onTheme}>
           {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
         </IconButton>
+        <Button variant="ghost" className="text-foreground narrow:px-2" onClick={onShare}>
+          <Share2Icon />
+          <span className="narrow:sr-only">Share</span>
+        </Button>
         <Button className="ml-1 narrow:px-2.5" disabled={!onExport} title={`Export (${modifier}E)`} onClick={onExport}>
           <DownloadIcon className="hidden narrow:block" />
           <span className="narrow:sr-only">Export</span>
