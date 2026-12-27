@@ -44,6 +44,14 @@ export function createStore(budget: number) {
       entries.add(entry)
       held += bytes
     },
+    /** The bytes of all that is kept. */
+    get bytes(): number {
+      return held
+    },
+    /** Drops all of an owner's values, for one that will not be asked for again. */
+    release(owner: object): void {
+      owners.get(owner)?.forEach(drop)
+    },
     clear(): void {
       owners = new WeakMap()
       entries.clear()

@@ -474,6 +474,8 @@ export function createRenderer(registry: Registry) {
     if (last && last.faces === faces && last.faceDetail === faceDetail) return last
     const adjusted = last?.adjusted ?? adjust(current, registry, recipe, ready, mask)
     const frame = enhanceFaces(adjusted, faces ?? [], ready.crop, faceDetail)
+    // What was kept for the frame this one replaces would only take up room.
+    if (developed && developed.frame !== frame) store.release(developed.frame)
     developed = { ready, settings, adjusted, faces, faceDetail, frame }
     return developed
   }
