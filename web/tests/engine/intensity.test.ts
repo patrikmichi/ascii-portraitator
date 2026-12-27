@@ -69,6 +69,19 @@ describe('intensity', () => {
     }
   })
 
+  it('covers the strongest marks, a faint sample before an almost transparent one', () => {
+    // White that is nearly clear, then black, gray and white that are opaque.
+    const samples: Bitmap = {
+      width: 4,
+      height: 1,
+      data: new Uint8ClampedArray([255, 255, 255, 20, 0, 0, 0, 255, 96, 96, 96, 255, 255, 255, 255, 255]),
+    }
+    const painter = createPainter({ mode: 'palette', background: '#000000', ink: '#FFFFFF' }, [])
+    const found: number[] = []
+    eachTone(samples, { ...painter, intensity: { brightness: 0, contrast: 0, coverage: 0.5 } }, ({ cell }) => found.push(cell))
+    expect(found).toEqual([2, 3])
+  })
+
   it('is read from a recipe, and refused out of range', () => {
     const recipe = (intensity?: object) => parseRecipe({ version: 1, style: { id: 'ascii' }, intensity })
     expect(recipe().intensity).toEqual({ brightness: 0, contrast: 0, coverage: 1 })

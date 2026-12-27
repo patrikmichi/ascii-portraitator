@@ -52,9 +52,6 @@ function shifted(value: number, { brightness, contrast }: Intensity): number {
   return clamp((value + brightness / 2 - 0.5) * gain + 0.5)
 }
 
-/** Ordered dither moves a cell this far across the edge of the coverage, so that the edge breaks up. */
-const feather = 0.08
-
 /**
  * Which cells are marked when the share `coverage` of the visible ones is: those with the highest
  * score, NaN standing for a cell that is not visible. Of the cells that tie at the edge, a hash
@@ -103,10 +100,15 @@ export function eachTone(samples: Bitmap, painter: Painter, visit: (tone: Tone) 
     if (shifts) value = shifted(value, intensity)
     return lightInk ? value : 1 - value
   }
+  const coverageOf = (cell: number) => (data[cell * 4 + 3]! / 255) ** 0.75
+  const strengthOf = (cell: number) => {
+    const coverage = coverageOf(cell)
+    return clamp((0.155 + 0.845 * lightOf(cell) ** 0.88) * coverage + 0.025 * (thresholdOf(cell) - 0.5) * coverage)
+  }
   let kept: Uint8Array | undefined
   if (intensity.coverage < 1) {
     const scores = Float64Array.from({ length: width * height }, (_, cell) =>
-      data[cell * 4 + 3]! >= 16 ? lightOf(cell) + feather * (thresholdOf(cell) - 0.5) : NaN,
+      data[cell * 4 + 3]! >= 16 ? strengthOf(cell) : NaN,
     )
     kept = highest(scores, width, intensity.coverage)
   }
@@ -117,13 +119,12 @@ export function eachTone(samples: Bitmap, painter: Painter, visit: (tone: Tone) 
     const column = cell % width
     const row = Math.floor(cell / width)
     let color: Rgb = [data[i]!, data[i + 1]!, data[i + 2]!]
-    const coverage = (alpha / 255) ** 0.75
+    const coverage = coverageOf(cell)
     const noise = thresholdOf(cell)
-    const light = lightOf(cell)
     if (shifts && painter.photo) {
       color = color.map((channel) => Math.round(shifted(channel / 255, intensity) * 255)) as [number, number, number]
     }
-    const strength = clamp((0.155 + 0.845 * light ** 0.88) * coverage + 0.025 * (noise - 0.5) * coverage)
+    const strength = strengthOf(cell)
     visit({ cell, column, row, color, alpha, coverage, strength, noise })
   }
 }
