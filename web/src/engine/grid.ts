@@ -34,5 +34,11 @@ export function createCellGrid(columns: number, rows: number, glyphs: readonly s
 export function setCell(grid: CellGrid, cell: number, index: number, coverage: number, ...colors: Rgb[]): void {
   grid.index[cell] = index
   grid.coverage[cell] = coverage
-  colors.forEach((color, plane) => grid.colors.set(color, (plane * grid.columns * grid.rows + cell) * 3))
+  for (let plane = 0; plane < colors.length; plane++) {
+    const color = colors[plane]!
+    const at = (plane * grid.columns * grid.rows + cell) * 3
+    grid.colors[at] = color[0]
+    grid.colors[at + 1] = color[1]
+    grid.colors[at + 2] = color[2]
+  }
 }

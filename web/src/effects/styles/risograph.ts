@@ -1,4 +1,4 @@
-import { blend, clamp, luma, type Rgb, type StyleEffect } from '../../engine'
+import { blend, clamp, luma, nth, type Rgb, type StyleEffect } from '../../engine'
 import { columnsParam, invertParam, level, ratioParam, style } from './common'
 import { colorAt, fields, fineGrid, plate, plateCells, type Plate } from './field'
 
@@ -6,19 +6,29 @@ const pink: Rgb = [255, 84, 112]
 
 const chroma = (color: Rgb): number => Math.max(...color) - Math.min(...color)
 
+/** The mean color of the `share` cells with the lowest key, earlier cells first among equals. */
+function meanOfLowest(color: Float32Array, cells: Int32Array, key: (color: Rgb) => number, share: number): Rgb {
+  const keys = Float64Array.from(cells, (cell) => key(colorAt(color, cell)))
+  const bound = share <= cells.length ? nth(keys.slice(), share - 1) : Infinity
+  const sum = [0, 0, 0]
+  let total = 0
+  const add = (i: number) => {
+    colorAt(color, cells[i]!).forEach((channel, c) => (sum[c]! += channel))
+    total++
+  }
+  for (let i = 0; i < keys.length; i++) if (keys[i]! < bound) add(i)
+  for (let i = 0; i < keys.length && total < share; i++) if (keys[i] === bound) add(i)
+  return sum.map((each) => Math.round(each / Math.max(1, total))) as [number, number, number]
+}
+
 /** The two drums: a deep ink from the picture's shadows and a bright one from its strongest colors. */
 function inks({ color, cover }: Plate): [Rgb, Rgb] {
-  const colors: Rgb[] = []
-  for (let cell = 0; cell < cover.length; cell++) if (cover[cell]) colors.push(colorAt(color, cell))
-  const mean = (some: Rgb[]) =>
-    [0, 1, 2].map((c) => Math.round(some.reduce((sum, each) => sum + each[c]!, 0) / Math.max(1, some.length))) as [
-      number,
-      number,
-      number,
-    ]
-  const share = Math.max(1, colors.length >> 3)
-  const deep = mean([...colors].sort((a, b) => luma(a) - luma(b)).slice(0, share))
-  const vivid = mean([...colors].sort((a, b) => chroma(b) - chroma(a)).slice(0, share))
+  const covered: number[] = []
+  for (let cell = 0; cell < cover.length; cell++) if (cover[cell]) covered.push(cell)
+  const cells = Int32Array.from(covered)
+  const share = Math.max(1, cells.length >> 3)
+  const deep = meanOfLowest(color, cells, luma, share)
+  const vivid = meanOfLowest(color, cells, (each) => -chroma(each), share)
   const dark = blend(deep, [20, 70, 170], 0.55)
   const peak = Math.max(1, ...vivid)
   const bright = vivid.map((channel) => Math.round((channel * 255) / peak)) as [number, number, number]

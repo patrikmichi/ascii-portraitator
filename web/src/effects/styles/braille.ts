@@ -4,7 +4,7 @@ import { columnsParam, invertParam, ratioParam, style, toneCells } from './commo
 export const braille: StyleEffect = style({
   id: 'braille',
   label: 'Braille dots',
-  params: [columnsParam(78), ratioParam('dot', 'Dot size', 0.32, 0.15, 0.5), invertParam],
+  params: [columnsParam(78), ratioParam('dot', 'Dot size', 0.32, 0.15, 0.5), ratioParam('fill', 'More or fewer dots', 0, -0.4, 0.4), invertParam],
   // The grid holds dots: a character is two wide and four high.
   grid: ({ columns }, aspect) => ({
     columns: (columns as number) * 2,
@@ -12,7 +12,7 @@ export const braille: StyleEffect = style({
   }),
   cells: (context) =>
     toneCells(context, {}, ({ color, coverage, strength, noise }) =>
-      strength > noise
+      strength + (context.params.fill as number) > noise
         ? [255, context.painter.paint(color, coverage, 0.65 + 0.35 * strength, 0.12)]
         : [0, context.painter.paint(color, coverage, 0)],
     ),

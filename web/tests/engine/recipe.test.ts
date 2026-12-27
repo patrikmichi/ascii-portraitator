@@ -25,6 +25,10 @@ describe('recipes', () => {
       style: { id: 'tone', params: { columns: 96, mark: 'glyph', characters: ' .,:;-+=*%#@', invert: false, tint: '#FFFFFF' } },
       color: { mode: 'palette', background: '#2C0842', ink: '#F7FAFF', accent: '#BBA4D3', count: 8 },
       backdrop: 'palette',
+      backdropSoftness: 1,
+      backdropOpacity: 1,
+      styleOpacity: 1,
+      blend: 'normal',
       post: [],
       seed: 1,
     })
@@ -43,6 +47,11 @@ describe('recipes', () => {
     // Post effects run in the order they are registered in.
     expect(recipe.post.map((step) => step.id)).toEqual(['spread', 'grain'])
     expect(parseRecipe(JSON.parse(JSON.stringify(recipe)), registry)).toEqual(recipe)
+  })
+
+  it('keeps the layer settings it is given', () => {
+    const layers = { backdrop: 'blurred', backdropSoftness: 2.5, backdropOpacity: 0, styleOpacity: 0.3, blend: 'color-dodge' }
+    expect(parseRecipe({ ...base, ...layers }, registry)).toMatchObject(layers)
   })
 
   it('takes photo colors without a preset', () => {
@@ -73,6 +82,14 @@ describe('recipes', () => {
     ['swatch count', { color: { count: 17 } }, 'color.count'],
     ['backdrop', { backdrop: 'white' }, 'backdrop'],
     ['unknown font', { font: 'arial' }, 'font'],
+    ['softness too low', { backdropSoftness: 0.2 }, 'backdropSoftness'],
+    ['softness too high', { backdropSoftness: 4.5 }, 'backdropSoftness'],
+    ['softness as text', { backdropSoftness: '1' }, 'backdropSoftness'],
+    ['backdrop opacity too high', { backdropOpacity: 1.1 }, 'backdropOpacity'],
+    ['backdrop opacity below none', { backdropOpacity: -0.1 }, 'backdropOpacity'],
+    ['style opacity too high', { styleOpacity: 2 }, 'styleOpacity'],
+    ['style opacity that is not a number', { styleOpacity: Number.NaN }, 'styleOpacity'],
+    ['unknown blend mode', { blend: 'darken' }, 'blend'],
     ['post param', { post: [{ id: 'spread', params: { radius: 1 } }] }, 'post[0].params.radius'],
     ['repeated effect', { post: [{ id: 'grain' }, { id: 'grain' }] }, 'post[1].id'],
     ['scope of an unscoped effect', { post: [{ id: 'noise', scope: 'subject' }] }, 'post[0].scope'],
@@ -91,6 +108,10 @@ describe('explicit null', () => {
     ['adjust.lift', { adjust: { lift: null } }],
     ['faceDetail', { faceDetail: null }],
     ['font', { font: null }],
+    ['backdropSoftness', { backdropSoftness: null }],
+    ['backdropOpacity', { backdropOpacity: null }],
+    ['styleOpacity', { styleOpacity: null }],
+    ['blend', { blend: null }],
     ['style.params', { style: { id: 'tone', params: null } }],
     ['style.params.columns', { style: { id: 'tone', params: { columns: null } } }],
     ['color', { color: null }],

@@ -4,10 +4,12 @@ import { fonts, type FontId } from './font'
 
 export type Backdrop = 'palette' | 'transparent' | 'original' | 'blurred'
 export type Scope = 'all' | 'subject' | 'background'
+export type Blend = 'normal' | 'multiply' | 'screen' | 'overlay' | 'soft-light' | 'color-dodge' | 'difference'
 
 export const colorModes: readonly ColorMode[] = ['palette', 'photo', 'photo-palette']
 export const backdrops: readonly Backdrop[] = ['palette', 'transparent', 'original', 'blurred']
 export const scopes: readonly Scope[] = ['all', 'subject', 'background']
+export const blends: readonly Blend[] = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'color-dodge', 'difference']
 
 export interface PostStep {
   id: string
@@ -25,6 +27,14 @@ export interface Recipe {
   style: { id: string; params: Params }
   color: Colors & { count: number }
   backdrop: Backdrop
+  /** How blurred the blurred backdrop is, 1 being the usual. */
+  backdropSoftness: number
+  /** How much of a photo backdrop covers the background color, 0 to 1. */
+  backdropOpacity: number
+  /** How much of the style covers the backdrop, 0 to 1. */
+  styleOpacity: number
+  /** How the style mixes with the backdrop. A transparent image has none to mix with. */
+  blend: Blend
   post: readonly PostStep[]
   seed: number
 }
@@ -145,7 +155,21 @@ function postSteps(value: unknown, registry: Registry): PostStep[] {
 /** Checks a recipe from outside and fills in everything it leaves out, except the style. */
 export function parseRecipe(input: unknown, registry: Registry): Recipe {
   if (input === undefined) throw new RecipeError('recipe', 'is missing')
-  const recipe = object(input, 'recipe', ['version', 'adjust', 'faceDetail', 'font', 'style', 'color', 'backdrop', 'post', 'seed'])
+  const recipe = object(input, 'recipe', [
+    'version',
+    'adjust',
+    'faceDetail',
+    'font',
+    'style',
+    'color',
+    'backdrop',
+    'backdropSoftness',
+    'backdropOpacity',
+    'styleOpacity',
+    'blend',
+    'post',
+    'seed',
+  ])
   if (recipe.version !== 1) throw new RecipeError('version', 'must be 1')
   const style = object(recipe.style, 'style', ['id', 'params'])
   const effect = registry.styles.find((each) => each.id === style.id)
@@ -166,6 +190,10 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
     style: { id: effect.id, params: params(effect.params, style.params, 'style.params') },
     color: colors(recipe.color),
     backdrop: choice(or(recipe.backdrop, 'palette'), 'backdrop', backdrops),
+    backdropSoftness: number(or(recipe.backdropSoftness, 1), 'backdropSoftness', 0.25, 4),
+    backdropOpacity: number(or(recipe.backdropOpacity, 1), 'backdropOpacity', 0, 1),
+    styleOpacity: number(or(recipe.styleOpacity, 1), 'styleOpacity', 0, 1),
+    blend: choice(or(recipe.blend, 'normal'), 'blend', blends),
     post: postSteps(recipe.post, registry),
     seed: number(or(recipe.seed, 1), 'seed', 0, 0xffffffff, true),
   }

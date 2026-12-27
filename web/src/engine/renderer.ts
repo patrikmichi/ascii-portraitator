@@ -2,16 +2,18 @@ import type { Mask } from '../masking/types'
 import { enhanceFaces } from '../portrait/detail'
 import type { Face } from '../portrait/types'
 import type { Bitmap, Rect } from './bitmap'
-import { createPainter, detectSwatches, rgb } from './color'
-import type { Param, Params, Pass, Registry, StyleEffect } from './effect'
+import { createCellCache } from './cellCache'
+import { createPainter, detectSwatches, rgb, type Rgb } from './color'
+import type { CellContext, Param, Params, Pass, Registry, StyleEffect } from './effect'
 import { drawAtlas, fontById, loadFont, type Font, type LoadedFont } from './font'
 import { checkCrop, fitSize, maxSize } from './geometry'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
 import type { CellGrid } from './grid'
-import { backdrops, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
-import { antialias, blur, premultiply, resample } from './sample'
+import { backdrops, blends, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
+import { averaged, blur, premultiply, resample } from './sample'
 import { zoneCoverage } from './shapeMatch'
-import { alphaShader, clipShader, composeShader, scopeShader } from './shaders'
+import { alphaShader, clipShader, composeShader, mixShader, scopeShader } from './shaders'
+import { createStore, type Store } from './store'
 import { margin, planTiles } from './tiles'
 
 /**
@@ -45,7 +47,10 @@ export interface Rendering {
 const frameSize = 2048
 /** Longest edge of the copy that `reducedPixel` reads. */
 const reducedSize = 512
+/** Longest edge of the copy behind a blurred backdrop, at the usual softness. */
 const blurredSize = 96
+/** Averaged samples and cell grids kept for the next rendering, in bytes. */
+const keptBytes = 64 * 1024 * 1024
 
 interface Prepared {
   photo: Photo
@@ -159,6 +164,22 @@ function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, pho
   return { width, height, data }
 }
 
+const swatches = new WeakMap<Bitmap, Map<number, Rgb[]>>()
+
+/** `detectSwatches`, remembered for as long as the bitmap lives. */
+function swatchesOf(image: Bitmap, count: number): Rgb[] {
+  let found = swatches.get(image)
+  if (!found) swatches.set(image, (found = new Map()))
+  let colors = found.get(count)
+  if (!colors) found.set(count, (colors = detectSwatches(image, count)))
+  return colors
+}
+
+interface Kept {
+  store: Store
+  cellsOf: ReturnType<typeof createCellCache>
+}
+
 function styleCells(
   style: StyleEffect,
   recipe: Recipe,
@@ -169,6 +190,7 @@ function styleCells(
   font: LoadedFont,
   face: Font,
   limit: number,
+  { store, cellsOf }: Kept,
 ): CellGrid {
   const { params } = recipe.style
   const characters = [...(style.characters?.(params) ?? '')]
@@ -179,20 +201,21 @@ function styleCells(
   const { mode, count } = recipe.color
   const swatchCount = mode === 'photo-palette' ? count : mode === 'photo' ? style.swatches?.(params) : undefined
   const { columns, rows } = style.grid(params, crop.height / crop.width, limit)
-  return style.cells({
+  const detected = swatchCount === undefined ? [] : swatchesOf(colors, swatchCount)
+  const context: CellContext = {
     params,
     columns,
     rows,
     seed: recipe.seed,
-    painter: createPainter(recipe.color, swatchCount === undefined ? [] : detectSwatches(colors, swatchCount)),
+    painter: createPainter(recipe.color, detected),
     // By the shape of the crop, so that the characters are the same at every size.
     shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
     sample: (sampleColumns, sampleRows, smooth) => {
-      const samples = resample(frame, sampleColumns, sampleRows)
-      if (smooth) antialias(frame, samples)
-      return samples
+      const { width, height, data } = averaged(store, frame, sampleColumns, sampleRows, smooth)
+      return { width, height, data: data.slice() }
     },
-  })
+  }
+  return cellsOf(style, context, frame, [face.id, recipe.color, detected])
 }
 
 /** The grid as textures, with an atlas when the cells hold characters. */
@@ -201,10 +224,16 @@ function cellTextures(gpu: Gpu, cells: CellGrid, aspect: number, face: Font): Te
   const count = columns * rows
   const index = new Uint8Array(count * 4)
   for (let i = 0; i < count; i++) {
-    index.set([cells.index[i]! & 255, cells.index[i]! >> 8, cells.coverage[i]!, 0], i * 4)
+    index[i * 4] = cells.index[i]! & 255
+    index[i * 4 + 1] = cells.index[i]! >> 8
+    index[i * 4 + 2] = cells.coverage[i]!
   }
   const colors = new Uint8Array(count * planes * 4)
-  for (let i = 0; i < count * planes; i++) colors.set(cells.colors.subarray(i * 3, i * 3 + 3), i * 4)
+  for (let i = 0; i < count * planes; i++) {
+    colors[i * 4] = cells.colors[i * 3]!
+    colors[i * 4 + 1] = cells.colors[i * 3 + 1]!
+    colors[i * 4 + 2] = cells.colors[i * 3 + 2]!
+  }
   const textures: Textures = {
     u_cells: gpu.texture('RGBA8UI', columns, rows, index),
     u_colors: gpu.texture('RGBA8UI', columns, rows * planes, colors),
@@ -347,11 +376,14 @@ function drawImage(
       )
 
     const layer = chain(style.passes, style.params, recipe.style.params)
+    const { blend, backdropOpacity, styleOpacity } = recipe
+    const mixed = blend !== 'normal' || backdropOpacity !== 1 || styleOpacity !== 1
     let image = run(
-      composeShader,
+      mixed ? mixShader : composeShader,
       { input: layer },
       {
         u_background: rgb(recipe.color.background).map((channel) => channel / 255),
+        ...(mixed && { u_blend: blends.indexOf(blend), u_backdropOpacity: backdropOpacity, u_styleOpacity: styleOpacity }),
       },
     )
     posts.forEach(({ step, effect }, index) => {
@@ -405,6 +437,8 @@ interface Drawing {
 }
 
 export function createRenderer(registry: Registry) {
+  const store = createStore(keptBytes)
+  const kept: Kept = { store, cellsOf: createCellCache(store) }
   let gpu: Gpu | undefined
   let prepared: Prepared | undefined
   let uploaded: Upload | undefined
@@ -444,6 +478,8 @@ export function createRenderer(registry: Registry) {
     if (last && last.faces === faces && last.faceDetail === faceDetail) return last
     const adjusted = last?.adjusted ?? adjust(current, registry, recipe, ready, mask)
     const frame = enhanceFaces(adjusted, faces ?? [], ready.crop, faceDetail)
+    // What was kept for the frame this one replaces would only take up room.
+    if (developed && developed.frame !== frame) store.release(developed.frame)
     developed = { ready, settings, adjusted, faces, faceDetail, frame }
     return developed
   }
@@ -460,7 +496,7 @@ export function createRenderer(registry: Registry) {
       try {
         const held = upload(current, ready.photo)
         const { adjusted, frame } = develop(current, ready, recipe, photo.faces, held.mask)
-        const cells = styleCells(style, recipe, ready.crop, frame, adjusted, font, face, current.maxTexture)
+        const cells = styleCells(style, recipe, ready.crop, frame, adjusted, font, face, current.maxTexture, kept)
         return work({ gpu: current, recipe, style, cells, frame, ready, upload: held })
       } catch (error) {
         const lost = current.gl.isContextLost()
@@ -497,8 +533,13 @@ export function createRenderer(registry: Registry) {
         const { width, height } = fitSize(ready.crop, size)
         const own: Textures = cellTextures(gpu, cells, height / width, fontById(recipe.font))
         if (recipe.backdrop === 'blurred') {
-          const small = fitSize(ready.crop, blurredSize)
-          const image = blur(premultiply(resample(ready.photo.image, small.width, small.height, ready.crop)))
+          const small = fitSize(ready.crop, Math.round(blurredSize / recipe.backdropSoftness))
+          const name = `blurred ${small.width}×${small.height}`
+          let image = store.get<Bitmap>(frame, name)
+          if (!image) {
+            image = blur(premultiply(resample(ready.photo.image, small.width, small.height, ready.crop)))
+            store.set(frame, name, image, image.data.byteLength)
+          }
           own.u_blurred = gpu.texture('RGBA8', small.width, small.height, bytes(image.data), { filter: gpu.gl.LINEAR })
         }
         const textures: Textures = { u_mask: upload.mask, ...own }
@@ -527,6 +568,7 @@ export function createRenderer(registry: Registry) {
       prepared = undefined
       uploaded = undefined
       developed = undefined
+      store.clear()
     },
   }
 }
