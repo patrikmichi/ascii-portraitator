@@ -19,7 +19,8 @@ export const stainedGlass: StyleEffect = style({
     const fine = samplesAcross(columns, rows, finest)
     const [wide, tall] = [columns * fine, rows * fine]
     const sheet = plate({ ...context, columns: wide, rows: tall, sample: () => sample(wide, tall) })
-    const middles: [number, number][] = []
+    // Where each pane's middle is within its cell, across and down.
+    const middles = new Float64Array(columns * rows * 2)
     for (let row = 0; row < rows; row++) {
       for (let column = 0; column < columns; column++) {
         let best: [number, number] = [0.5, 0.5]
@@ -30,21 +31,25 @@ export const stainedGlass: StyleEffect = style({
           const steep = Math.hypot(...gradient(sheet.light, wide, cell)) + choice * 0.002
           if (steep < flattest) [flattest, best] = [steep, at]
         }
-        middles.push(best)
+        middles.set(best, (row * columns + column) * 2)
       }
     }
     const sums = new Float64Array(columns * rows * 4)
     for (let y = 0; y < tall; y++) {
       for (let x = 0; x < wide; x++) {
         if (!sheet.cover[y * wide + x]) continue
-        const [px, py] = [(x + 0.5) / fine, (y + 0.5) / fine]
+        const px = (x + 0.5) / fine
+        const py = (y + 0.5) / fine
         let pane = -1
         let nearest = Infinity
         for (let row = Math.max(0, Math.floor(py) - 1); row <= Math.min(rows - 1, Math.floor(py) + 1); row++) {
           for (let column = Math.max(0, Math.floor(px) - 1); column <= Math.min(columns - 1, Math.floor(px) + 1); column++) {
-            const [mx, my] = middles[row * columns + column]!
-            const distance = (column + mx - px) ** 2 + (row + my - py) ** 2
-            if (distance < nearest) [nearest, pane] = [distance, row * columns + column]
+            const at = row * columns + column
+            const distance = (column + middles[at * 2]! - px) ** 2 + (row + middles[at * 2 + 1]! - py) ** 2
+            if (distance < nearest) {
+              nearest = distance
+              pane = at
+            }
           }
         }
         for (let c = 0; c < 3; c++) sums[pane * 4 + c]! += sheet.color[(y * wide + x) * 3 + c]!
@@ -54,7 +59,8 @@ export const stainedGlass: StyleEffect = style({
     const grid = createCellGrid(columns, rows, [], 2)
     for (let pane = 0; pane < columns * rows; pane++) {
       const total = sums[pane * 4 + 3]!
-      const [mx, my] = middles[pane]!
+      const mx = middles[pane * 2]!
+      const my = middles[pane * 2 + 1]!
       const column = pane % columns
       const row = (pane - column) / columns
       const color: Rgb = total

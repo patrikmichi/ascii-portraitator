@@ -14,14 +14,21 @@ function streamlines(cos: Float32Array, sin: Float32Array, columns: number, seed
   const near = new Float32Array(cos.length).fill(1)
   const taken = (x: number, y: number) => near[Math.floor(y) * columns + Math.floor(x)]! < 0.65
   const mark = ([ax, ay]: readonly number[], [bx, by]: readonly number[]) => {
-    const along = [bx! - ax!, by! - ay!] as const
+    const alongX = bx! - ax!
+    const alongY = by! - ay!
+    const squared = alongX ** 2 + alongY ** 2 || 1
     for (let row = Math.max(0, Math.floor(ay!) - apart); row <= Math.min(rows - 1, Math.floor(ay!) + apart); row++) {
       for (let col = Math.max(0, Math.floor(ax!) - apart); col <= Math.min(columns - 1, Math.floor(ax!) + apart); col++) {
         const px = col + 0.5 - ax!
         const py = row + 0.5 - ay!
-        const t = Math.max(0, Math.min(1, (px * along[0] + py * along[1]) / (along[0] ** 2 + along[1] ** 2 || 1)))
-        const distance = Math.hypot(px - along[0] * t, py - along[1] * t) / apart
-        near[row * columns + col] = Math.min(near[row * columns + col]!, distance)
+        const t = Math.max(0, Math.min(1, (px * alongX + py * alongY) / squared))
+        const dx = px - alongX * t
+        const dy = py - alongY * t
+        const cell = row * columns + col
+        // Most cells are clearly farther than what they hold, which needs no exact distance.
+        const held = near[cell]! * apart
+        if (dx * dx + dy * dy > held * held * 1.000001) continue
+        near[cell] = Math.min(near[cell]!, Math.hypot(dx, dy) / apart)
       }
     }
   }
@@ -62,7 +69,7 @@ function streamlines(cos: Float32Array, sin: Float32Array, columns: number, seed
 export const flowLines: StyleEffect = style({
   id: 'flow-lines',
   label: 'Flow lines',
-  params: [columnsParam(80), ratioParam('weight', 'Line weight', 1, 0.6, 1.5), invertParam],
+  params: [columnsParam(80), ratioParam('weight', 'Line weight', 1, 0.6, 1.5), ratioParam('wash', 'Color between lines', 0, 0, 1), invertParam],
   planes: 2,
   grid: ({ columns }, aspect) => fineGrid(columns as number, aspect, apart),
   cells: (context) => {
@@ -78,6 +85,7 @@ export const flowLines: StyleEffect = style({
   },
   shader: `${fields}
 uniform float u_weight;
+uniform float u_wash;
 
 vec4 effect(vec2 position) {
   float alpha = subjectAt(position);
@@ -86,6 +94,6 @@ vec4 effect(vec2 position) {
   float strength = smoothstep(0.14, 0.92, toneAt(position));
   float half_ = pitch * min(0.46, (0.03 + 0.42 * strength) * u_weight);
   float ink = clamp(half_ - fieldAt(position, 1).r * pitch + 0.5, 0.0, 1.0);
-  return vec4(fieldAt(position, 0), ink * alpha);
+  return vec4(fieldAt(position, 0), (ink + (1.0 - ink) * u_wash * 0.6) * alpha);
 }`,
 })

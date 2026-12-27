@@ -20,7 +20,7 @@ const stamps = [
 export const pixel: StyleEffect = style({
   id: 'pixel',
   label: 'Pixel punctuation',
-  params: [columnsParam(70), ratioParam('tile', 'Tile', 1, 0, 1), invertParam],
+  params: [columnsParam(70), ratioParam('tile', 'Tile', 1, 0, 1), ratioParam('mark', 'Mark size', 1, 0.5, 1.25), invertParam],
   planes: 2,
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
   cells: (context) =>
@@ -31,6 +31,7 @@ export const pixel: StyleEffect = style({
     ]),
   shader: `
 uniform float u_tile;
+uniform float u_mark;
 const int stamps[${stamps.length * 8}] = int[](${stamps.flat().join(', ')});
 
 float stamp(uint index, vec2 point, float unit) {
@@ -42,7 +43,9 @@ vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
   if (cellCoverage(cell) == 0.0) return vec4(0.0);
   vec2 q = position - vec2(cell) * cellSize();
-  float unit = cellSize().x / 9.0;
+  float unit = cellSize().x / 9.0 * u_mark;
+  // Marks of another size stay in the middle of their tile.
+  q -= cellSize() * 0.5 * (1.0 - u_mark);
   float ink = 0.0;
   for (int i = 0; i < 4; i++) {
     ink += 0.25 * stamp(cellIndex(cell), q + vec2(i & 1, i >> 1) * 0.5 - 0.25, unit);

@@ -124,6 +124,16 @@ describe('svg', () => {
     expect(buildSvg({ ...input, style: 'ascii', mask: 'data:,' })).not.toContain('<rect')
   })
 
+  it('fades and mixes the marks and the photo only when told to', () => {
+    const photo = { href: 'data:,', blur: 0, bleed: [0, 0] } as const
+    const base = { ...input, style: 'ascii', background: '#2C0842', photo } as const
+    expect(buildSvg({ ...base, opacity: 1, blend: 'normal', photo: { ...photo, opacity: 1 } })).toBe(buildSvg(base))
+    const svg = buildSvg({ ...base, opacity: 0.5, blend: 'soft-light', photo: { ...photo, opacity: 0.25 } })
+    expect(svg).toMatch(/<g font-size="[\d.]+" text-anchor="middle" opacity="0.5" style="mix-blend-mode:soft-light">/)
+    expect(svg).toMatch(/<image href="data:,"[^>]* opacity="0.25"\/>/)
+    expect(svg.match(/opacity=/g)).toHaveLength(2)
+  })
+
   it.each(textStyles)('writes %s with text elements', (style) => {
     expect(buildSvg({ ...input, style })).toContain('<text ')
   })

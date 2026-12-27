@@ -6,7 +6,7 @@ export const cmykHalftone: StyleEffect = style({
   id: 'cmyk-halftone',
   label: 'CMYK halftone',
   solid: true,
-  params: [columnsParam(92), ratioParam('dot', 'Dot size', 1, 0.6, 1.3), invertParam],
+  params: [columnsParam(92), ratioParam('dot', 'Dot size', 1, 0.6, 1.3), ratioParam('black', 'Black ink', 1, 0, 1), invertParam],
   grid: ({ columns }, aspect) => fineGrid(columns as number, aspect, 3),
   cells: (context) => {
     const sheet = plate(context)
@@ -16,6 +16,7 @@ export const cmykHalftone: StyleEffect = style({
   shader: `${fields}
 uniform float u_columns;
 uniform float u_dot;
+uniform float u_black;
 
 /** Cyan, magenta, yellow and black needed for a color. */
 vec4 separated(vec3 color) {
@@ -46,7 +47,7 @@ vec4 effect(vec2 position) {
   color *= mix(vec3(1.0), vec3(0.0, 0.68, 0.93), screen(position, 0.2618, 0, pitch));
   color *= mix(vec3(1.0), vec3(0.93, 0.1, 0.55), screen(position, 1.309, 1, pitch));
   color *= mix(vec3(1.0), vec3(1.0, 0.9, 0.08), screen(position, 0.0, 2, pitch));
-  color *= mix(vec3(1.0), vec3(0.1, 0.09, 0.11), screen(position, 0.7854, 3, pitch));
+  color *= mix(vec3(1.0), vec3(0.1, 0.09, 0.11), screen(position, 0.7854, 3, pitch) * u_black);
   return vec4(color, alpha);
 }`,
 })
