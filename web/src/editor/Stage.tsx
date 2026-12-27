@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { BrushBar, type Brush } from './cutout/BrushBar'
@@ -19,6 +20,8 @@ import { compareClips, onPixels, panned, place, sharpPlace, visiblePart, zoomedA
 const previewLimit = 1400
 /** How long the view holds still before the visible part is drawn at its own resolution. */
 const rest = 200
+/** How long the stage holds its size before the picture is drawn anew for it. */
+const quiet = 100
 /** How long a rendering may take before the canvas says so. */
 const patience = 200
 const supported = supportsWebGl2()
@@ -35,12 +38,24 @@ function regionOf(placed: Placement, box: Size, crop: Size, size: number): Rect 
   return width > 0 && height > 0 ? { x, y, width, height } : undefined
 }
 
+/** The size once it has held still, at once for the first one. What is drawn anew for a size waits for this. */
+function useResting(size: Size | undefined): Size | undefined {
+  const [held, setHeld] = useState(size)
+  useEffect(() => {
+    if (!held) return setHeld(size)
+    const timer = setTimeout(() => setHeld(size), quiet)
+    return () => clearTimeout(timer)
+  }, [size?.width, size?.height])
+  return size && (held ?? size)
+}
+
 function useBox() {
   const [element, setElement] = useState<HTMLElement | null>(null)
   const [box, setBox] = useState<Size>()
   useEffect(() => {
     if (!element) return
-    const observer = new ResizeObserver(([entry]) => setBox(entry!.contentRect))
+    // Drawn in the frame the size changed in, so that the picture does not trail a panel that moves.
+    const observer = new ResizeObserver(([entry]) => flushSync(() => setBox(entry!.contentRect)))
     observer.observe(element)
     return () => observer.disconnect()
   }, [element])
@@ -136,7 +151,11 @@ export const Stage = memo(function Stage(props: Props) {
   // The stage has no size until it is shown, and nothing is worth drawing for it.
   const room = box?.width && box.height ? box : undefined
   const placed = picture && room && place(view, picture, room)
-  const fitting = picture && room && place({ ...view, zoom: undefined }, picture, room)
+  // While a panel moves the canvases are only scaled.
+  const resting = useResting(room)
+  const fitting = picture && resting && place({ ...view, zoom: undefined }, picture, resting)
+  const atRest = picture && resting && place(view, picture, resting)
+  const moving = room !== undefined && (room.width !== resting!.width || room.height !== resting!.height)
   const size = fitting
     ? Math.min(previewLimit, Math.max(64, Math.round(Math.max(fitting.width, fitting.height) * devicePixelRatio)))
     : 0
@@ -167,7 +186,8 @@ export const Stage = memo(function Stage(props: Props) {
     return () => clearTimeout(timer)
   }, [photo, recipe, shownSize, region])
   // A part drawn earlier stays while the view moves, at the place it was drawn for.
-  const current = sharp && sharp.photo === photo && sharp.recipe === recipe && sharp.size === shownSize ? sharp : undefined
+  // While the stage changes size the part keeps its place by its share of the picture.
+  const current = sharp && sharp.photo === photo && sharp.recipe === recipe && (sharp.size === shownSize || moving) && part ? sharp : undefined
   // Laid on whole screen pixels, so that the sharp part and the hole under it meet exactly.
   const laid = placed && {
     left: onPixels(placed.left, devicePixelRatio),
@@ -188,7 +208,7 @@ export const Stage = memo(function Stage(props: Props) {
   const compared = comparing && !bare
 
   // The photo under the artwork: shown in its place, and faintly while edges are refined.
-  const width = placed ? Math.min(Math.round(placed.width * devicePixelRatio), Math.round(crop!.width)) : 0
+  const width = atRest ? Math.min(Math.round(atRest.width * devicePixelRatio), Math.round(crop!.width)) : 0
   useEffect(() => {
     const target = original.current
     if (!(bare || brush || compared) || !target || !image || !crop || !width) return

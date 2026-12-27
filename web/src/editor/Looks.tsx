@@ -2,6 +2,7 @@ import { PanelLeftCloseIcon, PanelLeftOpenIcon, PencilIcon, SearchIcon, StarIcon
 import { memo, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useMedia } from '@/lib/media'
 import { RadioGroup, RadioGroupCard } from '@/components/ui/radio-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -13,6 +14,7 @@ import { categories, listing, shortName, tabs, type Category, type Listed, type 
 import type { Source } from './history'
 import { ChipRow } from './ChipRow'
 import { IconButton } from './IconButton'
+import { looksElsewhere } from './layout'
 import type { EditorPhoto } from './photo'
 import { loadCollapsed, storeCollapsed, type Preset } from './presets'
 import { useThumbnail, type Thumbnail } from './thumbnails'
@@ -69,10 +71,23 @@ export const Looks = memo(function Looks(props: Props) {
   const [category, setCategory] = useState<Category>('All')
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState(loadCollapsed)
+  // A narrow or short screen has its own place for the looks, which is never collapsed.
+  const elsewhere = useMedia(looksElsewhere)
+  const folded = collapsed && !elsewhere
+  const hide = useRef<HTMLButtonElement>(null)
+  const show = useRef<HTMLButtonElement>(null)
+  /** Set when the user has asked, so that focus follows to the button that asks for the opposite. */
+  const toggled = useRef(false)
   const collapse = (next: boolean) => {
+    toggled.current = true
     setCollapsed(next)
     storeCollapsed(next)
   }
+  useEffect(() => {
+    if (!toggled.current) return
+    toggled.current = false
+    ;(collapsed ? show : hide).current?.focus({ preventScroll: true })
+  }, [collapsed])
 
   const groups = listing({ tab, category, query, looks, saved, favorites })
   const chosen = `${source.kind}:${source.id}`
@@ -123,27 +138,25 @@ export const Looks = memo(function Looks(props: Props) {
     )
   }
 
-  if (collapsed) {
-    return (
-      <>
-        <div className="flex h-full w-12 justify-center pt-2 narrow:hidden short:hidden">
-          <IconButton label="Show looks" onClick={() => collapse(false)}>
-            <PanelLeftOpenIcon />
-          </IconButton>
-        </div>
-        {/* A narrow or short screen has its own place for the looks, which is never collapsed. */}
-        <div className="hidden h-full narrow:block short:block">{panel()}</div>
-      </>
-    )
-  }
-  return panel()
+  return (
+    <div className="relative h-full overflow-clip" data-looks-collapsed={folded || undefined}>
+      <div className="looks-slide h-full w-(--gallery) narrow:w-full short:w-full" inert={folded}>
+        {panel()}
+      </div>
+      <div className="looks-rail absolute inset-y-0 left-0 flex w-(--rail) justify-center pt-2 narrow:hidden short:hidden" inert={!folded}>
+        <IconButton ref={show} label="Show looks" onClick={() => collapse(false)}>
+          <PanelLeftOpenIcon />
+        </IconButton>
+      </div>
+    </div>
+  )
 
   function panel() {
     return (
       <Tabs value={tab} onValueChange={(next) => setTab(next as Tab)} className="h-full w-(--gallery) min-w-0 narrow:w-full short:w-full">
         <div className="flex h-12 shrink-0 items-center justify-between pr-2 pl-4 narrow:hidden short:hidden">
           <h2 className="text-[0.9375rem] font-semibold">Looks</h2>
-          <IconButton label="Hide looks" onClick={() => collapse(true)}>
+          <IconButton ref={hide} label="Hide looks" onClick={() => collapse(true)}>
             <PanelLeftCloseIcon />
           </IconButton>
         </div>

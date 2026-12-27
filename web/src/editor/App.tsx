@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Dra
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { useMedia } from '@/lib/media'
 import { useTheme } from '@/lib/theme'
 import { fonts, loadFont, type Recipe } from '../engine'
 import { looks as allLooks, shuffle } from '../looks'
@@ -21,6 +22,7 @@ import { FrameSettings } from './frame/FrameSettings'
 import { committed, openedDoc, reduce, start, type Source } from './history'
 import { Inspector } from './inspector/Inspector'
 import type { Section } from './inspector/sections'
+import { shortScreen } from './layout'
 import { Looks } from './Looks'
 import { acceptedTypes, type EditorPhoto } from './photo'
 import { arrived, type Arrival } from './project/arrival'
@@ -67,6 +69,7 @@ export function App() {
   const [presets, setPresets] = useState(loadPresets)
   const [favorites, setFavorites] = useState(loadFavorites)
   const [looksOpen, setLooksOpen] = useState(false)
+  const shortLooks = useMedia(shortScreen)
   /** The name dialog: for the look in use, or for a saved one. */
   const [naming, setNaming] = useState<'new' | Preset>()
   const [dragging, setDragging] = useState(false)
@@ -408,6 +411,16 @@ export function App() {
     }
   }, [])
 
+  // Closed from inside, the looks leave the focus with the button that opens them.
+  const looksPanel = useRef<HTMLElement>(null)
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (wasOpen.current && !looksOpen && (document.activeElement === document.body || looksPanel.current!.contains(document.activeElement))) {
+      document.querySelector<HTMLElement>('[data-looks-toggle]')?.focus({ preventScroll: true })
+    }
+    wasOpen.current = looksOpen
+  }, [looksOpen])
+
   useEffect(() => {
     if (!looksOpen) return
     const close = (event: KeyboardEvent) => event.key === 'Escape' && setLooksOpen(false)
@@ -522,7 +535,13 @@ export function App() {
           }}
         />
         <div className="editor-grid min-h-0 flex-1">
-          <nav aria-label="Looks" data-open={looksOpen || undefined} className="looks-panel min-h-0 min-w-0 border-r [grid-area:looks] narrow:border-t narrow:border-r-0">
+          <nav
+            ref={looksPanel}
+            aria-label="Looks"
+            data-open={looksOpen || undefined}
+            inert={shortLooks && !looksOpen}
+            className="looks-panel min-h-0 min-w-0 border-r [grid-area:looks] narrow:border-t narrow:border-r-0"
+          >
             <Looks
               photo={small}
               looks={looks}

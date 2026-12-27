@@ -26,7 +26,7 @@ export function Dock(props: DockProps) {
   const [samplesOpen, setSamplesOpen] = useState(false)
   return (
     <ActionBar>
-      <Button variant="ghost" className="hidden text-foreground short:inline-flex" aria-expanded={looksOpen} onClick={onLooks}>
+      <Button variant="ghost" className="hidden text-foreground short:inline-flex" aria-expanded={looksOpen} data-looks-toggle onClick={onLooks}>
         Looks
       </Button>
       <Button variant="ghost" className="text-foreground medium:px-2 narrow:px-2.5" onClick={onOpen}>
