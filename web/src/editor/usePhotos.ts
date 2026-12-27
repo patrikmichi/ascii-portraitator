@@ -3,19 +3,18 @@ import { toast } from 'sonner'
 import { importedProvider } from '../masking'
 import { acceptedTypes, decodePhoto, withFaces, type LoadedPhoto } from './photo'
 import { ProjectError, readProject, type Project } from './project/file'
-import { maskUrl, samples, sampleUrl, type Sample } from './samples'
+import { readSample, samples, type Sample } from './samples'
 
 const unreadable = 'This file could not be opened. Choose a PNG, JPEG or WebP.'
 
 /** Without the mask the sample is shown whole until a model has cut it out. */
-async function readyMask(image: ImageData, signal: AbortSignal) {
+async function readyMask(file: Blob | undefined, image: ImageData, signal: AbortSignal) {
+  if (!file) return
   try {
-    const response = await fetch(maskUrl(samples[0].mask), { signal })
-    if (!response.ok) throw new Error(`status ${response.status}`)
-    return await importedProvider(await response.blob()).mask(image, signal)
+    return await importedProvider(file).mask(image, signal)
   } catch (error) {
     signal.throwIfAborted()
-    console.warn('The mask of the sample could not be loaded', error)
+    console.warn('The mask of the sample could not be read', error)
   }
 }
 
@@ -32,10 +31,9 @@ export function usePhotos(announce: (message: string) => void) {
   useEffect(() => {
     const abort = new AbortController()
     const load = async () => {
-      const response = await fetch(sampleUrl(samples[0]))
-      if (!response.ok) return
-      const decoded = await decodePhoto(await response.blob(), samples[0].name)
-      const [found, ready] = await Promise.all([withFaces(decoded, abort.signal), readyMask(decoded.photo.image, abort.signal)])
+      const { blob, name, mask } = await readSample(samples[0], abort.signal)
+      const decoded = await decodePhoto(blob, name)
+      const [found, ready] = await Promise.all([withFaces(decoded, abort.signal), readyMask(mask, decoded.photo.image, abort.signal)])
       if (!abort.signal.aborted) setSample({ ...found, ready })
     }
     // Without it the gallery keeps its placeholders, and opening a photo still works.
@@ -45,7 +43,7 @@ export function usePhotos(announce: (message: string) => void) {
 
   const load = useCallback(
     async (
-      read: (signal: AbortSignal) => Promise<{ blob: Blob; name: string; project?: Project }>,
+      read: (signal: AbortSignal) => Promise<{ blob: Blob; name: string; mask?: Blob; project?: Project }>,
       /** Told of a project's settings before its photo is shown. */
       restore?: (project: Project, image: ImageData) => void,
     ) => {
@@ -55,10 +53,11 @@ export function usePhotos(announce: (message: string) => void) {
       setOpening(true)
       setProblem('')
       try {
-        const { blob, name, project } = await read(signal)
+        const { blob, name, mask, project } = await read(signal)
         if (!acceptedTypes.includes(blob.type)) throw new Error(`The type ${blob.type} is not accepted`)
         const decoded = await decodePhoto(blob, name)
-        const loaded = { ...decoded, saved: project?.mask }
+        const ready = await readyMask(mask, decoded.photo.image, signal)
+        const loaded = { ...decoded, ready, saved: project?.mask }
         signal.throwIfAborted()
         // Only a photo that has decoded replaces the one whose faces are being looked for.
         detecting.current?.abort()
@@ -109,11 +108,7 @@ export function usePhotos(announce: (message: string) => void) {
         announce(`Photo opened: ${sample.name}`)
         return
       }
-      void load(async (signal) => {
-        const response = await fetch(sampleUrl(chosen), { signal })
-        if (!response.ok) throw new Error(`The sample could not be loaded: ${response.status}`)
-        return { blob: await response.blob(), name: chosen.name }
-      })
+      void load((signal) => readSample(chosen, signal))
     },
     [load, sample, announce],
   )
