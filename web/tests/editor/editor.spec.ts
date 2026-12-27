@@ -233,7 +233,7 @@ test('stars a look and narrows the list by category and name', async ({ page }) 
 
   // With the cutout off, the two looks drawn behind the person are left out.
   await button(page, 'Shapes').click()
-  await expect(looks(page)).toHaveCount(4)
+  await expect(looks(page)).toHaveCount(5)
   await page.getByRole('searchbox', { name: 'Search looks' }).fill('stain')
   await expect(looks(page)).toHaveCount(1)
   await page.getByRole('searchbox', { name: 'Search looks' }).fill('nothing like it')
