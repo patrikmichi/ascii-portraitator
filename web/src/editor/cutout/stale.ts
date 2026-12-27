@@ -17,3 +17,11 @@ export function createClaims(open: () => ImageData | undefined) {
     },
   }
 }
+
+/**
+ * The choice of model that stands once `image` is the open photo. One of fal.ai is good for one
+ * opening of its photo: a sample opens again as the same image, and must not be sent again by that.
+ */
+export function keptChoice<T extends { image: ImageData; remote?: unknown }>(choice: T | undefined, image: ImageData | undefined): T | undefined {
+  return choice?.remote && choice.image !== image ? undefined : choice
+}

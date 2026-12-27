@@ -17,9 +17,6 @@ import { builtIn, type Cutout } from './useCutout'
 const addNew = 'add'
 const custom = 'custom'
 
-/** fal.ai is asked about once, until the page is loaded again. */
-let agreed = false
-
 interface Props {
   cutout: Cutout
   added: readonly MaskProvider[]
@@ -55,10 +52,8 @@ export function CutoutSettings({ cutout, added, local, image, refining, onAct, o
   const chosen =
     cutout.model === 'imported' ? 'Imported mask' : (cutout.remote?.label ?? models.find(({ id }) => id === cutout.model)?.label)
 
-  const send = (provider: MaskProvider) => {
-    if (!agreed) return setAsking({ provider, image: image! })
-    cutout.send(provider)
-  }
+  /** Nothing is sent without the user's word for it, given for this opening of the photo. */
+  const send = (provider: MaskProvider) => setAsking({ provider, image: image! })
 
   const pick = (value: string) => {
     onAct()
@@ -204,7 +199,6 @@ export function CutoutSettings({ cutout, added, local, image, refining, onAct, o
             <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
             <Button
               onClick={() => {
-                agreed = true
                 cutout.send(asking!.provider)
                 setAsking(undefined)
               }}

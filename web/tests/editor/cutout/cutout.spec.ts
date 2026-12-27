@@ -302,4 +302,12 @@ test('asks before the first photo goes to fal.ai, and never sends one by itself'
   await teal(page)
   await expect(select).toContainText('Portrait')
   expect(sent).toEqual(['/api/fal/mask'])
+
+  // The sample opens again as the same image, and is neither sent nor agreed to by that.
+  await page.getByRole('button', { name: 'Samples', exact: true }).click()
+  await page.getByRole('button', { name: /^Sample portrait/ }).first().click()
+  await expect(select).toContainText('Portrait')
+  expect(sent).toEqual(['/api/fal/mask'])
+  await choose()
+  await expect(question).toContainText('Send this photo to fal.ai?')
 })

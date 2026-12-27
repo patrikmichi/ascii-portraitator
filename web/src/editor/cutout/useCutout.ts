@@ -3,7 +3,7 @@ import { latest, modnetProvider, type MaskProvider } from '../../masking'
 import type { Mask } from '../../masking/types'
 import type { LoadedPhoto } from '../photo'
 import { isEmpty } from './mask'
-import { createClaims } from './stale'
+import { createClaims, keptChoice } from './stale'
 
 const key = 'portraitator-cutout'
 export const builtIn = 'modnet'
@@ -34,7 +34,7 @@ export interface CutResult {
   empty: boolean
 }
 
-/** A chosen model. A fal.ai one comes with its provider and is good for the one photo it was chosen on. */
+/** A chosen model. A fal.ai one comes with its provider and is good for one opening of the photo it was chosen on. */
 type Choice = { model: string; image: ImageData; remote?: MaskProvider }
 
 /**
@@ -54,6 +54,7 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
 
   const image = photo?.photo.image
   const transparent = cutByItself(photo)
+  if (choice !== keptChoice(choice, image)) setChoice(undefined)
   // A project opens with the mask it was saved with, until another is chosen.
   const chosen: Choice | undefined =
     choice && choice.image === image ? choice : image && photo?.saved ? { model: 'imported', image } : undefined
@@ -136,7 +137,7 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
     },
     [image, imports],
   )
-  /** Choosing it sends the photo there, so it takes the user's word each time it is a new photo. */
+  /** Choosing it sends the photo there, so it takes the user's word every time. */
   const send = useCallback(
     (remote: MaskProvider) => {
       imports.drop()
