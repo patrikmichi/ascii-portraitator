@@ -1,6 +1,7 @@
 import { PipetteIcon } from 'lucide-react'
 import { useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Input } from '@/components/ui/input'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { normalizeColor } from '../../engine'
 import { IconButton } from '../IconButton'
 import { hexOf, hsvOf, type Hsv } from './color'
@@ -171,16 +172,21 @@ export function ColorPicker({ label, value, look, recent, onChange, onCommit }: 
           </span>
           <div className="flex flex-wrap gap-1.5">
             {colors.map((color) => (
-              <button
-                key={color}
-                type="button"
-                aria-label={color}
-                title={color}
-                aria-pressed={color === value}
-                className="size-5 rounded-full border border-foreground/20 aria-pressed:ring-2 aria-pressed:ring-foreground aria-pressed:ring-offset-2 aria-pressed:ring-offset-popover pointer-coarse:size-8"
-                style={{ background: color }}
-                onClick={() => take(color)}
-              />
+              <Tooltip key={color}>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={color}
+                      aria-pressed={color === value}
+                      className="size-5 rounded-full border border-foreground/20 aria-pressed:ring-2 aria-pressed:ring-foreground aria-pressed:ring-offset-2 aria-pressed:ring-offset-popover pointer-coarse:size-8"
+                      style={{ background: color }}
+                      onClick={() => take(color)}
+                    />
+                  }
+                />
+                <TooltipContent>{color}</TooltipContent>
+              </Tooltip>
             ))}
           </div>
         </div>

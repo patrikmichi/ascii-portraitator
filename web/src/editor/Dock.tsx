@@ -2,6 +2,7 @@ import { BookmarkPlusIcon, DownloadIcon, ImagesIcon, ShuffleIcon, UploadIcon } f
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ActionBar } from './ActionBar'
 import { samples, sampleUrl, type Sample } from './samples'
 import { modifier } from './shortcuts'
@@ -39,20 +40,25 @@ export function Dock(props: DockProps) {
         </PopoverTrigger>
         <PopoverContent side="top" sideOffset={10} aria-label="Sample portraits" className="w-auto flex-row gap-2">
           {samples.map((sample) => (
-            <button
-              key={sample.id}
-              type="button"
-              aria-label={`Sample portrait: ${sample.description}`}
-              aria-pressed={name === sample.name}
-              title={sample.description}
-              className="size-18 overflow-hidden rounded-md transition-opacity hover:opacity-80 aria-pressed:ring-2 aria-pressed:ring-foreground aria-pressed:ring-offset-2 aria-pressed:ring-offset-popover"
-              onClick={() => {
-                setSamplesOpen(false)
-                onSample(sample)
-              }}
-            >
-              <img src={sampleUrl(sample)} alt="" className="size-full object-cover object-[50%_25%]" />
-            </button>
+            <Tooltip key={sample.id}>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={`Sample portrait: ${sample.description}`}
+                    aria-pressed={name === sample.name}
+                    className="size-18 overflow-hidden rounded-md transition-opacity hover:opacity-80 aria-pressed:ring-2 aria-pressed:ring-foreground aria-pressed:ring-offset-2 aria-pressed:ring-offset-popover"
+                    onClick={() => {
+                      setSamplesOpen(false)
+                      onSample(sample)
+                    }}
+                  />
+                }
+              >
+                <img src={sampleUrl(sample)} alt="" className="size-full object-cover object-[50%_25%]" />
+              </TooltipTrigger>
+              <TooltipContent>{sample.description}</TooltipContent>
+            </Tooltip>
           ))}
         </PopoverContent>
       </Popover>
@@ -65,10 +71,13 @@ export function Dock(props: DockProps) {
         <BookmarkPlusIcon />
         <span className="medium:sr-only narrow:sr-only short:sr-only">Save look</span>
       </Button>
-      <Button className="medium:px-2 narrow:px-2.5" disabled={!onExport} title={`Export (${modifier}+E)`} onClick={onExport}>
-        <DownloadIcon />
-        Export
-      </Button>
+      <Tooltip>
+        <TooltipTrigger render={<Button className="medium:px-2 narrow:px-2.5" disabled={!onExport} onClick={onExport} />}>
+          <DownloadIcon />
+          Export
+        </TooltipTrigger>
+        <TooltipContent>{`Export (${modifier}+E)`}</TooltipContent>
+      </Tooltip>
     </ActionBar>
   )
 }

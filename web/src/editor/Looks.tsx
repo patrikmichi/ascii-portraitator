@@ -89,7 +89,7 @@ export const Looks = memo(function Looks(props: Props) {
         <RadioGroupCard
           value={slot}
           label={preset ? shortName(name, 20) : name}
-          title={name}
+          tooltip={name}
           detail={`${category} · ${tag}`}
           // Choosing the selected look again puts its settings back.
           onClick={chosen === slot ? () => onSelect({ kind, id }) : undefined}
