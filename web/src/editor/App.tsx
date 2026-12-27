@@ -74,6 +74,8 @@ export function App() {
   const input = useRef<HTMLInputElement>(null)
 
   const { present } = history
+  /** The crop is being set on the stage, as one change that can still be given up. */
+  const cropping = history.cropping === true
   const settled = committed(history)
   const { added, local, reload } = useModels()
   const providers = useMemo(() => [...added, ...(local?.providers ?? [])], [added, local])
@@ -85,8 +87,6 @@ export function App() {
   const [listing, setListing] = useState(false)
   const [comparing, setComparing] = useState(false)
   const [holding, setHolding] = useState(false)
-  /** The crop is being set on the stage, as one change that can still be given up. */
-  const [cropping, setCropping] = useState(false)
   const projectInput = useRef<HTMLInputElement>(null)
   const [section, setSection] = useState<Section>('style')
   const [view, setView] = useState(fitted)
@@ -139,7 +139,18 @@ export function App() {
     [current?.photo, mask, frame?.crop],
   )
   // While the photo is still shown as it is, a file would not match what is on screen.
-  const openExport = useMemo(() => (current && !waiting ? () => setExporting(true) : undefined), [current !== undefined, waiting])
+  /** Keeps the crop being set, if one is, before anything that takes the picture as it stands. */
+  const finishCrop = useCallback(() => dispatch({ type: 'cropped' }), [])
+  const openExport = useMemo(
+    () =>
+      current && !waiting
+        ? () => {
+            finishCrop()
+            setExporting(true)
+          }
+        : undefined,
+    [current !== undefined, waiting, finishCrop],
+  )
   const closeExport = useCallback(() => setExporting(false), [])
 
   /** The settings of a project whose photo is about to be shown. */
@@ -165,7 +176,6 @@ export function App() {
     dispatch({ type: 'photo', doc: arrived(arriving, image) })
     setBrush(undefined)
     setView(fitted)
-    setCropping(false)
   }, [image])
   /** Zooms about the middle of the stage; without a level the picture fits it again. */
   const zoomTo = useCallback((level: number | undefined) => {
@@ -271,6 +281,7 @@ export function App() {
   const saving = useRef(saveProject)
   saving.current = saveProject
   const save = useCallback(async () => {
+    finishCrop()
     try {
       await saving.current()
       toast.success('Project saved')
@@ -281,6 +292,7 @@ export function App() {
     }
   }, [])
   const copyLook = useCallback(async () => {
+    finishCrop()
     try {
       await navigator.clipboard.writeText(JSON.stringify(settled.recipe))
       toast.success('Look copied')
@@ -289,11 +301,14 @@ export function App() {
       // The dialog shows the text, to be copied by hand.
       setShared(settled.recipe)
     }
-  }, [settled.recipe])
+  }, [settled.recipe, finishCrop])
   const openImport = useCallback(() => setImporting(true), [])
   const openShortcuts = useCallback(() => setListing(true), [])
 
-  const openSaving = useCallback(() => setNaming('new'), [])
+  const openSaving = useCallback(() => {
+    finishCrop()
+    setNaming('new')
+  }, [finishCrop])
   const toggleLooks = useCallback(() => setLooksOpen((open) => !open), [])
   const strength = useCallback(
     (value: number, transient?: boolean) => {
@@ -309,40 +324,35 @@ export function App() {
       act()
       // While the crop is set on the stage, the whole photo is a choice of shape like the others.
       const taken = next ?? (cropping && image ? { aspect: 'original' as const, crop: whole(image) } : undefined)
-      dispatch({ type: 'frame', frame: taken, transient: transient || cropping })
+      dispatch({ type: 'frame', frame: taken, transient })
     },
     [act, cropping, image],
   )
   const uncrop = useCallback(() => reframe(undefined), [reframe])
-  // While the crop is being set, nothing about it is final before Done.
-  const keepCropping = useCallback(() => {}, [])
   const startCrop = useCallback(() => {
-    commit()
+    dispatch({ type: 'crop' })
     setBrush(undefined)
     setComparing(false)
-    setCropping(true)
     setSection('crop')
-  }, [commit])
-  const finishCrop = useCallback(() => {
-    commit()
-    setCropping(false)
-  }, [commit])
-  const cancelCrop = useCallback(() => {
-    dispatch({ type: 'cancel' })
-    setCropping(false)
   }, [])
+  const cancelCrop = useCallback(() => dispatch({ type: 'cancel' }), [])
   const draft = useMemo<Frame | undefined>(
     () => (cropping && image ? (frame ?? { aspect: 'free', crop: whole(image) }) : undefined),
     [cropping, frame, image],
   )
-  const compare = useCallback((on: boolean) => {
-    setBrush(undefined)
-    setComparing(on)
-  }, [])
+  const compare = useCallback(
+    (on: boolean) => {
+      finishCrop()
+      setBrush(undefined)
+      setComparing(on)
+    },
+    [finishCrop],
+  )
   const refine = useCallback(() => {
+    finishCrop()
     setComparing(false)
     setBrush((now) => (now ? undefined : { erase: true, size: 40 }))
-  }, [])
+  }, [finishCrop])
 
   const bring = useCallback((recipe: Recipe) => {
     setBrought({ name: 'Shared look', recipe })
@@ -366,7 +376,10 @@ export function App() {
     addEventListener('hashchange', follow)
     return () => removeEventListener('hashchange', follow)
   }, [bring])
-  const share = useCallback(() => setShared(settled.recipe), [settled.recipe])
+  const share = useCallback(() => {
+    finishCrop()
+    setShared(settled.recipe)
+  }, [settled.recipe, finishCrop])
   const closeShare = useCallback(() => setShared(undefined), [])
 
   useEffect(() => {
@@ -379,8 +392,9 @@ export function App() {
   useEffect(() => {
     if (!cropping) return
     const press = (event: KeyboardEvent) => {
-      // Enter on a button or in a field, and Escape in an open list, mean something of their own.
+      // Enter on a button or in a field, and keys in an open list, menu or dialog, mean something of their own.
       if (event.defaultPrevented) return
+      if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return
       if (event.key === 'Escape') cancelCrop()
       else if (event.key === 'Enter' && !(event.target instanceof Element && event.target.closest('button, input, [role="combobox"]'))) finishCrop()
     }
@@ -611,7 +625,7 @@ export function App() {
                   faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
                   frame={draft ?? frame}
                   onChange={reframe}
-                  onCommit={cropping ? keepCropping : commit}
+                  onCommit={commit}
                 />
               }
             />

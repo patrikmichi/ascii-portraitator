@@ -26,6 +26,8 @@ export interface History {
   future: readonly Doc[]
   /** What the settings were before a change that is still being made, such as a slider drag. */
   before?: Doc | undefined
+  /** The crop is being set. It is the change still being made, until it is kept or given up. */
+  cropping?: boolean | undefined
 }
 
 export type Action =
@@ -40,6 +42,9 @@ export type Action =
   /** Another photo: what was brushed and framed belonged to the one before. A project brings its own settings. */
   | { type: 'photo'; doc?: Doc | undefined }
   | { type: 'commit' }
+  /** Starts setting the crop. Every other change but `frame` keeps it first, as a step of its own. */
+  | { type: 'crop' }
+  | { type: 'cropped' }
   /** Gives up the change that is still being made. */
   | { type: 'cancel' }
   | { type: 'undo' }
@@ -113,6 +118,14 @@ function edited(doc: Doc, recipe: Recipe): Doc {
 }
 
 export function reduce(history: History, action: Action): History {
+  if (history.cropping) {
+    if (action.type === 'frame') return change(history, { ...history.present, frame: action.frame })
+    // Cropping is ended by its own buttons, not by a slider that lets go.
+    if (action.type === 'commit' || action.type === 'crop') return history
+    if (action.type === 'cancel') return reduce({ ...history, cropping: undefined }, action)
+    const kept = commit({ ...history, cropping: undefined })
+    return action.type === 'cropped' ? kept : reduce(kept, action)
+  }
   switch (action.type) {
     case 'edit': {
       const { present } = history
@@ -143,7 +156,10 @@ export function reduce(history: History, action: Action): History {
         ? start(action.doc)
         : forget(commit(history), (doc) => ({ ...doc, strokes: undefined, frame: undefined }))
     case 'commit':
+    case 'cropped':
       return commit(history)
+    case 'crop':
+      return { ...commit(history), cropping: true }
     case 'cancel':
       return history.before ? { ...history, present: history.before, before: undefined } : history
     case 'undo': {

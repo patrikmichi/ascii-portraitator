@@ -30,6 +30,32 @@ it('adds no step when a drag ends where it began, or a choice changes nothing', 
   expect(after({ type: 'apply', doc: initialDoc }).past).toHaveLength(0)
 })
 
+const framed = (width: number): Action => ({
+  type: 'frame',
+  frame: { aspect: 'free', crop: { x: 0, y: 0, width, height: 100 } },
+  transient: true,
+})
+
+it('keeps the crop as a step of its own before any other change made while it is set', () => {
+  const history = after({ type: 'crop' }, framed(50), faceDetail(0.6))
+  expect(history.cropping).toBeFalsy()
+  expect(history.past).toHaveLength(2)
+  const given = reduce(history, { type: 'cancel' })
+  expect(given.present.frame?.crop.width).toBe(50)
+  const undone = reduce(given, { type: 'undo' })
+  expect(undone.present.recipe.faceDetail).toBe(initialDoc.recipe.faceDetail)
+  expect(undone.present.frame?.crop.width).toBe(50)
+})
+
+it('does not end cropping when a slider lets go, and gives the crop up on cancel', () => {
+  const history = after({ type: 'crop' }, framed(50), { type: 'commit' }, framed(40))
+  expect(history.cropping).toBe(true)
+  const given = reduce(history, { type: 'cancel' })
+  expect(given.present.frame).toBeUndefined()
+  expect(given.past).toHaveLength(0)
+  expect(reduce(history, { type: 'cropped' }).past).toHaveLength(1)
+})
+
 it('keeps a change still being made when undoing', () => {
   const history = after(faceDetail(0.6), faceDetail(0.9, true), { type: 'undo' })
   expect(history.present.recipe.faceDetail).toBe(0.6)
