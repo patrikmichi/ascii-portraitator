@@ -4,6 +4,7 @@ import type { Mask } from '../../masking/types'
 import type { Face } from '../../portrait/types'
 import { NumberSetting } from '../inspector/NumberSetting'
 import { SelectSetting } from '../inspector/SelectSetting'
+import { percent } from '../inspector/units'
 import { aspects, fitFace, fitSubject, reshaped, zoomed, zoomOf, type Frame, type FrameAspect } from './crop'
 
 interface Props {
@@ -52,6 +53,7 @@ export function FrameSettings({ image, mask, cutout, faces, frame, onChange, onC
       </div>
       <NumberSetting
         label="Zoom"
+        unit={percent}
         value={zoom}
         initial={100}
         min={Math.min(50, zoom)}

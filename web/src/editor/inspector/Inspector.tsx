@@ -15,6 +15,7 @@ import { EffectsSection } from './EffectsSection'
 import { Field } from './Field'
 import { NumberSetting } from './NumberSetting'
 import { StyleSection } from './StyleSection'
+import { percent } from './units'
 
 const backgrounds: readonly { value: Backdrop; label: string }[] = [
   { value: 'palette', label: 'Look color' },
@@ -100,6 +101,7 @@ export const Inspector = memo(function Inspector(props: Props) {
         {recipe.post.length > 0 && (
           <NumberSetting
             label="Effect strength"
+            unit={percent}
             value={strength}
             initial={100}
             min={0}

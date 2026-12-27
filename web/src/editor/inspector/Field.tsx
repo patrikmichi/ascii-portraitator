@@ -20,9 +20,9 @@ export function Field({ label, onReset, disabled, error, value, children }: Prop
   const labelId = `${id}label`
   const errorId = error ? `${id}error` : undefined
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-0.5">
       <div className="flex min-h-7 items-center gap-1">
-        <span id={labelId} className="min-w-0 text-xs font-medium">
+        <span id={labelId} className="min-w-0 text-xs text-muted-foreground">
           {label}
         </span>
         {onReset && (
