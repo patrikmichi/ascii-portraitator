@@ -88,7 +88,6 @@ it('undoes brush strokes and framing, and keeps them when a look is applied', ()
   expect(applied.present.strokes).toEqual([stroke])
   expect(applied.present.frame?.crop.x).toBe(1)
   expect(reduce(dropped, { type: 'undo' }).present.frame).toBeUndefined()
-  expect(reduce(reduce(brushed, { type: 'unbrush' }), { type: 'undo' }).present.strokes).toEqual([stroke])
 })
 
 it('forgets what belonged to the photo before, without leaving steps that change nothing', () => {
@@ -98,4 +97,12 @@ it('forgets what belonged to the photo before, without leaving steps that change
   expect([next.present.strokes, next.present.frame]).toEqual([undefined, undefined])
   expect(next.past).toHaveLength(1)
   expect(reduce(next, { type: 'undo' }).present.recipe).toBe(phosphor.present.recipe)
+})
+
+it('never paints old strokes over a mask that replaced the one they were made on', () => {
+  const brushed: Action = { type: 'stroke', stroke: { erase: true, radius: 4, points: [1, 1] } }
+  const replaced = after(faceDetail(0.8), brushed, faceDetail(0.7), { type: 'unbrush' })
+  const docs = [...replaced.past, replaced.present]
+  expect(docs.map((doc) => doc.strokes)).toEqual(docs.map(() => undefined))
+  expect(docs.map((doc) => doc.recipe.faceDetail)).toEqual([initialDoc.recipe.faceDetail, 0.8, 0.7])
 })

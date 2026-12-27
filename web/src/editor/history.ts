@@ -34,7 +34,7 @@ export type Action =
   | { type: 'apply'; doc: Doc }
   | { type: 'strength'; value: number; transient?: boolean | undefined }
   | { type: 'stroke'; stroke: Stroke }
-  /** Forgets what was brushed, for example when another mask replaces the cutout. */
+  /** Forgets what was brushed, for good: another mask has replaced the one it was brushed on. */
   | { type: 'unbrush' }
   | { type: 'frame'; frame: Frame | undefined; transient?: boolean | undefined }
   /** Another photo: what was brushed and framed belonged to the one before. A project brings its own settings. */
@@ -54,9 +54,8 @@ const same = (one: Doc, other: Doc) =>
   one.strokes === other.strokes &&
   JSON.stringify([one.recipe, one.frame]) === JSON.stringify([other.recipe, other.frame])
 
-/** Without what belongs to one photo, and without the steps that are then no steps. */
-function forget(history: History): History {
-  const bare = (doc: Doc): Doc => ({ ...doc, strokes: undefined, frame: undefined })
+/** Without what was made for one photo or mask, in every step, and without the steps that are then no steps. */
+function forget(history: History, bare: (doc: Doc) => Doc): History {
   const present = bare(history.present)
   const distinct = (docs: readonly Doc[]) =>
     docs.map(bare).filter((doc, i, all) => !same(doc, all[i + 1] ?? present))
@@ -131,16 +130,16 @@ export function reduce(history: History, action: Action): History {
       const strokes = [...(done.present.strokes ?? []), action.stroke]
       return commit(change(done, { ...done.present, strokes }))
     }
-    case 'unbrush': {
-      const done = commit(history)
-      return done.present.strokes ? commit(change(done, { ...done.present, strokes: undefined })) : done
-    }
+    case 'unbrush':
+      return forget(commit(history), (doc) => ({ ...doc, strokes: undefined }))
     case 'frame': {
       const next = change(history, { ...history.present, frame: action.frame })
       return action.transient ? next : commit(next)
     }
     case 'photo':
-      return action.doc ? start(action.doc) : forget(commit(history))
+      return action.doc
+        ? start(action.doc)
+        : forget(commit(history), (doc) => ({ ...doc, strokes: undefined, frame: undefined }))
     case 'commit':
       return commit(history)
     case 'undo': {
