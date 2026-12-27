@@ -606,6 +606,26 @@ test('stacks stage, looks and settings on a phone', async ({ page }) => {
   for (const name of ['Undo', 'Redo']) await expect(button(page, name)).toBeInViewport()
 })
 
+for (const width of [320, 360, 390]) {
+  test.describe(`${width} pixels wide, by touch`, () => {
+    test.use({ viewport: { width, height: 700 }, hasTouch: true, isMobile: true })
+
+    test('keeps every button of the top bar whole and finger sized', async ({ page }) => {
+      await openSample(page)
+      await expect(button(page, 'Export')).toBeInViewport({ ratio: 1 })
+      const buttons = await page.getByRole('banner').getByRole('button').all()
+      for (const each of [...buttons.slice(-5), button(page, 'Main menu')]) {
+        if (!(await each.isVisible())) continue
+        await expect(each).toBeInViewport({ ratio: 1 })
+        expect((await each.boundingBox())!.width).toBeGreaterThanOrEqual(44)
+      }
+      await button(page, 'Main menu').click()
+      await expect(page.getByRole('menuitem', { name: 'Share' })).toBeVisible()
+      await expect(page.getByRole('menuitem', { name: /^Switch to/ })).toBeVisible()
+    })
+  })
+}
+
 for (const size of [
   { width: 844, height: 390 },
   { width: 568, height: 320 },

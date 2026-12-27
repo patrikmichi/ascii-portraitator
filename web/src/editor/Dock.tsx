@@ -57,9 +57,9 @@ export function Dock(props: DockProps) {
         </PopoverContent>
       </Popover>
       <span aria-hidden="true" className="mx-1 h-5.5 w-px medium:mx-0.5 shrink-0 bg-border" />
-      <Button variant="ghost" className="text-foreground medium:gap-1.5 medium:px-1.5" onClick={onShuffle}>
+      <Button variant="ghost" className="text-foreground medium:gap-1.5 medium:px-1.5 max-[400px]:px-2.5" onClick={onShuffle}>
         <ShuffleIcon />
-        Shuffle
+        <span className="max-[400px]:sr-only">Shuffle</span>
       </Button>
       <Button variant="ghost" className="text-foreground medium:px-2 narrow:px-2.5" disabled={!name} onClick={onSave}>
         <BookmarkPlusIcon />

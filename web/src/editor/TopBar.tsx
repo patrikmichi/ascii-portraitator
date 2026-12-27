@@ -19,6 +19,7 @@ import { memo } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Separator } from '@/components/ui/separator'
+import { useMedia } from '@/lib/media'
 import type { Theme } from '@/lib/theme'
 import { IconButton } from './IconButton'
 import { modifier } from './shortcuts'
@@ -55,6 +56,10 @@ const keys = (...rest: string[]) => [modifier, ...rest].join('+')
 
 export const TopBar = memo(function TopBar(props: Props) {
   const { canUndo, canRedo, theme, comparing, onCompare, onUndo, onRedo, onTheme, onShare, zoom, onZoom } = props
+  // Too narrow for every button at the size a finger needs: the theme and sharing move into the menu.
+  const compact = useMedia('(width < 400px)')
+  const themeLabel = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
+  const themeIcon = theme === 'dark' ? <SunIcon /> : <MoonIcon />
   return (
     <header className="grid h-(--bar) shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-3">
       <div className="flex min-w-0 items-center gap-2.5 pl-1">
@@ -123,18 +128,35 @@ export const TopBar = memo(function TopBar(props: Props) {
         </IconButton>
       </div>
       <div className="flex items-center justify-end gap-0.5">
-        <IconButton label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={onTheme}>
-          {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-        </IconButton>
-        <Button variant="ghost" className="text-foreground narrow:w-(--control) narrow:px-0" onClick={onShare}>
-          <Share2Icon />
-          <span className="narrow:sr-only">Share</span>
-        </Button>
+        {!compact && (
+          <>
+            <IconButton label={themeLabel} onClick={onTheme}>
+              {themeIcon}
+            </IconButton>
+            <Button variant="ghost" className="text-foreground narrow:w-(--control) narrow:px-0 short:w-(--control) short:px-0" onClick={onShare}>
+              <Share2Icon />
+              <span className="narrow:sr-only short:sr-only">Share</span>
+            </Button>
+          </>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Main menu" />}>
             <MenuIcon />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            {compact && (
+              <>
+                <DropdownMenuItem onClick={onShare}>
+                  <Share2Icon />
+                  Share
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={onTheme}>
+                  {themeIcon}
+                  {themeLabel}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
             <DropdownMenuItem onClick={props.onOpenProject}>
               <FolderOpenIcon />
               Open project
