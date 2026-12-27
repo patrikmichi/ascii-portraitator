@@ -9,6 +9,7 @@ import { styleById, swatches, swatchOf, withStyle, withSwatch } from '../catalog
 import { IconButton } from '../IconButton'
 import { AdjustSection } from './AdjustSection'
 import { ColorSection } from './ColorSection'
+import { LookColors } from './ColorSetting'
 import type { SectionProps } from './context'
 import { EffectsSection } from './EffectsSection'
 import { Field } from './Field'
@@ -115,47 +116,50 @@ export const Inspector = memo(function Inspector(props: Props) {
     crop: <Group>{cropSettings}</Group>,
   }
 
+  const { background, ink, accent } = recipe.color
   return (
-    <Tabs
-      value={section}
-      onValueChange={(next) => onSection(next as Section)}
-      orientation="vertical"
-      className="h-full flex-row narrow:flex-col"
-    >
-      <h2 className="sr-only">{name}</h2>
-      <Rail effects={recipe.post.length} />
-      {sections.map((each) => {
-        const reset = each === 'crop' ? onUncrop : sectionReset(each, recipe, own)
-        return (
-          <TabsContent key={each} value={each} className="flex min-w-0 flex-col">
-            <div className="flex h-12 shrink-0 items-center gap-1 border-b pr-3 pl-4 short:h-10">
-              <h3 className="text-[0.9375rem] font-semibold">{sectionName[each]}</h3>
-              {reset && (
-                <IconButton
-                  label={`Reset ${sectionName[each].toLowerCase()} settings`}
-                  hint="Back to the look's settings"
-                  size="icon-xs"
-                  disabled={disabled}
-                  onClick={() => (typeof reset === 'function' && each !== 'crop' ? change(reset as (now: Recipe) => Recipe) : onUncrop!())}
-                >
-                  <RotateCcwIcon />
-                </IconButton>
-              )}
-              {each === 'style' && (
-                <SearchSelect
-                  label="Style"
-                  value={recipe.style.id}
-                  groups={styles}
-                  disabled={disabled}
-                  className="ml-auto max-w-40"
-                  onChange={(id) => change((now) => withStyle(now, id))}
-                />
-              )}
-            </div>
-            <ScrollArea className="min-h-0 flex-1">{body[each]}</ScrollArea>
-          </TabsContent>
-        )
-      })}
-    </Tabs>
+    <LookColors value={accent ? [background, ink, accent] : [background, ink]}>
+      <Tabs
+        value={section}
+        onValueChange={(next) => onSection(next as Section)}
+        orientation="vertical"
+        className="h-full flex-row narrow:flex-col"
+      >
+        <h2 className="sr-only">{name}</h2>
+        <Rail effects={recipe.post.length} />
+        {sections.map((each) => {
+          const reset = each === 'crop' ? onUncrop : sectionReset(each, recipe, own)
+          return (
+            <TabsContent key={each} value={each} className="flex min-w-0 flex-col">
+              <div className="flex h-12 shrink-0 items-center gap-1 border-b pr-3 pl-4 short:h-10">
+                <h3 className="text-[0.9375rem] font-semibold">{sectionName[each]}</h3>
+                {reset && (
+                  <IconButton
+                    label={`Reset ${sectionName[each].toLowerCase()} settings`}
+                    hint="Back to the look's settings"
+                    size="icon-xs"
+                    disabled={disabled}
+                    onClick={() => (typeof reset === 'function' && each !== 'crop' ? change(reset as (now: Recipe) => Recipe) : onUncrop!())}
+                  >
+                    <RotateCcwIcon />
+                  </IconButton>
+                )}
+                {each === 'style' && (
+                  <SearchSelect
+                    label="Style"
+                    value={recipe.style.id}
+                    groups={styles}
+                    disabled={disabled}
+                    className="ml-auto max-w-40"
+                    onChange={(id) => change((now) => withStyle(now, id))}
+                  />
+                )}
+              </div>
+              <ScrollArea className="min-h-0 flex-1">{body[each]}</ScrollArea>
+            </TabsContent>
+          )
+        })}
+      </Tabs>
+    </LookColors>
   )
 })

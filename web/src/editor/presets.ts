@@ -78,3 +78,23 @@ export function storeCollapsed(collapsed: boolean): void {
     console.warn('The browser could not keep the choice', error)
   }
 }
+
+const recentKey = 'portraitator-colors'
+
+/** The colors last chosen in a picker, newest first. */
+export function loadRecent(): string[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(recentKey) ?? '[]')
+    return Array.isArray(kept) ? kept.filter((each) => typeof each === 'string' && /^#[0-9A-F]{6}$/.test(each)) : []
+  } catch {
+    return []
+  }
+}
+
+export function storeRecent(colors: readonly string[]): void {
+  try {
+    localStorage.setItem(recentKey, JSON.stringify(colors))
+  } catch (error) {
+    console.warn('The browser could not keep the color', error)
+  }
+}

@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { normalizeColor } from '../../engine'
+import { loadRecent, storeRecent } from '../presets'
+import { withRecent } from './color'
+import { ColorPicker } from './ColorPicker'
 import { Field } from './Field'
+
+/** The colors of the look in use, which every picker offers. */
+export const LookColors = createContext<readonly string[]>([])
 
 interface Props {
   label: string
@@ -15,75 +19,42 @@ interface Props {
 }
 
 export function ColorSetting({ label, value, initial, disabled, onChange, onCommit }: Props) {
-  const [draft, setDraft] = useState<string>()
-  const [error, setError] = useState<string>()
-  const [picker, setPicker] = useState<HTMLInputElement | null>(null)
-
-  // React's `onChange` follows the picker while it moves; the browser's own `change` ends the move.
-  useEffect(() => {
-    picker?.addEventListener('change', onCommit)
-    return () => picker?.removeEventListener('change', onCommit)
-  }, [picker, onCommit])
-
-  const discard = () => {
-    setDraft(undefined)
-    setError(undefined)
-  }
-  const enter = () => {
-    if (draft === undefined) return
-    const color = normalizeColor(draft)
-    if (!color) return setError('Enter a color such as #2C0842')
-    discard()
-    if (color !== value) onChange(color)
-  }
+  const look = useContext(LookColors)
+  const row = useRef<HTMLDivElement>(null)
+  const opened = useRef(value)
+  const [recent, setRecent] = useState<string[]>([])
 
   return (
     <Field
+      ref={row}
       label={label}
       disabled={disabled}
       onReset={initial === undefined || value === initial ? undefined : () => onChange(initial)}
       value={
-      <Popover
-        onOpenChange={(open) => {
-          if (open) return
-          discard()
-          onCommit()
-        }}
-      >
-        <PopoverTrigger
-          disabled={disabled}
-          render={
-            <Button variant="ghost" className="h-8 bg-muted px-2 font-mono text-xs font-normal text-foreground pointer-coarse:h-11" aria-label={`${label}: ${value}`} />
-          }
+        <Popover
+          onOpenChange={(open) => {
+            if (open) {
+              opened.current = value
+              return setRecent(loadRecent())
+            }
+            onCommit()
+            if (value !== opened.current) storeRecent(withRecent(loadRecent(), value))
+          }}
         >
-          <span aria-hidden="true" className="size-4 shrink-0 rounded-sm border" style={{ background: value }} />
-          <span className="tabular-nums">{value}</span>
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-56 p-3" aria-label={label}>
-          <input
-            ref={setPicker}
-            type="color"
-            aria-label={`${label} picker`}
-            className="h-24 w-full cursor-pointer rounded-md border bg-transparent p-1"
-            value={value.toLowerCase()}
-            onChange={(event) => onChange(event.target.value.toUpperCase(), true)}
-          />
-          <Input
-            aria-label={`${label} hex value`}
-            aria-invalid={error !== undefined}
-            spellCheck={false}
-            value={draft ?? value}
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={enter}
-            onKeyDown={(event) => event.key === 'Enter' && enter()}
-          />
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-        </PopoverContent>
-      </Popover>
+          <PopoverTrigger
+            disabled={disabled}
+            render={
+              <Button variant="ghost" className="h-8 gap-2 bg-muted pr-2.5 pl-1.5 font-mono text-xs font-normal text-foreground pointer-coarse:h-11" aria-label={`${label}: ${value}`} />
+            }
+          >
+            <span aria-hidden="true" className="size-5 shrink-0 rounded-full border border-foreground/20" style={{ background: value }} />
+            <span className="tabular-nums">{value}</span>
+          </PopoverTrigger>
+          {/* Beside the whole row, so that neither the name nor the value is covered. */}
+          <PopoverContent anchor={row} side="left" align="center" sideOffset={12} collisionPadding={8} className="max-h-(--available-height) w-60 overflow-y-auto p-3" aria-label={label}>
+            <ColorPicker label={label} value={value} look={look} recent={recent} onChange={onChange} onCommit={onCommit} />
+          </PopoverContent>
+        </Popover>
       }
     />
   )

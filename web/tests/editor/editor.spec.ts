@@ -314,6 +314,36 @@ test('sets the crop from its bar and the panel alike, free or locked, as one ste
   await expect(button(page, 'Undo')).toBeDisabled()
 })
 
+for (const size of [
+  { width: 1512, height: 797 },
+  { width: 390, height: 844 },
+]) {
+  test(`picks a color beside its row, inside the window, at ${size.width}px, as one step`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await openSample(page)
+    await page.getByRole('tab', { name: 'Colors' }).click()
+    const field = page.getByRole('button', { name: /^Background: / })
+    await field.click()
+    const picker = page.getByRole('dialog', { name: 'Background' })
+    const [at, row] = [(await picker.boundingBox())!, (await field.boundingBox())!]
+    expect(at.x).toBeGreaterThanOrEqual(0)
+    expect(at.y).toBeGreaterThanOrEqual(0)
+    expect(at.x + at.width).toBeLessThanOrEqual(size.width)
+    expect(at.y + at.height).toBeLessThanOrEqual(size.height)
+    expect(at.x + at.width <= row.x || at.x >= row.x + row.width || at.y + at.height <= row.y || at.y >= row.y + row.height).toBe(true)
+
+    const surface = picker.getByRole('slider', { name: 'Saturation and brightness' })
+    const area = (await surface.boundingBox())!
+    await page.mouse.move(area.x + 10, area.y + 10)
+    await page.mouse.down()
+    await page.mouse.move(area.x + area.width - 10, area.y + 40, { steps: 8 })
+    await page.mouse.up()
+    await page.keyboard.press('Escape')
+    await button(page, 'Undo').click()
+    await expect(button(page, 'Undo')).toBeDisabled()
+  })
+}
+
 test('changes a style in More settings and keeps the name of the look', async ({ page }) => {
   await openSample(page)
   const first = await pixels(page)
