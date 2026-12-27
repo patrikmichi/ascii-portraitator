@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { addUserModel } from '../../masking'
 import { anyBackend, modelProvider } from '../../masking/models'
+import type { Opening } from './stale'
 
 const normalizations = {
   unit: { label: '0 to 1', mean: [0, 0, 0], std: [1, 1, 1] },
@@ -17,11 +18,12 @@ type Normalization = keyof typeof normalizations
 
 interface Props {
   image: ImageData
+  opening: Opening
   onClose(): void
   onAdded(id: string): void
 }
 
-function Form({ image, onClose, onAdded }: Props) {
+function Form({ image, opening, onClose, onAdded }: Props) {
   const [file, setFile] = useState<File>()
   const [size, setSize] = useState('512')
   const [normalization, setNormalization] = useState<Normalization>('signed')
@@ -35,7 +37,7 @@ function Form({ image, onClose, onAdded }: Props) {
       setState('new')
       setError(undefined)
     },
-    [image],
+    [opening],
   )
 
   const inputSize = Number(size)

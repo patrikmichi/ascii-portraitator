@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { importedProvider } from '../masking'
+import type { Opening } from './cutout/stale'
 import { acceptedTypes, decodePhoto, withFaces, type LoadedPhoto } from './photo'
 import { ProjectError, readProject, type Project } from './project/file'
 import { readSample, samples, type Sample } from './samples'
@@ -18,9 +19,12 @@ async function readyMask(file: Blob | undefined, image: ImageData, signal: Abort
   }
 }
 
+/** A photo as it is open. It keeps its `opening` while more is found out about it. */
+export type OpenPhoto = LoadedPhoto & { opening: Opening }
+
 /** The opened photo, and until there is one, a sample for the thumbnails. */
 export function usePhotos(announce: (message: string) => void) {
-  const [current, setCurrent] = useState<LoadedPhoto>()
+  const [current, setCurrent] = useState<OpenPhoto>()
   const [sample, setSample] = useState<LoadedPhoto>()
   const [opening, setOpening] = useState(false)
   const [problem, setProblem] = useState('')
@@ -42,7 +46,7 @@ export function usePhotos(announce: (message: string) => void) {
       setSample(loaded)
       // The editor opens on the sample, unless something else was asked for meanwhile.
       if (reading.current) return
-      setCurrent(loaded)
+      setCurrent({ ...loaded, opening: Symbol() })
       setIntroducing(true)
     }
     // Without it the gallery keeps its placeholders, and opening a photo still works.
@@ -74,7 +78,8 @@ export function usePhotos(announce: (message: string) => void) {
         detecting.current?.abort()
         detection = (detecting.current = new AbortController()).signal
         if (project) restore?.(project, loaded.photo.image)
-        setCurrent(loaded)
+        const opening = Symbol()
+        setCurrent({ ...loaded, opening })
         setIntroducing(false)
         setOpening(false)
         announce(`Photo opened: ${name}`)
@@ -84,7 +89,7 @@ export function usePhotos(announce: (message: string) => void) {
         }
         const found = await withFaces(loaded, detection)
         detection.throwIfAborted()
-        setCurrent(found)
+        setCurrent({ ...found, opening })
       } catch (error) {
         if ((detection ?? signal).aborted) return
         console.warn('The photo could not be opened', error)
@@ -116,7 +121,7 @@ export function usePhotos(announce: (message: string) => void) {
         detecting.current?.abort()
         setOpening(false)
         setProblem('')
-        setCurrent(sample)
+        setCurrent({ ...sample, opening: Symbol() })
         setIntroducing(false)
         announce(`Photo opened: ${sample.name}`)
         return

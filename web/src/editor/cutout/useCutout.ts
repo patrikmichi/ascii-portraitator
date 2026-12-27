@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { latest, modnetProvider, type MaskProvider } from '../../masking'
 import type { Mask } from '../../masking/types'
 import type { LoadedPhoto } from '../photo'
+import type { OpenPhoto } from '../usePhotos'
 import { isEmpty } from './mask'
-import { createClaims, keptChoice } from './stale'
+import { createClaims, keptChoice, type Opening } from './stale'
 
 const key = 'portraitator-cutout'
 export const builtIn = 'modnet'
@@ -35,13 +36,13 @@ export interface CutResult {
 }
 
 /** A chosen model. A fal.ai one comes with its provider and is good for one opening of the photo it was chosen on. */
-type Choice = { model: string; image: ImageData; remote?: MaskProvider }
+type Choice = { model: string; image: ImageData; opening: Opening; remote?: MaskProvider }
 
 /**
  * Cuts the subject out of the open photo, without being asked. Only the newest request lands, and
  * a new photo is never sent to fal.ai.
  */
-export function useCutout(photo: LoadedPhoto | undefined, providers: readonly MaskProvider[], announce: (message: string) => void) {
+export function useCutout(photo: OpenPhoto | undefined, providers: readonly MaskProvider[], announce: (message: string) => void) {
   const [on, setWanted] = useState(cutoutWanted)
   const [auto, setAuto] = useState(builtIn)
   const [choice, setChoice] = useState<Choice>()
@@ -53,14 +54,15 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
   const turn = useRef(0)
 
   const image = photo?.photo.image
+  const opening = photo?.opening
   const transparent = cutByItself(photo)
-  if (choice !== keptChoice(choice, image)) setChoice(undefined)
+  if (choice !== keptChoice(choice, opening)) setChoice(undefined)
   // A project opens with the mask it was saved with, until another is chosen.
   const chosen: Choice | undefined =
-    choice && choice.image === image ? choice : image && photo?.saved ? { model: 'imported', image } : undefined
+    choice && choice.image === image ? choice : photo?.saved ? { model: 'imported', image: image!, opening: opening! } : undefined
   const model = chosen?.model ?? auto
-  const opened = useRef(image)
-  opened.current = image
+  const opened = useRef(opening)
+  opened.current = opening
   /** Masks read from files, each of which may arrive after what it was meant for has gone. */
   const [imports] = useState(() => createClaims(() => opened.current))
   const known = useRef(providers)
@@ -115,7 +117,7 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
       },
     )
     // The photo object changes when its faces arrive, which is no reason to cut it out again.
-  }, [image, on, transparent, model, attempt])
+  }, [opening, on, transparent, model, attempt])
 
   const setOn = useCallback((next: boolean) => {
     imports.drop()
@@ -132,18 +134,18 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
   const choose = useCallback(
     (next: string) => {
       imports.drop()
-      setChoice(image && { model: next, image })
+      setChoice(image && { model: next, image, opening: opening! })
       setAuto(next)
     },
-    [image, imports],
+    [image, opening, imports],
   )
   /** Choosing it sends the photo there, so it takes the user's word every time. */
   const send = useCallback(
     (remote: MaskProvider) => {
       imports.drop()
-      if (image) setChoice({ model: remote.id, image, remote })
+      if (image) setChoice({ model: remote.id, image, opening: opening!, remote })
     },
-    [image, imports],
+    [image, opening, imports],
   )
   /**
    * A mask from a file stands in for the model's, under its own name. One read too late, for a
@@ -156,13 +158,13 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
       try {
         const mask = await read(image)
         if (!current()) return
-        setChoice({ model: 'imported', image })
+        setChoice({ model: 'imported', image, opening: opening! })
         keep('imported', { image, mask, empty: false })
       } catch (error) {
         if (current()) throw error
       }
     },
-    [image, imports, keep],
+    [image, opening, imports, keep],
   )
   const retry = useCallback(() => setAttempt((count) => count + 1), [])
   const cancel = useCallback(() => {

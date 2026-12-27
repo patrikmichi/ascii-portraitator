@@ -228,6 +228,33 @@ test('refuses an imported mask of another size than the photo', async ({ page })
   await expect(page.getByText('The mask must have the same dimensions as the photo.')).toBeVisible()
 })
 
+test('drops a mask still being read once its photo has been left, even for the same photo opened again', async ({ page }) => {
+  await opened(page)
+  await section(page, 'Cutout')
+  await page.evaluate(() => {
+    // Keeps the file on its way to the worker that reads it, until it is let go.
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: { kind?: string }, options?: StructuredSerializeOptions) {
+      const send = () => post.call(this, message, options)
+      if (message.kind !== 'import') return send()
+      Object.assign(window, { release: send })
+    } as typeof post
+  })
+  const model = page.getByRole('combobox', { name: 'Model' })
+  const chosen = await model.textContent()
+  // The same size as the first sample, so that it is a mask that fits it.
+  await page.getByLabel('Mask file').setInputFiles(portrait)
+  await page.waitForFunction(() => 'release' in window)
+  for (const [description, sample] of [['Man with glasses', 'Grey studio'], ['Woman with curly hair', 'Back light']]) {
+    await button(page, 'Samples').click()
+    await button(page, `Sample portrait: ${description}`).click()
+    await expect(page.getByRole('group', { name: `Canvas, ${sample}` })).toBeVisible()
+  }
+  await page.evaluate(() => (window as unknown as { release(): void }).release())
+  await page.waitForTimeout(1000)
+  await expect(model).toHaveText(chosen!)
+})
+
 test('adds a model only after it has worked on the photo', async ({ page }) => {
   await opened(page)
   await section(page, 'Cutout')

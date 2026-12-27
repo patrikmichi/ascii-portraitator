@@ -11,7 +11,7 @@ import { SwitchSetting } from '../inspector/SwitchSetting'
 import { acceptedTypes } from '../photo'
 import { AddModel } from './AddModel'
 import { customModel } from './custom'
-import { forPhoto } from './stale'
+import { forPhoto, type Opening } from './stale'
 import { builtIn, type Cutout } from './useCutout'
 
 const addNew = 'add'
@@ -24,6 +24,8 @@ interface Props {
   local: LocalApi | undefined
   /** The open photo. */
   image: ImageData | undefined
+  /** Which opening of a photo `image` is shown in. */
+  opening: Opening | undefined
   refining: boolean
   /** The user changed how the photo is cut out. */
   onAct(): void
@@ -31,11 +33,11 @@ interface Props {
   onModelAdded(): Promise<void>
 }
 
-export function CutoutSettings({ cutout, added, local, image, refining, onAct, onRefine, onModelAdded }: Props) {
+export function CutoutSettings({ cutout, added, local, image, opening, refining, onAct, onRefine, onModelAdded }: Props) {
   const [adding, setAdding] = useState(false)
   /** The fal.ai model waiting for the user's word, and the photo the word is about. */
-  const [asked, setAsking] = useState<{ provider: MaskProvider; image: ImageData }>()
-  const asking = forPhoto(asked, image)
+  const [asked, setAsking] = useState<{ provider: MaskProvider; opening: Opening }>()
+  const asking = forPhoto(asked, opening)
   // Forgotten for good, so that returning to the photo does not ask out of nowhere.
   if (asked && !asking) setAsking(undefined)
   const [endpoint, setEndpoint] = useState<string>()
@@ -51,7 +53,7 @@ export function CutoutSettings({ cutout, added, local, image, refining, onAct, o
     cutout.model === 'imported' ? 'Imported mask' : (cutout.remote?.label ?? models.find(({ id }) => id === cutout.model)?.label)
 
   /** Nothing is sent without the user's word for it, given for this opening of the photo. */
-  const send = (provider: MaskProvider) => setAsking({ provider, image: image! })
+  const send = (provider: MaskProvider) => setAsking({ provider, opening: opening! })
 
   const pick = (value: string) => {
     onAct()
@@ -182,6 +184,7 @@ export function CutoutSettings({ cutout, added, local, image, refining, onAct, o
         <AddModel
           open={adding}
           image={image}
+          opening={opening!}
           onClose={() => setAdding(false)}
           onAdded={(id) => {
             setAdding(false)

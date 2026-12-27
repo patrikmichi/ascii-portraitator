@@ -639,6 +639,7 @@ export function App() {
                   added={added}
                   local={local}
                   image={image}
+                  opening={current?.opening}
                   refining={brush !== undefined}
                   onRefine={refine}
                   onModelAdded={reload}
