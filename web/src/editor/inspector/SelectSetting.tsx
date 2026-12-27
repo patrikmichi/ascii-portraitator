@@ -59,7 +59,7 @@ export function SelectSetting({ label, value, initial, options, disabled, onChan
       disabled={disabled}
       onReset={onReset}
       value={
-        options.length > 10 ? (
+        options.length > 11 ? (
           <SearchSelect label={label} value={value} groups={[{ label: '', items: options }]} disabled={disabled} className="max-w-40 text-xs" onChange={onChange} />
         ) : (
         <Select value={value} disabled={disabled} onValueChange={(next) => next !== null && onChange(next)}>

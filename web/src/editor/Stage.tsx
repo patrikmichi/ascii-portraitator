@@ -5,6 +5,7 @@ import { BrushBar, type Brush } from './cutout/BrushBar'
 import { BrushLayer } from './cutout/BrushLayer'
 import { CompareDivider } from './CompareDivider'
 import type { Frame } from './frame/crop'
+import { SampleBar } from './SampleBar'
 import { CropBar } from './frame/CropBar'
 import { CropStage } from './frame/CropStage'
 import type { Stroke } from './cutout/mask'
@@ -51,6 +52,9 @@ type Problem = { failure: string } | 'refused' | 'lost'
 
 interface Props extends DropProps, DockProps {
   photo: EditorPhoto | undefined
+  /** Whether the photo is the sample the editor opened with, not yet acknowledged. */
+  introducing: boolean
+  onDismissIntro(): void
   recipe: Recipe
   /** Why the style's settings cannot be drawn, or undefined once they can. */
   onStyleError(message: string | undefined): void
@@ -273,6 +277,7 @@ export const Stage = memo(function Stage(props: Props) {
     <div className="relative flex size-full min-h-0 flex-col">
       {!photo && <DropArea {...props} />}
       <div className={photo ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+        {photo && props.introducing && <SampleBar onOpen={props.onOpen} onClose={props.onDismissIntro} />}
         <div className="relative min-h-0 flex-1 px-7 pt-7 pb-3 narrow:p-3 short:p-2.5">
           {compared && placed && seen && shown && !cropping && (
             <div className="pointer-events-none absolute inset-x-7 top-7 bottom-3 z-10 narrow:inset-3 short:inset-2.5">
@@ -358,13 +363,13 @@ export const Stage = memo(function Stage(props: Props) {
         </div>
       </div>
       {photo && holding && (
-        <p className="pointer-events-none absolute top-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1 text-xs whitespace-nowrap text-white">
+        <p className="pointer-events-none absolute bottom-24 left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1 text-xs whitespace-nowrap text-white">
           Original photo
         </p>
       )}
       {photo && props.status}
       {photo && rendering && !bare && (
-        <p aria-hidden="true" data-testid="status" className="absolute top-4 left-1/2 -translate-x-1/2 rounded-full border bg-background px-3 py-1 text-xs shadow-sm">
+        <p aria-hidden="true" data-testid="status" className="absolute bottom-24 left-1/2 -translate-x-1/2 rounded-full border bg-background px-3 py-1 text-xs shadow-sm">
           {opening ? 'Opening photo…' : 'Rendering…'}
         </p>
       )}

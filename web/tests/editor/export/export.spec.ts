@@ -20,6 +20,8 @@ const lookName = (page: Page) => page.getByRole('heading', { level: 2 })
 async function open(page: Page, look = 'Classic ASCII') {
   await page.goto('/')
   await page.getByLabel('Photo file').setInputFiles(portrait)
+  // The sample the editor opens with gives way to the file.
+  await expect(page.getByRole('group', { name: 'Canvas, grey-studio.jpg' })).toBeVisible()
   await page.getByRole('radio', { name: look, exact: true }).click()
   await expect(artwork(page)).toBeVisible()
 }

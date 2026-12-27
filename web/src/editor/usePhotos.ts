@@ -24,6 +24,9 @@ export function usePhotos(announce: (message: string) => void) {
   const [sample, setSample] = useState<LoadedPhoto>()
   const [opening, setOpening] = useState(false)
   const [problem, setProblem] = useState('')
+  /** Whether the sample the editor opened with is still to be told apart from the user's photo. */
+  const [introducing, setIntroducing] = useState(false)
+  const [starting, setStarting] = useState(true)
   /** The file being opened, and the photo whose faces are being looked for. */
   const reading = useRef<AbortController>(undefined)
   const detecting = useRef<AbortController>(undefined)
@@ -34,10 +37,18 @@ export function usePhotos(announce: (message: string) => void) {
       const { blob, name, mask } = await readSample(samples[0], abort.signal)
       const decoded = await decodePhoto(blob, name)
       const [found, ready] = await Promise.all([withFaces(decoded, abort.signal), readyMask(mask, decoded.photo.image, abort.signal)])
-      if (!abort.signal.aborted) setSample({ ...found, ready })
+      if (abort.signal.aborted) return
+      const loaded = { ...found, ready }
+      setSample(loaded)
+      // The editor opens on the sample, unless something else was asked for meanwhile.
+      if (reading.current) return
+      setCurrent(loaded)
+      setIntroducing(true)
     }
     // Without it the gallery keeps its placeholders, and opening a photo still works.
-    load().catch((error) => abort.signal.aborted || console.warn('The sample photo could not be loaded', error))
+    load()
+      .catch((error) => abort.signal.aborted || console.warn('The sample photo could not be loaded', error))
+      .finally(() => abort.signal.aborted || setStarting(false))
     return () => abort.abort()
   }, [])
 
@@ -64,6 +75,7 @@ export function usePhotos(announce: (message: string) => void) {
         detection = (detecting.current = new AbortController()).signal
         if (project) restore?.(project, loaded.photo.image)
         setCurrent(loaded)
+        setIntroducing(false)
         setOpening(false)
         announce(`Photo opened: ${name}`)
         if (decoded.scaled) {
@@ -105,6 +117,7 @@ export function usePhotos(announce: (message: string) => void) {
         setOpening(false)
         setProblem('')
         setCurrent(sample)
+        setIntroducing(false)
         announce(`Photo opened: ${sample.name}`)
         return
       }
@@ -113,5 +126,17 @@ export function usePhotos(announce: (message: string) => void) {
     [load, sample, announce],
   )
 
-  return { current, sample, opening, problem, openFile, openProject, openSample }
+  const dismissIntro = useCallback(() => setIntroducing(false), [])
+
+  return {
+    current,
+    sample,
+    opening: opening || (starting && !current),
+    problem,
+    introducing,
+    dismissIntro,
+    openFile,
+    openProject,
+    openSample,
+  }
 }

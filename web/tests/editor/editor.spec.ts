@@ -18,7 +18,6 @@ const artwork = (page: Page) => page.getByTestId('artwork')
 const pixels = (page: Page) => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
 const card = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const sample = (page: Page) => button(page, 'Sample portrait: Woman with curly hair')
 const undo = (page: Page) => button(page, 'Undo')
 const redo = (page: Page) => button(page, 'Redo')
 const detail = (page: Page) => page.getByRole('textbox', { name: 'Detail value' })
@@ -26,27 +25,28 @@ const lookName = (page: Page) => page.getByRole('heading', { level: 2 })
 const stage = (page: Page, photo: string) => page.getByRole('group', { name: `Canvas, ${photo}` })
 const looks = (page: Page) => page.getByRole('radiogroup', { name: 'Looks' }).getByRole('radio')
 
-/** Opens More settings, and one of its groups. */
-async function more(page: Page, group?: string) {
-  for (const name of ['More settings', ...(group ? [group] : [])]) {
-    const trigger = button(page, name)
-    if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click()
-  }
+/** Shows one section of the settings. */
+const section = (page: Page, name: string) => page.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
+
+const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click()
+
+async function choose(page: Page, field: string, option: string) {
+  await page.getByRole('combobox', { name: field }).click()
+  await page.getByRole('option', { name: option, exact: true }).click()
 }
 
 async function saveLook(page: Page, name: string) {
-  await more(page)
   await button(page, 'Save look').click()
   await page.getByRole('textbox', { name: 'Name' }).fill(name)
   await button(page, 'Save').click()
 }
 
+/** The editor as it opens, on the first sample, with the note about that put away. */
 async function openSample(page: Page) {
   await page.goto('/')
-  // The looks draw once the sample and its face are loaded, which opening it then reuses.
-  await expect(page.locator('[data-thumbnail="look:a-classic"]')).toBeAttached()
-  await sample(page).click()
   await expect(artwork(page)).toBeVisible()
+  await expect(page.locator('[data-thumbnail="look:a-classic"]')).toBeAttached()
+  await button(page, 'Close').click()
 }
 
 /** The picture once it differs from `before`. */
@@ -64,21 +64,32 @@ async function seriousProblems(page: Page) {
 
 const toggleTheme = (page: Page) => page.getByRole('button', { name: /^Switch to (light|dark) theme$/ }).click()
 
-test('shows the first screen with looks of the first sample and disabled settings', async ({ page }) => {
+test('opens on the styled sample, with every setting live', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByText('Drop a photo here')).toBeVisible()
-  await expect(page.getByText('or paste from the clipboard')).toBeVisible()
-  await expect(page.getByText('Your photo stays on this device.')).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Sample portrait:/ })).toHaveCount(3)
-  await expect(page.locator('[data-thumbnail="look:a-classic"]')).toBeVisible()
-  await expect(detail(page)).toBeDisabled()
+  await expect(artwork(page)).toBeVisible()
+  await expect(stage(page, 'Back light')).toBeVisible()
+  const note = page.getByRole('note')
+  await expect(note).toContainText('This is a sample. Drop your photo anywhere, or paste it. It stays on this device.')
+  await expect(detail(page)).toBeEnabled()
   await expect(undo(page)).toBeDisabled()
-  await expect(button(page, 'Shuffle')).toHaveCount(0)
+  await button(page, 'Samples').click()
+  await expect(page.getByRole('button', { name: /^Sample portrait:/ })).toHaveCount(3)
+  await page.keyboard.press('Escape')
+  await note.getByRole('button', { name: 'Close' }).click()
+  await expect(note).toHaveCount(0)
+})
+
+test('takes the note about the sample away once a photo is opened', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('note')).toBeVisible()
+  await page.getByLabel('Photo file').setInputFiles(portrait)
+  await expect(stage(page, 'grey-studio.jpg')).toBeVisible()
+  await expect(page.getByRole('note')).toHaveCount(0)
 })
 
 test('opens a photo and shows a chosen look without a render button', async ({ page }) => {
   await page.goto('/')
-  await page.locator('input[type=file]').setInputFiles(portrait)
+  await page.getByLabel('Photo file').setInputFiles(portrait)
   await expect(artwork(page)).toBeVisible()
   await expect(stage(page, 'grey-studio.jpg')).toBeVisible()
   const first = await pixels(page)
@@ -156,23 +167,59 @@ test('takes a typed value, refuses one out of range and resets to the default', 
   await expect(page.getByRole('button', { name: 'Reset Detail' })).toHaveCount(0)
 })
 
-test('shows the photo while Compare is held', async ({ page }) => {
+test('compares with the photo through a divider that stays while settings change', async ({ page }) => {
   await openSample(page)
   const original = page.getByTestId('original')
   await expect(original).toBeHidden()
-  await page.getByRole('button', { name: 'Compare' }).hover()
+  await button(page, 'Compare').click()
+  const divider = page.getByRole('slider', { name: 'Compare divider' })
+  await expect(divider).toHaveAttribute('aria-valuenow', '50')
+  await expect(original).toBeVisible()
+  await expect(page.getByText('Before', { exact: true })).toBeVisible()
+  await divider.press('ArrowLeft')
+  await expect(divider).toHaveAttribute('aria-valuenow', '48')
+  const handle = (await divider.boundingBox())!
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
   await page.mouse.down()
-  await expect(original).toBeVisible()
-  // What is transparent in the photo shows the checkerboard, not the artwork.
-  await expect(artwork(page)).toBeHidden()
+  await page.mouse.move(handle.x - 100, handle.y + handle.height / 2, { steps: 5 })
   await page.mouse.up()
-  await expect(artwork(page)).toBeVisible()
+  expect(Number(await divider.getAttribute('aria-valuenow'))).toBeLessThan(48)
+  const before = await pixels(page)
+  await card(page, 'Braille on white').click()
+  await redrawn(page, before)
+  await expect(divider).toBeVisible()
+  await button(page, 'Compare').click()
   await expect(original).toBeHidden()
-  await page.getByRole('button', { name: 'Compare' }).focus()
-  await page.keyboard.down('Space')
-  await expect(original).toBeVisible()
-  await page.keyboard.up('Space')
+  await page.keyboard.down('\\')
+  await expect(page.getByText('Original photo', { exact: true })).toBeVisible()
+  await page.keyboard.up('\\')
   await expect(original).toBeHidden()
+})
+
+test('zooms from the top bar and the keyboard, and draws what is in sight sharp', async ({ page }) => {
+  await openSample(page)
+  const level = button(page, 'Zoom level')
+  const width = async () => (await page.getByTestId('picture').boundingBox())!.width
+  const fitted = await width()
+  await level.click()
+  await page.getByRole('menuitem', { name: '200%' }).click()
+  await expect(level).toHaveText('200%')
+  expect(await width()).toBeGreaterThan(fitted * 2)
+  await expect(page.getByTestId('sharp')).toBeVisible()
+  await page.keyboard.press('Control+0')
+  await expect.poll(width).toBeCloseTo(fitted, 0)
+  await button(page, 'Zoom in').click()
+  await expect.poll(width).toBeGreaterThan(fitted)
+})
+
+test('reaches the projects, the look and the shortcuts from the main menu', async ({ page }) => {
+  await openSample(page)
+  await button(page, 'Main menu').click()
+  for (const name of ['Open project', 'Save project', 'Import look', 'Copy look', 'Keyboard shortcuts']) {
+    await expect(page.getByRole('menuitem', { name })).toBeVisible()
+  }
+  await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click()
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Zoom in')
 })
 
 test('shuffles the chosen look as one undo step', async ({ page }) => {
@@ -186,16 +233,16 @@ test('shuffles the chosen look as one undo step', async ({ page }) => {
   await expect(undo(page)).toBeDisabled()
 })
 
-test('saves a look to Favorites, keeps, renames and deletes it', async ({ page }) => {
+test('saves a look, keeps, renames and deletes it', async ({ page }) => {
   await openSample(page)
   await saveLook(page, 'Evening')
-  await expect(page.getByText('Look saved to Favorites')).toBeVisible()
+  await expect(page.getByText('Look saved', { exact: true })).toBeVisible()
   await expect(lookName(page)).toHaveText('Evening')
-  await button(page, 'Favorites').click()
+  await tab(page, 'Saved')
   await expect(card(page, 'Evening')).toBeChecked()
 
   await page.reload()
-  await button(page, 'Favorites').click()
+  await tab(page, 'Saved')
   await card(page, 'Evening').click()
   await expect(artwork(page)).toBeVisible()
   await button(page, 'Rename Evening').click()
@@ -208,36 +255,50 @@ test('saves a look to Favorites, keeps, renames and deletes it', async ({ page }
   await expect(card(page, 'Night')).toBeVisible()
 })
 
-test('keeps looks saved before among the favorites', async ({ page }) => {
+test('keeps looks saved before among the saved ones', async ({ page }) => {
   await page.addInitScript(() => {
     const recipe = { version: 1, style: { id: 'braille' } }
     localStorage.setItem('portraitator-presets', JSON.stringify([{ id: 'old', name: 'From before', recipe }]))
   })
   await openSample(page)
-  await button(page, 'Favorites').click()
+  await tab(page, 'Saved')
   await card(page, 'From before').click()
   await expect(lookName(page)).toHaveText('From before')
 })
 
-test('stars a look and narrows the list by category and name', async ({ page }) => {
+test('stars a look and narrows the list by category and search', async ({ page }) => {
   await openSample(page)
-  await button(page, 'Favorites').click()
-  await expect(page.getByText('Save the current look to find it here.')).toBeVisible()
-  await button(page, 'All').click()
+  await tab(page, 'Favorites')
+  await expect(page.getByText('Star a look to find it here.')).toBeVisible()
+  await tab(page, 'Explore')
   await card(page, 'Risograph').hover()
   await button(page, 'Favorite Risograph').click()
   await page.reload()
-  await button(page, 'Favorites').click()
+  await tab(page, 'Favorites')
   await expect(looks(page)).toHaveCount(1)
   await expect(card(page, 'Risograph')).toBeVisible()
 
   // With the cutout off, the two looks drawn behind the person are left out.
+  await tab(page, 'Explore')
   await button(page, 'Shapes').click()
   await expect(looks(page)).toHaveCount(5)
-  await page.getByRole('searchbox', { name: 'Search looks' }).fill('stain')
+  const search = page.getByRole('searchbox', { name: 'Search looks' })
+  await search.fill('stain')
   await expect(looks(page)).toHaveCount(1)
-  await page.getByRole('searchbox', { name: 'Search looks' }).fill('nothing like it')
+  await search.fill('nothing like it')
   await expect(page.getByText('No looks found.')).toBeVisible()
+  await button(page, 'Clear search').first().click()
+  await expect(looks(page)).toHaveCount(5)
+})
+
+test('collapses the looks to give the stage its width, and remembers that', async ({ page }) => {
+  await openSample(page)
+  const width = async () => (await page.getByRole('main').boundingBox())!.width
+  const before = await width()
+  await button(page, 'Hide looks').click()
+  await expect.poll(width).toBeGreaterThan(before)
+  await page.reload()
+  await expect(button(page, 'Show looks')).toBeVisible()
 })
 
 test('keeps the search field on a phone while it filters, so that it can be cleared', async ({ page }) => {
@@ -321,7 +382,7 @@ for (const size of [
   test(`picks a color beside its row, inside the window, at ${size.width}px, as one step`, async ({ page }) => {
     await page.setViewportSize(size)
     await openSample(page)
-    await page.getByRole('tab', { name: 'Colors' }).click()
+    await section(page, 'Colors')
     const field = page.getByRole('button', { name: /^Background: / })
     await field.click()
     const picker = page.getByRole('dialog', { name: 'Background' })
@@ -344,12 +405,10 @@ for (const size of [
   })
 }
 
-test('changes a style in More settings and keeps the name of the look', async ({ page }) => {
+test('changes the style and keeps the name of the look', async ({ page }) => {
   await openSample(page)
   const first = await pixels(page)
-  await more(page, 'Style')
-  await page.getByRole('combobox', { name: 'Style' }).click()
-  await page.getByRole('option', { name: 'Braille dots' }).click()
+  await choose(page, 'Style', 'Braille dots')
   await redrawn(page, first)
   await expect(lookName(page)).toHaveText('Classic ASCII')
   await card(page, 'Classic ASCII').click()
@@ -358,6 +417,7 @@ test('changes a style in More settings and keeps the name of the look', async ({
 
 test('puts a palette on the look and takes it off again', async ({ page }) => {
   await openSample(page)
+  await section(page, 'Colors')
   const first = await pixels(page)
   await card(page, 'Teal').click()
   await redrawn(page, first)
@@ -367,6 +427,7 @@ test('puts a palette on the look and takes it off again', async ({ page }) => {
 
 test('weakens the effects with one drag of Effect strength', async ({ page }) => {
   await openSample(page)
+  await section(page, 'Effects')
   const first = await pixels(page)
   const strength = page.getByRole('textbox', { name: 'Effect strength value' })
   await expect(strength).toHaveValue('100')
@@ -383,7 +444,8 @@ test('weakens the effects with one drag of Effect strength', async ({ page }) =>
 
 test('offers a background behind the person of a transparent photo', async ({ page }) => {
   await openSample(page)
-  await expect(button(page, 'Transparent')).toBeDisabled()
+  const mode = page.getByRole('combobox', { name: 'Mode' })
+  await expect(mode).toBeDisabled()
   await expect(page.getByText('Cut out the person first.')).toBeVisible()
   const url = await page.evaluate(() => {
     const canvas = document.createElement('canvas')
@@ -391,16 +453,16 @@ test('offers a background behind the person of a transparent photo', async ({ pa
     canvas.getContext('2d')!.fillRect(80, 80, 160, 240)
     return canvas.toDataURL()
   })
-  await page.locator('input[type=file]').setInputFiles({ name: 'cut.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1]!, 'base64') })
+  await page.getByLabel('Photo file').setInputFiles({ name: 'cut.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1]!, 'base64') })
   await expect(stage(page, 'cut.png')).toBeVisible()
-  await button(page, 'Transparent').click()
-  await expect(button(page, 'Transparent')).toHaveAttribute('aria-pressed', 'true')
+  await choose(page, 'Mode', 'Transparent')
+  await expect(mode).toContainText('Transparent')
 })
 
 test('says when a file cannot be opened', async ({ page }) => {
   await page.goto('/')
-  await page.locator('input[type=file]').setInputFiles({ name: 'notes.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') })
-  await expect(page.getByRole('alert').filter({ hasText: 'This file could not be opened. Choose a PNG, JPEG or WebP.' })).toBeVisible()
+  await page.getByLabel('Photo file').setInputFiles({ name: 'notes.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') })
+  await expect(page.getByText('This file could not be opened. Choose a PNG, JPEG or WebP.').first()).toBeVisible()
 })
 
 test('disables face detail for a photo without a face', async ({ page }) => {
@@ -415,8 +477,8 @@ test('disables face detail for a photo without a face', async ({ page }) => {
     context.fillRect(0, 0, 320, 320)
     return canvas.toDataURL()
   })
-  await page.locator('input[type=file]').setInputFiles({ name: 'ramp.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1]!, 'base64') })
-  await more(page, 'Photo adjustments')
+  await page.getByLabel('Photo file').setInputFiles({ name: 'ramp.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1]!, 'base64') })
+  await section(page, 'Photo')
   await expect(page.getByText('No face found')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Face detail value' })).toBeDisabled()
 })
@@ -480,7 +542,7 @@ test('starts dark, keeps a chosen theme without a flash and leaves the artwork a
 
   await openSample(page)
   expect(await themes()).toEqual([true])
-  expect(await surface()).toBe('rgb(24, 24, 27)')
+  expect(await surface()).toBe('rgb(10, 10, 11)')
   const dark = await pixels(page)
   const thumbnail = page.locator('[data-thumbnail="look:a-classic"]')
   const drawn = () => thumbnail.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
@@ -493,7 +555,7 @@ test('starts dark, keeps a chosen theme without a flash and leaves the artwork a
   expect(await drawn()).toBe(small)
 
   await page.reload()
-  await expect(page.getByText('Drop a photo here')).toBeVisible()
+  await expect(artwork(page)).toBeVisible()
   expect(await themes()).toEqual([false])
 })
 
@@ -508,7 +570,7 @@ const overflow = (page: Page) =>
 
 async function dockFits(page: Page) {
   const main = (await page.getByRole('main').boundingBox())!
-  for (const name of ['Open photo', 'Shuffle', 'Compare']) {
+  for (const name of ['Open photo', 'Samples', 'Shuffle', 'Export']) {
     const box = (await page.getByRole('main').getByRole('button', { name, exact: true }).boundingBox())!
     expect(box.x, name).toBeGreaterThanOrEqual(main.x)
     expect(box.x + box.width, name).toBeLessThanOrEqual(main.x + main.width)
@@ -516,8 +578,8 @@ async function dockFits(page: Page) {
 }
 
 for (const size of [
-  { width: 1440, height: 900, gallery: 320, inspector: 304 },
-  { width: 900, height: 800, gallery: 232, inspector: 264 },
+  { width: 1440, height: 900, gallery: 305, inspector: 336 },
+  { width: 900, height: 800, gallery: 233, inspector: 296 },
 ]) {
   test(`puts looks, stage and settings side by side at ${size.width}px`, async ({ page }) => {
     await page.setViewportSize(size)
@@ -541,7 +603,6 @@ test('stacks stage, looks and settings on a phone', async ({ page }) => {
   expect(list.y + list.height).toBeLessThanOrEqual(settings.y + 1)
   expect(await overflow(page)).toBeLessThanOrEqual(0)
   await dockFits(page)
-  await expect(page.getByRole('main').getByRole('button', { name: /^Sample portrait:/ })).toHaveCount(0)
   for (const name of ['Undo', 'Redo']) await expect(button(page, name)).toBeInViewport()
 })
 
@@ -584,17 +645,19 @@ test('has no serious accessibility problem in either theme', async ({ page }) =>
     }
   }
   await page.goto('/')
-  await expect(page.locator('[data-thumbnail="look:a-classic"]')).toBeVisible()
+  await expect(artwork(page)).toBeVisible()
   await check('first screen')
 
-  await sample(page).click()
-  await expect(artwork(page)).toBeVisible()
-  for (const group of ['Style', 'Custom colors', 'Effects', 'Photo adjustments']) await more(page, group)
+  await button(page, 'Close').click()
+  for (const name of ['Style', 'Colors', 'Effects', 'Photo', 'Cutout', 'Crop']) {
+    await section(page, name)
+    await check(`${name} settings`)
+  }
+  await section(page, 'Effects')
   await page.getByRole('switch', { name: 'Grain' }).click()
-  await check('editor')
 
   await saveLook(page, 'Mine')
-  await button(page, 'Favorites').click()
+  await tab(page, 'Saved')
   await expect(card(page, 'Mine')).toBeVisible()
   await check('saved looks')
 
@@ -623,21 +686,20 @@ test('styles menus, dialogs, tooltips and toasts under the headers the Go app se
   await openSample(page)
   await page.getByRole('button', { name: 'Switch to light theme' }).hover()
   await expect(page.locator('[data-slot=tooltip-content]')).toBeVisible()
-  await more(page, 'Style')
   await page.getByRole('combobox', { name: 'Character set' }).click()
   await expect(page.getByRole('option', { name: 'Detailed' })).toBeVisible()
-  expect(await background('[data-slot=select-content]')).toBe('rgb(24, 24, 27)')
+  expect(await background('[data-slot=select-content]')).toBe('rgb(17, 17, 19)')
   await page.getByRole('option', { name: 'Detailed' }).click()
   await button(page, 'Save look').click()
-  expect(await background('[data-slot=dialog-content]')).toBe('rgb(24, 24, 27)')
+  expect(await background('[data-slot=dialog-content]')).toBe('rgb(17, 17, 19)')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.locator('[data-sonner-toast]')).toBeVisible()
-  expect(await background('[data-sonner-toast]')).toBe('rgb(24, 24, 27)')
+  expect(await background('[data-sonner-toast]')).toBe('rgb(17, 17, 19)')
   expect(errors).toEqual([])
 })
 
 const corrupt = { name: 'notes.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') }
-const open = (page: Page, file: string | typeof corrupt) => page.locator('input[type=file]').setInputFiles(file)
+const open = (page: Page, file: string | typeof corrupt) => page.getByLabel('Photo file').setInputFiles(file)
 
 test('goes on looking for faces when the next file cannot be opened', async ({ page }) => {
   let release = () => {}
@@ -652,7 +714,7 @@ test('goes on looking for faces when the next file cannot be opened', async ({ p
   await page.goto('/')
   await open(page, portrait)
   await expect(artwork(page)).toBeVisible()
-  await more(page, 'Photo adjustments')
+  await section(page, 'Photo')
   await expect(page.getByText('Looking for a face…')).toBeVisible()
   await open(page, corrupt)
   await expect(page.getByText('This file could not be opened.').first()).toBeVisible()
@@ -662,7 +724,6 @@ test('goes on looking for faces when the next file cannot be opened', async ({ p
 
 test('shows a failed stage for a photo whose style settings cannot be drawn', async ({ page }) => {
   await openSample(page)
-  await more(page, 'Style')
   const characters = page.getByRole('textbox', { name: 'Custom characters, light to dense' })
   await characters.fill('漢')
   await characters.press('Enter')
@@ -697,7 +758,6 @@ test('replaces a failed rendering with why the next one was refused', async ({ p
   await open(page, portrait)
   const again = page.getByRole('button', { name: 'Try again' })
   await expect(again).toBeVisible()
-  await more(page, 'Style')
   const characters = page.getByRole('textbox', { name: 'Custom characters, light to dense' })
   await characters.fill('漢')
   await characters.press('Enter')
@@ -726,12 +786,12 @@ test('keeps the save dialog open when the browser keeps nothing', async ({ page 
   await openSample(page)
   await saveLook(page, 'Mine')
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('could not keep the look')
-  await expect(page.getByText('Look saved to Favorites')).toHaveCount(0)
+  await expect(page.getByText('Look saved', { exact: true })).toHaveCount(0)
 })
 
 test('refuses a color that is none', async ({ page }) => {
   await openSample(page)
-  await more(page, 'Custom colors')
+  await section(page, 'Colors')
   await page.getByRole('button', { name: /^Background:/ }).click()
   const hex = page.getByRole('textbox', { name: 'Background hex value' })
   await hex.fill('purple-ish')

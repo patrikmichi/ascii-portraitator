@@ -36,9 +36,18 @@ async function openFile(page: Page) {
   await expect(artwork(page)).toBeVisible()
 }
 
-async function settings(page: Page) {
-  const trigger = button(page, 'Crop and cutout')
-  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click()
+/** Shows one section of the settings. */
+const section = (page: Page, name: string) => page.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
+
+/** The sample the editor opens on, cut out. */
+async function opened(page: Page) {
+  await page.goto('/')
+  await teal(page)
+}
+
+async function choose(page: Page, field: string, option: string) {
+  await page.getByRole('combobox', { name: field }).click()
+  await page.getByRole('option', { name: option, exact: true }).click()
 }
 
 test('shows the first screen cut out without asking for the model', async ({ page }) => {
@@ -54,7 +63,6 @@ test('shows the first screen cut out without asking for the model', async ({ pag
       .locator('[data-thumbnail="look:a-colorblocks"]')
       .evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext('2d')!.getImageData(canvas.width - 3, 3, 1, 1).data])
   await expect.poll(ground).toEqual([16, 16, 20, 255])
-  await button(page, 'Sample portrait: Woman with curly hair').click()
   await teal(page)
   expect(asked).toEqual([])
 })
@@ -83,21 +91,27 @@ test('cuts out an opened photo by itself and shows the photo meanwhile', async (
   await expect(status(page)).toContainText('Cutting out the person…')
   await expect(lookName(page)).toHaveText('Poster sticker')
   await expect(looks(page)).toHaveCount(45)
-  await expect(button(page, 'Transparent')).toBeDisabled()
+  await expect(page.getByRole('combobox', { name: 'Mode' })).toBeDisabled()
   release()
   await expect(artwork(page)).toBeVisible()
   await expect(original(page)).toBeHidden()
   await teal(page)
   await expect(status(page)).toHaveCount(0)
   await expect(page.getByRole('status').filter({ hasText: 'Cutout ready' })).toHaveCount(1)
-  await button(page, 'Transparent').click()
+  await choose(page, 'Mode', 'Transparent')
   await expect.poll(async () => (await corner(page))[3]).toBe(0)
   expect(posted).toEqual([])
 })
 
 for (const [how, act] of [
   ['a look is picked', (page: Page) => page.getByRole('radio', { name: 'Classic ASCII', exact: true }).click()],
-  ['a setting is changed', (page: Page) => page.getByRole('radio', { name: 'Pink', exact: true }).click()],
+  [
+    'a setting is changed',
+    async (page: Page) => {
+      await section(page, 'Colors')
+      await page.getByRole('radio', { name: 'Pink', exact: true }).click()
+    },
+  ],
   ['the cutout is cancelled', (page: Page) => status(page).getByRole('button', { name: 'Cancel' }).click()],
 ] as const) {
   test(`styles the whole photo when ${how} before the cutout is ready`, async ({ page }) => {
@@ -123,27 +137,24 @@ test('offers to try again when the model cannot be downloaded', async ({ page })
 })
 
 test('shows the whole photo when the cutout is off, and remembers that', async ({ page }) => {
-  await page.goto('/')
-  await button(page, 'Sample portrait: Woman with curly hair').click()
-  await teal(page)
-  await settings(page)
+  await opened(page)
+  await section(page, 'Cutout')
   await cutOut(page).click()
-  await expect(button(page, 'Transparent')).toBeDisabled()
+  await section(page, 'Style')
+  await expect(page.getByRole('combobox', { name: 'Mode' })).toBeDisabled()
   await expect(looks(page)).toHaveCount(41)
   await page.reload()
   await expect(lookName(page)).toHaveText('Classic ASCII')
   await openFile(page)
-  await settings(page)
+  await section(page, 'Cutout')
   await expect(cutOut(page)).not.toBeChecked()
   await expect(status(page)).toHaveCount(0)
 })
 
 test('brushes the cutout, and takes a stroke back with Undo', async ({ page }) => {
-  await page.goto('/')
-  await button(page, 'Sample portrait: Woman with curly hair').click()
-  await teal(page)
+  await opened(page)
   const before = await pixels(page)
-  await settings(page)
+  await section(page, 'Cutout')
   await button(page, 'Refine edges').click()
   const brush = page.getByTestId('brush')
   const box = (await brush.boundingBox())!
@@ -158,67 +169,65 @@ test('brushes the cutout, and takes a stroke back with Undo', async ({ page }) =
   await expect.poll(() => pixels(page)).toBe(before)
 })
 
-test('frames the portrait by face and by subject, and moves it', async ({ page }) => {
-  await page.goto('/')
-  await button(page, 'Sample portrait: Woman with curly hair').click()
-  await teal(page)
-  await settings(page)
-  const shape = () => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)
+const shape = (page: Page) => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)
 
-  await page.getByRole('combobox', { name: 'Aspect ratio' }).click()
-  await page.getByRole('option', { name: 'Square, 1:1' }).click()
-  await expect.poll(shape).toBeCloseTo(1, 1)
+test('frames the portrait by face and by subject', async ({ page }) => {
+  await opened(page)
+  await section(page, 'Crop')
+
+  await choose(page, 'Aspect ratio', 'Square, 1:1')
+  await expect.poll(() => shape(page)).toBeCloseTo(1, 1)
   const centered = await pixels(page)
-  await page.getByRole('group', { name: /^Canvas/ }).press('ArrowRight')
-  await expect.poll(() => pixels(page)).not.toBe(centered)
-
-  const moved = await pixels(page)
   await button(page, 'Fit to face').click()
-  await expect.poll(() => pixels(page)).not.toBe(moved)
+  await expect.poll(() => pixels(page)).not.toBe(centered)
   const zoom = page.getByRole('textbox', { name: 'Zoom value' })
   await expect(zoom).not.toHaveValue('100')
   await button(page, 'Fit to subject').click()
-  await expect.poll(shape).toBeCloseTo(1, 1)
+  await expect.poll(() => shape(page)).toBeCloseTo(1, 1)
 
-  await page.getByRole('combobox', { name: 'Aspect ratio' }).click()
-  await page.getByRole('option', { name: 'Original' }).click()
+  await choose(page, 'Aspect ratio', 'Original')
   await expect(zoom).toHaveValue('100')
-  await expect.poll(shape).toBeCloseTo(1.5, 1)
+  await expect.poll(() => shape(page)).toBeCloseTo(1.5, 1)
 })
 
-test('drags the crop with the mouse, as one step', async ({ page }) => {
-  await page.goto('/')
-  await button(page, 'Sample portrait: Woman with curly hair').click()
-  await teal(page)
-  await settings(page)
-  await page.getByRole('combobox', { name: 'Aspect ratio' }).click()
-  await page.getByRole('option', { name: 'Square, 1:1' }).click()
-  await expect.poll(() => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)).toBeCloseTo(1, 1)
-  const centered = await pixels(page)
-  const box = (await artwork(page).boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+test('moves and sizes the crop on the stage, as one step, and cancels it', async ({ page }) => {
+  await opened(page)
+  const whole = await pixels(page)
+  const open = () => page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop' }).click()
+
+  await open()
+  const corner = button(page, 'Resize from the bottom right')
+  const at = (await corner.boundingBox())!
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
   await page.mouse.down()
-  await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2, { steps: 6 })
+  await page.mouse.move(at.x - 200, at.y - 60, { steps: 6 })
   await page.mouse.up()
-  await expect.poll(() => pixels(page)).not.toBe(centered)
+  const frame = page.getByRole('group', { name: 'Crop frame' })
+  await frame.press('Shift+ArrowRight')
+  await button(page, 'Done').click()
+  await expect(frame).toHaveCount(0)
+  await expect.poll(() => pixels(page)).not.toBe(whole)
+  const cropped = await pixels(page)
+
+  await open()
+  await button(page, 'Resize from the left').press('Shift+ArrowRight')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => pixels(page)).toBe(cropped)
   await button(page, 'Undo').click()
-  await expect.poll(() => pixels(page)).toBe(centered)
+  await expect.poll(() => pixels(page)).toBe(whole)
+  await expect(button(page, 'Undo')).toBeDisabled()
 })
 
 test('takes an imported mask of the size of the photo', async ({ page }) => {
-  await page.goto('/')
-  await button(page, 'Sample portrait: Woman with curly hair').click()
-  await teal(page)
-  await settings(page)
+  await opened(page)
+  await section(page, 'Cutout')
   await page.getByLabel('Mask file').setInputFiles(portrait)
   await expect(page.getByText('The mask must have the same dimensions as the photo.')).toBeVisible()
 })
 
 test('adds a model only after it has worked on the photo', async ({ page }) => {
-  await page.goto('/')
-  await button(page, 'Sample portrait: Woman with curly hair').click()
-  await teal(page)
-  await settings(page)
+  await opened(page)
+  await section(page, 'Cutout')
   const select = page.getByRole('combobox', { name: 'Cutout model' })
   await select.click()
   await page.getByRole('option', { name: 'Add a model…' }).click()
@@ -234,10 +243,8 @@ test('adds a model only after it has worked on the photo', async ({ page }) => {
 })
 
 test('has no serious accessibility problem in the cutout and crop controls', async ({ page }) => {
-  await page.goto('/')
-  await button(page, 'Sample portrait: Woman with curly hair').click()
-  await teal(page)
-  await settings(page)
+  await opened(page)
+  await section(page, 'Cutout')
   await button(page, 'Refine edges').click()
   const { violations } = await new AxeBuilder({ page }).analyze()
   expect(violations.filter(({ impact }) => impact === 'serious' || impact === 'critical')).toEqual([])
@@ -246,9 +253,8 @@ test('has no serious accessibility problem in the cutout and crop controls', asy
 test('offers neither folder models nor fal.ai on a static site', async ({ page }) => {
   const asked: string[] = []
   page.on('request', (request) => new URL(request.url()).pathname.startsWith('/api/') && asked.push(request.url()))
-  await page.goto('/')
-  await button(page, 'Sample portrait: Woman with curly hair').click()
-  await settings(page)
+  await opened(page)
+  await section(page, 'Cutout')
   await page.getByRole('combobox', { name: 'Cutout model' }).click()
   await expect(page.getByRole('option')).toHaveText(['Portrait', 'Add a model…'])
   await expect(page.getByText('fal.ai')).toHaveCount(0)
@@ -271,8 +277,8 @@ test('asks before the first photo goes to fal.ai, and never sends one by itself'
   const sent: string[] = []
   await served(page, sent)
   await page.goto('/')
-  await button(page, 'Sample portrait: Woman with curly hair').click()
-  await settings(page)
+  await expect(artwork(page)).toBeVisible()
+  await section(page, 'Cutout')
   await expect(page.getByText('The model folder cannot be read.')).toBeVisible()
   const select = page.getByRole('combobox', { name: 'Cutout model' })
   const choose = async () => {

@@ -4,7 +4,7 @@ import type { Mask } from '../../masking/types'
 import type { Face } from '../../portrait/types'
 
 /** A locked shape, the photo's own, or `free`, whose sides are dragged one by one. */
-export type FrameAspect = 'free' | 'original' | '1:1' | '4:5' | '5:4' | '3:2' | '2:3' | '16:9' | '9:16'
+export type FrameAspect = 'free' | 'original' | '1:1' | '4:5' | '5:4' | '3:4' | '4:3' | '3:2' | '2:3' | '16:9' | '9:16'
 
 export interface Frame {
   aspect: FrameAspect
@@ -17,6 +17,8 @@ export const aspects: readonly { value: FrameAspect; label: string; short: strin
   { value: '1:1', label: 'Square, 1:1', short: '1:1' },
   { value: '4:5', label: 'Portrait, 4:5', short: '4:5' },
   { value: '5:4', label: 'Landscape, 5:4', short: '5:4' },
+  { value: '3:4', label: 'Portrait, 3:4', short: '3:4' },
+  { value: '4:3', label: 'Landscape, 4:3', short: '4:3' },
   { value: '2:3', label: 'Portrait, 2:3', short: '2:3' },
   { value: '3:2', label: 'Landscape, 3:2', short: '3:2' },
   { value: '9:16', label: 'Tall, 9:16', short: '9:16' },

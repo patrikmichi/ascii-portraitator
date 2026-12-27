@@ -1,5 +1,7 @@
-import { BookmarkPlusIcon, DownloadIcon, UploadIcon, ShuffleIcon } from 'lucide-react'
+import { BookmarkPlusIcon, DownloadIcon, ImagesIcon, ShuffleIcon, UploadIcon } from 'lucide-react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ActionBar } from './ActionBar'
 import { samples, sampleUrl, type Sample } from './samples'
 import { modifier } from './shortcuts'
@@ -20,6 +22,7 @@ export interface DockProps {
 /** The actions on the photo, under the artwork. */
 export function Dock(props: DockProps) {
   const { name, looksOpen, onLooks, onOpen, onSample, onShuffle, onSave, onExport } = props
+  const [samplesOpen, setSamplesOpen] = useState(false)
   return (
     <ActionBar>
       <Button variant="ghost" className="hidden text-foreground short:inline-flex" aria-expanded={looksOpen} onClick={onLooks}>
@@ -29,21 +32,30 @@ export function Dock(props: DockProps) {
         <UploadIcon />
         <span className="medium:sr-only narrow:sr-only short:sr-only">Open photo</span>
       </Button>
-      <div role="group" aria-label="Sample portraits" className="flex gap-1 narrow:hidden short:hidden">
-        {samples.map((sample) => (
-          <button
-            key={sample.id}
-            type="button"
-            aria-label={`Sample portrait: ${sample.description}`}
-            aria-pressed={name === sample.name}
-            title={sample.description}
-            className="size-(--control) rounded-lg p-0.5 transition-opacity hover:opacity-80 aria-pressed:ring-2 aria-pressed:ring-foreground aria-pressed:ring-inset"
-            onClick={() => onSample(sample)}
-          >
-            <img src={sampleUrl(sample)} alt="" className="size-full rounded-md object-cover object-[50%_25%]" />
-          </button>
-        ))}
-      </div>
+      <Popover open={samplesOpen} onOpenChange={setSamplesOpen}>
+        <PopoverTrigger render={<Button variant="ghost" className="text-foreground medium:px-2 narrow:px-2.5" />}>
+          <ImagesIcon />
+          <span className="medium:sr-only narrow:sr-only short:sr-only">Samples</span>
+        </PopoverTrigger>
+        <PopoverContent side="top" sideOffset={10} aria-label="Sample portraits" className="w-auto flex-row gap-2">
+          {samples.map((sample) => (
+            <button
+              key={sample.id}
+              type="button"
+              aria-label={`Sample portrait: ${sample.description}`}
+              aria-pressed={name === sample.name}
+              title={sample.description}
+              className="size-18 overflow-hidden rounded-md transition-opacity hover:opacity-80 aria-pressed:ring-2 aria-pressed:ring-foreground aria-pressed:ring-offset-2 aria-pressed:ring-offset-popover"
+              onClick={() => {
+                setSamplesOpen(false)
+                onSample(sample)
+              }}
+            >
+              <img src={sampleUrl(sample)} alt="" className="size-full object-cover object-[50%_25%]" />
+            </button>
+          ))}
+        </PopoverContent>
+      </Popover>
       <span aria-hidden="true" className="mx-1 h-5.5 w-px medium:mx-0.5 shrink-0 bg-border" />
       <Button variant="ghost" className="text-foreground medium:gap-1.5 medium:px-1.5" onClick={onShuffle}>
         <ShuffleIcon />

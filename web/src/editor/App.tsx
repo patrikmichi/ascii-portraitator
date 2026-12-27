@@ -61,7 +61,7 @@ const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Fi
 export function App() {
   const { theme, toggle } = useTheme()
   const [message, announce] = useState('')
-  const { current, sample, opening, problem, openFile, openProject, openSample } = usePhotos(announce)
+  const { current, sample, opening, problem, introducing, dismissIntro, openFile, openProject, openSample } = usePhotos(announce)
   const [history, dispatch] = useReducer(reduce, undefined, () => start(cutoutWanted() ? cutDoc : initialDoc))
   const [presets, setPresets] = useState(loadPresets)
   const [favorites, setFavorites] = useState(loadFavorites)
@@ -533,6 +533,8 @@ export function App() {
           <main className="min-h-0 min-w-0 bg-canvas [grid-area:stage]">
             <Stage
               photo={photo}
+              introducing={introducing}
+              onDismissIntro={dismissIntro}
               name={current?.name}
               brush={brush}
               onBrush={setBrush}
