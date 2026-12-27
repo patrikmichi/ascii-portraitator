@@ -186,6 +186,25 @@ test('frames the portrait by face and by subject, and moves it', async ({ page }
   await expect.poll(shape).toBeCloseTo(1.5, 1)
 })
 
+test('drags the crop with the mouse, as one step', async ({ page }) => {
+  await page.goto('/')
+  await button(page, 'Sample portrait: Woman with curly hair').click()
+  await teal(page)
+  await settings(page)
+  await page.getByRole('combobox', { name: 'Aspect ratio' }).click()
+  await page.getByRole('option', { name: 'Square, 1:1' }).click()
+  await expect.poll(() => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)).toBeCloseTo(1, 1)
+  const centered = await pixels(page)
+  const box = (await artwork(page).boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2, { steps: 6 })
+  await page.mouse.up()
+  await expect.poll(() => pixels(page)).not.toBe(centered)
+  await button(page, 'Undo').click()
+  await expect.poll(() => pixels(page)).toBe(centered)
+})
+
 test('takes an imported mask of the size of the photo', async ({ page }) => {
   await page.goto('/')
   await button(page, 'Sample portrait: Woman with curly hair').click()
