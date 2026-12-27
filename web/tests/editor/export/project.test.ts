@@ -1,6 +1,6 @@
 import { inflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { readProject, writeProject, type Decode } from '../../../src/editor/project/file'
+import { pictureSize, readProject, writeProject, type Decode } from '../../../src/editor/project/file'
 import { parseRecipe } from '../../../src/effects'
 import type { Bitmap } from '../../../src/engine'
 import { encodePng } from '../../../src/export'
@@ -118,5 +118,46 @@ describe('projects', () => {
     ] as const) {
       await expect(readProject(file(content), decode), reason).rejects.toThrow(reason)
     }
+  })
+})
+
+describe('the size of a picture', () => {
+  /** A PNG and a JPEG that only claim to be huge. */
+  const png = (width: number, height: number) => {
+    const bytes = Buffer.alloc(33)
+    bytes.write('\x89PNG\r\n\x1a\n', 'latin1')
+    bytes.writeUInt32BE(13, 8)
+    bytes.write('IHDR', 12, 'latin1')
+    bytes.writeUInt32BE(width, 16)
+    bytes.writeUInt32BE(height, 20)
+    return bytes
+  }
+  const jpeg = (width: number, height: number) => {
+    const size = [height >> 8, height & 255, width >> 8, width & 255]
+    return Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc2, 0, 11, 8, ...size, 1, 1, 0x11, 0])
+  }
+
+  it('is read from the header of a PNG and of a JPEG', async () => {
+    expect(await pictureSize(new Blob([png(30_000, 20)]))).toEqual({ width: 30_000, height: 20 })
+    expect(await pictureSize(new Blob([jpeg(640, 480)]))).toEqual({ width: 640, height: 480 })
+    expect(await pictureSize(new Blob(['GIF89a']))).toBeUndefined()
+  })
+
+  it('is refused before any pixel is decoded when the editor cannot hold it', async () => {
+    let decoded = 0
+    const counted: Decode = async () => {
+      decoded++
+      return { width: 1, height: 1, data: new Uint8ClampedArray(4) }
+    }
+    for (const [type, bytes] of [['png', png(30_000, 30_000)], ['jpeg', jpeg(60_000, 4)]] as const) {
+      const project = file({
+        format: 'ascii-portraitator',
+        version: 2,
+        name: 'huge',
+        photo: `data:image/${type};base64,${bytes.toString('base64')}`,
+      })
+      await expect(readProject(project, counted)).rejects.toThrow('damaged')
+    }
+    expect(decoded).toBe(0)
   })
 })
