@@ -89,6 +89,12 @@ describe('curves', () => {
     expect(() => recipe({ rgb })).toThrow(problem)
   })
 
+  it('refuses a list with a point missing, naming it', () => {
+    const rgb = [[0, 0], , [255, 255]]
+    expect(() => recipe({ rgb })).toThrow(expect.objectContaining({ name: 'RecipeError' }))
+    expect(() => recipe({ rgb })).toThrow('post[0].params.rgb[1]: must be a point [x, y]')
+  })
+
   it('compares curves by their points', () => {
     expect(sameValue([[0, 0]], [[0, 0]])).toBe(true)
     expect(sameValue([[0, 0]], [[0, 1]])).toBe(false)

@@ -95,7 +95,8 @@ function curve(value: unknown, field: string): Curve {
   if (!Array.isArray(value) || value.length < min || value.length > max) {
     throw new RecipeError(field, `must be a list of ${min} to ${max} points, each [x, y]`)
   }
-  return value.map((point: unknown, i): CurvePoint => {
+  // Not `map`, which would pass over a hole in the list.
+  return Array.from(value, (point: unknown, i): CurvePoint => {
     const at = `${field}[${i}]`
     if (!Array.isArray(point) || point.length !== 2) throw new RecipeError(at, 'must be a point [x, y]')
     const x = number(point[0], `${at}[0]`, 0, 255)
