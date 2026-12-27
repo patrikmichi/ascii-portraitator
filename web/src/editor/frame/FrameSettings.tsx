@@ -1,9 +1,10 @@
 import { Button } from '@/components/ui/button'
+import { subjectCrop } from '../../engine'
 import type { Mask } from '../../masking/types'
 import type { Face } from '../../portrait/types'
 import { NumberSetting } from '../inspector/NumberSetting'
 import { SelectSetting } from '../inspector/SelectSetting'
-import { aspects, fitFace, masked, reshaped, subjectCrop, zoomed, zoomOf, type Frame, type FrameAspect } from './crop'
+import { aspects, fitFace, masked, reshaped, zoomed, zoomOf, type Frame, type FrameAspect } from './crop'
 
 interface Props {
   image: ImageData | undefined

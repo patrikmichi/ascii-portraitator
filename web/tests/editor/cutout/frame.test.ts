@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { fitFace, inside, masked, moved, reshaped, subjectCrop, zoomed, zoomOf } from '../../../src/editor/frame/crop'
+import { fitFace, inside, masked, moved, reshaped, zoomed, zoomOf } from '../../../src/editor/frame/crop'
+import { subjectCrop } from '../../../src/engine'
 import type { Face } from '../../../src/portrait/types'
 
 const photo = { width: 200, height: 100 }

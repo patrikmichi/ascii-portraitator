@@ -32,30 +32,6 @@ export function masked(image: Bitmap, mask: Mask | undefined): Bitmap {
   return { width: image.width, height: image.height, data }
 }
 
-/**
- * The crop around everything visible at a ratio, which `padding` widens by that share of each
- * side. The command line and the MCP server frame their portraits by the same rule.
- */
-export function subjectCrop({ data, width, height }: Bitmap, aspect: Aspect, padding = 0.045): Rect {
-  let [left, top, right, bottom] = [width, height, 0, 0]
-  for (let i = 0; i < width * height; i++) {
-    if (data[i * 4 + 3]! < 24) continue
-    const x = i % width
-    const y = Math.floor(i / width)
-    left = Math.min(left, x)
-    top = Math.min(top, y)
-    right = Math.max(right, x + 1)
-    bottom = Math.max(bottom, y + 1)
-  }
-  if (right <= left || bottom <= top) throw new Error('Foreground mask is empty.')
-  const [across, down] = String(aspect).split(':').map(Number)
-  const ratio = aspect === 'original' ? width / height : across! / (down ?? 1)
-  const inner = Math.max(right - left, (bottom - top) * ratio)
-  const w = inner + 2 * Math.round((inner * padding) / (1 - 2 * padding))
-  const h = w / ratio
-  return { x: (left + right - w) / 2, y: (top + bottom - h) / 2, width: w, height: h }
-}
-
 /** The largest crop of the aspect inside the photo, which is what 100 percent zoom shows. */
 export const inside = (photo: Size, aspect: FrameAspect): Rect =>
   // Only the size of the photo counts here. An ImageData keeps it out of reach of a spread.
