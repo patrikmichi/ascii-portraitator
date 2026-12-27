@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { createClaims, forPhoto, keptChoice } from '../../../src/editor/cutout/stale'
+import { createClaims, forPhoto, keptChoice, replaces } from '../../../src/editor/cutout/stale'
 
 const photo = () => ({ width: 1, height: 1 }) as ImageData
 
@@ -34,4 +34,14 @@ it('forgets a fal.ai choice for good once its photo is left, so that reopening t
 
   const local = { image: sample }
   expect(keptChoice(keptChoice(local, other), sample)).toBe(local)
+})
+
+it('says when another mask has landed on the photo, and not when the same one is shown again', () => {
+  const [image, other] = [photo(), photo()]
+  const [first, second] = [{}, {}]
+  const had = { image, mask: first }
+  expect(replaces(had, { image, mask: second })).toBe(true)
+  expect(replaces(had, { image, mask: first })).toBe(false)
+  expect(replaces(had, { image: other, mask: second })).toBe(false)
+  expect(replaces(undefined, had)).toBe(false)
 })

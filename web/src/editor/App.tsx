@@ -16,7 +16,8 @@ import { download } from './export/files'
 import { baseName } from './export/formats'
 import { editedMask, resizeMask, type Stroke } from './cutout/mask'
 import { useModels } from './cutout/models'
-import { cutoutWanted, useCutout } from './cutout/useCutout'
+import { replaces } from './cutout/stale'
+import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
 import { committed, openedDoc, reduce, start, type Source } from './history'
@@ -176,6 +177,14 @@ export function App() {
   const zoomTo = useCallback((level: number | undefined) => {
     setView((now) => (level === undefined ? fitted : { ...now, zoom: level }))
   }, [])
+  // What was brushed belongs to the mask it was brushed on, however the next one comes.
+  const landed = useRef<CutResult>(undefined)
+  useEffect(() => {
+    const now = cutout.kept
+    if (!now) return
+    if (replaces(landed.current, now)) dispatch({ type: 'unbrush' })
+    landed.current = now
+  }, [cutout.kept])
   useEffect(() => {
     if (!result) setBrush(undefined)
   }, [result])
@@ -623,7 +632,6 @@ export function App() {
                   image={image}
                   refining={brush !== undefined}
                   onRefine={refine}
-                  onReplaced={() => dispatch({ type: 'unbrush' })}
                   onModelAdded={reload}
                 />
               }

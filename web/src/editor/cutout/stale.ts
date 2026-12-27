@@ -25,3 +25,8 @@ export function createClaims(open: () => ImageData | undefined) {
 export function keptChoice<T extends { image: ImageData; remote?: unknown }>(choice: T | undefined, image: ImageData | undefined): T | undefined {
   return choice?.remote && choice.image !== image ? undefined : choice
 }
+
+/** Whether the photo has got another mask than the one it had, which is what was brushed on. */
+export function replaces(had: { image: ImageData; mask: unknown } | undefined, now: { image: ImageData; mask: unknown }): boolean {
+  return had?.image === now.image && had.mask !== now.mask
+}

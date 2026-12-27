@@ -145,3 +145,18 @@ it('gives up a change that is still being made, and nothing that was made', () =
   expect(reduce(trying, { type: 'cancel' })).toMatchObject({ present: { recipe: { faceDetail: 0.8 } }, before: undefined })
   expect(reduce(made, { type: 'cancel' })).toBe(made)
 })
+
+it('forgets the brush for a new mask without ending a crop or a drag under way', () => {
+  const brushed: Action = { type: 'stroke', stroke: { erase: true, size: 4, points: [[0, 0]] } as never }
+  const cropping = after(brushed, { type: 'crop' }, framed(50), { type: 'unbrush' })
+  expect(cropping.cropping).toBe(true)
+  expect(cropping.present.strokes).toBeUndefined()
+  const given = reduce(cropping, { type: 'cancel' })
+  expect(given.present.frame).toBeUndefined()
+  expect(given.present.strokes).toBeUndefined()
+  expect(given.past).toHaveLength(0)
+
+  const dragging = after(brushed, faceDetail(0.6, true), { type: 'unbrush' }, faceDetail(0.7, true), { type: 'commit' })
+  expect(dragging.past).toHaveLength(1)
+  expect(reduce(dragging, { type: 'undo' }).present.strokes).toBeUndefined()
+})

@@ -72,9 +72,11 @@ const same = (one: Doc, other: Doc) =>
 /** Without what was made for one photo or mask, in every step, and without the steps that are then no steps. */
 function forget(history: History, bare: (doc: Doc) => Doc): History {
   const present = bare(history.present)
+  const before = history.before && bare(history.before)
   const distinct = (docs: readonly Doc[]) =>
-    docs.map(bare).filter((doc, i, all) => !same(doc, all[i + 1] ?? present))
-  return { past: distinct(history.past), present, future: distinct(history.future.toReversed()).toReversed() }
+    docs.map(bare).filter((doc, i, all) => !same(doc, all[i + 1] ?? before ?? present))
+  const future = distinct(history.future.toReversed()).toReversed()
+  return { ...history, past: distinct(history.past), present, before, future }
 }
 
 function commit(history: History): History {
@@ -126,6 +128,8 @@ function edited(doc: Doc, recipe: Recipe): Doc {
 }
 
 export function reduce(history: History, action: Action): History {
+  // A new mask arrives by itself, and ends nothing the user is doing.
+  if (action.type === 'unbrush') return forget(history, (doc) => ({ ...doc, strokes: undefined }))
   if (history.cropping) {
     if (action.type === 'frame') return change(history, { ...history.present, frame: action.frame })
     // Cropping is ended by its own buttons, not by a slider that lets go.
@@ -153,8 +157,6 @@ export function reduce(history: History, action: Action): History {
       const strokes = [...(done.present.strokes ?? []), action.stroke]
       return commit(change(done, { ...done.present, strokes }))
     }
-    case 'unbrush':
-      return forget(commit(history), (doc) => ({ ...doc, strokes: undefined }))
     case 'frame': {
       const next = change(history, { ...history.present, frame: action.frame })
       return action.transient ? next : commit(next)

@@ -146,22 +146,20 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
     [image, imports],
   )
   /**
-   * A mask from a file stands in for the model's, under its own name. Says whether it did: one
-   * read too late, for a photo or a choice that has changed, is dropped, its failure included.
+   * A mask from a file stands in for the model's, under its own name. One read too late, for a
+   * photo or a choice that has changed, is dropped, its failure included.
    */
   const supply = useCallback(
     async (read: (image: ImageData) => Promise<Mask>) => {
-      if (!image) return false
+      if (!image) return
       const current = imports.claim()
       try {
         const mask = await read(image)
-        if (!current()) return false
+        if (!current()) return
         setChoice({ model: 'imported', image })
         keep('imported', { image, mask, empty: false })
-        return true
       } catch (error) {
         if (current()) throw error
-        return false
       }
     },
     [image, imports, keep],

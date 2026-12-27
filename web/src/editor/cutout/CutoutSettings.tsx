@@ -28,12 +28,10 @@ interface Props {
   /** The user changed how the photo is cut out. */
   onAct(): void
   onRefine(): void
-  /** A mask replaced the one that was brushed on. */
-  onReplaced(): void
   onModelAdded(): Promise<void>
 }
 
-export function CutoutSettings({ cutout, added, local, image, refining, onAct, onRefine, onReplaced, onModelAdded }: Props) {
+export function CutoutSettings({ cutout, added, local, image, refining, onAct, onRefine, onModelAdded }: Props) {
   const [adding, setAdding] = useState(false)
   /** The fal.ai model waiting for the user's word, and the photo the word is about. */
   const [asked, setAsking] = useState<{ provider: MaskProvider; image: ImageData }>()
@@ -67,7 +65,7 @@ export function CutoutSettings({ cutout, added, local, image, refining, onAct, o
 
   const importMask = async (chosenFile: File) => {
     try {
-      if (await cutout.supply((image) => importedProvider(chosenFile).mask(image, new AbortController().signal))) onReplaced()
+      await cutout.supply((image) => importedProvider(chosenFile).mask(image, new AbortController().signal))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'The mask could not be read.')
     }
