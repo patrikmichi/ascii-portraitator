@@ -146,7 +146,7 @@ export const Looks = memo(function Looks(props: Props) {
   }
 
   return (
-    <div ref={root} className="relative h-full">
+    <div ref={root} className="relative h-full narrow:overflow-clip short:overflow-clip">
       {/* What is left of the column when the panel is gone, under what slides over it. */}
       <div aria-hidden="true" className="absolute inset-y-0 left-0 z-10 w-[calc(var(--rail)+1px)] border-r bg-background narrow:hidden short:hidden" />
       <div
