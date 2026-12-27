@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { localApi, tokenKey, userProviders, type LocalApi, type MaskProvider } from '../../masking'
 
+/** The token marks a page that the local app has served. Where storage is blocked there is none. */
+export function servedLocally(): boolean {
+  try {
+    return sessionStorage.getItem(tokenKey) !== null
+  } catch {
+    return false
+  }
+}
+
 /** The models beside the built-in one: those added here, and what the local app offers. */
 export function useModels() {
   const [added, setAdded] = useState<readonly MaskProvider[]>([])
@@ -15,8 +24,8 @@ export function useModels() {
   }, [])
 
   useEffect(() => void reload(), [reload])
-  // The token marks a page that the local app has served. A static site has no server to ask.
-  const served = sessionStorage.getItem(tokenKey) !== null
+  // A static site has no server to ask.
+  const served = servedLocally()
   useEffect(() => {
     if (served) void localApi().then(setLocal)
   }, [served])
