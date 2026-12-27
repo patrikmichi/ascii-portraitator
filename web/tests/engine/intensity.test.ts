@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseRecipe } from '../../src/effects'
+import { parseRecipe, registry } from '../../src/effects'
 import { createPainter, eachTone, type Bitmap, type Intensity, type Tone } from '../../src/engine'
 
 /** A ramp from black to white, one row. */
@@ -9,8 +9,8 @@ const ramp: Bitmap = {
   data: Uint8ClampedArray.from({ length: 64 * 4 * 4 }, (_, i) => (i % 4 === 3 ? 255 : ((i >> 2) % 64) * 4)),
 }
 
-const tones = (intensity?: Partial<Intensity>, mode: 'palette' | 'photo' = 'palette'): Tone[] => {
-  const painter = createPainter({ mode, background: '#000000', ink: '#FFFFFF' }, [])
+const tones = (intensity?: Partial<Intensity>): Tone[] => {
+  const painter = createPainter({ mode: 'palette', background: '#000000', ink: '#FFFFFF' }, [])
   const found: Tone[] = []
   eachTone(
     ramp,
@@ -35,9 +35,25 @@ describe('intensity', () => {
     expect(spread(tones({ contrast: -0.8 }))).toBeLessThan(spread(tones()) * 0.5)
   })
 
-  it('shifts the colors only where the marks take them from the photo', () => {
-    expect(tones({ brightness: 0.5 }, 'photo')[10]!.color[0]).toBeGreaterThan(tones()[10]!.color[0])
-    expect(tones({ brightness: 0.5 })[10]!.color).toEqual(tones()[10]!.color)
+  it.each(['palette', 'photo', 'photo-palette'] as const)('changes the colors painted in %s colors', (mode) => {
+    const style = registry.styles.find((each) => each.id === 'full-block')!
+    const even: Bitmap = { width: 8, height: 4, data: new Uint8ClampedArray(8 * 4 * 4).fill(160) }
+    even.data.forEach((_, i) => i % 4 === 3 && (even.data[i] = 255))
+    for (const photo of [even, ramp]) {
+      const painted = (changes: Partial<Intensity>) => {
+        const intensity = { brightness: 0, contrast: 0, coverage: 1, ...changes }
+        const colors = { mode, background: '#000000', ink: '#FFFFFF' }
+        // The one swatch the photo would give, whichever tone is asked for.
+        const painter = createPainter(colors, mode === 'photo-palette' ? [[160, 160, 160]] : [], intensity)
+        const { width: columns, height: rows } = photo
+        const { params } = parseRecipe({ version: 1, style: { id: 'full-block' } }).style
+        const sample = () => ({ ...photo, data: photo.data.slice() })
+        const context = { params, columns, rows, seed: 1, shapes: () => new Float32Array(), sample }
+        return style.cells({ ...context, painter: { ...painter, intensity } }).colors
+      }
+      expect(painted({ brightness: -0.5 })).not.toEqual(painted({}))
+      expect(painted({ contrast: -0.5 })).not.toEqual(painted({}))
+    }
   })
 
   it('marks the share of cells it covers, the lightest first', () => {

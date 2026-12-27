@@ -47,7 +47,7 @@ export interface Tone {
 }
 
 /** A value from 0 to 1 after brightness and contrast. */
-function shifted(value: number, { brightness, contrast }: Intensity): number {
+export function shifted(value: number, { brightness, contrast }: Intensity): number {
   const gain = contrast > 0 ? 1 + 2 * contrast : 1 + contrast
   return clamp((value + brightness / 2 - 0.5) * gain + 0.5)
 }
@@ -83,9 +83,8 @@ export function highest(scores: Float64Array, width: number, coverage: number): 
 }
 
 /**
- * Calls `visit` for every sample that the subject covers, with its tone. The painter's
- * intensity shifts the tones, and the colors too in the photo color modes, which take them
- * from the samples. Samples outside its coverage are not visited.
+ * Calls `visit` for every sample that the subject covers, with its tone, which the painter's
+ * intensity shifts. Samples outside its coverage are not visited.
  */
 export function eachTone(samples: Bitmap, painter: Painter, visit: (tone: Tone) => void, invert = false): void {
   const { lower, upper } = toneRange(samples)
@@ -118,12 +117,9 @@ export function eachTone(samples: Bitmap, painter: Painter, visit: (tone: Tone) 
     if (alpha < 16 || (kept && !kept[cell])) continue
     const column = cell % width
     const row = Math.floor(cell / width)
-    let color: Rgb = [data[i]!, data[i + 1]!, data[i + 2]!]
+    const color: Rgb = [data[i]!, data[i + 1]!, data[i + 2]!]
     const coverage = coverageOf(cell)
     const noise = thresholdOf(cell)
-    if (shifts && painter.photo) {
-      color = color.map((channel) => Math.round(shifted(channel / 255, intensity) * 255)) as [number, number, number]
-    }
     const strength = strengthOf(cell)
     visit({ cell, column, row, color, alpha, coverage, strength, noise })
   }

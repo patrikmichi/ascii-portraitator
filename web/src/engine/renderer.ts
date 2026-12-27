@@ -207,7 +207,7 @@ function styleCells(
     columns,
     rows,
     seed: recipe.seed,
-    painter: { ...createPainter(recipe.color, detected), intensity: recipe.intensity },
+    painter: createPainter(recipe.color, detected, recipe.intensity),
     // By the shape of the crop, so that the characters are the same at every size.
     shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
     sample: (sampleColumns, sampleRows, smooth) => {
