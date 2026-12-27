@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { matches, open, save } from '../support'
+import { settings } from './settings'
 
 test.beforeEach(({ page }) => open(page))
 
@@ -8,6 +9,7 @@ const effects = [
   'pixelate',
   'posterize',
   'duotone',
+  'color-filter',
   'halftone-overlay',
   'drop-shadow',
   'outline',
@@ -32,13 +34,13 @@ const unscoped = ['outline', 'drop-shadow']
 
 for (const id of effects) {
   test(`${id} has its stored look, the same in tiles as in one piece`, async ({ page }) => {
-    const drawn = await page.evaluate(async (id) => {
+    const drawn = await page.evaluate(async ({ id, params }) => {
       const { effects, engine, portrait, recipe, cellColors, compare, png, row } = window.studio
       const renderer = engine.createRenderer(effects.registry)
       const photo = portrait()
       const look = (changes: object) =>
         recipe('full-block', { params: { columns: 150 }, color: { mode: 'photo' }, ...changes })
-      const post = [{ id }]
+      const post = [{ id, params }]
       const plain = await renderer.render(photo, look({}), { size: 1000 })
       const whole = await renderer.render(photo, look({ post }), { size: 1000 })
       const tiled = await renderer.render(photo, look({ post }), { size: 1000, tileSize: 256 })
@@ -49,7 +51,7 @@ for (const id of effects) {
         cells: await png(cellColors(whole.image, 100, 125)),
         full: await png(row([whole.image, ascii.image], 1000)),
       }
-    }, id)
+    }, { id, params: settings[id] ?? {} })
     save(`post/${id}.png`, drawn.full)
     expect(drawn.tiled).toBe(0)
     expect(drawn.changed).toBeGreaterThan(1000)
@@ -59,7 +61,7 @@ for (const id of effects) {
 
 for (const id of effects.filter((each) => !unscoped.includes(each))) {
   test(`${id} keeps to the subject or the background`, async ({ page }) => {
-    const result = await page.evaluate(async (id) => {
+    const result = await page.evaluate(async ({ id, own }) => {
       const { effects, engine, portrait, recipe } = window.studio
       const renderer = engine.createRenderer(effects.registry)
       const photo = portrait()
@@ -67,7 +69,7 @@ for (const id of effects.filter((each) => !unscoped.includes(each))) {
         (await renderer.render(photo, recipe('full-block', { color: { mode: 'photo' }, post }), { size: 750 })).image
       const plain = await draw([])
       // Bloom as strong and wide as it goes, so that light also reaches across the edge.
-      const params = id === 'bloom' ? { threshold: 0.2, radius: 0.05, strength: 1 } : {}
+      const params = id === 'bloom' ? { threshold: 0.2, radius: 0.05, strength: 1 } : own
       const changed = async (scope: string) => {
         const image = await draw([{ id, scope, params }])
         const counts = { subject: 0, background: 0 }
@@ -80,7 +82,7 @@ for (const id of effects.filter((each) => !unscoped.includes(each))) {
         return counts
       }
       return { width: plain.width, subject: await changed('subject'), background: await changed('background') }
-    }, id)
+    }, { id, own: settings[id] ?? {} })
     expect(result.width).toBe(600)
     expect(result.subject.background).toBe(0)
     expect(result.subject.subject).toBeGreaterThan(100)
@@ -93,6 +95,7 @@ const added = [
   'pixelate',
   'posterize',
   'duotone',
+  'color-filter',
   'halftone-overlay',
   'drop-shadow',
   'wave',

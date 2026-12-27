@@ -1,6 +1,7 @@
 import type { PostEffect } from '../../engine'
 import { bloom } from './bloom'
 import { chromaticAberration } from './chromaticAberration'
+import { colorFilter } from './colorFilter'
 import { crt } from './crt'
 import { dropShadow } from './dropShadow'
 import { duotone } from './duotone'
@@ -20,11 +21,18 @@ import { vignette } from './vignette'
 import { wave } from './wave'
 import { zoomBlur } from './zoomBlur'
 
-/** In the order they apply: what is part of the artwork, then the lens and screen, then the film and paper. */
+export { colorFilterPresets } from './colorFilter'
+
+/**
+ * In the order they apply: what is part of the artwork, then the lens and screen, then the film
+ * and paper. Grading follows the effects that remap the artwork's colors and comes before what
+ * is drawn on it in colors of its own, so an outline or a shadow keeps the color picked for it.
+ */
 export const post: PostEffect[] = [
   pixelate,
   posterize,
   duotone,
+  colorFilter,
   halftoneOverlay,
   dropShadow,
   outline,
