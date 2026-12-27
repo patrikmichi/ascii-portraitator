@@ -158,8 +158,12 @@ function lockedSquare(value: unknown) {
   return { x: left! + (side! - size) / 2 + (side! * across!) / 200, y: top! + (side! - size) / 2 + (side! * down!) / 200, size }
 }
 
+/** The shapes a version 1 project could hold. */
+const oldAspects = ['original', '1:1', '4:5', '9:16', '3:2', '16:9'] as const
+type OldAspect = (typeof oldAspects)[number]
+
 /** What version 1 drew: a square around the subject or locked by hand, widened or narrowed to the aspect. */
-function oldFrame(photo: Bitmap, mask: Mask | undefined, aspect: FrameAspect, locked: unknown): Frame {
+function oldFrame(photo: Bitmap, mask: Mask | undefined, aspect: OldAspect, locked: unknown): Frame {
   if (!locked && !mask) return { aspect, crop: framing(photo, aspect, true) }
   const square = locked ? lockedSquare(locked) : subjectSquare(masked(photo, mask))
   const [across, down] = aspect === 'original' ? [photo.width, photo.height] : aspect.split(':').map(Number)
@@ -223,8 +227,8 @@ export async function readProject(file: Blob, decode: Decode = decodePixels): Pr
 
   let frame: Frame | undefined
   if (old) {
-    const aspect = (fields.aspect ?? '1:1') as FrameAspect
-    if (!aspects.some((each) => each.value === aspect)) throw invalid()
+    const aspect = (fields.aspect ?? '1:1') as OldAspect
+    if (!oldAspects.includes(aspect)) throw invalid()
     frame = oldFrame(pixels, mask, aspect, edit.frame)
   } else {
     frame = checkedFrame(fields.frame)

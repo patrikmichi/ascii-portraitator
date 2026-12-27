@@ -1,22 +1,26 @@
 /** The part of the photo to draw: an aspect ratio, fitted, zoomed and moved. */
-import { framing, subjectCrop, type Aspect, type Bitmap, type Rect } from '../../engine'
+import { framing, subjectCrop, type Bitmap, type Rect } from '../../engine'
 import type { Mask } from '../../masking/types'
 import type { Face } from '../../portrait/types'
 
-export type FrameAspect = Exclude<Aspect, number>
+/** A locked shape, the photo's own, or `free`, whose sides are dragged one by one. */
+export type FrameAspect = 'free' | 'original' | '1:1' | '4:5' | '5:4' | '3:2' | '2:3' | '16:9' | '9:16'
 
 export interface Frame {
   aspect: FrameAspect
   crop: Rect
 }
 
-export const aspects: readonly { value: FrameAspect; label: string }[] = [
-  { value: 'original', label: 'Original' },
-  { value: '1:1', label: 'Square, 1:1' },
-  { value: '4:5', label: 'Portrait, 4:5' },
-  { value: '9:16', label: 'Tall, 9:16' },
-  { value: '3:2', label: 'Landscape, 3:2' },
-  { value: '16:9', label: 'Wide, 16:9' },
+export const aspects: readonly { value: FrameAspect; label: string; short: string }[] = [
+  { value: 'free', label: 'Free', short: 'Free' },
+  { value: 'original', label: 'Original', short: 'Original' },
+  { value: '1:1', label: 'Square, 1:1', short: '1:1' },
+  { value: '4:5', label: 'Portrait, 4:5', short: '4:5' },
+  { value: '5:4', label: 'Landscape, 5:4', short: '5:4' },
+  { value: '2:3', label: 'Portrait, 2:3', short: '2:3' },
+  { value: '3:2', label: 'Landscape, 3:2', short: '3:2' },
+  { value: '9:16', label: 'Tall, 9:16', short: '9:16' },
+  { value: '16:9', label: 'Wide, 16:9', short: '16:9' },
 ]
 
 interface Size {
@@ -32,20 +36,28 @@ export function masked(image: Bitmap, mask: Mask | undefined): Bitmap {
   return { width: image.width, height: image.height, data }
 }
 
+/** Width over height. A free crop keeps the one its `crop` has, or the photo's without one. */
+function ratioOf(aspect: FrameAspect, photo: Size, crop: Size = photo): number {
+  if (aspect === 'free') return crop.width / crop.height
+  if (aspect === 'original') return photo.width / photo.height
+  const [across, down] = aspect.split(':').map(Number)
+  return across! / down!
+}
+
 /** The crop around the subject, or nothing where the cutout holds none. */
-export function fitSubject(image: Bitmap, mask: Mask | undefined, aspect: FrameAspect): Frame | undefined {
+export function fitSubject(image: Bitmap, mask: Mask | undefined, aspect: FrameAspect, now?: Rect): Frame | undefined {
   const photo = masked(image, mask)
   try {
-    return { aspect, crop: subjectCrop(photo, aspect) }
+    return { aspect, crop: subjectCrop(photo, ratioOf(aspect, image, now)) }
   } catch {
     return
   }
 }
 
-/** The largest crop of the aspect inside the photo, which is what 100 percent zoom shows. */
-export const inside = (photo: Size, aspect: FrameAspect): Rect =>
+/** The largest crop of the shape inside the photo, which is what 100 percent zoom shows. */
+export const inside = (photo: Size, aspect: FrameAspect, now?: Rect): Rect =>
   // Only the size of the photo counts here. An ImageData keeps it out of reach of a spread.
-  framing({ width: photo.width, height: photo.height, data: new Uint8ClampedArray() }, aspect, true)
+  framing({ width: photo.width, height: photo.height, data: new Uint8ClampedArray() }, ratioOf(aspect, photo, now), true)
 
 /** Keeps a crop over the photo: inside it where it fits, around it where it does not. */
 function held(crop: Rect, photo: Size): Rect {
@@ -58,11 +70,11 @@ const around = (cx: number, cy: number, width: number, height: number, photo: Si
   held({ x: cx - width / 2, y: cy - height / 2, width, height }, photo)
 
 export const zoomOf = ({ aspect, crop }: Frame, photo: Size): number =>
-  Math.round((100 * inside(photo, aspect).width) / crop.width)
+  Math.round((100 * inside(photo, aspect, crop).width) / crop.width)
 
 /** The frame at another zoom in percent, around the same center. */
 export function zoomed({ aspect, crop }: Frame, photo: Size, zoom: number): Frame {
-  const whole = inside(photo, aspect)
+  const whole = inside(photo, aspect, crop)
   const [width, height] = [(whole.width * 100) / zoom, (whole.height * 100) / zoom]
   return { aspect, crop: around(crop.x + crop.width / 2, crop.y + crop.height / 2, width, height, photo) }
 }
@@ -72,39 +84,62 @@ export const moved = ({ aspect, crop }: Frame, photo: Size, dx: number, dy: numb
   crop: held({ ...crop, x: crop.x + dx, y: crop.y + dy }, photo),
 })
 
-export type Corner = 'nw' | 'ne' | 'sw' | 'se'
+export type Handle = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw'
 
 /** The smallest side a crop can be dragged to, in photo pixels. */
 const smallest = 16
 
-/** A corner dragged by so many photo pixels, with the shape kept and the opposite corner staying. */
-export function resized({ aspect, crop }: Frame, corner: Corner, dx: number, dy: number): Frame {
-  const west = corner.endsWith('w')
-  const north = corner.startsWith('n')
-  const across = (crop.width + (west ? -dx : dx)) / crop.width
-  const down = (crop.height + (north ? -dy : dy)) / crop.height
-  // The direction dragged further decides.
-  const chosen = Math.abs(across - 1) > Math.abs(down - 1) ? across : down
-  const scale = Math.max(chosen, smallest / Math.min(crop.width, crop.height))
-  const [width, height] = [crop.width * scale, crop.height * scale]
-  const x = west ? crop.x + crop.width - width : crop.x
-  const y = north ? crop.y + crop.height - height : crop.y
+/**
+ * An edge or a corner dragged by so many photo pixels. A free crop takes each side as dragged; a
+ * locked one, and a free one asked to `keep` its shape, grows from the opposite side or corner.
+ */
+export function resized({ aspect, crop }: Frame, handle: Handle, dx: number, dy: number, keep = false): Frame {
+  const across = handle.includes('w') ? -1 : handle.includes('e') ? 1 : 0
+  const down = handle.includes('n') ? -1 : handle.includes('s') ? 1 : 0
+  let width = Math.max(smallest, crop.width + across * dx)
+  let height = Math.max(smallest, crop.height + down * dy)
+  if (aspect !== 'free' || keep) {
+    const [wider, higher] = [width / crop.width, height / crop.height]
+    // At a corner the direction dragged further decides.
+    const chosen = !down || (across && Math.abs(wider - 1) > Math.abs(higher - 1)) ? wider : higher
+    const scale = Math.max(chosen, smallest / Math.min(crop.width, crop.height))
+    width = crop.width * scale
+    height = crop.height * scale
+  }
+  // The side that was not dragged stays; with neither of a pair dragged, the middle does.
+  const at = (start: number, length: number, next: number, side: number) =>
+    side < 0 ? start + length - next : side > 0 ? start : start + (length - next) / 2
+  const x = at(crop.x, crop.width, width, across)
+  const y = at(crop.y, crop.height, height, down)
   return { aspect, crop: { x, y, width, height } }
 }
 
-/** Another aspect around the center in use. The original aspect is the whole photo again. */
+/** Another shape around the center in use. The original one is the whole photo again. */
 export function reshaped(frame: Frame | undefined, photo: Size, aspect: FrameAspect): Frame | undefined {
   if (aspect === 'original') return undefined
+  // Freeing the sides changes nothing yet.
+  if (aspect === 'free') return { aspect, crop: frame?.crop ?? { x: 0, y: 0, width: photo.width, height: photo.height } }
   const { width, height } = inside(photo, aspect)
   const cx = frame ? frame.crop.x + frame.crop.width / 2 : photo.width / 2
   const cy = frame ? frame.crop.y + frame.crop.height / 2 : photo.height / 2
   return { aspect, crop: around(cx, cy, width, height, photo) }
 }
 
+/** Portrait turned to landscape and back, around the same center. A shape with no turned twin is freed. */
+export function swapped({ aspect, crop }: Frame, photo: Size): Frame {
+  const turned = aspect.includes(':') ? aspect.split(':').reverse().join(':') : 'free'
+  // Turned inside the photo where it was inside, and no larger beyond it where it was not.
+  const scale = Math.min(1, Math.max(photo.width, crop.width) / crop.height, Math.max(photo.height, crop.height) / crop.width)
+  return {
+    aspect: aspects.find((each) => each.value === turned)?.value ?? 'free',
+    crop: around(crop.x + crop.width / 2, crop.y + crop.height / 2, crop.height * scale, crop.width * scale, photo),
+  }
+}
+
 /** A head and shoulders around the largest face. */
-export function fitFace(photo: Size, faces: readonly Face[], aspect: FrameAspect): Frame {
+export function fitFace(photo: Size, faces: readonly Face[], aspect: FrameAspect, now?: Rect): Frame {
   const { box } = faces.reduce((best, face) => (face.box.width > best.box.width ? face : best))
-  const ratio = inside(photo, aspect).width / inside(photo, aspect).height
+  const ratio = ratioOf(aspect, photo, now)
   let height = Math.max(box.height / 0.45, box.width / 0.6 / ratio)
   height *= Math.min(1, photo.height / height, photo.width / (height * ratio))
   const crop = around(box.x + box.width / 2, box.y + box.height / 2 + height * 0.05, height * ratio, height, photo)

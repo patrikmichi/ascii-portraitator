@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { moved, resized, type Corner, type Frame } from './crop'
+import { moved, resized, type Frame, type Handle } from './crop'
 
 interface Props {
   image: ImageData
@@ -12,11 +12,15 @@ interface Props {
 /** Room around the photo and the frame, for the handles. */
 const margin = 24
 
-const corners: readonly { corner: Corner; label: string; className: string }[] = [
-  { corner: 'nw', label: 'top left', className: 'top-0 left-0 cursor-nwse-resize' },
-  { corner: 'ne', label: 'top right', className: 'top-0 left-full cursor-nesw-resize' },
-  { corner: 'sw', label: 'bottom left', className: 'top-full left-0 cursor-nesw-resize' },
-  { corner: 'se', label: 'bottom right', className: 'top-full left-full cursor-nwse-resize' },
+const handles: readonly { handle: Handle; label: string; className: string }[] = [
+  { handle: 'nw', label: 'top left', className: 'top-0 left-0 cursor-nwse-resize' },
+  { handle: 'n', label: 'top', className: 'top-0 left-1/2 cursor-ns-resize' },
+  { handle: 'ne', label: 'top right', className: 'top-0 left-full cursor-nesw-resize' },
+  { handle: 'e', label: 'right', className: 'top-1/2 left-full cursor-ew-resize' },
+  { handle: 'se', label: 'bottom right', className: 'top-full left-full cursor-nwse-resize' },
+  { handle: 's', label: 'bottom', className: 'top-full left-1/2 cursor-ns-resize' },
+  { handle: 'sw', label: 'bottom left', className: 'top-full left-0 cursor-nesw-resize' },
+  { handle: 'w', label: 'left', className: 'top-1/2 left-0 cursor-ew-resize' },
 ]
 
 const arrows: Record<string, readonly [number, number]> = {
@@ -36,10 +40,10 @@ function fit({ crop }: Frame, image: ImageData, box: Props['box']) {
   return { scale, x: (box.width - width * scale) / 2 - left * scale, y: (box.height - height * scale) / 2 - top * scale }
 }
 
-/** The whole photo with the crop on it, dragged by its inside and its corners. */
+/** The whole photo with the crop on it, dragged by its inside, its corners and, when free, its edges. */
 export function CropStage({ image, frame, box, onChange }: Props) {
   const photo = useRef<HTMLCanvasElement>(null)
-  const [drag, setDrag] = useState<{ x: number; y: number; from: Frame; corner?: Corner; layout: ReturnType<typeof fit> }>()
+  const [drag, setDrag] = useState<{ x: number; y: number; from: Frame; handle?: Handle; layout: ReturnType<typeof fit> }>()
   // The photo stays put while the frame is dragged past it.
   const { scale, x, y } = drag?.layout ?? fit(frame, image, box)
 
@@ -50,27 +54,27 @@ export function CropStage({ image, frame, box, onChange }: Props) {
     target.getContext('2d')!.putImageData(image, 0, 0)
   }, [image])
 
-  const change = (from: Frame, corner: Corner | undefined, dx: number, dy: number) =>
-    onChange(corner ? resized(from, corner, dx, dy) : moved(from, image, dx, dy))
+  const change = (from: Frame, handle: Handle | undefined, dx: number, dy: number, keep = false) =>
+    onChange(handle ? resized(from, handle, dx, dy, keep) : moved(from, image, dx, dy))
 
-  const start = (event: PointerEvent, corner?: Corner) => {
+  const start = (event: PointerEvent, handle?: Handle) => {
     if (event.button !== 0) return
     event.stopPropagation()
     event.currentTarget.setPointerCapture(event.pointerId)
-    setDrag({ x: event.clientX, y: event.clientY, from: frame, ...(corner && { corner }), layout: { scale, x, y } })
+    setDrag({ x: event.clientX, y: event.clientY, from: frame, ...(handle && { handle }), layout: { scale, x, y } })
   }
   const move = (event: PointerEvent) => {
     if (!drag || !event.currentTarget.hasPointerCapture(event.pointerId)) return
-    change(drag.from, drag.corner, (event.clientX - drag.x) / scale, (event.clientY - drag.y) / scale)
+    change(drag.from, drag.handle, (event.clientX - drag.x) / scale, (event.clientY - drag.y) / scale, event.shiftKey)
   }
   const end = () => setDrag(undefined)
-  const nudge = (event: KeyboardEvent, corner?: Corner) => {
+  const nudge = (event: KeyboardEvent, handle?: Handle) => {
     const arrow = arrows[event.key]
     if (!arrow) return
     event.preventDefault()
     event.stopPropagation()
     const step = frame.crop.width * (event.shiftKey ? 0.1 : 0.01)
-    change(frame, corner, arrow[0] * step, arrow[1] * step)
+    change(frame, handle, arrow[0] * step, arrow[1] * step)
   }
   const dragged = { onPointerMove: move, onPointerUp: end, onPointerCancel: end }
 
@@ -85,7 +89,7 @@ export function CropStage({ image, frame, box, onChange }: Props) {
       <div
         role="group"
         aria-label="Crop frame"
-        aria-description="Drag or use the arrow keys to move it, and its corners to size it."
+        aria-description="Drag or use the arrow keys to move it, and its handles to size it."
         tabIndex={0}
         autoFocus
         onKeyDown={nudge}
@@ -100,17 +104,20 @@ export function CropStage({ image, frame, box, onChange }: Props) {
             <span className="pointer-events-none absolute inset-x-0 h-px bg-white/45" style={{ top: `${(third * 100) / 3}%` }} />
           </span>
         ))}
-        {corners.map(({ corner, label, className }) => (
-          <button
-            key={corner}
-            type="button"
-            aria-label={`Resize from the ${label}`}
-            onKeyDown={(event) => nudge(event, corner)}
-            onPointerDown={(event) => start(event, corner)}
-            {...dragged}
-            className={`absolute size-3.5 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-white bg-black after:absolute after:-inset-3 pointer-coarse:size-5 ${className}`}
-          />
-        ))}
+        {/* A locked shape is sized from its corners; a free one from its edges too. */}
+        {handles
+          .filter(({ handle }) => frame.aspect === 'free' || handle.length === 2)
+          .map(({ handle, label, className }) => (
+            <button
+              key={handle}
+              type="button"
+              aria-label={`Resize from the ${label}`}
+              onKeyDown={(event) => nudge(event, handle)}
+              onPointerDown={(event) => start(event, handle)}
+              {...dragged}
+              className={`absolute size-3.5 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-white bg-black after:absolute after:-inset-3 pointer-coarse:size-5 ${className}`}
+            />
+          ))}
       </div>
     </div>
   )

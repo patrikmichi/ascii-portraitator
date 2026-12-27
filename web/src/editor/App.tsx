@@ -36,6 +36,8 @@ import { TopBar } from './TopBar'
 import { usePhotos } from './usePhotos'
 import { fitted, stepped } from './view'
 
+const whole = ({ width, height }: ImageData) => ({ x: 0, y: 0, width, height })
+
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 
 /** Whether a key press belongs to text being typed, which has an undo of its own. */
@@ -305,9 +307,11 @@ export function App() {
   const reframe = useCallback(
     (next: Frame | undefined, transient?: boolean) => {
       act()
-      dispatch({ type: 'frame', frame: next, transient: transient || cropping })
+      // While the crop is set on the stage, the whole photo is a choice of shape like the others.
+      const taken = next ?? (cropping && image ? { aspect: 'original' as const, crop: whole(image) } : undefined)
+      dispatch({ type: 'frame', frame: taken, transient: transient || cropping })
     },
-    [act, cropping],
+    [act, cropping, image],
   )
   const uncrop = useCallback(() => reframe(undefined), [reframe])
   // While the crop is being set, nothing about it is final before Done.
@@ -328,10 +332,7 @@ export function App() {
     setCropping(false)
   }, [])
   const draft = useMemo<Frame | undefined>(
-    () =>
-      cropping && image
-        ? (frame ?? { aspect: 'original', crop: { x: 0, y: 0, width: image.width, height: image.height } })
-        : undefined,
+    () => (cropping && image ? (frame ?? { aspect: 'free', crop: whole(image) }) : undefined),
     [cropping, frame, image],
   )
   const compare = useCallback((on: boolean) => {
@@ -606,7 +607,7 @@ export function App() {
                   mask={mask}
                   cutout={hasCutout}
                   faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
-                  frame={frame}
+                  frame={draft ?? frame}
                   onChange={reframe}
                   onCommit={cropping ? keepCropping : commit}
                 />

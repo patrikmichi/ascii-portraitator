@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitFace, inside, masked, moved, reshaped, zoomed, zoomOf, fitSubject, resized } from '../../../src/editor/frame/crop'
+import { fitFace, inside, masked, moved, reshaped, zoomed, zoomOf, fitSubject, resized, swapped } from '../../../src/editor/frame/crop'
 import { subjectCrop } from '../../../src/engine'
 import type { Face } from '../../../src/portrait/types'
 
@@ -98,4 +98,40 @@ it('resizes from a corner, keeping the shape and the opposite corner', () => {
   expect(resized(frame, 'nw', 50, 0).crop).toEqual({ x: 150, y: 150, width: 150, height: 150 })
   expect(resized(frame, 'ne', 0, -100).crop).toEqual({ x: 100, y: 0, width: 300, height: 300 })
   expect(resized(frame, 'sw', 1000, -1000).crop.width).toBe(16)
+})
+
+describe('a free frame', () => {
+  const photo = { width: 400, height: 200 }
+  const frame = { aspect: 'free' as const, crop: { x: 100, y: 50, width: 200, height: 100 } }
+
+  it('takes each side as it is dragged, and stops short of nothing', () => {
+    expect(resized(frame, 'e', 40, 999).crop).toEqual({ x: 100, y: 50, width: 240, height: 100 })
+    expect(resized(frame, 'nw', 50, -10).crop).toEqual({ x: 150, y: 40, width: 150, height: 110 })
+    expect(resized(frame, 'w', 1000, 0).crop).toEqual({ x: 284, y: 50, width: 16, height: 100 })
+  })
+
+  it('keeps its shape when asked to, about the middle of the sides not dragged', () => {
+    expect(resized(frame, 'e', 100, 0, true).crop).toEqual({ x: 100, y: 25, width: 300, height: 150 })
+    expect(resized(frame, 's', 0, 50, true).crop).toEqual({ x: 50, y: 50, width: 300, height: 150 })
+  })
+
+  it('is what freeing a locked frame gives, and zooms and fits in its own shape', () => {
+    const square = reshaped(undefined, photo, '1:1')!
+    expect(reshaped(square, photo, 'free')).toEqual({ aspect: 'free', crop: square.crop })
+    const close = zoomed(frame, photo, 400)
+    expect([close.aspect, close.crop.width / close.crop.height]).toEqual(['free', 2])
+    expect(zoomOf(close, photo)).toBe(400)
+    const face = { box: { x: 180, y: 60, width: 40, height: 40 }, eyes: [], mouth: {}, score: 1 } as unknown as Face
+    const fitted = fitFace(photo, [face], 'free', { x: 0, y: 0, width: 50, height: 100 })
+    expect(fitted.crop.width / fitted.crop.height).toBeCloseTo(0.5)
+  })
+
+  it('turns from landscape to portrait and back, staying inside the photo', () => {
+    const turned = swapped(frame, photo)
+    expect(turned.crop).toEqual({ x: 150, y: 0, width: 100, height: 200 })
+    expect(swapped(turned, photo).crop).toEqual(frame.crop)
+    expect(swapped({ ...frame, aspect: '16:9' }, photo).aspect).toBe('9:16')
+    expect(swapped({ ...frame, aspect: '5:4' }, photo).aspect).toBe('4:5')
+    expect(swapped({ ...frame, aspect: 'original' }, photo).aspect).toBe('free')
+  })
 })

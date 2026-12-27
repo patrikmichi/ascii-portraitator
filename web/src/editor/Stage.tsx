@@ -71,7 +71,8 @@ interface Props extends DropProps, DockProps {
   holding: boolean
   /** The crop being set on the stage. Absent outside that. */
   cropping: Frame | undefined
-  onCrop(frame: Frame): void
+  /** Without a frame the whole photo is taken. */
+  onCrop(frame: Frame | undefined): void
   onCropDone(): void
   onCropCancel(): void
 }
@@ -348,7 +349,7 @@ export const Stage = memo(function Stage(props: Props) {
         <div className="flex shrink-0 justify-center pb-4.5 narrow:pb-2.5 short:pb-2">
           {photo &&
             (cropping ? (
-              <CropBar onDone={props.onCropDone} onCancel={props.onCropCancel} />
+              <CropBar image={image!} frame={cropping} onChange={props.onCrop} onDone={props.onCropDone} onCancel={props.onCropCancel} />
             ) : brush ? (
               <BrushBar brush={brush} onChange={onBrush} onDone={() => onBrush(undefined)} />
             ) : (

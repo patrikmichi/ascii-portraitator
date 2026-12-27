@@ -54,6 +54,12 @@ describe('projects', () => {
     expect((await decode(photo)).data).toEqual(image.data)
   })
 
+  it('open again with a crop of no fixed shape', async () => {
+    const frame = { aspect: 'free' as const, crop: { x: 3, y: 2, width: 57, height: 91 } }
+    const saved = { name: 'me.jpg', mask: undefined, cutout: false, frame, recipe }
+    expect((await readProject(await writeProject(image, saved), decode)).frame).toEqual(frame)
+  })
+
   /** A file as version 0.4.0 wrote it: the subject is the rectangle from 40,20 to 120,100. */
   const version1 = async (changes: Record<string, unknown> = {}, frame: unknown = null) => {
     const opacity = picture(200, 100, (x, y) => [255, 255, 255, x >= 40 && x < 120 && y >= 20 ? 255 : 0])

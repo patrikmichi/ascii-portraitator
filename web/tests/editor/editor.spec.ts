@@ -289,6 +289,31 @@ for (const size of [
   })
 }
 
+test('sets the crop from its bar and the panel alike, free or locked, as one step', async ({ page }) => {
+  await openSample(page)
+  await button(page, 'Crop').click()
+  const bar = page.getByTestId('bar')
+  const ratio = (name: string) => bar.getByRole('button', { name, exact: true })
+  const panel = page.getByRole('combobox', { name: 'Aspect ratio' })
+  await expect(ratio('Free')).toHaveAttribute('aria-pressed', 'true')
+  await expect(panel).toBeInViewport()
+  await expect(button(page, 'Resize from the right')).toBeVisible()
+
+  await ratio('Portrait, 4:5').click()
+  await expect(panel).toContainText('Portrait, 4:5')
+  await expect(button(page, 'Resize from the right')).toBeHidden()
+  await button(page, 'Swap portrait and landscape').click()
+  await expect(ratio('Landscape, 5:4')).toHaveAttribute('aria-pressed', 'true')
+
+  await panel.click()
+  await page.getByRole('option', { name: 'Square, 1:1' }).click()
+  await expect(ratio('Square, 1:1')).toHaveAttribute('aria-pressed', 'true')
+  await button(page, 'Done').click()
+  await expect(button(page, 'Undo')).toBeEnabled()
+  await button(page, 'Undo').click()
+  await expect(button(page, 'Undo')).toBeDisabled()
+})
+
 test('changes a style in More settings and keeps the name of the look', async ({ page }) => {
   await openSample(page)
   const first = await pixels(page)

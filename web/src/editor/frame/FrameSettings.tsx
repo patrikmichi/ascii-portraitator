@@ -26,7 +26,7 @@ export function FrameSettings({ image, mask, cutout, faces, frame, onChange, onC
   const whole: Frame = { aspect: 'original', crop: { x: 0, y: 0, width: size.width, height: size.height } }
 
   const toSubject = () => {
-    const fitted = fitSubject(image!, mask, aspect)
+    const fitted = fitSubject(image!, mask, aspect, frame?.crop)
     if (fitted) onChange(fitted)
     else toast.error('The cutout holds no subject to fit to. Import another mask or choose another model.')
   }
@@ -36,13 +36,12 @@ export function FrameSettings({ image, mask, cutout, faces, frame, onChange, onC
       <SelectSetting
         label="Aspect ratio"
         value={aspect}
-        initial="original"
         options={aspects}
         disabled={!image}
         onChange={(value) => onChange(reshaped(frame, size, value as FrameAspect))}
       />
       <div className="flex flex-col gap-2">
-        <Button variant="outline" disabled={!image || !faces?.length} onClick={() => onChange(fitFace(size, faces!, aspect))}>
+        <Button variant="outline" disabled={!image || !faces?.length} onClick={() => onChange(fitFace(size, faces!, aspect, frame?.crop))}>
           Fit to face
         </Button>
         {image && faces?.length === 0 && <p className="text-xs text-muted-foreground">No face found</p>}
