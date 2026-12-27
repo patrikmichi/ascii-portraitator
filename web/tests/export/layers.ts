@@ -36,7 +36,8 @@ export async function svgDifferences(style: string, backdrop: 'original' | 'blur
   const results: { variant: string; svg: number; effect: number }[] = []
   let usual: ImageData | undefined
   for (const [variant, changes] of variants) {
-    const look = recipe(style, { backdrop, color: { mode: 'photo' }, ...changes })
+    // Cells large enough that a system's heavier strokes for small text do not decide the comparison.
+    const look = recipe(style, { params: { columns: 40 }, backdrop, color: { mode: 'photo' }, ...changes })
     const png = (await renderer.render(photo, look, { size })).image
     const { svg } = await output.toSvg(renderer, photo, look, { size })
     const drawn = await rasterized(svg, png.width, png.height)
