@@ -191,3 +191,48 @@ describe('coverage of marks of several cells', () => {
     }
   })
 })
+
+describe('coverage of circles', () => {
+  /** A light round body below small dim specks, each no larger than a disc or two. */
+  const specks = (width: number, height: number): Bitmap => {
+    const drawn: Bitmap = { width, height, data: new Uint8ClampedArray(width * height * 4) }
+    for (let i = 0; i < width * height; i++) {
+      const [column, row] = [i % width, Math.floor(i / width)]
+      const [x, y] = [column / width, row / height]
+      const body = Math.hypot(x - 0.5, y - 0.75) < 0.2
+      const speck = y < 0.55 && column % 20 < 8 && row % 20 < 8
+      if (body || speck) drawn.data.set([body ? 255 : 90, body ? 255 : 90, body ? 255 : 90, 255], i * 4)
+    }
+    return drawn
+  }
+
+  it('takes its share of the area the discs cover on the subject', () => {
+    const whole = cells('circle-packing', 1, {}, specks)
+    const { columns, rows, colors } = whole
+    // The plate has one sample to a cell, so this is the subject as the style saw it.
+    const subject = specks(columns, rows)
+    /** How much of the subject the discs of the drawn cells cover, in cells. */
+    const area = (grid: CellGrid) => {
+      const covered = new Float64Array(columns * rows)
+      for (let cell = 0; cell < columns * rows; cell++) {
+        if (!grid.coverage[cell]) continue
+        // The middle from the cell and the radius, in sixteenths of a cell, as the style holds them.
+        const [a, b, c] = colors.subarray((columns * rows + cell) * 3, (columns * rows + cell) * 3 + 3)
+        const [d, e, f] = colors.subarray((2 * columns * rows + cell) * 3, (2 * columns * rows + cell) * 3 + 3)
+        const x = (cell % columns) + (a! * 256 + b! - 32768) / 16
+        const y = Math.floor(cell / columns) + (c! * 256 + d! - 32768) / 16
+        const radius = (e! * 256 + f!) / 16
+        for (let row = Math.max(0, Math.floor(y - radius)); row < Math.min(rows, y + radius); row++) {
+          for (let column = Math.max(0, Math.floor(x - radius)); column < Math.min(columns, x + radius); column++) {
+            if (Math.hypot(column + 0.5 - x, row + 0.5 - y) <= radius) covered[row * columns + column] = subject.data[(row * columns + column) * 4 + 3]! / 255
+          }
+        }
+      }
+      return covered.reduce((sum, value) => sum + value, 0)
+    }
+    const all = area(whole)
+    for (const share of [0.25, 0.5, 0.75]) {
+      expect(Math.abs(area(cells('circle-packing', share, {}, specks)) / all - share)).toBeLessThan(0.01)
+    }
+  })
+})

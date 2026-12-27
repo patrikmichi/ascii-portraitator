@@ -29,6 +29,8 @@ export interface Marks {
   of?: Int32Array
   /** The strength each mark is drawn with, NaN for one that is not there. */
   strength: Float64Array
+  /** How much of the picture each mark of several cells covers, the number of its cells by default. */
+  weight?: Float64Array
 }
 
 /** A strength for each of `count` marks, none of them there yet. */

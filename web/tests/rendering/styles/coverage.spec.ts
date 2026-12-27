@@ -136,7 +136,7 @@ test('what coverage keeps is drawn the same up to where it leaves marks out, in 
           const strength = marks.strength.map((value, mark) => {
             if (Number.isNaN(value) || !size[mark]) return NaN
             const kept = across[mark]! / size[mark]! < middle
-            const weight = (marks as { weight?: Float64Array }).weight?.[mark] ?? size[mark]!
+            const weight = marks.weight?.[mark] ?? size[mark]!
             all += weight
             if (kept) left += weight
             return kept ? 1 : 0

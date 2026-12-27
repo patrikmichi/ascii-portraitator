@@ -97,7 +97,9 @@ export const circlePacking: StyleEffect = style({
     const sheet = plate(context)
     const { columns, rows } = sheet
     const circles = pack(sheet, context.seed, fine * 1.7)
-    const colors: Rgb[] = circles.map(({ x, y, radius }) => {
+    // How much of the subject each disc covers, in cells.
+    const covered = new Float64Array(circles.length)
+    const colors: Rgb[] = circles.map(({ x, y, radius }, id) => {
       const sum = [0, 0, 0]
       let total = 0
       for (let row = Math.max(0, Math.floor(y - radius)); row < Math.min(rows, y + radius); row++) {
@@ -106,6 +108,7 @@ export const circlePacking: StyleEffect = style({
           if (dx * dx + dy * dy > radius * radius && Math.hypot(dx, dy) > radius) continue
           for (let c = 0; c < 3; c++) sum[c]! += sheet.color[(row * columns + col) * 3 + c]!
           total++
+          covered[id]! += sheet.cover[row * columns + col]! / 255
         }
       }
       const middle = Math.min(rows - 1, Math.floor(y)) * columns + Math.min(columns - 1, Math.floor(x))
@@ -141,11 +144,13 @@ export const circlePacking: StyleEffect = style({
     }
     // A circle is one mark, as strong as the cell under its middle. A middle just outside the
     // subject has the tone of the cells around.
-    const strength = Float64Array.from(circles, ({ x, y }) => {
+    const strength = Float64Array.from(circles, ({ x, y }, id) => {
+      // A disc beside the subject shows nothing of itself.
+      if (!covered[id]) return NaN
       const middle = Math.min(rows - 1, Math.floor(y)) * columns + Math.min(columns - 1, Math.floor(x))
       return Number.isNaN(sheet.strength[middle]!) ? sheet.tone[middle]! : sheet.strength[middle]!
     })
-    grid.marks = { of: own, strength }
+    grid.marks = { of: own, strength, weight: covered }
     return grid
   },
   shader: `

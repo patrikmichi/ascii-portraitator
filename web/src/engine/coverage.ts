@@ -32,19 +32,26 @@ function highest(scores: Float64Array, width: number, share: number): Uint8Array
   return chosen
 }
 
+/** The covered cells of each mark. */
+function cellsOf(of: Int32Array, marks: number, coverage: Uint8Array): Float64Array {
+  const cells = new Float64Array(marks)
+  for (let cell = 0; cell < of.length; cell++) if (of[cell]! >= 0 && coverage[cell]) cells[of[cell]!]!++
+  return cells
+}
+
 /**
- * `highest` for marks of several cells: the strongest ones, until the cells they cover are as
- * near to the share of all covered cells as whole marks come.
+ * `highest` for marks of several cells: the strongest ones, until what they cover is as near to
+ * the share of what all of them cover as whole marks come.
  */
-function heaviest({ of, strength }: Required<Marks>, coverage: Uint8Array, share: number): Uint8Array {
-  const size = new Float64Array(strength.length)
-  let total = 0
-  for (let cell = 0; cell < of.length; cell++) {
-    const mark = of[cell]!
-    if (mark < 0 || !coverage[cell] || Number.isNaN(strength[mark]!)) continue
-    size[mark]!++
-    total++
-  }
+function heaviest(
+  { of, strength, weight }: Marks & { of: Int32Array },
+  coverage: Uint8Array,
+  share: number,
+): Uint8Array {
+  const size = (weight ?? cellsOf(of, strength.length, coverage)).map((each, mark) =>
+    Number.isNaN(strength[mark]!) ? 0 : each,
+  )
+  const total = size.reduce((sum, each) => sum + each, 0)
   const order = [...size.keys()]
     .filter((mark) => size[mark])
     .sort((a, b) => strength[b]! - strength[a]! || hash(0, a, 0) - hash(0, b, 0) || a - b)
@@ -66,7 +73,7 @@ export function leaveOut(grid: CellGrid, share: number): CellGrid {
   const { marks, columns, rows, coverage } = grid
   if (share >= 1 || !marks) return grid
   const { of, strength } = marks
-  const chosen = of ? heaviest({ of, strength }, coverage, share) : highest(strength, columns, share)
+  const chosen = of ? heaviest({ ...marks, of }, coverage, share) : highest(strength, columns, share)
   const kept = new Uint8Array(columns * rows)
   const whole = coverage.slice()
   for (let cell = 0; cell < columns * rows; cell++) {
