@@ -11,6 +11,7 @@ import { SwitchSetting } from '../inspector/SwitchSetting'
 import { acceptedTypes } from '../photo'
 import { AddModel } from './AddModel'
 import { customModel } from './custom'
+import { forPhoto } from './stale'
 import { builtIn, type Cutout } from './useCutout'
 
 const addNew = 'add'
@@ -37,8 +38,11 @@ interface Props {
 
 export function CutoutSettings({ cutout, added, local, image, refining, onAct, onRefine, onReplaced, onModelAdded }: Props) {
   const [adding, setAdding] = useState(false)
-  /** The fal.ai model waiting for the user's word. */
-  const [asking, setAsking] = useState<MaskProvider>()
+  /** The fal.ai model waiting for the user's word, and the photo the word is about. */
+  const [asked, setAsking] = useState<{ provider: MaskProvider; image: ImageData }>()
+  const asking = forPhoto(asked, image)
+  // Forgotten for good, so that returning to the photo does not ask out of nowhere.
+  if (asked && !asking) setAsking(undefined)
   const [endpoint, setEndpoint] = useState<string>()
   const [returns, setReturns] = useState<'cutout' | 'mask'>('cutout')
   const file = useRef<HTMLInputElement>(null)
@@ -52,7 +56,7 @@ export function CutoutSettings({ cutout, added, local, image, refining, onAct, o
     cutout.model === 'imported' ? 'Imported mask' : (cutout.remote?.label ?? models.find(({ id }) => id === cutout.model)?.label)
 
   const send = (provider: MaskProvider) => {
-    if (!agreed) return setAsking(provider)
+    if (!agreed) return setAsking({ provider, image: image! })
     cutout.send(provider)
   }
 
@@ -202,7 +206,7 @@ export function CutoutSettings({ cutout, added, local, image, refining, onAct, o
             <Button
               onClick={() => {
                 agreed = true
-                cutout.send(asking!)
+                cutout.send(asking!.provider)
                 setAsking(undefined)
               }}
             >
