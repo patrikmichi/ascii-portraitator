@@ -40,7 +40,8 @@ export function createCellCache(store: Store) {
       },
     })
     const grid = style.cells({ ...context, params })
-    const bytes = grid.index.byteLength + grid.coverage.byteLength + grid.colors.byteLength
+    const marks = (grid.marks?.strength.byteLength ?? 0) + (grid.marks?.of?.byteLength ?? 0)
+    const bytes = grid.index.byteLength + grid.coverage.byteLength + grid.colors.byteLength + marks
     store.set(frame, slot, { key: name, read, grid } satisfies Kept, bytes)
     return copy(grid)
   }

@@ -1,4 +1,4 @@
-import { createCellGrid, eachTone, setCell, type StyleEffect } from '../../engine'
+import { createCellGrid, eachTone, noMarks, setCell, type StyleEffect } from '../../engine'
 import { columnsParam, invertParam, level, ratioParam, style } from './common'
 
 /** Samples along a line for each line across the image. */
@@ -26,10 +26,12 @@ export const waveLines: StyleEffect = style({
     let phase = 0
     let row = -1
     let last = 0
+    const marked = noMarks(columns * rows)
     eachTone(
       sample(columns, rows, true),
       painter,
       ({ cell, column, row: at, color, alpha, coverage, strength }) => {
+        marked[cell] = strength
         if (at !== row || column !== last + 1) phase = 0
         row = at
         last = column
@@ -40,6 +42,7 @@ export const waveLines: StyleEffect = style({
       },
       params.invert === true,
     )
+    grid.marks = { strength: marked }
     return grid
   },
   // A still line in light tones swings wider and faster as the tone deepens.

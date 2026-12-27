@@ -1,6 +1,7 @@
 export type { Mask, MaskProvider } from '../masking/types'
 export type { Bitmap, Rect } from './bitmap'
 export * from './color'
+export { leaveOut } from './coverage'
 export * from './curve'
 export * from './effect'
 export { drawAtlas, font, fontById, fonts, loadFont, type Font, type FontId } from './font'

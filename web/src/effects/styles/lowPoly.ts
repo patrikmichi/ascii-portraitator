@@ -1,5 +1,5 @@
-import { createCellGrid, hash, highest, setCell, type Rgb, type StyleEffect } from '../../engine'
-import { columnsParam, invertParam, level, ratioParam, squareGrid, style, uncut } from './common'
+import { createCellGrid, hash, setCell, type Rgb, type StyleEffect } from '../../engine'
+import { columnsParam, invertParam, level, ratioParam, squareGrid, style } from './common'
 import { colorAt, fields, gradient, plate, samplesAcross, type Plate } from './field'
 
 /** Samples across a facet, at most. */
@@ -67,7 +67,6 @@ export const lowPoly: StyleEffect = style({
     const look = Math.round((fine * 3) / 8)
     const sheet = plate({
       ...context,
-      painter: uncut(context.painter),
       columns: columns * fine,
       rows: rows * fine,
       sample: () => sample(columns * fine, rows * fine),
@@ -94,7 +93,7 @@ export const lowPoly: StyleEffect = style({
         row * fine + (snapped ? best[1] - row * fine : loose(2)) * free,
       ]
     }
-    // How much mark each facet of the lattice asks for, which says which of them coverage keeps.
+    // Each facet of the lattice is a mark, as strong as its samples are on average.
     const asked = Float64Array.from({ length: columns * rows }, (_, facet) => {
       const column = facet % columns
       const row = (facet - column) / columns
@@ -104,13 +103,12 @@ export const lowPoly: StyleEffect = style({
         for (let dx = 0; dx < fine; dx++) {
           const at = (row * fine + dy) * sheet.columns + column * fine + dx
           if (!sheet.cover[at]) continue
-          sum += sheet.tone[at]!
+          sum += sheet.strength[at]!
           shown++
         }
       }
       return shown ? sum / shown : NaN
     })
-    const kept = highest(asked, columns, context.painter.intensity?.coverage ?? 1)
     const grid = createCellGrid(columns, rows, [], 3)
     for (let row = 0; row < rows; row++) {
       for (let column = 0; column < columns; column++) {
@@ -126,13 +124,14 @@ export const lowPoly: StyleEffect = style({
         }
         const moved = (offset: number) => Math.round(128 + (offset / fine) * 200)
         const facet = row * columns + column
-        setCell(grid, facet, level(turned ? 1 : 0), kept[facet] ? covered : 0, first[0], second[0], [
+        setCell(grid, facet, level(turned ? 1 : 0), covered, first[0], second[0], [
           moved(a[0] - column * fine),
           moved(a[1] - row * fine),
           0,
         ])
       }
     }
+    grid.marks = { strength: asked }
     return grid
   },
   shader: `${fields}

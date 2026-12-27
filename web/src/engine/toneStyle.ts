@@ -1,6 +1,6 @@
 import { rgb, type Rgb } from './color'
 import type { StyleEffect } from './effect'
-import { createCellGrid, setCell } from './grid'
+import { createCellGrid, noMarks, setCell } from './grid'
 import { eachTone } from './tone'
 
 const ramp = ' .,:;-+=*%#@'
@@ -40,10 +40,12 @@ export const toneStyle: StyleEffect = {
     const tinted = (color: Rgb) =>
       color.map((channel, i) => Math.round((channel * tint[i]!) / 255)) as [number, number, number]
     const samples = sample(columns, rows, !glyphs.length)
+    const marked = noMarks(columns * rows)
     eachTone(
       samples,
       painter,
       ({ cell, color, alpha, coverage, strength, noise }) => {
+        marked[cell] = strength
         if (glyphs.length) {
           const index = Math.min(glyphs.length - 1, Math.floor(strength * (glyphs.length - 1) + noise))
           const paint = painter.paint(color, coverage, (0.66 + 0.34 * strength) * coverage, 0.14)
@@ -54,6 +56,7 @@ export const toneStyle: StyleEffect = {
       },
       params.invert as boolean,
     )
+    grid.marks = { strength: marked }
     return grid
   },
   passes: [

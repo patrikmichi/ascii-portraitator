@@ -1,0 +1,79 @@
+import type { CellGrid, Marks } from './grid'
+import { hash } from './random'
+import { nth } from './select'
+
+/**
+ * Which cells are among the share `share` of those that are there: the ones with the highest
+ * score, NaN standing for a cell that is not there. Of the cells that tie at the edge, a hash of
+ * their place picks as many as are still needed, so that they lie scattered.
+ */
+function highest(scores: Float64Array, width: number, share: number): Uint8Array {
+  const chosen = new Uint8Array(scores.length)
+  const visible = scores.filter((score) => !Number.isNaN(score))
+  const wanted = Math.round(visible.length * share)
+  if (!wanted) return chosen
+  const edge = nth(visible, visible.length - wanted)
+  let needed = wanted
+  const tied: number[] = []
+  for (let cell = 0; cell < scores.length; cell++) {
+    if (scores[cell]! > edge) {
+      chosen[cell] = 1
+      needed--
+    } else if (scores[cell] === edge) tied.push(cell)
+  }
+  // The hash and then the place itself, in one exact number that no two cells share.
+  const places = scores.length
+  const keys = Float64Array.from(
+    tied,
+    (cell) => hash(0, cell % width, Math.floor(cell / width)) * 16777216 * places + cell,
+  )
+  const least = nth(keys.slice(), keys.length - needed)
+  for (const key of keys) if (key >= least) chosen[key % places] = 1
+  return chosen
+}
+
+/**
+ * `highest` for marks of several cells: the strongest ones, until the cells they cover are as
+ * near to the share of all covered cells as whole marks come.
+ */
+function heaviest({ of, strength }: Required<Marks>, coverage: Uint8Array, share: number): Uint8Array {
+  const size = new Float64Array(strength.length)
+  let total = 0
+  for (let cell = 0; cell < of.length; cell++) {
+    const mark = of[cell]!
+    if (mark < 0 || !coverage[cell] || Number.isNaN(strength[mark]!)) continue
+    size[mark]!++
+    total++
+  }
+  const order = [...size.keys()]
+    .filter((mark) => size[mark])
+    .sort((a, b) => strength[b]! - strength[a]! || hash(0, a, 0) - hash(0, b, 0) || a - b)
+  const chosen = new Uint8Array(strength.length)
+  let covered = 0
+  for (const mark of order) {
+    if (covered + size[mark]! / 2 >= total * share) break
+    chosen[mark] = 1
+    covered += size[mark]!
+  }
+  return chosen
+}
+
+/**
+ * Takes out of a style's cells the marks that the share `share` of coverage leaves out, the
+ * faintest first. Changes nothing else, so what stays is drawn as with everything marked.
+ */
+export function leaveOut(grid: CellGrid, share: number): CellGrid {
+  const { marks, columns, rows, coverage } = grid
+  if (share >= 1 || !marks) return grid
+  const { of, strength } = marks
+  const chosen = of ? heaviest({ of, strength }, coverage, share) : highest(strength, columns, share)
+  const kept = new Uint8Array(columns * rows)
+  for (let cell = 0; cell < columns * rows; cell++) {
+    const mark = of ? of[cell]! : cell
+    if (mark < 0 || Number.isNaN(strength[mark]!)) continue
+    kept[cell] = chosen[mark] ? 2 : 1
+    if (!chosen[mark]) coverage[cell] = 0
+  }
+  grid.kept = kept
+  return grid
+}

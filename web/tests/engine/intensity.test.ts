@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseRecipe, registry } from '../../src/effects'
-import { createPainter, eachTone, type Bitmap, type Intensity, type Tone } from '../../src/engine'
+import { createPainter, eachTone, leaveOut, type Bitmap, type Intensity, type Tone } from '../../src/engine'
 
 /** A ramp from black to white, one row. */
 const ramp: Bitmap = {
@@ -56,28 +56,33 @@ describe('intensity', () => {
     }
   })
 
-  it('marks the share of cells it covers, the lightest first', () => {
-    const all = tones().length
+  /** The cells of a style of one tone per cell that are marked at a coverage. */
+  const marked = (samples: Bitmap, coverage: number): number[] => {
+    const style = registry.styles.find((each) => each.id === 'full-block')!
+    const { width: columns, height: rows } = samples
+    const { params } = parseRecipe({ version: 1, style: { id: 'full-block' } }).style
+    const painter = createPainter({ mode: 'palette', background: '#000000', ink: '#FFFFFF' }, [])
+    const sample = () => ({ ...samples, data: samples.data.slice() })
+    const grid = leaveOut(style.cells({ params, columns, rows, seed: 1, shapes: () => new Float32Array(), painter, sample }), coverage)
+    return [...grid.coverage.keys()].filter((cell) => grid.coverage[cell])
+  }
+
+  it('marks the share of cells it covers, the strongest first', () => {
+    const all = marked(ramp, 1).length
     for (const coverage of [0.75, 0.5, 0.25]) {
-      const marked = tones({ coverage })
-      expect(marked.length / all).toBeCloseTo(coverage, 1)
-      expect(mean(marked)).toBeGreaterThan(mean(tones()))
+      const cells = marked(ramp, coverage)
+      expect(cells.length).toBe(Math.round(all * coverage))
+      expect(Math.min(...cells.map((cell) => cell % 64))).toBeGreaterThanOrEqual(Math.floor(64 * (1 - coverage)) - 4)
     }
-    expect(tones({ coverage: 0 })).toEqual([])
+    expect(marked(ramp, 0)).toEqual([])
   })
 
   it('keeps exactly its share of cells that tie, scattered over the picture', () => {
     const flat: Bitmap = { width: 64, height: 64, data: new Uint8ClampedArray(64 * 64 * 4).fill(255) }
-    const painter = createPainter({ mode: 'palette', background: '#000000', ink: '#FFFFFF' }, [])
     for (const coverage of [0.01, 0.3, 0.5, 0.99]) {
-      const marked = () => {
-        const found: number[] = []
-        eachTone(flat, { ...painter, intensity: { brightness: 0, contrast: 0, coverage } }, ({ cell }) => found.push(cell))
-        return found
-      }
-      const cells = marked()
+      const cells = marked(flat, coverage)
       expect(cells.length).toBe(Math.round(4096 * coverage))
-      expect(marked()).toEqual(cells)
+      expect(marked(flat, coverage)).toEqual(cells)
       // Each half of the picture, across and down, has about half of them.
       for (const half of [(cell: number) => cell % 64 < 32, (cell: number) => cell < 2048]) {
         expect(Math.abs(cells.filter(half).length / cells.length - 0.5)).toBeLessThan(0.15)
@@ -92,10 +97,7 @@ describe('intensity', () => {
       height: 1,
       data: new Uint8ClampedArray([255, 255, 255, 20, 0, 0, 0, 255, 96, 96, 96, 255, 255, 255, 255, 255]),
     }
-    const painter = createPainter({ mode: 'palette', background: '#000000', ink: '#FFFFFF' }, [])
-    const found: number[] = []
-    eachTone(samples, { ...painter, intensity: { brightness: 0, contrast: 0, coverage: 0.5 } }, ({ cell }) => found.push(cell))
-    expect(found).toEqual([2, 3])
+    expect(marked(samples, 0.5)).toEqual([2, 3])
   })
 
   it('is read from a recipe, and refused out of range', () => {

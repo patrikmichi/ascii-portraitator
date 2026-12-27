@@ -1,4 +1,4 @@
-import { createCellGrid, eachTone, setCell, type StyleEffect } from '../../engine'
+import { createCellGrid, eachTone, noMarks, setCell, type StyleEffect } from '../../engine'
 import { columnsParam, invertParam, level, ratioParam, squareGrid, style } from './common'
 
 /** Averages each value with the ones up to `radius` away, among the covered ones. */
@@ -45,11 +45,13 @@ export const engraved: StyleEffect = style({
     const values = new Float64Array(columns * rows)
     const weights = new Float64Array(columns * rows)
     const marks: { cell: number; alpha: number; strength: number; color: ReturnType<typeof painter.paint> }[] = []
+    const marked = noMarks(columns * rows)
     eachTone(
       sample(columns, rows, true),
       painter,
       ({ cell, color, alpha, coverage, strength }) => {
         values[cell] = strength
+        marked[cell] = strength
         weights[cell] = coverage
         marks.push({ cell, alpha, strength, color: painter.paint(color, coverage, 0.75 + 0.25 * strength, 0.1) })
       },
@@ -59,6 +61,7 @@ export const engraved: StyleEffect = style({
     for (const { cell, alpha, strength, color } of marks) {
       setCell(grid, cell, level(strength), alpha, color, [level(forms[cell]!), 0, 0])
     }
+    grid.marks = { strength: marked }
     return grid
   },
   // Each row is a line that swells with the tone and rises with the form, both

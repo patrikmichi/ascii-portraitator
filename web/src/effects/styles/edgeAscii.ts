@@ -1,6 +1,7 @@
 import {
   createCellGrid,
   eachTone,
+  noMarks,
   luma,
   setCell,
   shapeMatcher,
@@ -110,10 +111,12 @@ export const edgeAscii: StyleEffect = style({
     }
     // Without a fill there is only the space to choose.
     const choose = params.fill ? matched() : () => 0
+    const marked = noMarks(columns * rows)
     eachTone(
       sample(columns, rows),
       painter,
       ({ cell, color, alpha, coverage, strength, noise }) => {
+        marked[cell] = strength
         const edge = edges[cell]!
         const step = edge.steep ? 1 : columns
         const column = cell % columns
@@ -135,6 +138,7 @@ export const edgeAscii: StyleEffect = style({
       },
       params.invert === true,
     )
+    grid.marks = { strength: marked }
     return grid
   },
   shader: `

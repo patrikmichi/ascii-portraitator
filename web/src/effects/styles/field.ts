@@ -2,6 +2,7 @@ import {
   clamp,
   createCellGrid,
   eachTone,
+  noMarks,
   lumaOf,
   setCell,
   type CellContext,
@@ -39,6 +40,8 @@ export interface Plate {
   light: Float32Array
   /** Alpha of the subject, 0 to 255. */
   cover: Uint8Array
+  /** The strength of each cell's mark, NaN outside the subject. */
+  strength: Float64Array
 }
 
 /**
@@ -152,11 +155,13 @@ export function plate({ columns, rows, painter, params, sample }: CellContext): 
   const tone = new Float32Array(count)
   const color = new Float32Array(count * 3)
   const cover = new Uint8Array(count)
+  const marks = noMarks(count)
   eachTone(
     sample(columns, rows),
     painter,
     ({ cell, color: photo, alpha, strength, coverage }) => {
       cover[cell] = alpha
+      marks[cell] = strength
       tone[cell] = clamp(strength / coverage)
       color.set(toned(painter, photo, tone[cell]!), cell * 3)
     },
@@ -174,7 +179,7 @@ export function plate({ columns, rows, painter, params, sample }: CellContext): 
   }
   const light = new Float32Array(count)
   for (let i = 0; i < count; i++) light[i] = lumaOf(color[i * 3]!, color[i * 3 + 1]!, color[i * 3 + 2]!)
-  return { columns, rows, tone, color, light, cover }
+  return { columns, rows, tone, color, light, cover, strength: marks }
 }
 
 export const colorAt = (colors: Float32Array, cell: number): Rgb => [
@@ -185,7 +190,7 @@ export const colorAt = (colors: Float32Array, cell: number): Rgb => [
 
 /** Cells that hold tone and color, and in the further planes what `extra` returns. */
 export function plateCells(
-  { columns, rows, cover }: Plate,
+  { columns, rows, cover, strength }: Plate,
   tone: Float32Array,
   color: Float32Array,
   ...extra: ((cell: number) => Rgb)[]
@@ -198,6 +203,7 @@ export function plateCells(
       grid.colors.set(extra[plane]!(cell), ((plane + 1) * count + cell) * 3)
     }
   }
+  grid.marks = { strength }
   return grid
 }
 
@@ -265,8 +271,25 @@ export function creases(light: Float32Array, cover: Uint8Array, columns: number,
 
 /** Declarations for reading the cells between their middles. */
 export const fields = `
-/** subjectAt, but nothing where coverage left the cell out. */
-float drawnAt(vec2 position) { return leftOut(cellAt(position)) ? 0.0 : subjectAt(position); }
+/** subjectAt, but nothing where coverage left the marks out, with a smooth edge between the two. */
+float drawnAt(vec2 position) {
+  float subject = subjectAt(position);
+  if (u_coverage >= 1.0) return subject;
+  vec2 at = position / cellSize() - 0.5;
+  ivec2 low = ivec2(floor(at));
+  vec2 part = at - vec2(low);
+  // How much of the marks around is kept, between the middles of cells.
+  float marks = 0.0;
+  float kept = 0.0;
+  for (int i = 0; i < 4; i++) {
+    ivec2 step_ = ivec2(i & 1, i >> 1);
+    uint state = cellKept(clamp(low + step_, ivec2(0), u_grid - 1));
+    vec2 near = mix(1.0 - part, part, vec2(step_));
+    if (state != 0u) marks += near.x * near.y;
+    if (state == 2u) kept += near.x * near.y;
+  }
+  return marks > 0.0 ? subject * clamp((kept / marks - 0.5) * max(cellSize().x, 2.0) + 0.5, 0.0, 1.0) : 0.0;
+}
 ivec2 inside(ivec2 cell) { return clamp(cell, ivec2(0), u_grid - 1); }
 vec4 cubic(float t) {
   float t2 = t * t, t3 = t2 * t;

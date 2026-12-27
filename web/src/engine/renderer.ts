@@ -1,4 +1,5 @@
 import type { Mask } from '../masking/types'
+import { leaveOut } from './coverage'
 import { enhanceFaces } from '../portrait/detail'
 import type { Face } from '../portrait/types'
 import type { Bitmap, Rect } from './bitmap'
@@ -215,7 +216,8 @@ function styleCells(
       return { width, height, data: data.slice() }
     },
   }
-  return cellsOf(style, context, frame, [face.id, recipe.color, recipe.intensity, detected])
+  const { brightness, contrast, coverage } = recipe.intensity
+  return leaveOut(cellsOf(style, context, frame, [face.id, recipe.color, brightness, contrast, detected]), coverage)
 }
 
 /** The grid as textures, with an atlas when the cells hold characters. */
@@ -227,6 +229,7 @@ function cellTextures(gpu: Gpu, cells: CellGrid, aspect: number, face: Font): Te
     index[i * 4] = cells.index[i]! & 255
     index[i * 4 + 1] = cells.index[i]! >> 8
     index[i * 4 + 2] = cells.coverage[i]!
+    index[i * 4 + 3] = cells.kept?.[i] ?? 0
   }
   const colors = new Uint8Array(count * planes * 4)
   for (let i = 0; i < count * planes; i++) {

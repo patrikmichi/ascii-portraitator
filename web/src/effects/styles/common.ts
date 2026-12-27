@@ -2,6 +2,7 @@ import {
   blend,
   createCellGrid,
   eachTone,
+  noMarks,
   setCell,
   zones,
   type CellContext,
@@ -64,6 +65,7 @@ export function toneCells(
   mark: (tone: Tone) => Mark | undefined,
 ): CellGrid {
   const grid = createCellGrid(columns, rows, glyphs, planes)
+  const strength = noMarks(columns * rows)
   eachTone(
     sample(columns, rows, antialias),
     painter,
@@ -72,19 +74,14 @@ export function toneCells(
       if (value) {
         const [index, ...colors] = value
         setCell(grid, tone.cell, index, tone.alpha, ...colors)
+        strength[tone.cell] = tone.strength
       }
     },
     params.invert === true,
   )
+  grid.marks = { strength }
   return grid
 }
-
-/**
- * The painter for samples that are not marks of their own, such as those a mark's shape or color
- * is read from: coverage leaves out whole marks, and none of these.
- */
-export const uncut = (painter: Painter): Painter =>
-  painter.intensity ? { ...painter, intensity: { ...painter.intensity, coverage: 1 } } : painter
 
 /** The strength of mark in each zone of each cell, row by row, for matching characters by shape. */
 export function zoneStrengths({ columns, rows, painter, params, sample }: CellContext): (cell: number) => Float32Array {
@@ -92,7 +89,7 @@ export function zoneStrengths({ columns, rows, painter, params, sample }: CellCo
   const strengths = new Float32Array(across * rows * zones)
   eachTone(
     sample(across, rows * zones),
-    uncut(painter),
+    painter,
     ({ cell, strength }) => (strengths[cell] = strength),
     params.invert === true,
   )

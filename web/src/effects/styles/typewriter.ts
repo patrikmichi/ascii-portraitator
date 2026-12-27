@@ -1,4 +1,4 @@
-import { createCellGrid, eachTone, hash, setCell, type StyleEffect } from '../../engine'
+import { createCellGrid, eachTone, noMarks, hash, setCell, type StyleEffect } from '../../engine'
 import { columnsParam, invertParam, ratioParam, style } from './common'
 import { textGrid } from './textGrid'
 
@@ -25,10 +25,12 @@ export const typewriter: StyleEffect = style({
     const glyphs = [...characters]
     const strikes = params.strikes as number
     const grid = createCellGrid(columns, rows, glyphs, strikes)
+    const marked = noMarks(columns * rows)
     eachTone(
       sample(columns, rows),
       painter,
       ({ cell, column, row, color, alpha, coverage, strength, noise }) => {
+        marked[cell] = strength
         const last = ramp.length - 1
         const first = Math.min(last, Math.floor(strength ** (strikes > 1 ? 1.25 : 1) * last + noise))
         const worn = (params.wear as number) * hash(seed, column, row) * 0.45
@@ -42,6 +44,7 @@ export const typewriter: StyleEffect = style({
       },
       params.invert === true,
     )
+    grid.marks = { strength: marked }
     return grid
   },
   // Keys do not land quite where they should when a cell is struck again, and the ribbon is dry

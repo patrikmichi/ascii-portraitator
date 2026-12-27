@@ -1,6 +1,5 @@
 import type { Bitmap } from './bitmap'
 import { clamp, lumaOf, type Painter, type Rgb } from './color'
-import { hash } from './random'
 import { nth } from './select'
 
 const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -53,38 +52,8 @@ export function shifted(value: number, { brightness, contrast }: Intensity): num
 }
 
 /**
- * Which cells are marked when the share `coverage` of the visible ones is: those with the highest
- * score, NaN standing for a cell that is not visible. Of the cells that tie at the edge, a hash
- * of their place picks as many as are still needed, so that they lie scattered.
- */
-export function highest(scores: Float64Array, width: number, coverage: number): Uint8Array {
-  const kept = new Uint8Array(scores.length)
-  const visible = scores.filter((score) => !Number.isNaN(score))
-  const share = Math.round(visible.length * coverage)
-  if (!share) return kept
-  const edge = nth(visible, visible.length - share)
-  let needed = share
-  const tied: number[] = []
-  for (let cell = 0; cell < scores.length; cell++) {
-    if (scores[cell]! > edge) {
-      kept[cell] = 1
-      needed--
-    } else if (scores[cell] === edge) tied.push(cell)
-  }
-  // The hash and then the place itself, in one exact number that no two cells share.
-  const places = scores.length
-  const keys = Float64Array.from(
-    tied,
-    (cell) => hash(0, cell % width, Math.floor(cell / width)) * 16777216 * places + cell,
-  )
-  const least = nth(keys.slice(), keys.length - needed)
-  for (const key of keys) if (key >= least) kept[key % places] = 1
-  return kept
-}
-
-/**
  * Calls `visit` for every sample that the subject covers, with its tone, which the painter's
- * intensity shifts. Samples outside its coverage are not visited.
+ * intensity shifts.
  */
 export function eachTone(samples: Bitmap, painter: Painter, visit: (tone: Tone) => void, invert = false): void {
   const { lower, upper } = toneRange(samples)
@@ -99,28 +68,17 @@ export function eachTone(samples: Bitmap, painter: Painter, visit: (tone: Tone) 
     if (shifts) value = shifted(value, intensity)
     return lightInk ? value : 1 - value
   }
-  const coverageOf = (cell: number) => (data[cell * 4 + 3]! / 255) ** 0.75
-  const strengthOf = (cell: number) => {
-    const coverage = coverageOf(cell)
-    return clamp((0.155 + 0.845 * lightOf(cell) ** 0.88) * coverage + 0.025 * (thresholdOf(cell) - 0.5) * coverage)
-  }
-  let kept: Uint8Array | undefined
-  if (intensity.coverage < 1) {
-    const scores = Float64Array.from({ length: width * height }, (_, cell) =>
-      data[cell * 4 + 3]! >= 16 ? strengthOf(cell) : NaN,
-    )
-    kept = highest(scores, width, intensity.coverage)
-  }
   for (let cell = 0; cell < width * height; cell++) {
     const i = cell * 4
     const alpha = data[i + 3]!
-    if (alpha < 16 || (kept && !kept[cell])) continue
+    if (alpha < 16) continue
     const column = cell % width
     const row = Math.floor(cell / width)
     const color: Rgb = [data[i]!, data[i + 1]!, data[i + 2]!]
-    const coverage = coverageOf(cell)
+    const coverage = (alpha / 255) ** 0.75
     const noise = thresholdOf(cell)
-    const strength = strengthOf(cell)
+    const light = lightOf(cell)
+    const strength = clamp((0.155 + 0.845 * light ** 0.88) * coverage + 0.025 * (noise - 0.5) * coverage)
     visit({ cell, column, row, color, alpha, coverage, strength, noise })
   }
 }

@@ -1,5 +1,5 @@
-import { createCellGrid, highest, setCell, type Rgb, type StyleEffect } from '../../engine'
-import { columnsParam, invertParam, ratioParam, style, uncut } from './common'
+import { createCellGrid, setCell, type Rgb, type StyleEffect } from '../../engine'
+import { columnsParam, invertParam, ratioParam, style } from './common'
 import { colorAt, plate } from './field'
 
 /** A large triangle splits twice, into 16 of the smallest. */
@@ -29,8 +29,7 @@ export const triangles: StyleEffect = style({
     const aspect = (rows * height) / across
     const wide = Math.min(768, across * 3)
     const tall = Math.max(1, Math.round(wide * aspect))
-    const painter = uncut(context.painter)
-    const sheet = plate({ ...context, painter, columns: wide, rows: tall, sample: () => sample(wide, tall) })
+    const sheet = plate({ ...context, columns: wide, rows: tall, sample: () => sample(wide, tall) })
     const scale = wide / across
 
     const count = columns * rows
@@ -53,7 +52,7 @@ export const triangles: StyleEffect = style({
       color.set(colorAt(sheet.color, from), cell * 3)
       cover[cell] = sheet.cover[from]!
       light[cell] = sheet.light[from]!
-      asked[cell] = sheet.cover[from] ? sheet.tone[from]! : NaN
+      asked[cell] = sheet.strength[from]!
       for (const depth of [0, 1]) {
         const size = splits >> depth
         const [a, b] = [u / size, v / size]
@@ -67,7 +66,6 @@ export const triangles: StyleEffect = style({
       }
     }
 
-    const kept = highest(asked, columns, context.painter.intensity?.coverage ?? 1)
     const grid = createCellGrid(columns, rows)
     const spread = (cells: number[]) => {
       const mean = cells.reduce((sum, cell) => sum + light[cell]!, 0) / cells.length
@@ -81,13 +79,14 @@ export const triangles: StyleEffect = style({
       const mean = [0, 1, 2].map((c) => Math.round(used.reduce((sum, cell) => sum + color[cell * 3 + c]!, 0) / used.length))
       for (const cell of cells) {
         done[cell] = 1
-        setCell(grid, cell, depth, kept[cell] ? cover[cell]! : 0, mean as unknown as Rgb)
+        setCell(grid, cell, depth, cover[cell]!, mean as unknown as Rgb)
       }
     }
     for (const depth of [0, 1]) {
       for (const cells of groups[depth]!) if (!done[cells[0]!] && spread(cells) <= even) leaf(cells, depth)
     }
     for (let cell = 0; cell < count; cell++) if (!done[cell]) leaf([cell], 2)
+    grid.marks = { strength: asked }
     return grid
   },
   shader: `

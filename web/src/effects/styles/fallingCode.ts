@@ -1,4 +1,4 @@
-import { createCellGrid, eachTone, hash, setCell, type StyleEffect } from '../../engine'
+import { createCellGrid, eachTone, noMarks, hash, setCell, type StyleEffect } from '../../engine'
 import { columnsParam, invertParam, level, ratioParam, style } from './common'
 import { textGrid } from './textGrid'
 
@@ -17,10 +17,12 @@ export const fallingCode: StyleEffect = style({
   cells: ({ columns, rows, seed, painter, params, sample }) => {
     const glyphs = [...symbols]
     const grid = createCellGrid(columns, rows, glyphs, 2)
+    const marked = noMarks(columns * rows)
     eachTone(
       sample(columns, rows),
       painter,
       ({ cell, column, row, color, alpha, coverage, strength }) => {
+        marked[cell] = strength
         const long = Math.round(5 + (params.trail as number) * 30 * (0.5 + hash(seed, column, 11)))
         const step = (row + Math.floor(hash(seed, column, 12) * long)) % long
         const along = step / (long - 1)
@@ -33,6 +35,7 @@ export const fallingCode: StyleEffect = style({
       },
       params.invert === true,
     )
+    grid.marks = { strength: marked }
     return grid
   },
   // A blurred copy of each symbol, from a coarse level of the atlas, glows around it.

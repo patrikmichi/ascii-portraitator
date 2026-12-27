@@ -1,4 +1,4 @@
-import { createCellGrid, eachTone, hash, setCell, type Rgb, type StyleEffect } from '../../engine'
+import { createCellGrid, eachTone, noMarks, hash, setCell, type Rgb, type StyleEffect } from '../../engine'
 import { columnsParam, invertParam, ratioParam, squareGrid, style } from './common'
 import { stocked } from './craft'
 
@@ -13,10 +13,12 @@ export const toyBricks: StyleEffect = style({
   cells: ({ columns, rows, seed, painter, params, sample }) => {
     const grid = createCellGrid(columns, rows)
     let before: { cell: number; color: string; long: number } | undefined
+    const marked = noMarks(columns * rows)
     eachTone(
       sample(columns, rows, true),
       painter,
       ({ cell, column, row, color, alpha, coverage, strength }) => {
+        marked[cell] = strength
         const paint: Rgb = stocked(painter, color, strength, coverage)
         const joins =
           column > 0 && before?.cell === cell - 1 && before.color === String(paint) && before.long < 4 && hash(seed, column, row) < 0.75
@@ -26,6 +28,7 @@ export const toyBricks: StyleEffect = style({
       },
       params.invert === true,
     )
+    grid.marks = { strength: marked }
     return grid
   },
   // Seams around each brick, and round studs that cast a shadow to the lower right.

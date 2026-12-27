@@ -1,5 +1,5 @@
-import { createCellGrid, hash, highest, setCell, type Rgb, type StyleEffect } from '../../engine'
-import { columnsParam, invertParam, ratioParam, squareGrid, style, uncut } from './common'
+import { createCellGrid, hash, setCell, type Rgb, type StyleEffect } from '../../engine'
+import { columnsParam, invertParam, ratioParam, squareGrid, style } from './common'
 import { colorAt, fields, gradient, plate, samplesAcross } from './field'
 
 /** Samples across a pane, at most. */
@@ -18,8 +18,7 @@ export const stainedGlass: StyleEffect = style({
     const { columns, rows, seed, sample } = context
     const fine = samplesAcross(columns, rows, finest)
     const [wide, tall] = [columns * fine, rows * fine]
-    const painter = uncut(context.painter)
-    const sheet = plate({ ...context, painter, columns: wide, rows: tall, sample: () => sample(wide, tall) })
+    const sheet = plate({ ...context, columns: wide, rows: tall, sample: () => sample(wide, tall) })
     // Where each pane's middle is within its cell, across and down.
     const middles = new Float64Array(columns * rows * 2)
     for (let row = 0; row < rows; row++) {
@@ -56,11 +55,10 @@ export const stainedGlass: StyleEffect = style({
         }
         for (let c = 0; c < 3; c++) sums[pane * 4 + c]! += sheet.color[(y * wide + x) * 3 + c]!
         sums[pane * 4 + 3]!++
-        tones[pane]! += sheet.tone[y * wide + x]!
+        tones[pane]! += sheet.strength[y * wide + x]!
       }
     }
     const asked = tones.map((sum, pane) => (sums[pane * 4 + 3] ? sum / sums[pane * 4 + 3]! : NaN))
-    const kept = highest(asked, columns, context.painter.intensity?.coverage ?? 1)
     const grid = createCellGrid(columns, rows, [], 2)
     for (let pane = 0; pane < columns * rows; pane++) {
       const total = sums[pane * 4 + 3]!
@@ -71,8 +69,9 @@ export const stainedGlass: StyleEffect = style({
       const color: Rgb = total
         ? [0, 1, 2].map((c) => Math.round(sums[pane * 4 + c]! / total)) as [number, number, number]
         : colorAt(sheet.color, Math.floor((row + my) * fine) * wide + Math.floor((column + mx) * fine))
-      setCell(grid, pane, 0, kept[pane] ? 255 : 0, color, [Math.round(mx * 255), Math.round(my * 255), 0])
+      setCell(grid, pane, 0, total ? 255 : 0, color, [Math.round(mx * 255), Math.round(my * 255), 0])
     }
+    grid.marks = { strength: asked }
     return grid
   },
   shader: `${fields}

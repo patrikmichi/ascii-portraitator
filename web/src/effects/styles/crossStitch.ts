@@ -1,4 +1,4 @@
-import { createCellGrid, eachTone, setCell, type Rgb, type StyleEffect } from '../../engine'
+import { createCellGrid, eachTone, noMarks, setCell, type Rgb, type StyleEffect } from '../../engine'
 import { columnsParam, invertParam, ratioParam, squareGrid, style } from './common'
 import { stocked } from './craft'
 import { paletteEnds } from './field'
@@ -17,14 +17,17 @@ export const crossStitch: StyleEffect = style({
     const grid = createCellGrid(columns, rows, [], 2)
     const ends = paletteEnds(painter)
     const cloth = ends ? (painter.lightInk ? ends.dark : ends.light) : linen
+    const marked = noMarks(columns * rows)
     eachTone(
       sample(columns, rows, true),
       painter,
       ({ cell, color, alpha, coverage, strength }) => {
+        marked[cell] = strength
         setCell(grid, cell, 0, alpha, stocked(painter, color, strength, coverage), cloth)
       },
       params.invert === true,
     )
+    grid.marks = { strength: marked }
     return grid
   },
   // Two threads cross over a woven cloth with a hole at every corner.

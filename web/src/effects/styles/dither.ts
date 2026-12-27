@@ -1,4 +1,4 @@
-import { createCellGrid, eachTone, hash, setCell, type CellGrid, type StyleEffect, type Tone } from '../../engine'
+import { createCellGrid, eachTone, noMarks, hash, setCell, type CellGrid, type StyleEffect, type Tone } from '../../engine'
 import { blueNoise, noiseSize } from './blueNoise'
 import { columnsParam, invertParam, squareGrid, style } from './common'
 
@@ -83,6 +83,7 @@ export const dither: StyleEffect = style({
     const steps = (params.tones as number) - 1
     const grid = createCellGrid(columns, rows)
     const tones: Tone[] = []
+    const marked = noMarks(columns * rows)
     eachTone(sample(columns, rows), painter, (tone) => tones.push(tone), params.invert === true)
 
     let diffused: Uint8Array | undefined
@@ -107,7 +108,9 @@ export const dither: StyleEffect = style({
       const value = chosen / steps
       // The photo color modes keep each cell's color, so the pattern shows as tints of it.
       setCell(grid, cell, chosen, alpha, painter.paint(color, coverage, value, 0.65 * (value - strength)))
+      marked[cell] = strength
     }
+    grid.marks = { strength: marked }
     return grid
   },
   shader: `
