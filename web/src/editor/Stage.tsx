@@ -197,19 +197,21 @@ export const Stage = memo(function Stage(props: Props) {
   const part = placed && room && shownSize > size * 1.01 ? regionOf(placed, room, crop!, shownSize) : undefined
   const region = part && JSON.stringify(part)
 
+  // The crop overlay hides the artwork, which is drawn once for the crop that is kept.
+  const covered = cropping !== undefined
   const request = useCallback(() => {
-    if (!photo || !size) return
+    if (!photo || !size || covered) return
     // The settings are judged anew. A failure stays until a rendering succeeds.
     setProblem((last) => (last === 'refused' ? undefined : last))
     const job = { photo, recipe, size }
     if (drawnEnough(asked.current, job)) return
     asked.current = job
     preview.current?.request(job)
-  }, [photo, recipe, size])
+  }, [photo, recipe, size, covered])
   useEffect(request, [request])
 
   useEffect(() => {
-    if (!photo || !region) return
+    if (!photo || !region || covered) return
     let off = () => {}
     const timer = setTimeout(() => {
       off = whenStill(() => preview.current?.request({ photo, recipe, size: shownSize, region: JSON.parse(region) as Rect }))
@@ -218,7 +220,7 @@ export const Stage = memo(function Stage(props: Props) {
       clearTimeout(timer)
       off()
     }
-  }, [photo, recipe, shownSize, region])
+  }, [photo, recipe, shownSize, region, covered])
   // A part drawn earlier stays while the view moves, at the place it was drawn for.
   // While the stage changes size the part keeps its place by its share of the picture.
   const current = sharp && sharp.photo === photo && sharp.recipe === recipe && (sharp.size === shownSize || moving) && part ? sharp : undefined

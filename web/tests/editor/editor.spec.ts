@@ -706,6 +706,32 @@ for (const size of [
   })
 }
 
+test('draws no artwork while the crop is set, and one when it is done', async ({ page }) => {
+  await openSample(page)
+  await page.waitForTimeout(1000)
+  const renders = () => page.evaluate(() => (window as Window & { renders?: number }).renders)
+  await page.evaluate(() => {
+    const counted = Object.assign(window as Window & { renders?: number }, { renders: 0 })
+    const put = CanvasRenderingContext2D.prototype.putImageData
+    CanvasRenderingContext2D.prototype.putImageData = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+      if (this.canvas.dataset.testid === 'artwork') counted.renders!++
+      Reflect.apply(put, this, args)
+    } as typeof put
+  })
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop' }).click()
+  const at = (await button(page, 'Resize from the bottom right').boundingBox())!
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(at.x - 200, at.y - 60, { steps: 6 })
+  await page.mouse.up()
+  await page.waitForTimeout(1000)
+  expect(await renders()).toBe(0)
+  await button(page, 'Done').click()
+  await expect.poll(renders).toBe(1)
+  await page.waitForTimeout(1000)
+  expect(await renders()).toBe(1)
+})
+
 test('has no serious accessibility problem in either theme', async ({ page }) => {
   // Colors caught halfway through a change of theme have the contrast of neither.
   await page.emulateMedia({ reducedMotion: 'reduce' })
