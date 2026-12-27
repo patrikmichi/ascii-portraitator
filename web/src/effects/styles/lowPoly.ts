@@ -150,8 +150,8 @@ vec4 effect(vec2 position) {
   if (alpha == 0.0) return vec4(0.0);
   ivec2 home = cellAt(position);
   vec2 best = vec2(1e9);
-  // Each with whether its facet is drawn.
-  vec4 start = vec4(cellColor(home, 0), leftOut(home) ? 0.0 : 1.0);
+  // Colors times whether their facet is drawn, so that a facet left out adds none to an edge.
+  vec4 start = leftOut(home) ? vec4(0.0) : vec4(cellColor(home, 0), 1.0);
   vec4 colors[2] = vec4[](start, start);
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
@@ -172,7 +172,7 @@ vec4 effect(vec2 position) {
         float facing = hash(cell + ivec2(half_ * 2000, 0)) - 0.5;
         float across = dot(position - (p + q + r) / 3.0, vec2(0.6, 0.8)) / cellSize().x;
         vec3 lit = cellColor(cell, half_) * (1.0 + u_relief * (facing * 0.22 - across * 0.14));
-        vec4 color = vec4(lit, leftOut(cell) ? 0.0 : 1.0);
+        vec4 color = leftOut(cell) ? vec4(0.0) : vec4(lit, 1.0);
         if (away < best.x) {
           best = vec2(away, best.x);
           colors = vec4[](color, colors[0]);
@@ -183,7 +183,8 @@ vec4 effect(vec2 position) {
       }
     }
   }
-  vec4 drawn = clamp(mix(colors[1], colors[0], clamp(0.5 - best.x, 0.0, 1.0)), 0.0, 1.0);
-  return vec4(drawn.rgb, alpha * drawn.a);
+  vec4 drawn = mix(colors[1], colors[0], clamp(0.5 - best.x, 0.0, 1.0));
+  if (drawn.a == 0.0) return vec4(0.0);
+  return vec4(clamp(drawn.rgb / drawn.a, 0.0, 1.0), alpha * drawn.a);
 }`,
 })
