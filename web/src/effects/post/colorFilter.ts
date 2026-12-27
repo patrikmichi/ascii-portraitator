@@ -41,7 +41,7 @@ vec4 effect(vec2 position) {
   vec4 color = pixel(position);
   vec3 rgb = color.rgb;
   if (u_hue != 0.0) {
-    // A turn about the gray axis, which keeps lightness.
+    // A turn about the gray axis. Colors it takes out of range lose chroma, not lightness.
     float c = cos(radians(u_hue));
     float s = sin(radians(u_hue));
     mat3 turn = mat3(
@@ -49,7 +49,7 @@ vec4 effect(vec2 position) {
       0.715 - 0.715 * c - 0.715 * s, 0.715 + 0.285 * c + 0.140 * s, 0.715 - 0.715 * c + 0.715 * s,
       0.072 - 0.072 * c + 0.928 * s, 0.072 - 0.072 * c - 0.283 * s, 0.072 + 0.928 * c + 0.072 * s
     );
-    rgb = clamp(turn * rgb, 0.0, 1.0);
+    rgb = relit(turn * rgb, luminance(rgb));
   }
   if (u_saturation != 1.0) rgb = clamp(mix(vec3(luminance(rgb)), rgb, u_saturation), 0.0, 1.0);
   if (u_vibrance != 0.0) {
