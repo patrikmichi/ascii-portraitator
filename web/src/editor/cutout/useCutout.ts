@@ -15,6 +15,10 @@ export const cutoutWanted = (): boolean => {
   }
 }
 
+/** Whether the photo's own transparency is its cutout. A mask saved with a project is finer work and wins. */
+export const cutByItself = (photo: Pick<LoadedPhoto, 'cutout' | 'saved'> | undefined): boolean =>
+  photo !== undefined && photo.cutout && !photo.saved
+
 export type Run =
   | { status: 'idle' }
   | { status: 'running'; received?: number; total?: number }
@@ -48,8 +52,7 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
   const turn = useRef(0)
 
   const image = photo?.photo.image
-  // A photo that is transparent already is cut out by itself.
-  const transparent = photo?.cutout ?? false
+  const transparent = cutByItself(photo)
   // A project opens with the mask it was saved with, until another is chosen.
   const chosen: Choice | undefined =
     choice && choice.image === image ? choice : image && photo?.saved ? { model: 'imported', image } : undefined
