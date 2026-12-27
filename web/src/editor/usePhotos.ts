@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { importedProvider } from '../masking'
 import { acceptedTypes, decodePhoto, withFaces, type LoadedPhoto } from './photo'
+import { ProjectError, readProject, type Project } from './project/file'
 import { maskUrl, samples, sampleUrl, type Sample } from './samples'
 
 const unreadable = 'This file could not be opened. Choose a PNG, JPEG or WebP.'
@@ -43,24 +44,30 @@ export function usePhotos(announce: (message: string) => void) {
   }, [])
 
   const load = useCallback(
-    async (read: (signal: AbortSignal) => Promise<{ blob: Blob; name: string }>) => {
+    async (
+      read: (signal: AbortSignal) => Promise<{ blob: Blob; name: string; project?: Project }>,
+      /** Told of a project's settings before its photo is shown. */
+      restore?: (project: Project, image: ImageData) => void,
+    ) => {
       reading.current?.abort()
       const { signal } = (reading.current = new AbortController())
       let detection: AbortSignal | undefined
       setOpening(true)
       setProblem('')
       try {
-        const { blob, name } = await read(signal)
+        const { blob, name, project } = await read(signal)
         if (!acceptedTypes.includes(blob.type)) throw new Error(`The type ${blob.type} is not accepted`)
-        const loaded = await decodePhoto(blob, name)
+        const decoded = await decodePhoto(blob, name)
+        const loaded = { ...decoded, saved: project?.mask }
         signal.throwIfAborted()
         // Only a photo that has decoded replaces the one whose faces are being looked for.
         detecting.current?.abort()
         detection = (detecting.current = new AbortController()).signal
+        if (project) restore?.(project, loaded.photo.image)
         setCurrent(loaded)
         setOpening(false)
         announce(`Photo opened: ${name}`)
-        if (loaded.scaled) {
+        if (decoded.scaled) {
           const { width, height } = loaded.photo.image
           toast.info(`Large photo scaled to ${width} × ${height} pixels.`)
         }
@@ -71,14 +78,24 @@ export function usePhotos(announce: (message: string) => void) {
         if ((detection ?? signal).aborted) return
         console.warn('The photo could not be opened', error)
         setOpening(false)
-        setProblem(unreadable)
-        toast.error(unreadable)
+        const reason = error instanceof ProjectError ? error.message : unreadable
+        setProblem(reason)
+        toast.error(reason)
       }
     },
     [announce],
   )
 
   const openFile = useCallback((file: File) => void load(async () => ({ blob: file, name: file.name })), [load])
+
+  const openProject = useCallback(
+    (file: File, restore: (project: Project, image: ImageData) => void) =>
+      void load(async () => {
+        const project = await readProject(file)
+        return { blob: project.photo, name: project.name, project }
+      }, restore),
+    [load],
+  )
 
   const openSample = useCallback(
     (chosen: Sample) => {
@@ -101,5 +118,5 @@ export function usePhotos(announce: (message: string) => void) {
     [load, sample, announce],
   )
 
-  return { current, sample, opening, problem, openFile, openSample }
+  return { current, sample, opening, problem, openFile, openProject, openSample }
 }

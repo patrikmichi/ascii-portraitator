@@ -37,8 +37,8 @@ export type Action =
   /** Forgets what was brushed, for example when another mask replaces the cutout. */
   | { type: 'unbrush' }
   | { type: 'frame'; frame: Frame | undefined; transient?: boolean | undefined }
-  /** Another photo: what was brushed and framed belonged to the one before. */
-  | { type: 'photo' }
+  /** Another photo: what was brushed and framed belonged to the one before. A project brings its own settings. */
+  | { type: 'photo'; doc?: Doc | undefined }
   | { type: 'commit' }
   | { type: 'undo' }
   | { type: 'redo' }
@@ -140,7 +140,7 @@ export function reduce(history: History, action: Action): History {
       return action.transient ? next : commit(next)
     }
     case 'photo':
-      return forget(commit(history))
+      return action.doc ? start(action.doc) : forget(commit(history))
     case 'commit':
       return commit(history)
     case 'undo': {

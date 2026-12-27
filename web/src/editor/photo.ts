@@ -15,6 +15,8 @@ export interface LoadedPhoto {
   cutout: boolean
   /** The built-in model's mask of the photo, where the app ships it. */
   ready?: Mask | undefined
+  /** The mask a project was saved with. */
+  saved?: Mask | undefined
   /** Whether faces are still being looked for. */
   seeking: boolean
 }

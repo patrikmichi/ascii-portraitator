@@ -50,7 +50,9 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
   const image = photo?.photo.image
   // A photo that is transparent already is cut out by itself.
   const transparent = photo?.cutout ?? false
-  const chosen = choice && choice.image === image ? choice : undefined
+  // A project opens with the mask it was saved with, until another is chosen.
+  const chosen: Choice | undefined =
+    choice && choice.image === image ? choice : image && photo?.saved ? { model: 'imported', image } : undefined
   const model = chosen?.model ?? auto
   const known = useRef(providers)
   known.current = providers
@@ -74,9 +76,9 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
     }
     if (!image || !on || transparent) return settle({ status: 'idle' })
     const cached = made.get(image)?.get(model)
-    const ready = model === builtIn && photo?.ready
+    const ready = model === builtIn ? photo?.ready : model === 'imported' ? photo?.saved : undefined
     if (cached || ready) {
-      keep(model, cached || { image, mask: ready as Mask, empty: false })
+      keep(model, cached || { image, mask: ready!, empty: false })
       return settle({ status: 'idle' })
     }
     const report = (next: Run) => current === turn.current && setRun(next)
@@ -119,10 +121,10 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
 
   const choose = useCallback(
     (next: string) => {
-      setChoice(undefined)
+      setChoice(image && { model: next, image })
       setAuto(next)
     },
-    [],
+    [image],
   )
   /** Choosing it sends the photo there, so it takes the user's word each time it is a new photo. */
   const send = useCallback(
@@ -147,12 +149,10 @@ export function useCutout(photo: LoadedPhoto | undefined, providers: readonly Ma
     setRun({ status: 'cancelled' })
   }, [queue])
 
-  // The shipped mask is there at once, so that the sample is never shown whole.
-  const shipped = useMemo(
-    () => (image && photo?.ready ? { image, mask: photo.ready, empty: false } : undefined),
-    [image, photo?.ready],
-  )
-  const latestResult = result && result.image === image ? result : model === builtIn ? shipped : undefined
+  // A shipped or saved mask is there at once, so that the photo is never shown whole.
+  const held = model === builtIn ? photo?.ready : model === 'imported' ? photo?.saved : undefined
+  const shipped = useMemo(() => (image && held ? { image, mask: held, empty: false } : undefined), [image, held])
+  const latestResult = result && result.image === image ? result : shipped
   const found = on && !transparent ? latestResult : undefined
   return { on, setOn, model, remote: chosen?.remote, choose, send, supply, result: found, run, retry, cancel, transparent }
 }

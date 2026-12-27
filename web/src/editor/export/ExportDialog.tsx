@@ -1,4 +1,4 @@
-import { ClipboardCopyIcon, DownloadIcon, LoaderCircleIcon } from 'lucide-react'
+import { ClipboardCopyIcon, DownloadIcon, LoaderCircleIcon, SaveIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,7 @@ export interface ExportDialogProps {
   recipe: Recipe
   onClose(): void
   announce(message: string): void
+  onSaveProject(): Promise<void>
 }
 
 const sizes = [
@@ -29,12 +30,13 @@ const sizes = [
   { value: 'original', label: 'Original' },
 ]
 
-function Form({ photo, name, recipe, announce, onClose }: Required<Omit<ExportDialogProps, 'open' | 'photo' | 'name'>> & { photo: Photo; name: string }) {
+function Form({ photo, name, recipe, announce, onClose, onSaveProject }: Required<Omit<ExportDialogProps, 'open' | 'photo' | 'name'>> & { photo: Photo; name: string }) {
   const [chosen, setFormat] = useState<Format>('png')
   const [size, setSize] = useState<PngSize>('4k')
   const [transparent, setTransparent] = useState(false)
   const [webp, setWebp] = useState(false)
   const [running, setRunning] = useState<'download' | 'copy'>()
+  const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState('')
   const work = useRef<AbortController>(undefined)
 
@@ -71,6 +73,22 @@ function Form({ photo, name, recipe, announce, onClose }: Required<Omit<ExportDi
       toast.error(what)
     } finally {
       if (!signal.aborted) setRunning(undefined)
+    }
+  }
+
+  const save = async () => {
+    setSaving(true)
+    setProblem('')
+    try {
+      await onSaveProject()
+      toast.success('Project saved')
+      announce('Project saved')
+    } catch (error) {
+      console.warn('The project could not be saved', error)
+      setProblem(`The project could not be saved. ${error instanceof Error ? error.message : ''}`)
+      toast.error('The project could not be saved.')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -155,6 +173,13 @@ function Form({ photo, name, recipe, announce, onClose }: Required<Omit<ExportDi
         <Button disabled={running !== undefined} onClick={() => void run('download')}>
           {icon('download')}
           Download
+        </Button>
+      </div>
+      <div className="-mx-4 -mb-4 flex items-center gap-3 rounded-b-xl border-t bg-muted/50 p-4">
+        <p className="text-xs text-muted-foreground">A project keeps your photo, cutout, crop and look, to go on later.</p>
+        <Button variant="outline" className="ml-auto" disabled={saving} onClick={() => void save()}>
+          {saving ? <LoaderCircleIcon className="animate-spin" /> : <SaveIcon />}
+          Save project
         </Button>
       </div>
     </>

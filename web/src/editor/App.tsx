@@ -11,15 +11,18 @@ import type { Brush } from './cutout/BrushBar'
 import { CutoutSettings } from './cutout/CutoutSettings'
 import { CutoutStatus } from './cutout/CutoutStatus'
 import { ExportDialog } from './export/ExportDialog'
+import { download } from './export/files'
+import { baseName } from './export/formats'
 import { full, paint, resizeMask, type Stroke } from './cutout/mask'
 import { useModels } from './cutout/models'
 import { cutoutWanted, useCutout } from './cutout/useCutout'
 import { moved, type Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
-import { committed, reduce, start, type Source } from './history'
+import { committed, reduce, start, type Doc, type Source } from './history'
 import { Inspector } from './inspector/Inspector'
 import { Looks } from './Looks'
 import { acceptedTypes, type EditorPhoto } from './photo'
+import { projectExtension, writeProject, type Project } from './project/file'
 import { loadFavorites, loadPresets, storeFavorites, storePresets, type Preset } from './presets'
 import { ShareDialog } from './project/ShareDialog'
 import { readLink, shareLink } from './project/share'
@@ -52,7 +55,7 @@ const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Fi
 export function App() {
   const { theme, toggle } = useTheme()
   const [message, announce] = useState('')
-  const { current, sample, opening, problem, openFile, openSample } = usePhotos(announce)
+  const { current, sample, opening, problem, openFile, openProject, openSample } = usePhotos(announce)
   const [history, dispatch] = useReducer(reduce, undefined, () => start(cutoutWanted() ? cutDoc : initialDoc))
   const [presets, setPresets] = useState(loadPresets)
   const [favorites, setFavorites] = useState(loadFavorites)
@@ -122,8 +125,28 @@ export function App() {
   const openExport = useMemo(() => (current && !waiting ? () => setExporting(true) : undefined), [current !== undefined, waiting])
   const closeExport = useCallback(() => setExporting(false), [])
 
+  /** The settings of a project whose photo is about to be shown. */
+  const arriving = useRef<{ image: ImageData; doc: Doc }>(undefined)
+  const { setOn } = cutout
+  const restore = useCallback(
+    ({ recipe, frame, cutout }: Project, image: ImageData) => {
+      arriving.current = { image, doc: { recipe, frame, source: { kind: 'opened', id: '' } } }
+      setBrought({ name: 'Saved project', recipe })
+      setOn(cutout)
+    },
+    [setOn],
+  )
+  const open = useCallback(
+    (file: File) => {
+      if (file.name.toLowerCase().endsWith(projectExtension)) openProject(file, restore)
+      else openFile(file)
+    },
+    [openFile, openProject, restore],
+  )
+
   useEffect(() => {
-    dispatch({ type: 'photo' })
+    const project = arriving.current
+    dispatch({ type: 'photo', doc: project && project.image === image ? project.doc : undefined })
     setBrush(undefined)
   }, [image])
   useEffect(() => {
@@ -214,6 +237,12 @@ export function App() {
     },
     [presets, keep],
   )
+
+  const saveProject = async () => {
+    const { image } = current!.photo
+    const project = { name: current!.name, mask, cutout: cutout.on, frame, recipe: settled.recipe }
+    download(await writeProject(image, project), `${baseName(current!.name)}${projectExtension}`)
+  }
 
   const openSaving = useCallback(() => setNaming('new'), [])
   const toggleLooks = useCallback(() => setLooksOpen((open) => !open), [])
@@ -323,7 +352,7 @@ export function App() {
       depth.current = 0
       setDragging(false)
       const file = event.dataTransfer.files[0]
-      if (file) openFile(file)
+      if (file) open(file)
     },
   }
 
@@ -353,12 +382,12 @@ export function App() {
         <input
           ref={input}
           type="file"
-          accept={acceptedTypes.join(',')}
+          accept={[...acceptedTypes, projectExtension].join(',')}
           aria-label="Photo file"
           hidden
           onChange={(event) => {
             const file = event.target.files?.[0]
-            if (file) openFile(file)
+            if (file) open(file)
             event.target.value = ''
           }}
         />
@@ -468,6 +497,7 @@ export function App() {
         name={current?.name}
         recipe={present.recipe}
         onClose={closeExport}
+        onSaveProject={saveProject}
         announce={announce}
       />
       <ShareDialog link={link} onClose={closeShare} announce={announce} />

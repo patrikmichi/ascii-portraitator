@@ -1,0 +1,122 @@
+import { inflateSync } from 'node:zlib'
+import { describe, expect, it } from 'vitest'
+import { readProject, writeProject, type Decode } from '../../../src/editor/project/file'
+import { parseRecipe } from '../../../src/effects'
+import type { Bitmap } from '../../../src/engine'
+import { encodePng } from '../../../src/export'
+
+/** Reads the PNG that `encodePng` writes. */
+const decode: Decode = async (blob) => {
+  const bytes = Buffer.from(await blob.arrayBuffer())
+  const idat: Buffer[] = []
+  let width = 0
+  let height = 0
+  for (let at = 8; at < bytes.length; at += 12 + bytes.readUInt32BE(at)) {
+    const type = bytes.toString('latin1', at + 4, at + 8)
+    const data = bytes.subarray(at + 8, at + 8 + bytes.readUInt32BE(at))
+    if (type === 'IHDR') [width, height] = [data.readUInt32BE(0), data.readUInt32BE(4)]
+    if (type === 'IDAT') idat.push(data)
+  }
+  const raw = inflateSync(Buffer.concat(idat))
+  const stride = width * 4
+  const pixels = new Uint8ClampedArray(height * stride)
+  for (let y = 0; y < height; y++) {
+    for (let i = 0; i < stride; i++) {
+      pixels[y * stride + i] = (raw[y * (stride + 1) + 1 + i]! + (y ? pixels[(y - 1) * stride + i]! : 0)) & 255
+    }
+  }
+  return { width, height, data: pixels }
+}
+
+const picture = (width: number, height: number, pixel: (x: number, y: number) => number[]): Bitmap => ({
+  width,
+  height,
+  data: Uint8ClampedArray.from(
+    Array.from({ length: width * height }, (_, i) => pixel(i % width, Math.floor(i / width))).flat(),
+  ),
+})
+
+const png = async (image: Bitmap) => `data:image/png;base64,${Buffer.from(await (await encodePng(image)).arrayBuffer()).toString('base64')}`
+
+const file = (content: unknown) => new Blob([JSON.stringify(content)])
+
+describe('projects', () => {
+  const image = picture(200, 100, (x, y) => [x, y, 7, 255])
+  const mask = { width: 200, height: 100, data: Uint8Array.from({ length: 20_000 }, (_, i) => i % 256) }
+  const recipe = parseRecipe({ version: 1, style: { id: 'braille' } })
+
+  it('open again with the photo, mask, crop and look they were saved with', async () => {
+    const frame = { aspect: '1:1' as const, crop: { x: -3, y: 2, width: 90, height: 90 } }
+    const saved = { name: 'me.jpg', mask, cutout: true, frame, recipe }
+    const opened = await readProject(await writeProject(image, saved), decode)
+    const { photo, ...rest } = opened
+    expect(rest).toEqual(saved)
+    expect((await decode(photo)).data).toEqual(image.data)
+  })
+
+  /** A file as version 0.4.0 wrote it: the subject is the rectangle from 40,20 to 120,100. */
+  const version1 = async (changes: Record<string, unknown> = {}, frame: unknown = null) => {
+    const opacity = picture(200, 100, (x, y) => [255, 255, 255, x >= 40 && x < 120 && y >= 20 ? 255 : 0])
+    return file({
+      format: 'ascii-portraitator',
+      version: 1,
+      photo: { name: 'old', width: 2000, height: 1000, png: await png(image) },
+      edit: { mask: await png(opacity), frame },
+      palette: { background: '#2c0842', ink: '#f7faff', accent: null },
+      grid: ['ascii'],
+      style: 'dense',
+      size: 2000,
+      columns: null,
+      colorMode: 'palette',
+      paletteSize: 8,
+      aspect: '1:1',
+      maskEnabled: true,
+      ...changes,
+    })
+  }
+
+  it('from version 0.4.0 keep their cutout, style and colors, framed as it framed them', async () => {
+    const opened = await readProject(await version1(), decode)
+    expect(opened.name).toBe('old')
+    expect(opened.cutout).toBe(true)
+    expect(opened.mask!.data[20 * 200 + 40]).toBe(255)
+    expect(opened.mask!.data[0]).toBe(0)
+    expect(opened.recipe.style).toMatchObject({ id: 'ascii', params: { columns: 228 } })
+    expect(opened.recipe.color).toMatchObject({ background: '#2C0842', ink: '#F7FAFF' })
+    expect(opened.recipe.color.accent).toBeUndefined()
+    expect(opened.recipe.adjust.auto).toBe(false)
+    // A subject of 80 × 80 with a margin of 4 on each side.
+    expect(opened.frame).toEqual({ aspect: '1:1', crop: { x: 36, y: 16, width: 88, height: 88 } })
+  })
+
+  it('from version 0.4.0 keep a crop locked by hand', async () => {
+    const locked = { base: { x: 40, y: 0, size: 100 }, x: 20, y: 0, zoom: 200 }
+    const opened = await readProject(await version1({ aspect: '16:9' }, locked), decode)
+    expect(opened.frame!.crop.width).toBeCloseTo(50 * (16 / 9))
+    expect(opened.frame!.crop.height).toBe(50)
+    expect(opened.frame!.crop.x + opened.frame!.crop.width / 2).toBe(100)
+    expect(opened.frame!.crop.y).toBe(25)
+  })
+
+  it('from version 0.4.0 without a cutout show the middle of the photo', async () => {
+    const opened = await readProject(await version1({ maskEnabled: false }), decode)
+    expect([opened.cutout, opened.mask]).toEqual([false, undefined])
+    expect(opened.frame!.crop).toEqual({ x: 50, y: 0, width: 100, height: 100 })
+  })
+
+  it('are refused with the reason', async () => {
+    const good = JSON.parse(await (await writeProject(image, { name: 'me', mask, cutout: true, frame: undefined, recipe })).text())
+    const small = await png(picture(2, 2, () => [0, 0, 0, 255]))
+    for (const [content, reason] of [
+      ['not json', 'damaged'],
+      [{ ...good, format: 'other' }, 'damaged'],
+      [{ ...good, version: 3 }, 'newer version'],
+      [{ ...good, photo: 'https://example.test/x.png' }, 'damaged'],
+      [{ ...good, mask: small }, 'damaged'],
+      [{ ...good, frame: { aspect: '1:1', crop: { x: 0, y: 0, width: 1e9, height: 1 } } }, 'damaged'],
+      [{ ...good, recipe: { version: 1, style: { id: 'none' } } }, 'cannot draw'],
+    ] as const) {
+      await expect(readProject(file(content), decode), reason).rejects.toThrow(reason)
+    }
+  })
+})
