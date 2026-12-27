@@ -10,6 +10,7 @@ import { cutDoc, initialDoc, lookDoc, looksFor, styleById } from './catalog'
 import type { Brush } from './cutout/BrushBar'
 import { CutoutSettings } from './cutout/CutoutSettings'
 import { CutoutStatus } from './cutout/CutoutStatus'
+import { ExportDialog } from './export/ExportDialog'
 import { full, paint, resizeMask, type Stroke } from './cutout/mask'
 import { useModels } from './cutout/models'
 import { cutoutWanted, useCutout } from './cutout/useCutout'
@@ -67,6 +68,7 @@ export function App() {
   const providers = useMemo(() => [...added, ...(local?.providers ?? [])], [added, local])
   const cutout = useCutout(current, providers, announce)
   const [brush, setBrush] = useState<Brush>()
+  const [exporting, setExporting] = useState(false)
 
   const image = current?.photo.image
   /** The photo whose settings or look the user has touched since it was opened. */
@@ -111,6 +113,9 @@ export function App() {
     () => current && { ...current.photo, mask, crop: frame?.crop },
     [current?.photo, mask, frame?.crop],
   )
+  // While the photo is still shown as it is, a file would not match what is on screen.
+  const openExport = useMemo(() => (current && !waiting ? () => setExporting(true) : undefined), [current !== undefined, waiting])
+  const closeExport = useCallback(() => setExporting(false), [])
 
   useEffect(() => {
     dispatch({ type: 'photo' })
@@ -251,10 +256,12 @@ export function App() {
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
-      const undoKey = (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'z'
-      if (!undoKey || typing(event.target)) return
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || typing(event.target)) return
+      const key = event.key.toLowerCase()
+      if (key === 'z') travel(event.shiftKey ? 'redo' : 'undo')
+      else if (key === 'e' && openExport) openExport()
+      else return
       event.preventDefault()
-      travel(event.shiftKey ? 'redo' : 'undo')
     }
     const paste = (event: ClipboardEvent) => {
       const file = [...(event.clipboardData?.files ?? [])].find((each) => each.type.startsWith('image/'))
@@ -268,7 +275,7 @@ export function App() {
       removeEventListener('keydown', press)
       removeEventListener('paste', paste)
     }
-  }, [openFile, travel])
+  }, [openFile, travel, openExport])
 
   const drag = {
     onDragEnter: (event: DragEvent) => {
@@ -313,6 +320,7 @@ export function App() {
           onUndo={undo}
           onRedo={redo}
           onTheme={toggle}
+          onExport={openExport}
         />
         <input
           ref={input}
@@ -425,6 +433,14 @@ export function App() {
         }
         onClose={() => setNaming(undefined)}
         onSave={name}
+      />
+      <ExportDialog
+        open={exporting}
+        photo={photo}
+        name={current?.name}
+        recipe={present.recipe}
+        onClose={closeExport}
+        announce={announce}
       />
       <Toaster theme={theme} position="top-center" />
     </TooltipProvider>
