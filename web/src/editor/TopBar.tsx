@@ -84,7 +84,9 @@ export const TopBar = memo(function TopBar(props: Props) {
           <DropdownMenu>
             <DropdownMenuTrigger
               disabled={zoom === undefined}
-              render={<Button variant="ghost" aria-label="Zoom level" className="w-16 px-0 font-mono text-xs tabular-nums" />}
+              // The name holds what the button shows, so that it can be asked for by saying it.
+              aria-label={zoom === undefined ? 'Zoom level' : `Zoom level ${Math.round(zoom * 100)}%`}
+              render={<Button variant="ghost" className="w-16 px-0 font-mono text-xs tabular-nums" />}
             >
               {zoom === undefined ? '–' : `${Math.round(zoom * 100)}%`}
             </DropdownMenuTrigger>

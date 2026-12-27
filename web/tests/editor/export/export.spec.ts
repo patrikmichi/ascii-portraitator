@@ -15,7 +15,8 @@ const artwork = (page: Page) => page.getByTestId('artwork')
 const pixels = (page: Page) => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const dialog = (page: Page) => page.getByRole('dialog')
-const lookName = (page: Page) => page.getByRole('heading', { level: 2 })
+/** The heading of the settings, which is the name of the chosen look. */
+const lookName = (page: Page) => page.getByRole('complementary').getByRole('heading', { level: 2 })
 
 async function open(page: Page, look = 'Classic ASCII') {
   await page.goto('/')

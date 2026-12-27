@@ -21,7 +21,8 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const undo = (page: Page) => button(page, 'Undo')
 const redo = (page: Page) => button(page, 'Redo')
 const detail = (page: Page) => page.getByRole('textbox', { name: 'Detail value' })
-const lookName = (page: Page) => page.getByRole('heading', { level: 2 })
+/** The heading of the settings, which is the name of the chosen look. */
+const lookName = (page: Page) => page.getByRole('complementary').getByRole('heading', { level: 2 })
 const stage = (page: Page, photo: string) => page.getByRole('group', { name: `Canvas, ${photo}` })
 const looks = (page: Page) => page.getByRole('radiogroup', { name: 'Looks' }).getByRole('radio')
 
@@ -198,7 +199,7 @@ test('compares with the photo through a divider that stays while settings change
 
 test('zooms from the top bar and the keyboard, and draws what is in sight sharp', async ({ page }) => {
   await openSample(page)
-  const level = button(page, 'Zoom level')
+  const level = page.getByRole('button', { name: /^Zoom level/ })
   const width = async () => (await page.getByTestId('picture').boundingBox())!.width
   const fitted = await width()
   await level.click()
@@ -346,11 +347,10 @@ for (const size of [
     const before = (await bar.boundingBox())!
     await button(page, 'Crop').click()
     const during = (await bar.boundingBox())!
-    expect({ y: during.y, height: during.height, middle: during.x + during.width / 2 }).toEqual({
-      y: before.y,
-      height: before.height,
-      middle: before.x + before.width / 2,
-    })
+    // Within half a pixel, which is what the two bars' layouts may round apart.
+    expect(during.y).toBeCloseTo(before.y, 0)
+    expect(during.height).toBeCloseTo(before.height, 0)
+    expect(during.x + during.width / 2).toBeCloseTo(before.x + before.width / 2, 0)
     await page.keyboard.press('Escape')
     await expect(button(page, 'Done')).toBeHidden()
   })

@@ -6,12 +6,15 @@ import { fileURLToPath } from 'node:url'
 const expect = baseExpect.configure({ timeout: 90_000 })
 
 const portrait = fileURLToPath(new URL('../../../public/samples/grey-studio.jpg', import.meta.url))
+/** A picture of another size than the sample the editor opens on. */
+const otherSize = fileURLToPath(new URL('../../../public/samples/studio-suit.jpg', import.meta.url))
 const model = fileURLToPath(new URL('../../../public/models/modnet-fp16-fa2fa546.onnx', import.meta.url))
 const modelUrl = '**/models/modnet-fp16-*.onnx'
 
 const artwork = (page: Page) => page.getByTestId('artwork')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const lookName = (page: Page) => page.getByRole('heading', { level: 2 })
+/** The heading of the settings, which is the name of the chosen look. */
+const lookName = (page: Page) => page.getByRole('complementary').getByRole('heading', { level: 2 })
 const status = (page: Page) => page.getByTestId('cutout-status')
 const looks = (page: Page) => page.getByRole('radiogroup', { name: 'Looks' }).getByRole('radio')
 const cutOut = (page: Page) => page.getByRole('switch', { name: 'Cut out person' })
@@ -218,10 +221,10 @@ test('moves and sizes the crop on the stage, as one step, and cancels it', async
   await expect(button(page, 'Undo')).toBeDisabled()
 })
 
-test('takes an imported mask of the size of the photo', async ({ page }) => {
+test('refuses an imported mask of another size than the photo', async ({ page }) => {
   await opened(page)
   await section(page, 'Cutout')
-  await page.getByLabel('Mask file').setInputFiles(portrait)
+  await page.getByLabel('Mask file').setInputFiles(otherSize)
   await expect(page.getByText('The mask must have the same dimensions as the photo.')).toBeVisible()
 })
 
