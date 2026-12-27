@@ -1,5 +1,6 @@
 import type { Bitmap } from './bitmap'
 import { clamp, lumaOf, type Painter, type Rgb } from './color'
+import { hash } from './random'
 import { nth } from './select'
 
 const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -55,6 +56,36 @@ function shifted(value: number, { brightness, contrast }: Intensity): number {
 const feather = 0.08
 
 /**
+ * Which cells are marked when the share `coverage` of the visible ones is: those with the highest
+ * score, NaN standing for a cell that is not visible. Of the cells that tie at the edge, a hash
+ * of their place picks as many as are still needed, so that they lie scattered.
+ */
+function highest(scores: Float64Array, width: number, coverage: number): Uint8Array {
+  const kept = new Uint8Array(scores.length)
+  const visible = scores.filter((score) => !Number.isNaN(score))
+  const share = Math.round(visible.length * coverage)
+  if (!share) return kept
+  const edge = nth(visible, visible.length - share)
+  let needed = share
+  const tied: number[] = []
+  for (let cell = 0; cell < scores.length; cell++) {
+    if (scores[cell]! > edge) {
+      kept[cell] = 1
+      needed--
+    } else if (scores[cell] === edge) tied.push(cell)
+  }
+  // The hash and then the place itself, in one exact number that no two cells share.
+  const places = scores.length
+  const keys = Float64Array.from(
+    tied,
+    (cell) => hash(0, cell % width, Math.floor(cell / width)) * 16777216 * places + cell,
+  )
+  const least = nth(keys.slice(), keys.length - needed)
+  for (const key of keys) if (key >= least) kept[key % places] = 1
+  return kept
+}
+
+/**
  * Calls `visit` for every sample that the subject covers, with its tone. The painter's
  * intensity shifts the tones, and the colors too in the photo color modes, which take them
  * from the samples. Samples outside its coverage are not visited.
@@ -72,28 +103,23 @@ export function eachTone(samples: Bitmap, painter: Painter, visit: (tone: Tone) 
     if (shifts) value = shifted(value, intensity)
     return lightInk ? value : 1 - value
   }
-  let least = -Infinity
+  let kept: Uint8Array | undefined
   if (intensity.coverage < 1) {
-    const lights = new Float64Array(width * height)
-    let count = 0
-    for (let cell = 0; cell < width * height; cell++) {
-      if (data[cell * 4 + 3]! >= 16) lights[count++] = lightOf(cell) + feather * (thresholdOf(cell) - 0.5)
-    }
-    const visible = lights.subarray(0, count)
-    // What a cell has to reach to be among the share that is marked.
-    least = intensity.coverage > 0 ? nth(visible, Math.floor((count - 1) * (1 - intensity.coverage))) : Infinity
+    const scores = Float64Array.from({ length: width * height }, (_, cell) =>
+      data[cell * 4 + 3]! >= 16 ? lightOf(cell) + feather * (thresholdOf(cell) - 0.5) : NaN,
+    )
+    kept = highest(scores, width, intensity.coverage)
   }
   for (let cell = 0; cell < width * height; cell++) {
     const i = cell * 4
     const alpha = data[i + 3]!
-    if (alpha < 16) continue
+    if (alpha < 16 || (kept && !kept[cell])) continue
     const column = cell % width
     const row = Math.floor(cell / width)
     let color: Rgb = [data[i]!, data[i + 1]!, data[i + 2]!]
     const coverage = (alpha / 255) ** 0.75
     const noise = thresholdOf(cell)
     const light = lightOf(cell)
-    if (light + feather * (noise - 0.5) < least) continue
     if (shifts && painter.photo) {
       color = color.map((channel) => Math.round(shifted(channel / 255, intensity) * 255)) as [number, number, number]
     }

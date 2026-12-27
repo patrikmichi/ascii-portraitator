@@ -79,13 +79,20 @@ export function toneCells(
   return grid
 }
 
+/**
+ * The painter for samples that are not marks of their own, such as those a mark's shape or color
+ * is read from: coverage leaves out whole marks, and none of these.
+ */
+export const uncut = (painter: Painter): Painter =>
+  painter.intensity ? { ...painter, intensity: { ...painter.intensity, coverage: 1 } } : painter
+
 /** The strength of mark in each zone of each cell, row by row, for matching characters by shape. */
 export function zoneStrengths({ columns, rows, painter, params, sample }: CellContext): (cell: number) => Float32Array {
   const across = columns * zones
   const strengths = new Float32Array(across * rows * zones)
   eachTone(
     sample(across, rows * zones),
-    painter,
+    uncut(painter),
     ({ cell, strength }) => (strengths[cell] = strength),
     params.invert === true,
   )

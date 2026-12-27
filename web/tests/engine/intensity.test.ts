@@ -50,6 +50,25 @@ describe('intensity', () => {
     expect(tones({ coverage: 0 })).toEqual([])
   })
 
+  it('keeps exactly its share of cells that tie, scattered over the picture', () => {
+    const flat: Bitmap = { width: 64, height: 64, data: new Uint8ClampedArray(64 * 64 * 4).fill(255) }
+    const painter = createPainter({ mode: 'palette', background: '#000000', ink: '#FFFFFF' }, [])
+    for (const coverage of [0.01, 0.3, 0.5, 0.99]) {
+      const marked = () => {
+        const found: number[] = []
+        eachTone(flat, { ...painter, intensity: { brightness: 0, contrast: 0, coverage } }, ({ cell }) => found.push(cell))
+        return found
+      }
+      const cells = marked()
+      expect(cells.length).toBe(Math.round(4096 * coverage))
+      expect(marked()).toEqual(cells)
+      // Each half of the picture, across and down, has about half of them.
+      for (const half of [(cell: number) => cell % 64 < 32, (cell: number) => cell < 2048]) {
+        expect(Math.abs(cells.filter(half).length / cells.length - 0.5)).toBeLessThan(0.15)
+      }
+    }
+  })
+
   it('is read from a recipe, and refused out of range', () => {
     const recipe = (intensity?: object) => parseRecipe({ version: 1, style: { id: 'ascii' }, intensity })
     expect(recipe().intensity).toEqual({ brightness: 0, contrast: 0, coverage: 1 })
