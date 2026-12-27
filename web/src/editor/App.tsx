@@ -212,7 +212,6 @@ export function App() {
     ({ kind, id }: Source) => {
       ensurePhoto()
       act()
-      setLooksOpen(false)
       if (kind === 'look') {
         dispatch({ type: 'apply', doc: lookDoc(looks.find((each) => each.id === id)!) })
       } else {
@@ -313,9 +312,14 @@ export function App() {
     finishCrop()
     setNaming('new')
   }, [finishCrop])
+  const closedByKey = useRef(false)
   const toggleLooks = useCallback(() => {
     closedByKey.current = false
     setLooksOpen((open) => !open)
+  }, [])
+  const closeLooks = useCallback((keyboard: boolean) => {
+    closedByKey.current = keyboard
+    setLooksOpen(false)
   }, [])
   const strength = useCallback(
     (value: number, transient?: boolean) => {
@@ -426,7 +430,6 @@ export function App() {
   // Closed from inside, the looks leave the focus with the button that opens them.
   const looksPanel = useRef<HTMLElement>(null)
   const wasOpen = useRef(false)
-  const closedByKey = useRef(false)
   useEffect(() => {
     if (wasOpen.current && !looksOpen && (document.activeElement === document.body || looksPanel.current!.contains(document.activeElement))) {
       const toggle = document.querySelector<HTMLElement>('[data-looks-toggle]')
@@ -437,14 +440,10 @@ export function App() {
 
   useEffect(() => {
     if (!looksOpen) return
-    const close = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      closedByKey.current = true
-      setLooksOpen(false)
-    }
+    const close = (event: KeyboardEvent) => event.key === 'Escape' && closeLooks(true)
     addEventListener('keydown', close)
     return () => removeEventListener('keydown', close)
-  }, [looksOpen])
+  }, [looksOpen, closeLooks])
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -567,6 +566,7 @@ export function App() {
               favorites={favorites}
               source={present.source}
               onSelect={select}
+              onPick={closeLooks}
               onFavorite={favorite}
               onRename={setNaming}
               onDelete={remove}

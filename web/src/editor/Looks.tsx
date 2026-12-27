@@ -61,13 +61,15 @@ interface Props {
   favorites: readonly string[]
   source: Source
   onSelect(source: Source): void
+  /** A look was picked for good, not only passed with the arrow keys. */
+  onPick(keyboard: boolean): void
   onFavorite(id: string): void
   onRename(preset: Preset): void
   onDelete(preset: Preset): void
 }
 
 export const Looks = memo(function Looks(props: Props) {
-  const { photo, looks, saved, favorites, source, onSelect, onFavorite, onRename, onDelete } = props
+  const { photo, looks, saved, favorites, source, onSelect, onPick, onFavorite, onRename, onDelete } = props
   const [tab, setTab] = useState<Tab>('Explore')
   const [category, setCategory] = useState<Category>('All')
   const [query, setQuery] = useState('')
@@ -113,8 +115,13 @@ export const Looks = memo(function Looks(props: Props) {
           label={preset ? shortName(name, 20) : name}
           tooltip={name}
           detail={`${category} · ${tag}`}
-          // Choosing the selected look again puts its settings back.
-          onClick={chosen === slot ? () => onSelect({ kind, id }) : undefined}
+          onClick={(event) => {
+            // Choosing the selected look again puts its settings back.
+            if (chosen === slot) onSelect({ kind, id })
+            onPick(event.detail === 0)
+          }}
+          // A radio takes Space only, and Enter picks a look too.
+          onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.click()}
         >
           <Picture photo={photo} slot={slot} recipe={recipe} />
         </RadioGroupCard>

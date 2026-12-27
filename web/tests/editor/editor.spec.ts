@@ -685,6 +685,25 @@ for (const size of [
     await expect(page.getByRole('navigation')).toBeHidden()
     await expect(lookName(page)).toHaveText('Green terminal')
   })
+
+  test(`browses the looks with the arrow keys without closing them at ${size.width} by ${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await openSample(page)
+    for (const key of ['Enter', 'Space']) {
+      await button(page, 'Looks').click()
+      await page.getByRole('navigation').getByRole('radio', { checked: true }).focus()
+      const before = await lookName(page).textContent()
+      await page.keyboard.press('ArrowRight')
+      await expect(lookName(page)).not.toHaveText(before!)
+      await expect(page.getByRole('navigation')).toBeVisible()
+      await page.keyboard.press(key)
+      await expect(page.getByRole('navigation')).toBeHidden()
+      await expect(button(page, 'Looks')).toBeFocused()
+    }
+    await button(page, 'Looks').click()
+    await page.getByRole('navigation').getByRole('radio', { checked: true }).click()
+    await expect(page.getByRole('navigation')).toBeHidden()
+  })
 }
 
 test('has no serious accessibility problem in either theme', async ({ page }) => {
