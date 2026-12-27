@@ -153,14 +153,15 @@ export const Looks = memo(function Looks(props: Props) {
   }
 
   return (
-    <div ref={root} className="relative h-full narrow:overflow-clip short:overflow-clip">
+    <div ref={root} className="relative h-full">
       {/* What is left of the column when the panel is gone, under what slides over it. */}
       <div aria-hidden="true" className="absolute inset-y-0 left-0 z-10 w-[calc(var(--rail)+1px)] border-r bg-background narrow:hidden short:hidden" />
+      {/* Where the panels are stacked it stays in the flow, and gives its row the height. */}
       <div
         ref={slider}
         data-slide="shift"
         data-stays
-        className="looks-slide absolute inset-y-0 -right-px z-20 w-[calc(var(--gallery)+1px)] border-r bg-background narrow:right-0 narrow:w-full narrow:border-r-0 short:right-0 short:w-full short:border-r-0"
+        className="looks-slide absolute inset-y-0 -right-px z-20 w-[calc(var(--gallery)+1px)] border-r bg-background narrow:static narrow:w-full narrow:border-r-0 short:right-0 short:w-full short:border-r-0"
       >
         <div data-fade="0.5" className="looks-content h-full">
           {panel()}

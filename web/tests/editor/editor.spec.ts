@@ -346,6 +346,11 @@ for (const width of [1512, 900, 390]) {
   test(`keeps the category chips on one line at ${width}px, and reaches the last by keyboard`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await openSample(page)
+    const panel = (await page.getByRole('navigation').boundingBox())!
+    const card = (await looks(page).first().boundingBox())!
+    // The panel is as tall as what it shows, and nothing of it lies over its neighbours.
+    expect(card.y).toBeGreaterThanOrEqual(panel.y)
+    expect(card.y + card.height).toBeLessThanOrEqual(panel.y + panel.height + 1)
     const chips = page.getByRole('group', { name: 'Categories' }).getByRole('button')
     const tops = await chips.evaluateAll((all) => all.map((chip) => chip.getBoundingClientRect().top))
     expect(new Set(tops).size).toBe(1)
