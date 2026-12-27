@@ -166,16 +166,16 @@ export function blur({ width, height, data }: Bitmap): Bitmap {
   let to = new Uint8ClampedArray(data.length)
   for (let pass = 0; pass < 6; pass++) {
     const horizontal = pass % 2 === 0
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        for (let c = 0; c < 4; c++) {
-          let sum = 0
-          for (let d = -2; d <= 2; d++) {
-            const sx = horizontal ? Math.max(0, Math.min(width - 1, x + d)) : x
-            const sy = horizontal ? y : Math.max(0, Math.min(height - 1, y + d))
-            sum += from[(sy * width + sx) * 4 + c]!
-          }
-          to[(y * width + x) * 4 + c] = sum / 5
+    const [lines, length] = horizontal ? [height, width] : [width, height]
+    const [step, next] = horizontal ? [4, width * 4] : [width * 4, 4]
+    for (let line = 0; line < lines; line++) {
+      for (let c = 0; c < 4; c++) {
+        const start = line * next + c
+        const at = (i: number) => from[start + Math.max(0, Math.min(length - 1, i)) * step]!
+        let sum = at(-2) + at(-1) + at(0) + at(1) + at(2)
+        for (let i = 0; i < length; i++) {
+          to[start + i * step] = sum / 5
+          sum += at(i + 3) - at(i - 2)
         }
       }
     }

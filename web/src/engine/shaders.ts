@@ -110,11 +110,11 @@ export function fragmentShader(body: string): string {
 void main() { outColor = effect(u_origin + gl_FragCoord.xy); }`
 }
 
-/** Lays the style's layer over the backdrop. Photos are premultiplied, output alpha is straight. */
-export const composeShader = `
+/** The compose pass, with what a mixed one adds: to each photo backdrop, and to the layer. */
+const compose = (declarations: string, fade: string, mix: string) => `
 uniform vec3 u_background;
 uniform sampler2D u_photo;
-uniform sampler2D u_blurred;
+uniform sampler2D u_blurred;${declarations}
 vec4 effect(vec2 position) {
   vec4 layer = pixel(position);
   vec4 back = vec4(u_background, 1.0);
@@ -125,18 +125,53 @@ vec4 effect(vec2 position) {
   } else if (u_backdrop == 2.0) {
     vec2 uv = photoCoordinate(position);
     if (inPhoto(uv)) {
-      vec4 photo = textureLod(u_photo, uv, photoLevel(u_photo));
+      vec4 photo = textureLod(u_photo, uv, photoLevel(u_photo));${fade}
       back.rgb = back.rgb * (1.0 - photo.a) + photo.rgb;
     }
   } else if (u_backdrop == 3.0) {
-    vec4 photo = textureLod(u_blurred, position / u_size, 0.0);
+    vec4 photo = textureLod(u_blurred, position / u_size, 0.0);${fade}
     back.rgb = back.rgb * (1.0 - photo.a) + photo.rgb;
-  }
+  }${mix}
   float alpha = layer.a + back.a * (1.0 - layer.a);
   // What rounds to clear has no color either, so that a later pass that empties it changes nothing.
   if (alpha < 0.5 / 255.0) return vec4(0.0);
   return vec4((layer.rgb * layer.a + back.rgb * back.a * (1.0 - layer.a)) / alpha, alpha);
 }`
+
+/** Lays the style's layer over the backdrop. Photos are premultiplied, output alpha is straight. */
+export const composeShader = compose('', '', '')
+
+/**
+ * The same with opacities and a blend mode, numbered as in `blends`, with the formulas of the
+ * CSS compositing specification. It is a program of its own, so that a recipe without any of
+ * these is drawn exactly as before.
+ */
+export const mixShader = compose(
+  `
+uniform float u_backdropOpacity;
+uniform float u_styleOpacity;
+uniform float u_blend;
+
+float blendChannel(float under, float over_) {
+  if (u_blend == 1.0) return under * over_;
+  if (u_blend == 2.0) return under + over_ - under * over_;
+  if (u_blend == 3.0) return under <= 0.5 ? 2.0 * under * over_ : 1.0 - 2.0 * (1.0 - under) * (1.0 - over_);
+  if (u_blend == 4.0) {
+    if (over_ <= 0.5) return under - (1.0 - 2.0 * over_) * under * (1.0 - under);
+    float lifted = under <= 0.25 ? ((16.0 * under - 12.0) * under + 4.0) * under : sqrt(under);
+    return under + (2.0 * over_ - 1.0) * (lifted - under);
+  }
+  if (u_blend == 5.0) return under == 0.0 ? 0.0 : over_ >= 1.0 ? 1.0 : min(1.0, under / (1.0 - over_));
+  return abs(under - over_);
+}`,
+  `
+      photo *= u_backdropOpacity;`,
+  `
+  layer.a *= u_styleOpacity;
+  if (u_blend != 0.0 && back.a > 0.0) {
+    layer.rgb = vec3(blendChannel(back.r, layer.r), blendChannel(back.g, layer.g), blendChannel(back.b, layer.b));
+  }`,
+)
 
 /** Keeps a post effect's result only inside its scope. */
 export const scopeShader = `

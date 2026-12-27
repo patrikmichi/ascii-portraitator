@@ -9,10 +9,10 @@ import { drawAtlas, fontById, loadFont, type Font, type LoadedFont } from './fon
 import { checkCrop, fitSize, maxSize } from './geometry'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
 import type { CellGrid } from './grid'
-import { backdrops, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
+import { backdrops, blends, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
 import { averaged, blur, premultiply, resample } from './sample'
 import { zoneCoverage } from './shapeMatch'
-import { alphaShader, clipShader, composeShader, scopeShader } from './shaders'
+import { alphaShader, clipShader, composeShader, mixShader, scopeShader } from './shaders'
 import { createStore, type Store } from './store'
 import { margin, planTiles } from './tiles'
 
@@ -47,6 +47,7 @@ export interface Rendering {
 const frameSize = 2048
 /** Longest edge of the copy that `reducedPixel` reads. */
 const reducedSize = 512
+/** Longest edge of the copy behind a blurred backdrop, at the usual softness. */
 const blurredSize = 96
 /** Averaged samples and cell grids kept for the next rendering, in bytes. */
 const keptBytes = 64 * 1024 * 1024
@@ -375,11 +376,14 @@ function drawImage(
       )
 
     const layer = chain(style.passes, style.params, recipe.style.params)
+    const { blend, backdropOpacity, styleOpacity } = recipe
+    const mixed = blend !== 'normal' || backdropOpacity !== 1 || styleOpacity !== 1
     let image = run(
-      composeShader,
+      mixed ? mixShader : composeShader,
       { input: layer },
       {
         u_background: rgb(recipe.color.background).map((channel) => channel / 255),
+        ...(mixed && { u_blend: blends.indexOf(blend), u_backdropOpacity: backdropOpacity, u_styleOpacity: styleOpacity }),
       },
     )
     posts.forEach(({ step, effect }, index) => {
@@ -529,8 +533,13 @@ export function createRenderer(registry: Registry) {
         const { width, height } = fitSize(ready.crop, size)
         const own: Textures = cellTextures(gpu, cells, height / width, fontById(recipe.font))
         if (recipe.backdrop === 'blurred') {
-          const small = fitSize(ready.crop, blurredSize)
-          const image = blur(premultiply(resample(ready.photo.image, small.width, small.height, ready.crop)))
+          const small = fitSize(ready.crop, Math.round(blurredSize / recipe.backdropSoftness))
+          const name = `blurred ${small.width}×${small.height}`
+          let image = store.get<Bitmap>(frame, name)
+          if (!image) {
+            image = blur(premultiply(resample(ready.photo.image, small.width, small.height, ready.crop)))
+            store.set(frame, name, image, image.data.byteLength)
+          }
           own.u_blurred = gpu.texture('RGBA8', small.width, small.height, bytes(image.data), { filter: gpu.gl.LINEAR })
         }
         const textures: Textures = { u_mask: upload.mask, ...own }

@@ -41,3 +41,15 @@ it('keeps nothing for a frame once another has replaced it', async () => {
   await renderer.cells(portrait(120, 150), recipe)
   expect(stores[0]!.bytes).toBe(one)
 })
+
+it('computes no cells anew when only the layers over one another change', async () => {
+  const cells = vi.fn(toneStyle.cells)
+  const registry = createRegistry([{ ...toneStyle, cells }])
+  const recipe = parseRecipe({ version: 1, style: { id: 'tone', params: { mark: 'block' } } }, registry)
+  const renderer = createRenderer(registry)
+  const photo = portrait(120, 150)
+  await renderer.cells(photo, recipe)
+  await renderer.cells(photo, { ...recipe, backdrop: 'blurred', backdropSoftness: 3, backdropOpacity: 0.5 })
+  await renderer.cells(photo, { ...recipe, styleOpacity: 0.5, blend: 'screen' })
+  expect(cells).toHaveBeenCalledTimes(1)
+})
