@@ -32,7 +32,6 @@ export function masked(image: Bitmap, mask: Mask | undefined): Bitmap {
   return { width: image.width, height: image.height, data }
 }
 
-/** The largest crop of the aspect inside the photo, which is what 100 percent zoom shows. */
 /** The crop around the subject, or nothing where the cutout holds none. */
 export function fitSubject(image: Bitmap, mask: Mask | undefined, aspect: FrameAspect): Frame | undefined {
   const photo = masked(image, mask)
@@ -43,6 +42,7 @@ export function fitSubject(image: Bitmap, mask: Mask | undefined, aspect: FrameA
   }
 }
 
+/** The largest crop of the aspect inside the photo, which is what 100 percent zoom shows. */
 export const inside = (photo: Size, aspect: FrameAspect): Rect =>
   // Only the size of the photo counts here. An ImageData keeps it out of reach of a spread.
   framing({ width: photo.width, height: photo.height, data: new Uint8ClampedArray() }, aspect, true)
@@ -71,6 +71,26 @@ export const moved = ({ aspect, crop }: Frame, photo: Size, dx: number, dy: numb
   aspect,
   crop: held({ ...crop, x: crop.x + dx, y: crop.y + dy }, photo),
 })
+
+export type Corner = 'nw' | 'ne' | 'sw' | 'se'
+
+/** The smallest side a crop can be dragged to, in photo pixels. */
+const smallest = 16
+
+/** A corner dragged by so many photo pixels, with the shape kept and the opposite corner staying. */
+export function resized({ aspect, crop }: Frame, corner: Corner, dx: number, dy: number): Frame {
+  const west = corner.endsWith('w')
+  const north = corner.startsWith('n')
+  const across = (crop.width + (west ? -dx : dx)) / crop.width
+  const down = (crop.height + (north ? -dy : dy)) / crop.height
+  // The direction dragged further decides.
+  const chosen = Math.abs(across - 1) > Math.abs(down - 1) ? across : down
+  const scale = Math.max(chosen, smallest / Math.min(crop.width, crop.height))
+  const [width, height] = [crop.width * scale, crop.height * scale]
+  const x = west ? crop.x + crop.width - width : crop.x
+  const y = north ? crop.y + crop.height - height : crop.y
+  return { aspect, crop: { x, y, width, height } }
+}
 
 /** Another aspect around the center in use. The original aspect is the whole photo again. */
 export function reshaped(frame: Frame | undefined, photo: Size, aspect: FrameAspect): Frame | undefined {

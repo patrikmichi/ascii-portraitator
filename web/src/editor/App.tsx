@@ -81,6 +81,9 @@ export function App() {
   const [importing, setImporting] = useState(false)
   const [listing, setListing] = useState(false)
   const [comparing, setComparing] = useState(false)
+  const [holding, setHolding] = useState(false)
+  /** The crop is being set on the stage, as one change that can still be given up. */
+  const [cropping, setCropping] = useState(false)
   const projectInput = useRef<HTMLInputElement>(null)
   const [view, setView] = useState(fitted)
   /** The zoom the stage shows the picture at, once it has drawn it. */
@@ -158,6 +161,7 @@ export function App() {
     dispatch({ type: 'photo', doc: arrived(arriving, image) })
     setBrush(undefined)
     setView(fitted)
+    setCropping(false)
   }, [image])
   /** Zooms about the middle of the stage; without a level the picture fits it again. */
   const zoomTo = useCallback((level: number | undefined) => {
@@ -299,11 +303,41 @@ export function App() {
   const reframe = useCallback(
     (next: Frame | undefined, transient?: boolean) => {
       act()
-      dispatch({ type: 'frame', frame: next, transient })
+      dispatch({ type: 'frame', frame: next, transient: transient || cropping })
     },
-    [act],
+    [act, cropping],
   )
-  const refine = useCallback(() => setBrush((now) => (now ? undefined : { erase: true, size: 40 })), [])
+  // While the crop is being set, nothing about it is final before Done.
+  const keepCropping = useCallback(() => {}, [])
+  const startCrop = useCallback(() => {
+    commit()
+    setBrush(undefined)
+    setComparing(false)
+    setCropping(true)
+  }, [commit])
+  const finishCrop = useCallback(() => {
+    commit()
+    setCropping(false)
+  }, [commit])
+  const cancelCrop = useCallback(() => {
+    dispatch({ type: 'cancel' })
+    setCropping(false)
+  }, [])
+  const draft = useMemo<Frame | undefined>(
+    () =>
+      cropping && image
+        ? (frame ?? { aspect: 'original', crop: { x: 0, y: 0, width: image.width, height: image.height } })
+        : undefined,
+    [cropping, frame, image],
+  )
+  const compare = useCallback((on: boolean) => {
+    setBrush(undefined)
+    setComparing(on)
+  }, [])
+  const refine = useCallback(() => {
+    setComparing(false)
+    setBrush((now) => (now ? undefined : { erase: true, size: 40 }))
+  }, [])
 
   const bring = useCallback((recipe: Recipe) => {
     setBrought({ name: 'Shared look', recipe })
@@ -336,6 +370,33 @@ export function App() {
     addEventListener('keydown', close)
     return () => removeEventListener('keydown', close)
   }, [brush])
+
+  useEffect(() => {
+    if (!cropping) return
+    const press = (event: KeyboardEvent) => {
+      // Enter on a button or in a field, and Escape in an open list, mean something of their own.
+      if (event.defaultPrevented) return
+      if (event.key === 'Escape') cancelCrop()
+      else if (event.key === 'Enter' && !(event.target instanceof Element && event.target.closest('button, input, [role="combobox"]'))) finishCrop()
+    }
+    addEventListener('keydown', press)
+    return () => removeEventListener('keydown', press)
+  }, [cropping, cancelCrop, finishCrop])
+
+  // The photo shows while the key is held, and not after the window has lost it.
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => event.key === '\\' && !typing(event.target) && setHolding(true)
+    const release = (event: KeyboardEvent) => event.key === '\\' && setHolding(false)
+    const drop = () => setHolding(false)
+    addEventListener('keydown', press)
+    addEventListener('keyup', release)
+    addEventListener('blur', drop)
+    return () => {
+      removeEventListener('keydown', press)
+      removeEventListener('keyup', release)
+      removeEventListener('blur', drop)
+    }
+  }, [])
 
   useEffect(() => {
     if (!looksOpen) return
@@ -410,14 +471,16 @@ export function App() {
           canUndo={history.past.length > 0 || history.before !== undefined}
           canRedo={history.future.length > 0}
           theme={theme}
-          zoom={current ? zoom : undefined}
+          zoom={current && !cropping ? zoom : undefined}
           onZoom={zoomTo}
           onUndo={undo}
           onRedo={redo}
           onTheme={toggle}
           onShare={share}
           comparing={current ? comparing : undefined}
-          onCompare={setComparing}
+          onCompare={compare}
+          cropping={current ? cropping : undefined}
+          onCrop={cropping ? finishCrop : startCrop}
           onOpenProject={openProjectFile}
           onSaveProject={current && save}
           onImportLook={openImport}
@@ -495,6 +558,11 @@ export function App() {
               onShuffle={shuffleNow}
               onExport={openExport}
               comparing={comparing}
+              holding={holding}
+              cropping={draft}
+              onCrop={reframe}
+              onCropDone={finishCrop}
+              onCropCancel={cancelCrop}
               onStyleError={setStyleError}
             />
           </main>
@@ -527,7 +595,7 @@ export function App() {
                     faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
                     frame={frame}
                     onChange={reframe}
-                    onCommit={commit}
+                    onCommit={cropping ? keepCropping : commit}
                   />
                 </>
               }

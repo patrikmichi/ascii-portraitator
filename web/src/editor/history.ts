@@ -40,6 +40,8 @@ export type Action =
   /** Another photo: what was brushed and framed belonged to the one before. A project brings its own settings. */
   | { type: 'photo'; doc?: Doc | undefined }
   | { type: 'commit' }
+  /** Gives up the change that is still being made. */
+  | { type: 'cancel' }
   | { type: 'undo' }
   | { type: 'redo' }
 
@@ -142,6 +144,8 @@ export function reduce(history: History, action: Action): History {
         : forget(commit(history), (doc) => ({ ...doc, strokes: undefined, frame: undefined }))
     case 'commit':
       return commit(history)
+    case 'cancel':
+      return history.before ? { ...history, present: history.before, before: undefined } : history
     case 'undo': {
       const done = commit(history)
       const last = done.past.at(-1)

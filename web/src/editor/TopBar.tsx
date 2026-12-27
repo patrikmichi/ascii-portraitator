@@ -1,6 +1,7 @@
 import {
   ClipboardCopyIcon,
   ClipboardPasteIcon,
+  CropIcon,
   FolderOpenIcon,
   KeyboardIcon,
   MenuIcon,
@@ -30,6 +31,10 @@ interface Props {
   /** The photo is laid over part of the artwork. Absent while there is nothing to compare. */
   comparing: boolean | undefined
   onCompare(on: boolean): void
+  /** Whether the crop is being set on the stage. Absent while there is no picture. */
+  cropping: boolean | undefined
+  /** Starts setting the crop, or keeps what was set. */
+  onCrop(): void
   /** Screen pixels for each picture pixel. Absent while there is no picture. */
   zoom: number | undefined
   /** Without a level the picture fits the stage. */
@@ -97,6 +102,9 @@ export const TopBar = memo(function TopBar(props: Props) {
           </IconButton>
           <Separator orientation="vertical" className="mx-1.5 h-5 data-vertical:self-center" />
         </div>
+        <IconButton label="Crop" aria-pressed={props.cropping === true} disabled={props.cropping === undefined} onClick={props.onCrop}>
+          <CropIcon />
+        </IconButton>
         <IconButton
           label="Compare"
           hint="Compare with the photo"

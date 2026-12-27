@@ -3,6 +3,9 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { BrushBar, type Brush } from './cutout/BrushBar'
 import { BrushLayer } from './cutout/BrushLayer'
+import { CompareDivider } from './CompareDivider'
+import type { Frame } from './frame/crop'
+import { CropStage } from './frame/CropStage'
 import type { Stroke } from './cutout/mask'
 import { fitSize, maxSize, RecipeError, type Recipe, type Rect } from '../engine'
 import { Dock, type DockProps } from './Dock'
@@ -63,10 +66,17 @@ interface Props extends DropProps, DockProps {
   /** The first cutout is being made, and the photo is shown as it is until then. */
   waiting: boolean
   comparing: boolean
+  /** The whole photo is shown, for as long as a key is held. */
+  holding: boolean
+  /** The crop being set on the stage. Absent outside that. */
+  cropping: Frame | undefined
+  onCrop(frame: Frame): void
+  onCropDone(): void
+  onCropCancel(): void
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, view, onView, onZoom, waiting, comparing } = props
+  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, view, onView, onZoom, waiting, comparing, holding, cropping } = props
   const [viewport, box] = useBox()
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
@@ -160,20 +170,22 @@ export const Stage = memo(function Stage(props: Props) {
     return () => clearTimeout(timer)
   }, [busy])
 
-  const bare = comparing || waiting
+  const bare = holding || waiting
+  const [split, setSplit] = useState(0.5)
+  const compared = comparing && !bare
 
   // The photo under the artwork: shown in its place, and faintly while edges are refined.
   const width = placed ? Math.min(Math.round(placed.width * devicePixelRatio), Math.round(crop!.width)) : 0
   useEffect(() => {
     const target = original.current
-    if (!(bare || brush) || !target || !image || !crop || !width) return
+    if (!(bare || brush || compared) || !target || !image || !crop || !width) return
     const source = new OffscreenCanvas(image.width, image.height)
     source.getContext('2d')!.putImageData(image, 0, 0)
     const scale = width / crop.width
     target.width = width
     target.height = Math.round(crop.height * scale)
     target.getContext('2d')!.drawImage(source, -crop.x * scale, -crop.y * scale, image.width * scale, image.height * scale)
-  }, [bare, brush, image, crop?.x, crop?.y, crop?.width, crop?.height, width])
+  }, [bare, compared, brush, image, crop?.x, crop?.y, crop?.width, crop?.height, width])
 
   const movable = placed?.movable === true && !brush
   const stage = useRef<HTMLDivElement | null>(null)
@@ -261,6 +273,27 @@ export const Stage = memo(function Stage(props: Props) {
       <div className={photo ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         {photo && brush && <BrushBar brush={brush} onChange={onBrush} onDone={() => onBrush(undefined)} />}
         <div className="relative min-h-0 flex-1 px-7 pt-7 pb-3 narrow:p-3 short:p-2.5">
+          {compared && placed && seen && shown && !cropping && (
+            <div className="pointer-events-none absolute inset-x-7 top-7 bottom-3 z-10 narrow:inset-3 short:inset-2.5">
+              <CompareDivider
+                area={{ left: placed.left + seen.x, top: placed.top + seen.y, width: seen.width, height: seen.height }}
+                split={split}
+                onSplit={setSplit}
+              />
+            </div>
+          )}
+          {cropping && image && room && (
+            <div className="absolute inset-x-7 top-7 bottom-3 z-10 bg-canvas narrow:inset-3 short:inset-2.5">
+              <CropStage
+                image={image}
+                frame={cropping}
+                box={room}
+                onChange={props.onCrop}
+                onDone={props.onCropDone}
+                onCancel={props.onCropCancel}
+              />
+            </div>
+          )}
           <div
             ref={attach}
             role="group"
@@ -303,9 +336,10 @@ export const Stage = memo(function Stage(props: Props) {
                 data-testid="original"
                 role="img"
                 aria-label="Photo"
-                className={`absolute inset-0 size-full ${bare ? '' : brush ? 'opacity-35' : 'invisible'}`}
+                className={`absolute inset-0 size-full ${bare || compared ? '' : brush ? 'opacity-35' : 'invisible'}`}
+                style={compared && placed ? { clipPath: `inset(0 ${placed.width - seen!.x - split * seen!.width}px 0 0)` } : undefined}
               />
-              {brush && brushed && !comparing && (
+              {brush && brushed && (
                 <div className="absolute" style={{ left: seen!.x, top: seen!.y, width: seen!.width, height: seen!.height }}>
                   <BrushLayer brush={brush} crop={brushed} onStroke={onStroke} />
                 </div>
@@ -313,11 +347,11 @@ export const Stage = memo(function Stage(props: Props) {
             </div>
           </div>
         </div>
-        <div className="flex shrink-0 justify-center pb-4.5 narrow:pb-2.5 short:pb-2">
+        <div className={`flex shrink-0 justify-center pb-4.5 narrow:pb-2.5 short:pb-2 ${cropping ? 'invisible' : ''}`}>
           {photo && <Dock {...props} />}
         </div>
       </div>
-      {photo && comparing && (
+      {photo && holding && (
         <p className="pointer-events-none absolute top-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1 text-xs whitespace-nowrap text-white">
           Original photo
         </p>

@@ -9,5 +9,7 @@ export const shortcuts: readonly { action: string; keys: readonly string[] }[] =
   { action: 'Zoom out', keys: [modifier, '-'] },
   { action: 'Fit the picture', keys: [modifier, '0'] },
   { action: 'Paste a photo', keys: [modifier, 'V'] },
-  { action: 'Close the brush or the looks', keys: ['Esc'] },
+  { action: 'Show the photo while held', keys: ['\\'] },
+  { action: 'Keep the crop', keys: ['Enter'] },
+  { action: 'Close the crop, brush or looks', keys: ['Esc'] },
 ]

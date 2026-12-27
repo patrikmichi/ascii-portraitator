@@ -106,3 +106,10 @@ it('never paints old strokes over a mask that replaced the one they were made on
   expect(docs.map((doc) => doc.strokes)).toEqual(docs.map(() => undefined))
   expect(docs.map((doc) => doc.recipe.faceDetail)).toEqual([initialDoc.recipe.faceDetail, 0.8, 0.7])
 })
+
+it('gives up a change that is still being made, and nothing that was made', () => {
+  const made = after(faceDetail(0.8))
+  const trying = reduce(reduce(made, faceDetail(0.7, true)), faceDetail(0.6, true))
+  expect(reduce(trying, { type: 'cancel' })).toMatchObject({ present: { recipe: { faceDetail: 0.8 } }, before: undefined })
+  expect(reduce(made, { type: 'cancel' })).toBe(made)
+})
