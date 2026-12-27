@@ -34,6 +34,8 @@ uniform vec2 u_photoSize;
 uniform ivec2 u_grid;
 /** The recipe's backdrop: 0 palette, 1 transparent, 2 original, 3 blurred. */
 uniform float u_backdrop;
+/** The recipe's intensity.coverage. */
+uniform float u_coverage;
 
 uniform sampler2D u_input;
 uniform sampler2D u_source;
@@ -86,6 +88,9 @@ uint cellIndex(ivec2 cell) {
   return value.r + value.g * 256u;
 }
 float cellCoverage(ivec2 cell) { return float(texelFetch(u_cells, cell, 0).b) / 255.0; }
+// Whether the recipe's coverage left a cell unmarked. With everything marked, styles that draw
+// freely over the image also draw where no cell is marked, up to the edge of the subject.
+bool leftOut(ivec2 cell) { return u_coverage < 1.0 && cellCoverage(cell) == 0.0; }
 vec3 cellColor(ivec2 cell, int plane) {
   return vec3(texelFetch(u_colors, cell + ivec2(0, plane * u_grid.y), 0).rgb) / 255.0;
 }

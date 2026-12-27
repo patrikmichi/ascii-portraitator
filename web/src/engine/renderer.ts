@@ -333,6 +333,7 @@ function drawImage(
     const place = {
       ...placement(origin, width, height, crop, photo),
       u_backdrop: backdrops.indexOf(recipe.backdrop),
+      u_coverage: recipe.intensity.coverage,
     }
     let passed = 0
     const run = (shader: string, textures: { input?: Target; source?: Target; reduced?: WebGLTexture }, uniforms: Uniforms) => {

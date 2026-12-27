@@ -60,7 +60,7 @@ const feather = 0.08
  * score, NaN standing for a cell that is not visible. Of the cells that tie at the edge, a hash
  * of their place picks as many as are still needed, so that they lie scattered.
  */
-function highest(scores: Float64Array, width: number, coverage: number): Uint8Array {
+export function highest(scores: Float64Array, width: number, coverage: number): Uint8Array {
   const kept = new Uint8Array(scores.length)
   const visible = scores.filter((score) => !Number.isNaN(score))
   const share = Math.round(visible.length * coverage)

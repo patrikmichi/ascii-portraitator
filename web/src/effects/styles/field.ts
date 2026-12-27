@@ -265,6 +265,8 @@ export function creases(light: Float32Array, cover: Uint8Array, columns: number,
 
 /** Declarations for reading the cells between their middles. */
 export const fields = `
+/** subjectAt, but nothing where coverage left the cell out. */
+float drawnAt(vec2 position) { return leftOut(cellAt(position)) ? 0.0 : subjectAt(position); }
 ivec2 inside(ivec2 cell) { return clamp(cell, ivec2(0), u_grid - 1); }
 vec4 cubic(float t) {
   float t2 = t * t, t3 = t2 * t;

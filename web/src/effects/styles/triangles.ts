@@ -1,5 +1,5 @@
-import { createCellGrid, setCell, type Rgb, type StyleEffect } from '../../engine'
-import { columnsParam, invertParam, ratioParam, style } from './common'
+import { createCellGrid, highest, setCell, type Rgb, type StyleEffect } from '../../engine'
+import { columnsParam, invertParam, ratioParam, style, uncut } from './common'
 import { colorAt, plate } from './field'
 
 /** A large triangle splits twice, into 16 of the smallest. */
@@ -29,13 +29,15 @@ export const triangles: StyleEffect = style({
     const aspect = (rows * height) / across
     const wide = Math.min(768, across * 3)
     const tall = Math.max(1, Math.round(wide * aspect))
-    const sheet = plate({ ...context, columns: wide, rows: tall, sample: () => sample(wide, tall) })
+    const painter = uncut(context.painter)
+    const sheet = plate({ ...context, painter, columns: wide, rows: tall, sample: () => sample(wide, tall) })
     const scale = wide / across
 
     const count = columns * rows
     const color = new Float32Array(count * 3)
     const cover = new Uint8Array(count)
     const light = new Float32Array(count)
+    const asked = new Float64Array(count)
     // Triangles of each size that a smallest one lies in.
     const groups: number[][][] = [[], [], []]
     const group = [new Map<string, number>(), new Map<string, number>()]
@@ -51,6 +53,7 @@ export const triangles: StyleEffect = style({
       color.set(colorAt(sheet.color, from), cell * 3)
       cover[cell] = sheet.cover[from]!
       light[cell] = sheet.light[from]!
+      asked[cell] = sheet.cover[from] ? sheet.tone[from]! : NaN
       for (const depth of [0, 1]) {
         const size = splits >> depth
         const [a, b] = [u / size, v / size]
@@ -64,6 +67,7 @@ export const triangles: StyleEffect = style({
       }
     }
 
+    const kept = highest(asked, columns, context.painter.intensity?.coverage ?? 1)
     const grid = createCellGrid(columns, rows)
     const spread = (cells: number[]) => {
       const mean = cells.reduce((sum, cell) => sum + light[cell]!, 0) / cells.length
@@ -77,7 +81,7 @@ export const triangles: StyleEffect = style({
       const mean = [0, 1, 2].map((c) => Math.round(used.reduce((sum, cell) => sum + color[cell * 3 + c]!, 0) / used.length))
       for (const cell of cells) {
         done[cell] = 1
-        setCell(grid, cell, depth, cover[cell]!, mean as unknown as Rgb)
+        setCell(grid, cell, depth, kept[cell] ? cover[cell]! : 0, mean as unknown as Rgb)
       }
     }
     for (const depth of [0, 1]) {
@@ -99,6 +103,7 @@ vec4 effect(vec2 position) {
   ivec2 whole = ivec2(floor(vec2(u, v)));
   int up = fract(u) + fract(v) > 1.0 ? 1 : 0;
   ivec2 cell = clamp(ivec2(2 * (whole.x + whole.y / 2 + 1) + up, whole.y), ivec2(0), u_grid - 1);
+  if (leftOut(cell)) return vec4(0.0);
   float size = float(${splits} >> int(cellIndex(cell)));
   vec2 part = fract(vec2(u, v) / size);
   vec3 to = part.x + part.y > 1.0 ? vec3(1.0 - part, part.x + part.y - 1.0) : vec3(part, 1.0 - part.x - part.y);

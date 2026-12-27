@@ -30,7 +30,7 @@ uniform float u_depth;
 
 /** The sheet on top at a place, 0 for the background. */
 float sheetAt(vec2 position) {
-  if (subjectAt(position) < 0.5) return 0.0;
+  if (drawnAt(position) < 0.5) return 0.0;
   return 1.0 + min(u_layers - 1.0, floor(clamp((smoothToneAt(position) - 0.12) / 0.76, 0.0, 1.0) * u_layers));
 }
 vec4 effect(vec2 position) {
