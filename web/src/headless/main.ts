@@ -6,7 +6,9 @@ import {
   fontById,
   fonts,
   layersOf,
+  shows,
   type Layer,
+  type LayerStatus,
   loadFont,
   palettes,
   RecipeError,
@@ -119,6 +121,8 @@ async function checkFont({ font, style }: Layer, field: string): Promise<void> {
 const hasMask = ({ mask, matte }: Job): boolean | undefined =>
   mask ? true : matte === 'keep' || matte === 'alpha' ? false : undefined
 
+const holdsText = ({ omitted, layer }: LayerStatus) => !omitted && isTextStyle(layer.style.id, layer.style.params)
+
 /** Every recipe of a job, after all that can be told of it has been checked. */
 async function check(job: Job, styles: readonly (string | undefined)[], mask: boolean): Promise<Recipe[]> {
   const recipes = styles.map((style) => {
@@ -127,14 +131,17 @@ async function check(job: Job, styles: readonly (string | undefined)[], mask: bo
     return buildRecipe({ ...job, sets }, style, job.size)
   })
   for (const recipe of recipes) {
-    const drawn = layersOf(recipe, { mask }).filter((each) => !each.omitted)
-    const textless = drawn.filter(({ layer }) => !isTextStyle(layer.style.id, layer.style.params))
-    // SVG holds every layer, text one of them.
+    const states = layersOf(recipe, { mask })
+    // SVG holds every layer that shows; a text holds one of those drawn.
+    const drawn = states.filter(job.format === 'svg' ? shows : (each) => !each.omitted)
+    const textless = drawn.filter((each) => !holdsText(each))
     if (job.format === 'svg' ? textless.length : job.format !== 'png' && textless.length === drawn.length) {
       const id = textless[0]?.layer.style.id ?? recipe.style.id
       throw new Error(`The ${id} style has no ${job.format === 'svg' ? 'SVG' : 'text'} form.`)
     }
-    for (const { index, layer } of drawn) {
+    // A text takes its layer's characters whatever the layer's opacity.
+    const written = job.format === 'text' || job.text ? states.findLast(holdsText) : undefined
+    for (const { index, layer } of states.filter((each) => shows(each) || each === written)) {
       await checkFont(layer, index ? `layers[${index - 1}].style.params` : 'style.params')
     }
   }
@@ -191,8 +198,7 @@ async function run(job: Job): Promise<Report> {
       outputs.push({ name, format, style: style ?? recipe.style.id, ...size })
     }
     const text = async () => {
-      const holds = layersOf(recipe, photo).some(({ omitted, layer }) => !omitted && isTextStyle(layer.style.id, layer.style.params))
-      if (!holds) return
+      if (!layersOf(recipe, photo).some(holdsText)) return
       const written = await renderText(renderer, photo, recipe)
       // Every line has the full width and ends in a newline.
       const lines = written.split('\n')

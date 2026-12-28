@@ -97,6 +97,28 @@ for (const under of [false, true]) {
   })
 }
 
+test('layers at opacity 0 leave the pixels as they were', async ({ page }) => {
+  const result = await page.evaluate(
+    async ({ look }) => {
+      const { engine, registry, recipe, compare, portrait } = window.harness
+      const renderer = engine.createRenderer(registry)
+      const photo = portrait()
+      const unseen = { style: { id: 'soft' }, opacity: 0 }
+      const results: number[] = []
+      for (const backdrop of ['color', 'transparent']) {
+        const plain = await renderer.render(photo, recipe({ ...look, backdrop }), { size: 700 })
+        for (const area of ['background', 'all']) {
+          const layered = await renderer.render(photo, recipe({ ...look, backdrop, layers: [{ ...unseen, area }] }), { size: 700 })
+          results.push(compare(plain.image, layered.image).differing)
+        }
+      }
+      return results
+    },
+    { look: solid('#FF0000') },
+  )
+  expect(result).toEqual([0, 0, 0, 0])
+})
+
 test('a layer of the whole photo covers the background too, with its opacity and blend mode', async ({ page }) => {
   const result = await page.evaluate(
     async ({ under, over }) => {

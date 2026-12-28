@@ -47,6 +47,12 @@ test('a character that the font of an upper layer lacks refuses the job before t
   expect(report.refused).toContain('layers[0].style.params')
 })
 
+test('a layer that is not drawn refuses nothing', async ({ page }) => {
+  const lacking = { style: { id: 'ascii', params: { custom: ' 漢' } } }
+  const report = await run(page, { recipe: recipe(ascii, { ...lacking, opacity: 0 }, { ...lacking, hidden: true }), matte: 'keep' })
+  expect(report).toEqual({ outputs: ['png'] })
+})
+
 test('without a cutout, a background layer without an SVG form does not refuse the SVG', async ({ page }) => {
   const report = await run(page, { recipe: recipe(ascii, { ...dither, area: 'background' }), format: 'svg', matte: 'keep' })
   expect(report).toEqual({ outputs: ['svg'] })

@@ -12,7 +12,7 @@ import { turnedPhoto } from './turn'
 import { gradientLine, pictureSize, softened } from './backdrop'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
 import { filled, type CellGrid } from './grid'
-import { backdrops, blends, layersOf, parseRecipe, RecipeError, scopes, type LayerStatus, type Recipe } from './recipe'
+import { backdrops, blends, layersOf, parseRecipe, RecipeError, scopes, shows, type LayerStatus, type Recipe } from './recipe'
 import { averaged, blur, enlarged, premultiply, resample, spread } from './sample'
 import { zoneCoverage } from './shapeMatch'
 import { alphaShader, clipShader, composeShader, mixShader, overShader, premultiplyShader, cropShader, presentShader, scopeShader } from './shaders'
@@ -418,7 +418,7 @@ function ownBackdrop(recipe: Recipe, picture: Bitmap | undefined, width: number,
 
 /** Whether a background layer is drawn, which the subject's layers then meet along the mask. */
 const splits = (layers: readonly LayerStatus[], { mask }: Photo) =>
-  mask !== undefined && layers.some(({ layer, omitted }) => !omitted && layer.area === 'background')
+  mask !== undefined && layers.some((each) => shows(each) && each.layer.area === 'background')
 
 /** Takes a finished tile from the framebuffer it is in, `from` the pixel given to `to` its place in the output. */
 type Take = (image: Target, tile: Rect, from: readonly [number, number], to: readonly [number, number]) => void
@@ -957,7 +957,7 @@ export function createRenderer(registry: Registry) {
         if (region) checkRegion(region, width, height)
         // The recipe's own cells are part of a rendering even when their layer is not drawn.
         const bottom = sheet(layers[0]!, true)
-        const sheets = layers.filter((each) => !each.omitted).map((each) => (each.index ? sheet(each, true) : bottom))
+        const sheets = layers.filter(shows).map((each) => (each.index ? sheet(each, true) : bottom))
         const masked = ready.photo.mask !== undefined
         const split = splits(layers, ready.photo)
         const uncut = masked && sheets.some(({ layer }) => layer.area !== 'subject')

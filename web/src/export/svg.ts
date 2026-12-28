@@ -15,6 +15,7 @@ import {
   cutout,
   gradientLine,
   layersOf,
+  shows,
   missingPicture,
   pictureSize,
   type LayerStatus,
@@ -374,7 +375,7 @@ export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { 
   const photo = turnedPhoto(given)
   const look = renderer.parse(recipe)
   const states = layersOf(look, photo)
-  const drawn = states.filter((each) => !each.omitted)
+  const drawn = states.filter(shows)
   const textless = drawn.find(({ layer }) => !isTextStyle(layer.style.id, layer.style.params))
   if (textless) {
     const what = states.length === 1 ? `This ${look.style.id} look` : `Layer ${layerName(textless)}`
