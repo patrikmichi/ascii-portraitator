@@ -185,3 +185,20 @@ test('all the effects together render at 4096px', async ({ page }) => {
   // Whatever order a recipe lists them in.
   expect(result.order).toEqual(effects)
 })
+
+test('pixel sort draws its streaks in the same places at a preview size and at the largest', async ({ page }) => {
+  // Two pictures of fifty million pixels, without a graphics card on some systems.
+  test.setTimeout(240_000)
+  const { sorted, glass } = await page.evaluate(async () => {
+    const { effects, engine, portrait, recipe, cellColors, compare } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const photo = portrait()
+    const apart = async (id: string) => {
+      const at = async (size: number) =>
+        cellColors((await renderer.render(photo, recipe('ascii', { post: [{ id }] }), { size })).image, 100, 125)
+      return compare(await at(1400), await at(8192)).mean
+    }
+    return { sorted: await apart('pixel-sort'), glass: await apart('fluted-glass') }
+  })
+  expect(sorted).toBeLessThan(2 * glass)
+})
