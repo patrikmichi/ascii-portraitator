@@ -15,7 +15,7 @@ import { averaged, blur, premultiply, resample } from './sample'
 import { zoneCoverage } from './shapeMatch'
 import { alphaShader, clipShader, composeShader, mixShader, scopeShader } from './shaders'
 import { createStore, type Store } from './store'
-import { margin, planTiles } from './tiles'
+import { cuts, margin, planTiles } from './tiles'
 
 /**
  * The renderer keeps work on these objects between calls: pass new ones for changed pixels, and a
@@ -291,6 +291,23 @@ interface Upload {
   original?: WebGLTexture
 }
 
+/** What a rendering drew, and where in the whole image. */
+interface Drawn {
+  image: ImageData
+  area: Rect
+}
+
+/** A rectangle with `by` pixels more on every side, within the image. */
+function grown({ x, y, width, height }: Rect, by: number, imageWidth: number, imageHeight: number): Rect {
+  const [left, top] = [Math.max(0, x - by), Math.max(0, y - by)]
+  return {
+    x: left,
+    y: top,
+    width: Math.min(imageWidth, x + width + by) - left,
+    height: Math.min(imageHeight, y + height + by) - top,
+  }
+}
+
 /** Draws the style, the backdrop and the first `postCount` post effects, tile by tile. */
 function drawImage(
   registry: Registry,
@@ -319,114 +336,163 @@ function drawImage(
     return gpu.texture('RGBA8', small.width, small.height, bytes(premultiply(image).data), { filter: gl.LINEAR })
   })
 
-  // Reaches add up along the whole chain: what a pass reads, the passes before it must have
-  // drawn. These are in drawing order, the style's and then the post effects'.
-  const reaches = [{ passes: style.passes, params: recipe.style.params }]
+  // Reaches add up along a chain: what a pass reads, the passes before it must have drawn. A step
+  // is the style or a post effect, in drawing order.
+  const steps = [{ passes: style.passes, params: recipe.style.params }]
     .concat(posts.map(({ step, effect }) => ({ passes: effect.passes, params: step.params })))
-    .flatMap(({ passes, params }) => passes.map((pass) => pass.reach?.(params) ?? 0))
-  /** Pixels around a tile that the passes after the first `count` still read. */
-  const beyond = (count: number) => margin(reaches.slice(count), unit)
-  const around = beyond(0)
-  // Smaller tiles where a tile and what is around it would not fit a texture.
-  const tooLarge = (size: number) => Math.min(tileSize + 2 * around, size) > gpu.maxTexture
-  const side = tooLarge(width) || tooLarge(height) ? gpu.maxTexture - 2 * around : tileSize
-  if (side < 1) {
-    throw new Error('The effects read too far for this size. A long reach needs a reduced pass.')
+    .map(({ passes, params }) => passes.map((pass) => pass.reach?.(params) ?? 0))
+
+  /**
+   * Draws the steps from `from` up to `to` over what the steps before them drew, if any, and
+   * returns the region of the image.
+   */
+  const rendering = (from: number, to: number, below: Drawn | undefined, region: Rect): ImageData => {
+    const last = to === steps.length
+    const reaches = steps.slice(from, to).flat()
+    /** Pixels around a tile that the passes after the first `count` still read. */
+    const beyond = (count: number) => margin(reaches.slice(count), unit)
+    const around = beyond(0)
+    // Smaller tiles where a tile and what is around it would not fit a texture.
+    const tooLarge = (size: number) => Math.min(tileSize + 2 * around, size) > gpu.maxTexture
+    const side = tooLarge(width) || tooLarge(height) ? gpu.maxTexture - 2 * around : tileSize
+    if (side < 1) {
+      throw new Error('The effects read too far for this size. A long reach needs a reduced pass.')
+    }
+    const fboWidth = Math.min(side + 2 * around, width)
+    const fboHeight = Math.min(side + 2 * around, height)
+    const targets = [gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight)]
+    const out = new ImageData(region.width, region.height)
+
+    gl.enable(gl.SCISSOR_TEST)
+    for (const planned of planTiles(region.width, region.height, side)) {
+      const tile = { ...planned, x: planned.x + region.x, y: planned.y + region.y }
+      const origin = [Math.max(0, tile.x - around), Math.max(0, tile.y - around)] as const
+      const place = {
+        ...placement(origin, width, height, crop, photo),
+        u_backdrop: backdrops.indexOf(recipe.backdrop),
+        u_coverage: recipe.intensity.coverage,
+      }
+      let passed = 0
+      const run = (shader: string, textures: { input?: Target; source?: Target; reduced?: WebGLTexture }, uniforms: Uniforms) => {
+        const { input, source } = textures
+        const into = targets.find((each) => each !== input && each !== source)!
+        // Only the tile and what the later passes read of it is drawn, within the image.
+        const more = beyond(passed)
+        const [left, top] = [Math.max(0, tile.x - more), Math.max(0, tile.y - more)]
+        gl.scissor(
+          left - origin[0],
+          top - origin[1],
+          Math.min(width, tile.x + tile.width + more) - left,
+          Math.min(height, tile.y + tile.height + more) - top,
+        )
+        gpu.draw(
+          shader,
+          into,
+          [fboWidth, fboHeight],
+          {
+            ...scene.textures,
+            ...(input && { u_input: input.texture }),
+            ...(source && { u_source: source.texture }),
+            ...(textures.reduced && { u_reduced: textures.reduced }),
+          },
+          { ...place, ...uniforms },
+          { seed: recipe.seed, grid: [cells.columns, cells.rows] },
+        )
+        return into
+      }
+      const chain = (passes: readonly Pass[], schema: readonly Param[], params: Params, source?: Target, small?: WebGLTexture) =>
+        passes.reduce<Target | undefined>(
+          (input, pass) => {
+            passed++
+            return run(
+              pass.shader,
+              { input, source, reduced: small },
+              { ...paramUniforms(schema, params), ...pass.uniforms?.({ params, frame }) },
+            )
+          },
+          source,
+        )
+
+      const styled = () => {
+        const layer = chain(style.passes, style.params, recipe.style.params)
+        const { blend, backdropOpacity, styleOpacity } = recipe
+        const mixed = blend !== 'normal' || backdropOpacity !== 1 || styleOpacity !== 1
+        return run(
+          mixed ? mixShader : composeShader,
+          { input: layer },
+          {
+            u_background: rgb(recipe.color.background).map((channel) => channel / 255),
+            ...(mixed && { u_blend: blends.indexOf(blend), u_backdropOpacity: backdropOpacity, u_styleOpacity: styleOpacity }),
+          },
+        )
+      }
+      /** The tile and what is around it, out of what the rendering before this one drew. */
+      const uploaded = ({ image, area }: Drawn) => {
+        const into = targets[0]!
+        gl.bindTexture(gl.TEXTURE_2D, into.texture)
+        const [left, top] = [origin[0] - area.x, origin[1] - area.y]
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, area.width)
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, left)
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, top)
+        const size = [Math.min(fboWidth, area.width - left), Math.min(fboHeight, area.height - top)] as const
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ...size, gl.RGBA, gl.UNSIGNED_BYTE, bytes(image.data))
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0)
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0)
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0)
+        return into
+      }
+      let image = below ? uploaded(below) : styled()
+      posts.slice(Math.max(0, from - 1), to - 1).forEach(({ step, effect }, i) => {
+        const index = Math.max(0, from - 1) + i
+        const result = chain(effect.passes, effect.params, step.params, image, reduced[index])!
+        image =
+          step.scope === 'all'
+            ? result
+            : run(scopeShader, { input: result, source: image }, { u_scope: scopes.indexOf(step.scope) })
+      })
+      // Only the finished image is clipped: the effects in between read it whole. After an effect
+      // that draws around the subject, the mask is no longer where the image ends.
+      const spills = posts.some(({ step, effect }) => step.scope !== 'subject' && effect.spills?.(step.params))
+      if (last && recipe.backdrop === 'transparent' && posts.length && !spills && postCount === recipe.post.length) {
+        image = run(clipShader, { input: image }, {})
+      }
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, image.framebuffer)
+      gl.pixelStorei(gl.PACK_ROW_LENGTH, region.width)
+      gl.pixelStorei(gl.PACK_SKIP_PIXELS, planned.x)
+      gl.pixelStorei(gl.PACK_SKIP_ROWS, planned.y)
+      gl.readPixels(tile.x - origin[0], tile.y - origin[1], tile.width, tile.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(out.data))
+      gl.pixelStorei(gl.PACK_ROW_LENGTH, 0)
+      gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0)
+      gl.pixelStorei(gl.PACK_SKIP_ROWS, 0)
+      gpu.check(`tile ${tile.x},${tile.y} of ${width}×${height}px`)
+    }
+
+    gl.disable(gl.SCISSOR_TEST)
+    gpu.release(targets, [])
+    return out
   }
-  const fboWidth = Math.min(side + 2 * around, width)
-  const fboHeight = Math.min(side + 2 * around, height)
-  const targets = [gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight)]
-  const out = new ImageData(region.width, region.height)
 
-  gl.enable(gl.SCISSOR_TEST)
-  for (const planned of planTiles(region.width, region.height, side)) {
-    const tile = { ...planned, x: planned.x + region.x, y: planned.y + region.y }
-    const origin = [Math.max(0, tile.x - around), Math.max(0, tile.y - around)] as const
-    const place = {
-      ...placement(origin, width, height, crop, photo),
-      u_backdrop: backdrops.indexOf(recipe.backdrop),
-      u_coverage: recipe.intensity.coverage,
-    }
-    let passed = 0
-    const run = (shader: string, textures: { input?: Target; source?: Target; reduced?: WebGLTexture }, uniforms: Uniforms) => {
-      const { input, source } = textures
-      const into = targets.find((each) => each !== input && each !== source)!
-      // Only the tile and what the later passes read of it is drawn, within the image.
-      const more = beyond(passed)
-      const [left, top] = [Math.max(0, tile.x - more), Math.max(0, tile.y - more)]
-      gl.scissor(
-        left - origin[0],
-        top - origin[1],
-        Math.min(width, tile.x + tile.width + more) - left,
-        Math.min(height, tile.y + tile.height + more) - top,
-      )
-      gpu.draw(
-        shader,
-        into,
-        [fboWidth, fboHeight],
-        {
-          ...scene.textures,
-          ...(input && { u_input: input.texture }),
-          ...(source && { u_source: source.texture }),
-          ...(textures.reduced && { u_reduced: textures.reduced }),
-        },
-        { ...place, ...uniforms },
-        { seed: recipe.seed, grid: [cells.columns, cells.rows] },
-      )
-      return into
-    }
-    const chain = (passes: readonly Pass[], schema: readonly Param[], params: Params, source?: Target, small?: WebGLTexture) =>
-      passes.reduce<Target | undefined>(
-        (input, pass) => {
-          passed++
-          return run(
-            pass.shader,
-            { input, source, reduced: small },
-            { ...paramUniforms(schema, params), ...pass.uniforms?.({ params, frame }) },
-          )
-        },
-        source,
-      )
-
-    const layer = chain(style.passes, style.params, recipe.style.params)
-    const { blend, backdropOpacity, styleOpacity } = recipe
-    const mixed = blend !== 'normal' || backdropOpacity !== 1 || styleOpacity !== 1
-    let image = run(
-      mixed ? mixShader : composeShader,
-      { input: layer },
-      {
-        u_background: rgb(recipe.color.background).map((channel) => channel / 255),
-        ...(mixed && { u_blend: blends.indexOf(blend), u_backdropOpacity: backdropOpacity, u_styleOpacity: styleOpacity }),
-      },
-    )
-    posts.forEach(({ step, effect }, index) => {
-      const result = chain(effect.passes, effect.params, step.params, image, reduced[index])!
-      image =
-        step.scope === 'all'
-          ? result
-          : run(scopeShader, { input: result, source: image }, { u_scope: scopes.indexOf(step.scope) })
-    })
-    // Only the finished image is clipped: the effects in between read it whole. After an effect
-    // that draws around the subject, the mask is no longer where the image ends.
-    const spills = posts.some(({ step, effect }) => step.scope !== 'subject' && effect.spills?.(step.params))
-    if (recipe.backdrop === 'transparent' && posts.length && !spills && postCount === recipe.post.length) {
-      image = run(clipShader, { input: image }, {})
-    }
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, image.framebuffer)
-    gl.pixelStorei(gl.PACK_ROW_LENGTH, region.width)
-    gl.pixelStorei(gl.PACK_SKIP_PIXELS, planned.x)
-    gl.pixelStorei(gl.PACK_SKIP_ROWS, planned.y)
-    gl.readPixels(tile.x - origin[0], tile.y - origin[1], tile.width, tile.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(out.data))
-    gl.pixelStorei(gl.PACK_ROW_LENGTH, 0)
-    gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0)
-    gl.pixelStorei(gl.PACK_SKIP_ROWS, 0)
-    gpu.check(`tile ${tile.x},${tile.y} of ${width}×${height}px`)
+  // Around a tile the passes draw what later passes read of it, which the tiles beside it draw
+  // too. So a chain that reaches far is drawn in one rendering after another, each with less around
+  // its tiles. An image in one tile has nothing around it.
+  const tiled = Math.max(width, height) > Math.min(tileSize, gpu.maxTexture)
+  // Three eighths of a texture around a tile leave a quarter of it for the tile.
+  const limit = Math.floor(Math.min(tileSize / 4, (gpu.maxTexture * 3) / 8))
+  const starts = tiled ? cuts(steps, unit, limit) : []
+  const bounds = [0, ...starts, steps.length]
+  // From the last rendering back: each draws what the ones after it read of the region.
+  const areas = [region]
+  for (let i = bounds.length - 2; i > 0; i--) {
+    const around = margin(steps.slice(bounds[i], bounds[i + 1]).flat(), unit)
+    areas.unshift(grown(areas[0]!, around, width, height))
   }
-
-  gl.disable(gl.SCISSOR_TEST)
-  gpu.release(targets, reduced)
-  return out
+  let drawn: Drawn | undefined
+  areas.forEach((area, i) => {
+    drawn = { image: rendering(bounds[i]!, bounds[i + 1]!, drawn, area), area }
+  })
+  gpu.release([], reduced)
+  return drawn!.image
 }
 
 /** The frame as adjusted, and with face detail, and what they were made from. */
