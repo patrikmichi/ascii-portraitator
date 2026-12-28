@@ -11,7 +11,7 @@ import { checkCrop, fitSize, maxSize , type Turn } from './geometry'
 import { turnedPhoto } from './turn'
 import { gradientLine, pictureSize, softened } from './backdrop'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
-import { filled, type CellGrid } from './grid'
+import { createCellGrid, filled, type CellGrid } from './grid'
 import { backdrops, blends, layersOf, parseRecipe, RecipeError, scopes, shows, type LayerStatus, type Recipe } from './recipe'
 import { averaged, blur, enlarged, premultiply, resample, spread } from './sample'
 import { zoneCoverage } from './shapeMatch'
@@ -755,7 +755,7 @@ interface Drawing {
    * Makes a layer's cells from the photo. `cut` says that they are cut along the mask where
    * subject and background layers meet, so their marks may reach past it.
    */
-  sheet(layer: LayerStatus, cut: boolean): Sheet
+  sheet(layer: LayerStatus, cut: boolean, marked?: boolean): Sheet
   ready: Prepared
   upload: Upload
 }
@@ -910,7 +910,8 @@ export function createRenderer(registry: Registry) {
       const current = context()
       try {
         const held = upload(current, ready.photo)
-        const sheet = (status: LayerStatus, cutLater: boolean): Sheet => {
+        /** Without `marked` the grid has its size alone, and the layer's characters are not looked at. */
+        const sheet = (status: LayerStatus, cutLater: boolean, marked = true): Sheet => {
           const { index, layer } = status
           // Without a mask the cut photo is the whole one.
           const uncut = photo.mask !== undefined && layer.area !== 'subject'
@@ -922,7 +923,13 @@ export function createRenderer(registry: Registry) {
           const { face, font } = fonts[index]!
           // A subject layer is cut along the mask where it meets a background layer.
           const meets = cutLater && !uncut && splits(layers, photo)
-          const cells = styleCells(style, view, own.crop, frame, adjusted, tonesOf, font, face, current.maxTexture, kept, index, meets)
+          let cells: CellGrid
+          if (marked) {
+            cells = styleCells(style, view, own.crop, frame, adjusted, tonesOf, font, face, current.maxTexture, kept, index, meets)
+          } else {
+            const { columns, rows } = style.grid(layer.style.params, own.crop.height / own.crop.width, current.maxTexture)
+            cells = createCellGrid(columns, rows)
+          }
           return { ...status, style, cells, frame }
         }
         return work({ gpu: current, recipe, layers, sheet, ready, upload: held, picture: photo.picture })
@@ -955,8 +962,8 @@ export function createRenderer(registry: Registry) {
       ({ gpu, recipe, layers, sheet, ready, upload, picture }) => {
         const { width, height } = fitSize(ready.crop, size)
         if (region) checkRegion(region, width, height)
-        // The recipe's own cells are part of a rendering even when their layer is not drawn.
-        const bottom = sheet(layers[0]!, true)
+        // The recipe's own frame and grid are part of a rendering even when its layer is not drawn.
+        const bottom = sheet(layers[0]!, true, shows(layers[0]!))
         const sheets = layers.filter(shows).map((each) => (each.index ? sheet(each, true) : bottom))
         const masked = ready.photo.mask !== undefined
         const split = splits(layers, ready.photo)

@@ -14,6 +14,7 @@ import {
   turnedPhoto,
   cutout,
   gradientLine,
+  createCellGrid,
   layersOf,
   shows,
   missingPicture,
@@ -397,10 +398,10 @@ export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { 
     }
     return found
   }
-  const marks = async ({ index, layer }: LayerStatus): Promise<SvgMarks> => {
+  const marks = async ({ index, layer }: LayerStatus, given?: CellGrid): Promise<SvgMarks> => {
     const { id, params } = layer.style
     const style = id as TextStyle
-    const cells = await renderer.cells(photo, look, index, { cut: true })
+    const cells = given ?? (await renderer.cells(photo, look, index, { cut: true }))
     const face = shaped.includes(style) ? font : fontById(layer.font)
     return {
       cells,
@@ -420,8 +421,10 @@ export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { 
   for (const each of drawn) layers.push(areas(await marks(each)))
   const hidden = drawn[0]?.index !== 0
   const upper = hidden ? layers : layers.slice(1)
-  // A hidden bottom layer still gives the file its size of type and its font.
-  const bottom = hidden ? { ...(await marks(states[0]!)), blend: 'normal' as const } : layers[0]!
+  // What `buildSvg` wants of a bottom layer that is not drawn needs no marks of its own.
+  const bottom = hidden
+    ? { ...(layers[0] ?? (await marks(states[0]!, createCellGrid(1, 1)))), blend: 'normal' as const }
+    : layers[0]!
 
   const { backdrop, backdropSoftness, backdropOpacity } = look
   // As in the renderer: two stacks mixed by the mask, where one group cannot be masked at once.

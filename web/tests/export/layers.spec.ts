@@ -26,6 +26,26 @@ for (const [style, backdrop] of [
   })
 }
 
+for (const [name, unseen] of [
+  ['hidden', { hidden: true }],
+  ['at opacity 0', { styleOpacity: 0 }],
+] as const) {
+  test(`a bottom layer ${name} is not checked for characters its font lacks`, async ({ page }) => {
+    const result = await page.evaluate(async (unseen) => {
+      const { effects, engine, output, portrait, recipe } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const look = recipe('ascii', { params: { custom: ' 漢' }, layers: [{ style: { id: 'ascii' } }], ...unseen })
+      const { image } = await renderer.render(photo, look, { size: 300 })
+      const { svg } = await output.toSvg(renderer, photo, look, { size: 300 })
+      renderer.dispose()
+      return { width: image.width, lacking: svg.includes('漢'), texts: svg.includes('<text') }
+    }, unseen)
+    expect(result.width).toBeGreaterThan(0)
+    expect([result.lacking, result.texts]).toEqual([false, true])
+  })
+}
+
 test('the SVG masks subject layers once when a layer of the whole photo is under them', async ({ page }) => {
   const masked = await page.evaluate(async () => {
     const { effects, engine, output, portrait, recipe } = window.studio
