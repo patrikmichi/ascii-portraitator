@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect as baseExpect, test, type Page } from '@playwright/test'
+import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 
 // Software WebGL draws slowly, and the gallery draws beside the preview.
@@ -1015,4 +1015,38 @@ test('keeps a slider drag as one step, with the number following the thumb', asy
   await undo(page).click()
   await expect(value).toHaveValue(start)
   await expect(undo(page)).toBeDisabled()
+})
+
+/** Clicks and reads what moves in the same turn, before any of it is over: the animated properties. */
+const moved = (control: Locator) =>
+  control.evaluate((element: HTMLElement) => {
+    element.click()
+    const timing = ['offset', 'computedOffset', 'easing', 'composite']
+    const animated = document.getAnimations().flatMap((each) => (each.effect as KeyframeEffect).getKeyframes().flatMap(Object.keys))
+    return [...new Set(animated)].filter((property) => !timing.includes(property)).sort()
+  })
+
+test('slides a switch and opens what it reveals by transform, opacity and color alone', async ({ page }) => {
+  await openSample(page)
+  await page.getByRole('tab', { name: /^Effects/ }).click()
+  const effect = page.getByRole('switch', { name: 'Duotone' })
+  const row = page.getByRole('listitem').filter({ has: effect })
+  const composited = ['backgroundColor', 'color', 'opacity', 'scale', 'transform', 'transformOrigin', 'translate', 'borderColor']
+
+  for (let time = 0; time < 2; time++) {
+    // From rest: nothing moves of what came before.
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+    const properties = await moved(effect)
+    expect(properties).toEqual(expect.arrayContaining(['translate', 'transform', 'opacity']))
+    expect(properties.filter((each) => !composited.includes(each) && !each.endsWith('Color'))).toEqual([])
+  }
+  // Closed again, what was revealed is gone once it has faded.
+  await expect(row.getByRole('slider')).toHaveCount(0)
+
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  expect(await moved(effect)).toEqual([])
+  await expect(row.getByRole('slider').first()).toBeVisible()
+  expect(await moved(effect)).toEqual([])
+  await expect(row.getByRole('slider')).toHaveCount(0)
 })
