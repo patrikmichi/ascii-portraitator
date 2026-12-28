@@ -2056,7 +2056,8 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await openSample(page)
     // A section that was scrolled down starts at its top when it is shown again.
     await section(page, 'Photo')
-    const viewport = page.locator('#settings [role="tabpanel"] [data-slot="scroll-area-viewport"]')
+    // The section that is leaving stays in the document, hidden, until the next frame.
+    const viewport = page.locator('#settings [role="tabpanel"] [data-slot="scroll-area-viewport"]').filter({ visible: true })
     await viewport.evaluate((element) => (element.scrollTop = element.scrollHeight))
     await section(page, 'Style')
     for (const name of ['Colors', 'Effects', 'Photo', 'Cutout', 'Crop', 'Style']) {
