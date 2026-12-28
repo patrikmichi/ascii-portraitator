@@ -245,3 +245,27 @@ test('lays the same cells whatever the size a style is drawn at', async ({ page 
   })
   expect(differing).toEqual([])
 })
+
+test('draws in the worker a photo too large to copy at once just as the page does', async ({ page }) => {
+  const differing = await page.evaluate(async () => {
+    const path = '/src/editor/render.ts'
+    const { createDrawer } = (await import(/* @vite-ignore */ path)) as typeof import('../../src/editor/render')
+    const { engine, effects, recipe } = window.studio
+    const image = new ImageData(1800, 1500)
+    for (let i = 0; i < image.data.length; i++) image.data[i] = i % 4 === 3 ? 255 : (i >> 6) % 251
+    const mask = { width: 1800, height: 1500, data: new Uint8Array(1800 * 1500).map((_, i) => (i % 1800 < 900 ? 255 : 0)) }
+    const look = recipe('ascii')
+    const drawer = createDrawer('preview')
+    const there = await drawer.draw({ image, mask }, look, { size: 900 })
+    const here = await engine.createRenderer(effects.registry).render({ image, mask }, look, { size: 900 })
+    const canvas = new OffscreenCanvas(here.image.width, here.image.height)
+    const context = canvas.getContext('2d')!
+    context.drawImage(there as ImageBitmap, 0, 0)
+    const drawn = context.getImageData(0, 0, canvas.width, canvas.height).data
+    context.clearRect(0, 0, canvas.width, canvas.height)
+    context.putImageData(here.image, 0, 0)
+    const expected = context.getImageData(0, 0, canvas.width, canvas.height).data
+    return drawn.reduce((count, value, i) => count + (Math.abs(value - expected[i]!) > 1 ? 1 : 0), 0)
+  })
+  expect(differing).toBe(0)
+})

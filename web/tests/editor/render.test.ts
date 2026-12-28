@@ -63,6 +63,26 @@ it('sends a photo and its mask once, and lets go of what nothing draws from any 
   expect(sent(worker)).toEqual(['put', 'drop', 'draw'])
 })
 
+it('copies large pixels a strip a task, and asks for the drawing only when the worker has them all', async () => {
+  const { draw } = await drawing()
+  const data = new Uint8ClampedArray(2000 * 1500 * 4).map((_, i) => i % 251)
+  const { picture, worker } = await draw({ image: { width: 2000, height: 1500, data } })
+  const posted = () => worker.posted.map((each) => each.type)
+  // The first strip has gone by now, and the rest follow in tasks of their own.
+  expect(posted()).not.toContain('draw')
+  await vi.waitFor(() => expect(posted()).toContain('draw'))
+  const parts = worker.posted.filter((each) => each.type === 'part')
+  expect(posted()).toEqual(['open', ...parts.map(() => 'part'), 'draw'])
+  expect(Math.max(...parts.map((each) => each.data.byteLength))).toBeLessThanOrEqual(4 * 1024 * 1024)
+  const sentBytes = new Uint8Array(data.length)
+  for (const { at, data: strip } of parts) sentBytes.set(new Uint8Array(strip), at)
+  expect(Buffer.from(sentBytes.buffer).equals(Buffer.from(data.buffer))).toBe(true)
+  expect(data.length).toBe(2000 * 1500 * 4)
+  const asked = worker.posted.at(-1) as { id: number }
+  worker.say({ type: 'drawn', id: asked.id, picture: 'drawn' as unknown as ImageBitmap })
+  await expect(picture).resolves.toBe('drawn')
+})
+
 it('names the rejected setting again in what comes back', async () => {
   const { draw } = await drawing()
   const { picture, worker } = await draw({ image: image() })

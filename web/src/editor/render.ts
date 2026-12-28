@@ -24,6 +24,9 @@ export interface SentPhoto {
 
 export type Message =
   | { type: 'put'; key: number; value: unknown }
+  /** Pixels too large to copy in one task: announced first, then sent a strip at a time. */
+  | { type: 'open'; key: number; width: number; height: number; bytes: number; clamped: boolean }
+  | { type: 'part'; key: number; at: number; data: ArrayBuffer }
   | { type: 'drop'; key: number }
   | { type: 'dispose'; channel: Channel }
   | { type: 'draw'; id: number; channel: Channel; photo: SentPhoto; recipe: Recipe; options: DrawOptions }
@@ -41,6 +44,18 @@ interface Waiting {
   timed?: ((ms: number) => void) | undefined
 }
 
+/** Bytes copied for the worker in one task, which takes a millisecond or so. */
+const strip = 4 * 1024 * 1024
+
+interface Pixels {
+  width: number
+  height: number
+  data: Uint8Array | Uint8ClampedArray
+}
+
+const large = (value: object): value is Pixels =>
+  'data' in value && ArrayBuffer.isView(value.data) && value.data.byteLength > strip
+
 /** Told when a channel's context is lost between two renderings. */
 const losses: Record<Channel, EventTarget> = { preview: new EventTarget(), thumbnail: new EventTarget() }
 let unavailable = typeof Worker === 'undefined'
@@ -48,7 +63,27 @@ let running: ReturnType<typeof start> | undefined
 
 function start() {
   const worker = new Worker(new URL('./render.worker.ts', import.meta.url), { type: 'module' })
-  const post = (message: Message) => worker.postMessage(message)
+  /** What still has to go, behind which every later message waits its turn. */
+  let queue: Promise<void> | undefined
+  const later = (step: () => void | Promise<void>) => {
+    const next = (queue ?? Promise.resolve()).then(step).catch((error) => console.error(error))
+    queue = next
+    void next.then(() => {
+      if (queue === next) queue = undefined
+    })
+  }
+  const post = (message: Message) => (queue ? later(() => worker.postMessage(message)) : worker.postMessage(message))
+  /** Copies pixels a strip a task, so that the page answers the pointer in between. */
+  const copy = (key: number, { width, height, data }: Pixels) => {
+    post({ type: 'open', key, width, height, bytes: data.byteLength, clamped: data instanceof Uint8ClampedArray })
+    later(async () => {
+      for (let at = 0; at < data.byteLength; at += strip) {
+        await new Promise((resolve) => setTimeout(resolve))
+        const part = new Uint8Array(data.buffer, data.byteOffset + at, Math.min(strip, data.byteLength - at)).slice().buffer
+        worker.postMessage({ type: 'part', key, at, data: part } satisfies Message, [part])
+      }
+    })
+  }
   const waiting = new Map<number, Waiting>()
   const keys = new WeakMap<object, number>()
   /** The keys each channel last drew from, which is all the worker holds. */
@@ -89,7 +124,10 @@ function start() {
     if (!value) return
     let key = keys.get(value)
     if (key === undefined) keys.set(value, (key = ++count))
-    if (!held.preview.includes(key) && !held.thumbnail.includes(key) && !now.includes(key)) post({ type: 'put', key, value })
+    if (!held.preview.includes(key) && !held.thumbnail.includes(key) && !now.includes(key)) {
+      if (large(value)) copy(key, value)
+      else post({ type: 'put', key, value })
+    }
     now.push(key)
     return key
   }
