@@ -25,7 +25,7 @@ const copy = (grid: CellGrid): CellGrid => ({
  * outside the frame.
  */
 export function createCellCache(store: Store) {
-  return (style: StyleEffect, context: CellContext, frame: Bitmap, key: readonly unknown[], layer = 0): CellGrid => {
+  return (style: StyleEffect, context: CellContext, frame: Bitmap, key: readonly unknown[], layer: number | string = 0): CellGrid => {
     // Layers of one style would otherwise take each other's place.
     const slot = `cells ${layer} ${style.id}`
     // `shapes` draws the characters, whichever settings `cells` itself reads.

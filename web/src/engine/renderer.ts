@@ -11,9 +11,9 @@ import { checkCrop, fitSize, maxSize , type Turn } from './geometry'
 import { turnedPhoto } from './turn'
 import { gradientLine, pictureSize, softened } from './backdrop'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
-import { spread, type CellGrid } from './grid'
+import { filled, type CellGrid } from './grid'
 import { backdrops, blends, layersOf, parseRecipe, RecipeError, scopes, type LayerStatus, type Recipe } from './recipe'
-import { averaged, blur, enlarged, premultiply, resample } from './sample'
+import { averaged, blur, enlarged, premultiply, resample, spread } from './sample'
 import { zoneCoverage } from './shapeMatch'
 import { alphaShader, clipShader, composeShader, mixShader, overShader, premultiplyShader, cropShader, presentShader, scopeShader } from './shaders'
 import { createStore, type Store } from './store'
@@ -274,6 +274,8 @@ function styleCells(
   limit: number,
   { store, cellsOf }: Kept,
   layer: number,
+  /** The layer is cut along the mask afterwards, so its marks reach past the subject's edge. */
+  meets: boolean,
 ): CellGrid {
   const { params } = recipe.style
   const characters = [...(style.characters?.(params) ?? '')]
@@ -286,23 +288,31 @@ function styleCells(
   const swatchCount = mode === 'photo-palette' ? count : mode === 'photo' ? style.swatches?.(params) : undefined
   const { columns, rows } = style.grid(params, crop.height / crop.width, limit)
   const detected = swatchCount === undefined ? [] : swatchesOf(colors, swatchCount)
-  const context: CellContext = {
-    params,
-    columns,
-    rows,
-    seed: recipe.seed,
-    painter: createPainter(recipe.color, detected, recipe.intensity),
-    // By the shape of the crop, so that the characters are the same at every size.
-    shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
-    sample: (sampleColumns, sampleRows, smooth) => {
-      const { width, height, data } = averaged(store, frame, sampleColumns, sampleRows, smooth)
-      const samples = { width, height, data: data.slice() }
-      if (!tonesOf) return samples
-      return { ...samples, tonesOf: averaged(store, tonesOf, sampleColumns, sampleRows, smooth) }
-    },
-  }
   const { brightness, contrast, coverage } = recipe.intensity
-  return leaveOut(cellsOf(style, context, frame, [face.id, recipe.color, brightness, contrast, detected], layer), coverage)
+  const made = (past: boolean) => {
+    const context: CellContext = {
+      params,
+      columns,
+      rows,
+      seed: recipe.seed,
+      painter: createPainter(recipe.color, detected, recipe.intensity),
+      // By the shape of the crop, so that the characters are the same at every size.
+      shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
+      sample: (sampleColumns, sampleRows, smooth) => {
+        const { width, height, data } = averaged(store, frame, sampleColumns, sampleRows, smooth)
+        const samples = { width, height, data: data.slice() }
+        const tones = tonesOf && averaged(store, tonesOf, sampleColumns, sampleRows, smooth)
+        if (!past) return tones ? { ...samples, tonesOf: tones } : samples
+        // The tones stay stretched over the subject as it is.
+        return { ...spread(samples, Math.ceil(width / columns)), tonesOf: tones ?? samples }
+      },
+    }
+    const key = [face.id, recipe.color, brightness, contrast, detected]
+    return leaveOut(cellsOf(style, context, frame, key, past ? `${layer} past` : layer), coverage)
+  }
+  // Only the cells the style leaves empty are taken from past the edge: many styles lay their
+  // marks one after another, which would otherwise move those of the subject too.
+  return meets ? filled(made(false), made(true)) : made(false)
 }
 
 /** The grid as textures, with an atlas when the cells hold characters. */
@@ -525,6 +535,7 @@ function drawImage(
         // Without its picture, the backdrop is the look's color.
         u_backdrop: recipe.backdrop === 'picture' && !scene.picture ? 0 : backdrops.indexOf(recipe.backdrop),
         u_coverage: recipe.intensity.coverage,
+        u_open: Number(split),
       }
       let passed = from === 0 ? farthest.length : 0
       /** Targets whose picture is still to be read. */
@@ -903,10 +914,10 @@ export function createRenderer(registry: Registry) {
           const style = registry.styles.find((each) => each.id === layer.style.id)!
           const view = { ...recipe, style: layer.style, font: layer.font, intensity: layer.intensity, color: layer.color }
           const { face, font } = fonts[index]!
-          const cells = styleCells(style, view, own.crop, frame, adjusted, tonesOf, font, face, current.maxTexture, kept, index)
           // A subject layer is cut along the mask where it meets a background layer.
           const meets = !uncut && splits(layers, photo)
-          return { ...status, style, cells: meets ? spread(cells) : cells, frame }
+          const cells = styleCells(style, view, own.crop, frame, adjusted, tonesOf, font, face, current.maxTexture, kept, index, meets)
+          return { ...status, style, cells, frame }
         }
         return work({ gpu: current, recipe, layers, sheet, ready, upload: held, picture: photo.picture })
       } catch (error) {
@@ -946,13 +957,13 @@ export function createRenderer(registry: Registry) {
         const uncut = masked && sheets.some(({ layer }) => layer.area !== 'subject')
         const own: Textures = {}
         const made: Textures[] = []
-        // A style that takes the whole photo, or meets the background along the mask, sees no mask.
+        // A style that takes the whole photo sees no mask.
         const open = uncut ? { u_mask: (own.u_mask = gpu.texture('R8', 1, 1, new Uint8Array([255]))) } : undefined
         const drawable = sheets.map((each): Drawable => {
           const { cells, layer, index } = each
           const textures = cellTextures(gpu, cells, height / width, fontById(layer.font))
           made.push(textures)
-          const whole = split || (masked && layers[index]!.layer.area !== 'subject')
+          const whole = masked && layers[index]!.layer.area !== 'subject'
           return { ...each, textures: { ...textures, ...(whole && open) } }
         })
         const { frame, cells } = bottom

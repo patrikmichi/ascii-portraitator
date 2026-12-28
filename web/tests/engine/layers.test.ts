@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { shareLink, readLink } from '../../src/editor/project/share'
 import { parseRecipe as parseShipped } from '../../src/effects'
-import { createCellGrid, createRegistry, layersOf, maxLayers, parseRecipe, RecipeError, spread } from '../../src/engine'
+import { createCellGrid, createRegistry, filled, layersOf, maxLayers, parseRecipe, RecipeError, spread } from '../../src/engine'
 import { testEffects } from '../fixtures/effects'
 
 const registry = createRegistry(testEffects)
@@ -86,16 +86,26 @@ describe('the layers that are drawn', () => {
   })
 })
 
-it('spreads each mark one cell into the empty ones around it', () => {
-  const grid = createCellGrid(4, 1, ['a', 'b'])
-  grid.index.set([0, 1, 0, 0])
-  grid.coverage.set([0, 200, 0, 0])
-  grid.colors.set([1, 2, 3], 3)
-  const out = spread(grid)
-  expect([...out.coverage]).toEqual([200, 200, 200, 0])
-  expect([...out.index]).toEqual([1, 1, 1, 0])
-  expect([...out.colors.subarray(0, 9)]).toEqual([1, 2, 3, 1, 2, 3, 1, 2, 3])
-  expect([...grid.coverage]).toEqual([0, 200, 0, 0])
+it('spreads the covered samples into the faint ones around them, and no others', () => {
+  const data = new Uint8ClampedArray([0, 0, 0, 0, 1, 2, 3, 200, 4, 5, 6, 90, 0, 0, 0, 10, 0, 0, 0, 0])
+  const out = spread({ width: 5, height: 1, data }, 1)
+  expect([...out.data]).toEqual([1, 2, 3, 200, 1, 2, 3, 200, 4, 5, 6, 90, 4, 5, 6, 90, 0, 0, 0, 0])
+  expect(data[3]).toBe(0)
+})
+
+it('fills only the cells that hold nothing from another grid', () => {
+  const own = createCellGrid(3, 1, ['a'])
+  own.index.set([0, 1, 0])
+  own.coverage.set([0, 200, 0])
+  const past = createCellGrid(3, 1, ['a'])
+  past.index.set([3, 4, 0])
+  past.coverage.set([90, 90, 0])
+  past.colors.set([1, 2, 3, 4, 5, 6])
+  const out = filled(own, past)
+  expect([...out.coverage]).toEqual([90, 200, 0])
+  expect([...out.index]).toEqual([3, 1, 0])
+  expect([...out.colors.subarray(0, 6)]).toEqual([1, 2, 3, 0, 0, 0])
+  expect(own.coverage[0]).toBe(0)
 })
 
 it('fits four layers with all their settings into a share link', () => {

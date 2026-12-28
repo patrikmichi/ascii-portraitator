@@ -120,6 +120,27 @@ test('a hidden bottom layer leaves the backdrop and the layers above it', async 
   expect(result).toEqual({ differing: 0, cells: 64 })
 })
 
+test('hidden layers and, without a cutout, background layers leave the others as they are', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { engine, registry, recipe, compare, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const photo = portrait()
+    const hidden = { style: { id: 'soft' }, area: 'all', hidden: true }
+    const background = { style: { id: 'soft' }, area: 'background' }
+    const top = { style: { id: 'tone' }, opacity: 0.5, blend: 'difference' }
+    const differing = async (given: typeof photo | { image: typeof photo.image }, all: object[], drawn: object[]) => {
+      const four = await renderer.render(given, recipe({ layers: all }), { size: 750 })
+      const fewer = await renderer.render(given, recipe({ layers: drawn }), { size: 750 })
+      return compare(four.image, fewer.image).differing
+    }
+    return [
+      await differing(photo, [hidden, background, top], [background, top]),
+      await differing({ image: photo.image }, [hidden, background, top], [top]),
+    ]
+  })
+  expect(result).toEqual([0, 0])
+})
+
 test('the cells of each layer are its own', async ({ page }) => {
   const result = await page.evaluate(
     async (look) => {
