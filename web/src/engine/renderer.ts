@@ -35,8 +35,9 @@ export interface Photo {
    */
   turn?: Turn
   /**
-   * Set by `turnedPhoto`: the colors under the mask, where straightening blends them from the
-   * subject's pixels alone. `image` keeps the whole picture for the photo backdrops.
+   * Set by `turnedPhoto` where it straightens a masked photo: the cutout itself, its colors
+   * blended from the subject's pixels alone and its alpha what the photo and mask cover together.
+   * `image` keeps the whole picture for the photo backdrops.
    */
   foreground?: Bitmap
   /** The user's own picture for the `picture` backdrop. A recipe only says that one is used. */
@@ -104,12 +105,14 @@ function paramUniforms(schema: readonly Param[], params: Params): Uniforms {
   return uniforms
 }
 
-function cutout({ image, mask, foreground }: Photo): Bitmap {
+/** The photo with everything but its subject transparent. */
+export function cutout({ image, mask, foreground }: Photo): Bitmap {
   if (!mask) return image
   if (mask.width !== image.width || mask.height !== image.height || mask.data.length !== image.width * image.height) {
     throw new Error('The mask does not have the size of the photo.')
   }
-  const data = new Uint8ClampedArray((foreground ?? image).data)
+  if (foreground) return foreground
+  const data = new Uint8ClampedArray(image.data)
   for (let i = 0; i < mask.data.length; i++) data[i * 4 + 3] = (data[i * 4 + 3]! * mask.data[i]!) / 255
   return { width: image.width, height: image.height, data }
 }

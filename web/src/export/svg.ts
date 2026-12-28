@@ -12,6 +12,7 @@ import {
   type Recipe,
   type Renderer,
   turnedPhoto,
+  cutout,
   gradientLine,
   missingPicture,
   pictureSize,
@@ -257,10 +258,8 @@ function unpremultiplied({ width, height, data }: Bitmap): Bitmap {
 }
 
 /** Where the subject is in the crop, white on black. */
-function subjectMask({ image, mask }: Photo, crop: NonNullable<Photo['crop']>, width: number, height: number): Bitmap {
-  const data = new Uint8ClampedArray(image.data)
-  if (mask) for (let i = 0; i < mask.data.length; i++) data[i * 4 + 3] = (data[i * 4 + 3]! * mask.data[i]!) / 255
-  const scaled = resample({ width: image.width, height: image.height, data }, width, height, crop)
+function subjectMask(photo: Photo, crop: NonNullable<Photo['crop']>, width: number, height: number): Bitmap {
+  const scaled = resample(cutout(photo), width, height, crop)
   for (let i = 0; i < scaled.data.length; i += 4) {
     scaled.data.fill(scaled.data[i + 3]!, i, i + 3)
     scaled.data[i + 3] = 255

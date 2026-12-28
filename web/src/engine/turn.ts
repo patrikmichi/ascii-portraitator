@@ -7,7 +7,9 @@ import type { Photo } from './renderer'
 
 /**
  * The pixels of the turned picture. Without straightening each one is a pixel of the photo; a
- * straightened one blends the four around its place, color counting by its alpha.
+ * straightened one blends the four around its place, color counting by its alpha. With a mask
+ * the alpha is what the two cover together: blended apart and then multiplied, they would cover
+ * pixels that neither one of the four did.
  */
 function turnedPixels<T extends Uint8ClampedArray | Uint8Array>(
   source: T,
@@ -16,8 +18,7 @@ function turnedPixels<T extends Uint8ClampedArray | Uint8Array>(
   { width, height }: { width: number; height: number },
   turned: Orientation,
   straightened: boolean,
-  /** How much each pixel's color counts, beside its alpha. */
-  weight?: Uint8Array,
+  mask?: Uint8Array,
 ): T {
   // The transform is affine, so three points give it for every pixel.
   const origin = turned.toPhoto({ x: 0.5, y: 0.5 })
@@ -56,13 +57,15 @@ function turnedPixels<T extends Uint8ClampedArray | Uint8Array>(
       let ld = wd * source[d + 3]!
       const alpha = la + lb + lc + ld
       let total = alpha
-      if (weight) {
-        const ma = la * weight[a / 4]!
-        const mb = lb * weight[b / 4]!
-        const mc = lc * weight[c / 4]!
-        const md = ld * weight[d / 4]!
+      let covered = alpha
+      if (mask) {
+        const ma = la * mask[a / 4]!
+        const mb = lb * mask[b / 4]!
+        const mc = lc * mask[c / 4]!
+        const md = ld * mask[d / 4]!
+        covered = (ma + mb + mc + md) / 255
         // Where the mask keeps none of the four, nothing of them shows and any color will do.
-        if (ma + mb + mc + md > 0) {
+        if (covered > 0) {
           ;[la, lb, lc, ld] = [ma, mb, mc, md]
           total = ma + mb + mc + md
         }
@@ -74,7 +77,7 @@ function turnedPixels<T extends Uint8ClampedArray | Uint8Array>(
             )
           : 0
       }
-      into[out + 3] = Math.round(alpha)
+      into[out + 3] = Math.round(covered)
     }
   }
   return into
@@ -135,9 +138,9 @@ export function turnedPhoto(photo: Photo): Photo {
   if (!rotate && !flipX && !flipY && !straighten) return rest
   const key = JSON.stringify([rotate, flipX, flipY, straighten, image.width, image.height])
   const { width, height } = turned
-  const pixels = (weight?: Uint8Array): Bitmap => {
+  const pixels = (mask?: Uint8Array): Bitmap => {
     const into = new Uint8ClampedArray(width * height * 4)
-    return { width, height, data: turnedPixels(image.data, into, 4, image, turned, straighten !== 0, weight) }
+    return { width, height, data: turnedPixels(image.data, into, 4, image, turned, straighten !== 0, mask) }
   }
   return {
     ...rest,

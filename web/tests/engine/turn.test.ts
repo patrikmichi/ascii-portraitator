@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { orientation, turnedPhoto, turnedBy, type Bitmap, type Turn } from '../../src/engine'
+import { cutout } from '../../src/engine/renderer'
 
 const size = { width: 4, height: 3 }
 
@@ -81,6 +82,19 @@ describe('a turned photo', () => {
     expect(edge).toBeGreaterThan(100)
     expect(reddest).toBe(0)
     expect(ground).toBe(255)
+  })
+
+  it('covers no more once straightened than the photo and its mask do together', () => {
+    // Clear where the mask keeps and opaque where it does not, so that nothing of it shows.
+    const data = new Uint8ClampedArray(100 * 100 * 4)
+    const mask = { width: 100, height: 100, data: new Uint8Array(100 * 100) }
+    for (let i = 0; i < 100 * 100; i++) {
+      const kept = ((i % 100) + Math.floor(i / 100)) % 2 === 0
+      data.set([255, 0, 0, kept ? 0 : 255], i * 4)
+      mask.data[i] = kept ? 255 : 0
+    }
+    const { data: covered } = cutout(turnedPhoto({ image: { width: 100, height: 100, data }, mask, turn: { straighten: 17 } }))
+    expect(Math.max(...covered.filter((_, i) => i % 4 === 3))).toBe(0)
   })
 
   it('bounds a straightened face by its four turned corners', () => {
