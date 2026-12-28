@@ -18,6 +18,7 @@ import { looksElsewhere, moveFocus } from './layout'
 import { slide } from './slide'
 import type { EditorPhoto } from './photo'
 import { loadCollapsed, storeCollapsed, type Preset } from './presets'
+import { paint } from './bitmaps'
 import { useThumbnail, type Thumbnail } from './thumbnails'
 
 function Picture({ photo, slot, recipe }: { photo: EditorPhoto | undefined; slot: string; recipe: Recipe }) {
@@ -30,10 +31,7 @@ function Picture({ photo, slot, recipe }: { photo: EditorPhoto | undefined; slot
 
   useEffect(() => {
     const target = canvas.current
-    if (!target || !(thumbnail instanceof ImageData)) return
-    target.width = thumbnail.width
-    target.height = thumbnail.height
-    target.getContext('2d')!.putImageData(thumbnail, 0, 0)
+    if (target && thumbnail && thumbnail !== 'failed') paint(target, thumbnail)
   }, [thumbnail])
 
   if (thumbnail === 'failed') {

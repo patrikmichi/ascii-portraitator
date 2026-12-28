@@ -528,20 +528,37 @@ test('says when the browser cannot draw the preview', async ({ page }) => {
   await expect(page.getByText("This browser can't draw the preview.")).toBeVisible()
 })
 
-test('draws again after a lost context, and offers a reload after a second loss', async ({ page }) => {
-  await page.addInitScript(() => {
-    const contexts: WebGL2RenderingContext[] = []
-    Object.assign(window, { contexts })
-    const original = OffscreenCanvas.prototype.getContext
-    OffscreenCanvas.prototype.getContext = function (this: OffscreenCanvas, type: string, ...rest: unknown[]) {
-      const context = original.call(this, type as '2d', ...(rest as []))
-      if (type === 'webgl2' && context) contexts.push(context as unknown as WebGL2RenderingContext)
-      return context
-    } as typeof original
+/** Puts `script` in front of the worker that draws, which scripts of the page do not reach. */
+const inDrawingWorker = (page: Page, script: string) =>
+  page.route(/render\.worker/, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${script}\n${await response.text()}` })
   })
+
+const keepContexts = `
+  self.contexts = []
+  const original = OffscreenCanvas.prototype.getContext
+  OffscreenCanvas.prototype.getContext = function (type, ...rest) {
+    const context = original.call(this, type, ...rest)
+    if (type === 'webgl2' && context) self.contexts.push(context)
+    return context
+  }`
+
+test('draws in the page where a worker cannot have WebGL2', async ({ page }) => {
+  await inDrawingWorker(page, "OffscreenCanvas.prototype.getContext = ((original) => function (type, ...rest) { return type === 'webgl2' ? null : original.call(this, type, ...rest) })(OffscreenCanvas.prototype.getContext)")
+  await openSample(page)
+  const before = await pixels(page)
+  await detail(page).fill('60')
+  await detail(page).press('Enter')
+  await redrawn(page, before)
+  await expect(page.locator('[data-thumbnail="look:a-classic"]')).toBeAttached()
+})
+
+test('draws again after a lost context, and offers a reload after a second loss', async ({ page }) => {
+  await inDrawingWorker(page, keepContexts)
   const lose = () =>
-    page.evaluate(() => {
-      const { contexts } = window as unknown as { contexts: WebGL2RenderingContext[] }
+    page.workers().find((worker) => worker.url().includes('render.worker'))!.evaluate(() => {
+      const { contexts } = self as unknown as { contexts: WebGL2RenderingContext[] }
       for (const gl of contexts) if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')!.loseContext()
     })
   const draws = async (value: string) => {
@@ -717,11 +734,13 @@ test('draws no artwork while the crop is set, and one when it is done', async ({
   const renders = () => page.evaluate(() => (window as Window & { renders?: number }).renders)
   await page.evaluate(() => {
     const counted = Object.assign(window as Window & { renders?: number }, { renders: 0 })
-    const put = CanvasRenderingContext2D.prototype.putImageData
-    CanvasRenderingContext2D.prototype.putImageData = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
-      if (this.canvas.dataset.testid === 'artwork') counted.renders!++
-      Reflect.apply(put, this, args)
-    } as typeof put
+    for (const way of ['putImageData', 'drawImage'] as const) {
+      const show = CanvasRenderingContext2D.prototype[way] as (...args: unknown[]) => void
+      CanvasRenderingContext2D.prototype[way] = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+        if (this.canvas.dataset.testid === 'artwork') counted.renders!++
+        show.apply(this, args)
+      }
+    }
   })
   await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop' }).click()
   const at = (await button(page, 'Resize from the bottom right').boundingBox())!
@@ -862,15 +881,17 @@ test('shows a failed stage for a photo whose style settings cannot be drawn', as
 
 test('replaces a failed rendering with why the next one was refused', async ({ page }) => {
   // One graphics error, at the first rendering.
-  await page.addInitScript(() => {
+  await inDrawingWorker(
+    page,
+    `
     const original = WebGL2RenderingContext.prototype.getError
     let failed = false
-    WebGL2RenderingContext.prototype.getError = function (this: WebGL2RenderingContext) {
+    WebGL2RenderingContext.prototype.getError = function () {
       if (failed) return original.call(this)
       failed = true
       return this.INVALID_OPERATION
-    }
-  })
+    }`,
+  )
   // Without its faces arriving, nothing but a change of settings draws the photo again.
   await page.route(
     (url) => url.pathname.includes('blaze-face') && !url.searchParams.has('url'),
@@ -922,16 +943,21 @@ test('refuses a color that is none', async ({ page }) => {
 })
 
 test('tries a failed rendering again', async ({ page }) => {
-  await page.addInitScript(() => {
+  await inDrawingWorker(
+    page,
+    `
     const original = WebGL2RenderingContext.prototype.getError
-    WebGL2RenderingContext.prototype.getError = function (this: WebGL2RenderingContext) {
-      return (window as { broken?: boolean }).broken ? this.INVALID_OPERATION : original.call(this)
-    }
-  })
-  const broken = (value: boolean) => page.evaluate((value) => Object.assign(window, { broken: value }), value)
+    WebGL2RenderingContext.prototype.getError = function () {
+      return self.broken ? this.INVALID_OPERATION : original.call(this)
+    }`,
+  )
+  const broken = (value: boolean) =>
+    page.workers().find((worker) => worker.url().includes('render.worker'))!.evaluate((value) => Object.assign(self, { broken: value }), value)
   await openSample(page)
   const before = await pixels(page)
   await broken(true)
+  // Errors of a drawing already made are asked for at most once a second.
+  await page.waitForTimeout(1100)
   await detail(page).fill('60')
   await detail(page).press('Enter')
   const again = page.getByRole('button', { name: 'Try again' })

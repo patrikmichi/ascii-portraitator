@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardE
 import { flushSync } from 'react-dom'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { paint } from './bitmaps'
 import { BrushBar, type Brush } from './cutout/BrushBar'
 import { BrushLayer } from './cutout/BrushLayer'
 import { CompareDivider } from './CompareDivider'
@@ -132,14 +133,11 @@ export const Stage = memo(function Stage(props: Props) {
     if (!supported) return
     const created = createPreview({
       busy: setBusy,
-      drawn: (image, job) => {
+      drawn: (picture, job) => {
         const target = job.region ? detail.current : canvas.current
         if (!target) return
-        if (target.width !== image.width || target.height !== image.height) {
-          target.width = image.width
-          target.height = image.height
-        }
-        target.getContext('2d')!.putImageData(image, 0, 0)
+        paint(target, picture)
+        if ('close' in picture) picture.close()
         if (job.region) return setSharp(job)
         setDrawn(job.photo.image)
         setProblem(undefined)
@@ -394,6 +392,7 @@ export const Stage = memo(function Stage(props: Props) {
                   data-testid="artwork"
                   role="img"
                   aria-label="Artwork"
+                  aria-busy={busy}
                   className={`size-full ${shown && !bare ? '' : 'invisible'}`}
                   style={sharpened && !bare ? { clipPath: sharpened.hole } : undefined}
                 />

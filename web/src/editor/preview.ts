@@ -1,6 +1,9 @@
-import { createRenderer, RecipeError, type Recipe, type Rect } from '../engine'
-import { registry } from '../effects'
+import { RecipeError, type Recipe, type Rect } from '../engine'
+import type { Picture } from './bitmaps'
 import type { EditorPhoto } from './photo'
+import { createDrawer } from './render'
+
+export { supportsWebGl2 } from './bitmaps'
 
 export interface PreviewJob {
   photo: EditorPhoto
@@ -14,7 +17,7 @@ export interface PreviewJob {
 export interface PreviewEvents {
   /** A request is waiting or being drawn. */
   busy(busy: boolean): void
-  drawn(image: ImageData, job: PreviewJob): void
+  drawn(picture: Picture, job: PreviewJob): void
   failed(error: Error): void
   /** The graphics context was lost twice within a minute, and nothing is drawn until `reset`. */
   lost(): void
@@ -22,16 +25,9 @@ export interface PreviewEvents {
 
 const lossWindow = 60_000
 
-export function supportsWebGl2(): boolean {
-  if (typeof OffscreenCanvas === 'undefined') return false
-  const gl = new OffscreenCanvas(1, 1).getContext('webgl2')
-  gl?.getExtension('WEBGL_lose_context')?.loseContext()
-  return gl !== null
-}
-
 /** Draws the newest request, at most once per frame. */
 export function createPreview(events: PreviewEvents) {
-  let renderer = createRenderer(registry)
+  let renderer = createDrawer('preview')
   let next: PreviewJob | undefined
   /** The newest request for a part, drawn once the whole picture is. */
   let part: PreviewJob | undefined
@@ -41,7 +37,7 @@ export function createPreview(events: PreviewEvents) {
   let drawing = false
   let losses: number[] = []
   let gaveUp = false
-  let watched: { canvas: HTMLCanvasElement | OffscreenCanvas; restore: () => void } | undefined
+  let watched: { canvas: EventTarget; restore: () => void } | undefined
 
   const lose = () => {
     losses = [...losses.filter((at) => Date.now() - at < lossWindow), Date.now()]
@@ -79,11 +75,11 @@ export function createPreview(events: PreviewEvents) {
     drawing = true
     try {
       watch()
-      const { image } = await renderer.render(job.photo, job.recipe, {
+      const picture = await renderer.draw(job.photo, job.recipe, {
         size: job.size,
         ...(job.region && { region: job.region }),
       })
-      events.drawn(image, job)
+      events.drawn(picture, job)
       // The renderer replaces a context that was lost while it drew.
       watch()
     } catch (error) {
@@ -121,7 +117,7 @@ export function createPreview(events: PreviewEvents) {
     reset() {
       unwatch()
       renderer.dispose()
-      renderer = createRenderer(registry)
+      renderer = createDrawer('preview')
       losses = []
       gaveUp = false
       if (latest) request(latest)

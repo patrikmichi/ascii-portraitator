@@ -25,6 +25,8 @@ async function open(page: Page, look = 'Classic ASCII') {
   await expect(page.getByRole('group', { name: 'Canvas, grey-studio.jpg' })).toBeVisible()
   await page.getByRole('radio', { name: look, exact: true }).click()
   await expect(artwork(page)).toBeVisible()
+  // The picture of this look, not of the one before it.
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
 }
 
 async function download(page: Page, name = 'Download') {

@@ -201,3 +201,14 @@ export const alphaShader = `
 vec4 effect(vec2 position) {
   return vec4(pixel(position).rgb, sourcePixel(position).a);
 }`
+
+/**
+ * Puts a tile of the finished image on the canvas, premultiplied as a canvas holds it. The
+ * canvas has row 0 at the bottom, so the rows are read from `u_from.y` down.
+ */
+export const presentShader = `
+uniform vec2 u_from;
+vec4 effect(vec2 position) {
+  vec4 color = texelFetch(u_input, ivec2(gl_FragCoord.x + u_from.x, u_from.y - gl_FragCoord.y), 0);
+  return vec4(color.rgb * color.a, color.a);
+}`

@@ -12,7 +12,7 @@ import type { CellGrid } from './grid'
 import { backdrops, blends, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
 import { averaged, blur, premultiply, resample } from './sample'
 import { zoneCoverage } from './shapeMatch'
-import { alphaShader, clipShader, composeShader, mixShader, scopeShader } from './shaders'
+import { alphaShader, clipShader, composeShader, mixShader, presentShader, scopeShader } from './shaders'
 import { createStore, type Store } from './store'
 import { margin, planTiles } from './tiles'
 
@@ -126,7 +126,7 @@ function placement(
 }
 
 /** Runs the adjustments over the frame. Each one gets and leaves the frame's alpha. */
-function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, photo }: Prepared, mask: WebGLTexture): Bitmap {
+function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, photo }: Prepared, mask: WebGLTexture, quick: boolean): Bitmap {
   if (!registry.adjustments.some((effect) => effect.passes.length)) return frame
   const { gl } = gpu
   const { width, height } = frame
@@ -164,7 +164,7 @@ function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, pho
   const data = new Uint8ClampedArray(frame.data.length)
   gl.bindFramebuffer(gl.FRAMEBUFFER, targets.find((each) => each.texture === current)!.framebuffer)
   gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(data))
-  gpu.check('the adjustments')
+  gpu.check('the adjustments', quick ? `adjust ${width}×${height}` : undefined)
   gpu.release(targets, [source])
   return { width, height, data }
 }
@@ -288,6 +288,46 @@ interface Upload {
   original?: WebGLTexture
 }
 
+/** Takes a finished tile from the framebuffer it is in, `from` the pixel given to `to` its place in the output. */
+type Take = (image: Target, tile: Rect, from: readonly [number, number], to: readonly [number, number]) => void
+
+/** Reads the tiles back into pixels. */
+function readInto(gpu: Gpu, out: ImageData): Take {
+  const { gl } = gpu
+  return (image, { width, height }, from, [x, y]) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, image.framebuffer)
+    gl.pixelStorei(gl.PACK_ROW_LENGTH, out.width)
+    gl.pixelStorei(gl.PACK_SKIP_PIXELS, x)
+    gl.pixelStorei(gl.PACK_SKIP_ROWS, y)
+    gl.readPixels(from[0], from[1], width, height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(out.data))
+    gl.pixelStorei(gl.PACK_ROW_LENGTH, 0)
+    gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0)
+    gl.pixelStorei(gl.PACK_SKIP_ROWS, 0)
+  }
+}
+
+/** Draws the tiles to the context's canvas, of the output's size, which leaves the pixels on the GPU. */
+function showOn(gpu: Gpu, output: { width: number; height: number }, seed: number): Take {
+  const { gl } = gpu
+  const { width, height } = output
+  gl.canvas.width = width
+  gl.canvas.height = height
+  if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) {
+    throw new Error(`A canvas of ${width}×${height}px cannot be drawn.`)
+  }
+  return (image, tile, from, [x, y]) => {
+    gl.scissor(x, height - y - tile.height, tile.width, tile.height)
+    gpu.draw(
+      presentShader,
+      undefined,
+      [width, height],
+      { u_input: image.texture },
+      { u_from: [from[0] - x, height - y + from[1]] },
+      { seed, grid: [1, 1] },
+    )
+  }
+}
+
 /** Draws the style, the backdrop and the first `postCount` post effects, tile by tile. */
 function drawImage(
   registry: Registry,
@@ -296,8 +336,11 @@ function drawImage(
   height: number,
   postCount: number,
   tileSize: number,
-  region: Rect = { x: 0, y: 0, width, height },
-): ImageData {
+  region: Rect,
+  take: Take,
+  /** Names a drawing made over and over, whose errors are asked for once. */
+  shape?: string,
+): void {
   const { gpu, recipe, style, cells, crop, frame, photo } = scene
   const { gl } = gpu
   const unit = Math.max(width, height)
@@ -310,7 +353,9 @@ function drawImage(
   const reduced = posts.map(({ effect }, index) => {
     if (!effect.passes.some((pass) => pass.reduced)) return undefined
     const small = fitSize({ width, height }, Math.min(reducedSize, unit))
-    const image = drawImage(registry, scene, small.width, small.height, index, reducedSize)
+    const image = new ImageData(small.width, small.height)
+    const whole = { x: 0, y: 0, ...small }
+    drawImage(registry, scene, small.width, small.height, index, reducedSize, whole, readInto(gpu, image), shape && `${shape} reduced ${index}`)
     return gpu.texture('RGBA8', small.width, small.height, bytes(premultiply(image).data), { filter: gl.LINEAR })
   })
 
@@ -331,7 +376,6 @@ function drawImage(
   const fboWidth = Math.min(side + 2 * around, width)
   const fboHeight = Math.min(side + 2 * around, height)
   const targets = [gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight)]
-  const out = new ImageData(region.width, region.height)
 
   gl.enable(gl.SCISSOR_TEST)
   for (const planned of planTiles(region.width, region.height, side)) {
@@ -407,20 +451,12 @@ function drawImage(
       image = run(clipShader, { input: image }, {})
     }
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, image.framebuffer)
-    gl.pixelStorei(gl.PACK_ROW_LENGTH, region.width)
-    gl.pixelStorei(gl.PACK_SKIP_PIXELS, planned.x)
-    gl.pixelStorei(gl.PACK_SKIP_ROWS, planned.y)
-    gl.readPixels(tile.x - origin[0], tile.y - origin[1], tile.width, tile.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(out.data))
-    gl.pixelStorei(gl.PACK_ROW_LENGTH, 0)
-    gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0)
-    gl.pixelStorei(gl.PACK_SKIP_ROWS, 0)
-    gpu.check(`tile ${tile.x},${tile.y} of ${width}×${height}px`)
+    take(image, tile, [tile.x - origin[0], tile.y - origin[1]], [planned.x, planned.y])
+    gpu.check(`tile ${tile.x},${tile.y} of ${width}×${height}px`, shape)
   }
 
   gl.disable(gl.SCISSOR_TEST)
   gpu.release(targets, reduced)
-  return out
 }
 
 /** The frame as adjusted, and with face detail, and what they were made from. */
@@ -489,12 +525,12 @@ export function createRenderer(registry: Registry) {
 
   // Reading the adjusted frame back and bringing out the faces is slow, and a change of style,
   // color or effect needs neither.
-  function develop(current: Gpu, ready: Prepared, recipe: Recipe, faces: Photo['faces'], mask: WebGLTexture): Developed {
+  function develop(current: Gpu, ready: Prepared, recipe: Recipe, faces: Photo['faces'], mask: WebGLTexture, quick: boolean): Developed {
     const { faceDetail } = recipe
     const settings = JSON.stringify([recipe.adjust, recipe.seed])
     const last = developed?.ready === ready && developed.settings === settings ? developed : undefined
     if (last && last.faces === faces && last.faceDetail === faceDetail) return last
-    const adjusted = last?.adjusted ?? adjust(current, registry, recipe, ready, mask)
+    const adjusted = last?.adjusted ?? adjust(current, registry, recipe, ready, mask, quick)
     const frame = enhanceFaces(adjusted, faces ?? [], ready.crop, faceDetail)
     // What was kept for the frame this one replaces would only take up room.
     if (developed && developed.frame !== frame) store.release(developed.frame)
@@ -503,7 +539,7 @@ export function createRenderer(registry: Registry) {
   }
 
   /** Runs `work`, and again on a new context when the graphics context is lost during it. */
-  async function draw<T>(photo: Photo, input: Recipe, work: (drawing: Drawing) => T): Promise<T> {
+  async function draw<T>(photo: Photo, input: Recipe, work: (drawing: Drawing) => T, quick = false): Promise<T> {
     const recipe = parseRecipe(input, registry)
     const style = registry.styles.find((each) => each.id === recipe.style.id)!
     const face = fontById(recipe.font)
@@ -513,7 +549,7 @@ export function createRenderer(registry: Registry) {
       const current = context()
       try {
         const held = upload(current, ready.photo)
-        const { adjusted, frame } = develop(current, ready, recipe, photo.faces, held.mask)
+        const { adjusted, frame } = develop(current, ready, recipe, photo.faces, held.mask, quick)
         const cells = styleCells(style, recipe, ready.crop, frame, adjusted, font, face, current.maxTexture, kept)
         return work({ gpu: current, recipe, style, cells, frame, ready, upload: held })
       } catch (error) {
@@ -526,29 +562,24 @@ export function createRenderer(registry: Registry) {
     }
   }
 
-  return {
-    /** The current context, replaced after a loss. */
-    get context(): WebGL2RenderingContext {
-      return context().gl
-    },
-
-    /** The recipe with every setting filled in, as a rendering reads it. */
-    parse: (input: Recipe): Recipe => parseRecipe(input, registry),
-
-    /** The cell grid alone, for text output. */
-    cells(photo: Photo, recipe: Recipe): Promise<CellGrid> {
-      return draw(photo, recipe, ({ cells }) => cells)
-    },
-
-    async render(photo: Photo, input: Recipe, { size, tileSize = 1024, region }: RenderOptions): Promise<Rendering> {
-      const largest = region ? 8 * maxSize : maxSize
-      if (!Number.isInteger(size) || size < 1 || size > largest) {
-        throw new Error(`The size must be a whole number from 1 to ${largest}.`)
-      }
-      if (!Number.isInteger(tileSize) || tileSize < 1) {
-        throw new Error('The tile size must be a positive whole number.')
-      }
-      return draw(photo, input, ({ gpu, recipe, style, cells, frame, ready, upload }) => {
+  async function paint<T>(
+    photo: Photo,
+    input: Recipe,
+    { size, tileSize = 1024, region }: RenderOptions,
+    quick: boolean,
+    output: (scene: Scene, region: Rect, run: (take: Take) => void) => T,
+  ): Promise<T> {
+    const largest = region ? 8 * maxSize : maxSize
+    if (!Number.isInteger(size) || size < 1 || size > largest) {
+      throw new Error(`The size must be a whole number from 1 to ${largest}.`)
+    }
+    if (!Number.isInteger(tileSize) || tileSize < 1) {
+      throw new Error('The tile size must be a positive whole number.')
+    }
+    return draw(
+      photo,
+      input,
+      ({ gpu, recipe, style, cells, frame, ready, upload }) => {
         const { width, height } = fitSize(ready.crop, size)
         if (region) checkRegion(region, width, height)
         const own: Textures = cellTextures(gpu, cells, height / width, fontById(recipe.font))
@@ -576,9 +607,50 @@ export function createRenderer(registry: Registry) {
           photo: ready.photo.image,
           textures,
         }
-        const image = drawImage(registry, scene, width, height, recipe.post.length, tileSize, region)
+        const shape = quick
+          ? [style.id, width, height, region?.width, region?.height, recipe.backdrop, ...recipe.post.map((step) => step.id)].join(' ')
+          : undefined
+        const part = region ?? { x: 0, y: 0, width, height }
+        const result = output(scene, part, (take) =>
+          drawImage(registry, scene, width, height, recipe.post.length, tileSize, part, take, shape),
+        )
         gpu.release([], Object.values(own))
-        return { image, cells }
+        return result
+      },
+      quick,
+    )
+  }
+
+  return {
+    /** The current context, replaced after a loss. */
+    get context(): WebGL2RenderingContext {
+      return context().gl
+    },
+
+    /** The recipe with every setting filled in, as a rendering reads it. */
+    parse: (input: Recipe): Recipe => parseRecipe(input, registry),
+
+    /** The cell grid alone, for text output. */
+    cells(photo: Photo, recipe: Recipe): Promise<CellGrid> {
+      return draw(photo, recipe, ({ cells }) => cells)
+    },
+
+    async render(photo: Photo, input: Recipe, options: RenderOptions): Promise<Rendering> {
+      return paint(photo, input, options, false, (scene, region, run) => {
+        const image = new ImageData(region.width, region.height)
+        run(readInto(scene.gpu, image))
+        return { image, cells: scene.cells }
+      })
+    },
+
+    /**
+     * The same picture for the screen, which is never read back: it stays on the GPU, and errors
+     * are asked for only when something of a new shape is drawn.
+     */
+    async renderBitmap(photo: Photo, input: Recipe, options: RenderOptions): Promise<ImageBitmap> {
+      return paint(photo, input, options, true, ({ gpu, recipe }, region, run) => {
+        run(showOn(gpu, region, recipe.seed))
+        return (gpu.gl.canvas as OffscreenCanvas).transferToImageBitmap()
       })
     },
 

@@ -93,7 +93,8 @@ export function createGpu() {
   /** Runs one shader over the first `size` pixels of the target. */
   function draw(
     body: string,
-    into: Target,
+    /** Without one, the pass goes to the canvas. */
+    into: Target | undefined,
     size: readonly [number, number],
     textures: Textures,
     uniforms: Uniforms,
@@ -118,16 +119,25 @@ export function createGpu() {
     }
     gl.uniform1ui(gl.getUniformLocation(used, 'u_seed'), seed)
     gl.uniform2i(gl.getUniformLocation(used, 'u_grid'), ...grid)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, into.framebuffer)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, into?.framebuffer ?? null)
     gl.viewport(0, 0, ...size)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
-  /** A lost context does not make reading fail, so both are checked after every read. */
-  function check(what: string): void {
-    const error = gl.getError()
+  /** When each shape was last asked about. */
+  const asked = new Map<string, number>()
+
+  /**
+   * A lost context does not make reading fail, so both are checked after every read. Asking for
+   * errors waits for the GPU: a drawing made over and over names its `shape`, and is asked about
+   * the first time and then at most once a second.
+   */
+  function check(what: string, shape?: string): void {
+    const trusted = shape !== undefined && performance.now() - (asked.get(shape) ?? -Infinity) < 1000
+    const error = trusted ? gl.NO_ERROR : gl.getError()
     if (gl.isContextLost()) throw new Error(`the graphics context was lost at ${what}`)
     if (error !== gl.NO_ERROR) throw new Error(`WebGL error ${error} at ${what}`)
+    if (shape !== undefined && !trusted) asked.set(shape, performance.now())
   }
 
   function release(targets: readonly Target[], textures: readonly (WebGLTexture | undefined)[]): void {
