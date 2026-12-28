@@ -1069,3 +1069,37 @@ test('opens the looks in crop mode without cutting the picture at the edge of th
   expect(during.overflow).toBe('visible')
   await expect.poll(clips).toBe('hidden')
 })
+
+interface TraceEvent {
+  cat: string
+  id?: string
+  id2?: { local: string }
+  args: { data?: { displayName?: string; compositeFailed?: number } }
+}
+
+test('leaves the looks slide to the compositor, which a busy page does not stop', async ({ page, browser }) => {
+  await openSample(page)
+  const still = () => expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+  await still()
+  await browser.startTracing(page, { categories: ['blink.animations'] })
+  await page.getByRole('button', { name: 'Hide looks' }).click()
+  await still()
+  const trace = JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: TraceEvent[] }
+
+  // An animation begins under a name, which is empty for one made by script, and is then reported
+  // on under its number, which the next one may take over.
+  const named = new Map<string, string>()
+  let slides = 0
+  const refused: number[] = []
+  for (const { cat, id, id2, args } of trace.traceEvents) {
+    if (!cat.includes('blink.animations') || !args.data) continue
+    const number = id2?.local ?? id!
+    const { displayName, compositeFailed } = args.data
+    if (displayName !== undefined) {
+      named.set(number, displayName)
+      if (displayName === '') slides++
+    } else if (compositeFailed && named.get(number) === '') refused.push(compositeFailed)
+  }
+  expect(slides).toBeGreaterThan(3)
+  expect(refused).toEqual([])
+})
