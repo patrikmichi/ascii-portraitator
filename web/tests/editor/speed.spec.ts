@@ -323,9 +323,8 @@ test('holds the page up for no long task while a large background picture is cho
   expect(longest).toBeLessThan(limit)
 })
 
-test('holds the page up for no long task while the crop is fitted to a large turned photo', async ({ page, browser }) => {
-  await open(page)
-  // The sample, enlarged to a photograph's size.
+/** Opens the sample, enlarged to a photograph's size, and leaves it to be cut out. */
+async function openLarge(page: Page) {
   await page.evaluate(async () => {
     const bitmap = await createImageBitmap(await (await fetch('samples/grey-studio.jpg')).blob())
     const scale = 4096 / Math.max(bitmap.width, bitmap.height)
@@ -337,9 +336,38 @@ test('holds the page up for no long task while the crop is fitted to a large tur
     input.files = held.files
     input.dispatchEvent(new Event('change', { bubbles: true }))
   })
+}
+
+const cutoutReady = (page: Page) => page.getByRole('status').filter({ hasText: 'Cutout ready' })
+
+test('holds the page up for no long task while the cutout of a large photo arrives', async ({ page, browser }) => {
+  await open(page)
+  await openLarge(page)
+  await expect(page.getByRole('status').filter({ hasText: 'Photo opened' })).toBeVisible()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await page.evaluate(() => {
+    const tasks: number[] = []
+    Object.assign(window, { tasks })
+    new PerformanceObserver((list) => tasks.push(...list.getEntries().map((each) => each.duration))).observe({ type: 'longtask' })
+  })
+  const traces = await traced(browser, page, async () => {
+    await expect(cutoutReady(page)).toBeVisible({ timeout: 90_000 })
+    await page.waitForTimeout(1500)
+  })
+  const longest = await page.evaluate(() => Math.max(0, ...(window as unknown as { tasks: number[] }).tasks))
+  console.log('longest task, ms, cutting out', longest)
+  if (traces.length) console.log(traces.slice(0, 8).join('\n'))
+  expect(longest).toBeLessThan(limit)
+})
+
+test('holds the page up for no long task while the crop is fitted to a large turned photo', async ({ page, browser }) => {
+  await open(page)
+  await openLarge(page)
+  // Until then the page still shows the sample, whose cutout would offer the fits.
+  await expect(cutoutReady(page)).toBeVisible({ timeout: 90_000 })
   await page.getByRole('tab', { name: /^Crop/ }).click()
   const fits = [page.getByRole('button', { name: 'Fit to face' }), page.getByRole('button', { name: 'Fit to subject' })]
-  // The cutout and the faces of a photo this large take a while.
+  // The faces of a photo this large take a while.
   for (const fit of fits) await expect(fit).toBeEnabled({ timeout: 90_000 })
   await page.getByRole('button', { name: 'Rotate right' }).click()
   const angle = page.getByRole('textbox', { name: 'Straighten value' })

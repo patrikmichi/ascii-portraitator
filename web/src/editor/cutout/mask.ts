@@ -1,4 +1,4 @@
-import { resample } from '../../engine'
+import { resampleValues } from '../../engine'
 import type { Mask } from '../../masking/types'
 
 /** One drag of the brush, in the photo's pixels. */
@@ -54,18 +54,19 @@ export const full = ({ width, height }: { width: number; height: number }): Mask
 
 /** Whether a mask marks too little of the photo to be a subject. */
 export function isEmpty({ data }: Mask): boolean {
+  // Stops at the first pixels that are enough, which a large mask with a subject soon has.
+  const enough = data.length / 1000
   let marked = 0
-  for (const value of data) if (value >= 105) marked++
-  return marked < data.length / 1000
+  for (let i = 0; i < data.length && marked < enough; i++) if (data[i]! >= 105) marked++
+  return marked < enough
 }
 
 /** The mask at another size, for the small copy of the photo. */
-export function resizeMask(mask: Mask, width: number, height: number): Mask {
-  const rgba = new Uint8ClampedArray(mask.data.length * 4).fill(255)
-  for (let i = 0; i < mask.data.length; i++) rgba[i * 4] = mask.data[i]!
-  const { data } = resample({ width: mask.width, height: mask.height, data: rgba }, width, height)
-  return { width, height, data: Uint8Array.from({ length: width * height }, (_, i) => data[i * 4]!) }
-}
+export const resizeMask = (mask: Mask, width: number, height: number): Mask => ({
+  width,
+  height,
+  data: resampleValues(mask, width, height),
+})
 
 /** The mask as it stands: the one found or read, with what was brushed over it. */
 export function editedMask(result: { mask: Mask; empty: boolean } | undefined, strokes: readonly Stroke[] | undefined): Mask | undefined {

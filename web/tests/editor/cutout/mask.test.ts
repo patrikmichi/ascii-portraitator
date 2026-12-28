@@ -1,3 +1,4 @@
+import { resample } from '../../../src/engine'
 import { expect, it } from 'vitest'
 import { full, isEmpty, paint, resizeMask } from '../../../src/editor/cutout/mask'
 
@@ -33,4 +34,15 @@ it('resizes a mask with its subject', () => {
   const small = resizeMask(half, 20, 10)
   expect(small.data).toHaveLength(200)
   expect([small.data[5 * 20 + 4], small.data[5 * 20 + 18]]).toEqual([255, 0])
+})
+
+it('resizes a mask to the average of the area each pixel covers, as a picture is resized', () => {
+  const [width, height] = [37, 23]
+  const data = Uint8Array.from({ length: width * height }, (_, i) => (i * 7919) % 256)
+  const gray = new Uint8ClampedArray(width * height * 4).fill(255)
+  for (let i = 0; i < data.length; i++) gray[i * 4] = data[i]!
+  for (const [across, down] of [[10, 7], [37, 23], [50, 31]] as const) {
+    const picture = resample({ width, height, data: gray }, across, down).data
+    expect(resizeMask({ width, height, data }, across, down).data).toEqual(Uint8Array.from({ length: across * down }, (_, i) => picture[i * 4]!))
+  }
 })
