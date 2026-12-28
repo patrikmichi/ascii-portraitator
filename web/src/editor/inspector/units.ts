@@ -6,18 +6,19 @@ export interface Unit {
 
 const plain: Unit = { suffix: '', scale: 1 }
 
+/** For factors shown as percentages of their usual 1, which fall outside what `unitOf` reads so. */
+export const factor: Unit = { suffix: '%', scale: 100 }
+
 /**
  * Derived from the setting itself: a direction is in degrees, and a fraction, such as a share of
  * the picture or of an effect, reads as a percentage. Counts and factors stay as they are.
  */
 export function unitOf(param: { id: string; min: number; max: number; integer?: boolean | undefined }): Unit {
-  if (param.max === 360 || param.id === 'angle') return { suffix: '°', scale: 1 }
+  if (param.max === 360 || param.id === 'angle' || param.id === 'hue') return { suffix: '°', scale: 1 }
+  if (param.id === 'saturation') return factor
   if (!param.integer && param.min >= -1 && param.max <= 1) return { suffix: '%', scale: 100 }
   return plain
 }
-
-/** For factors shown as percentages of their usual 1, which fall outside what `unitOf` reads so. */
-export const factor: Unit = { suffix: '%', scale: 100 }
 
 /** For numbers that are percentages already. */
 export const percent: Unit = { suffix: '%', scale: 1 }

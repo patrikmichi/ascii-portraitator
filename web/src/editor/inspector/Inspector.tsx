@@ -10,6 +10,7 @@ import { styleById, swatches, swatchOf, withStyle, withSwatch } from '../catalog
 import { IconButton } from '../IconButton'
 import { stackedScreen } from '../layout'
 import { AdjustSection } from './AdjustSection'
+import { ColorFilter } from './ColorFilter'
 import { ColorSection } from './ColorSection'
 import { LookColors } from './ColorSetting'
 import type { SectionProps } from './context'
@@ -20,6 +21,7 @@ import { NumberSetting } from './NumberSetting'
 import { Rail, sectionName } from './Rail'
 import { SearchSelect } from './SearchSelect'
 import { sectionReset, sections, type Section } from './sections'
+import { colorFilterId } from './steps'
 import { StyleSection } from './StyleSection'
 import { percent } from './units'
 
@@ -124,11 +126,14 @@ export const Inspector = memo(function Inspector(props: Props) {
         <Group title="Custom colors">
           <ColorSection {...shared} />
         </Group>
+        <Group title="Color filter">
+          <ColorFilter {...shared} />
+        </Group>
       </>
     ),
     effects: (
       <>
-        {recipe.post.length > 0 && (
+        {recipe.post.some((step) => step.id !== colorFilterId) && (
           <Group>
             <NumberSetting
               label="Effect strength"
@@ -159,6 +164,7 @@ export const Inspector = memo(function Inspector(props: Props) {
     crop: <Group>{cropSettings}</Group>,
   }
 
+  const effects = recipe.post.filter((step) => step.id !== colorFilterId).length
   const stacked = useMedia(stackedScreen)
   const { background, ink, accent } = recipe.color
   return (
@@ -171,7 +177,7 @@ export const Inspector = memo(function Inspector(props: Props) {
         className={`h-full ${stacked ? 'flex-col' : 'flex-row'}`}
       >
         <h2 className="sr-only">{name}</h2>
-        <Rail effects={recipe.post.length} />
+        <Rail effects={effects} />
         {sections.map((each) => {
           const reset = each === 'crop' ? onUncrop : sectionReset(each, recipe, own)
           return (

@@ -1,23 +1,12 @@
 import { Switch } from '@/components/ui/switch'
-import type { ParamValue, PostEffect, PostStep, Recipe, Scope } from '../../engine'
+import type { ParamValue, PostEffect, PostStep } from '../../engine'
 import { parseRecipe, registry } from '../../effects'
 import { needsMask } from '../catalog'
 import type { SectionProps } from './context'
 import { ParamSetting } from './ParamSetting'
 import { Reveal } from './Reveal'
-import { SelectSetting } from './SelectSetting'
-
-const scopes = [
-  { value: 'all', label: 'All' },
-  { value: 'subject', label: 'Subject' },
-  { value: 'background', label: 'Background' },
-]
-
-/** The list in the one order the effects apply in. */
-const withStep = (recipe: Recipe, step: PostStep): Recipe => {
-  const steps = [...recipe.post.filter(({ id }) => id !== step.id), step]
-  return { ...recipe, post: registry.post.flatMap(({ id }) => steps.find((each) => each.id === id) ?? []) }
-}
+import { ScopeSetting } from './ScopeSetting'
+import { colorFilterId, withoutStep, withStep } from './steps'
 
 function EffectRow({ effect, recipe, cutout, disabled, change, commit }: SectionProps & { effect: PostEffect }) {
   const step = recipe.post.find(({ id }) => id === effect.id)
@@ -25,7 +14,7 @@ function EffectRow({ effect, recipe, cutout, disabled, change, commit }: Section
     change((now) =>
       on
         ? withStep(now, parseRecipe({ ...now, post: [{ id: effect.id }] }).post[0]!)
-        : { ...now, post: now.post.filter(({ id }) => id !== effect.id) },
+        : withoutStep(now, effect.id),
     )
   const update = (part: (step: PostStep) => Partial<PostStep>, transient?: boolean) =>
     change((now) => {
@@ -45,13 +34,7 @@ function EffectRow({ effect, recipe, cutout, disabled, change, commit }: Section
         {(step) => (
           <div className="mb-4 flex flex-col gap-4 pt-1 pl-3">
             {effect.scoped !== false && (cutout || step.scope !== 'all') && (
-              <SelectSetting
-                label={`Apply ${effect.label.toLowerCase()} to`}
-                value={step.scope}
-                options={scopes}
-                disabled={disabled}
-                onChange={(scope) => update(() => ({ scope: scope as Scope }))}
-              />
+              <ScopeSetting effect={effect.label} value={step.scope} disabled={disabled} onChange={(scope) => update(() => ({ scope }))} />
             )}
             {effect.params.map((param) => (
               <ParamSetting
@@ -76,8 +59,10 @@ export function EffectsSection(props: SectionProps) {
   // so an effect made of curves is listed only to be taken off a look that has it.
   const listed = registry.post.filter(
     (effect) =>
-      recipe.post.some(({ id }) => id === effect.id) ||
-      ((cutout || !needsMask(effect.id)) && !effect.params.some(({ type }) => type === 'curve')),
+      // The color filter is with the colors.
+      effect.id !== colorFilterId &&
+      (recipe.post.some(({ id }) => id === effect.id) ||
+        ((cutout || !needsMask(effect.id)) && !effect.params.some(({ type }) => type === 'curve'))),
   )
   return (
     <ul className="flex flex-col">
