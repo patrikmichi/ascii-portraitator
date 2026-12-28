@@ -52,6 +52,18 @@ async function openSample(page: Page) {
   await button(page, 'Close').click()
 }
 
+/**
+ * The track of the Straighten slider, once the Crop section stands alone: the section before it
+ * stays in the page for a frame, ahead of it and as wide, which a small machine takes long over.
+ */
+async function straightenTrack(page: Page) {
+  await expect(page.locator('#settings [role="tabpanel"]')).toHaveCount(1)
+  const slider = page.locator('[data-slot="slider"]', { has: page.getByRole('slider', { name: 'Straighten' }) })
+  // Waits until it stands still and is what a press there would reach.
+  await slider.hover()
+  return (await slider.locator('[data-slot="slider-track"]').boundingBox())!
+}
+
 /** The picture once it differs from `before`. */
 async function redrawn(page: Page, before: string): Promise<string> {
   await expect.poll(() => pixels(page)).not.toBe(before)
@@ -1657,11 +1669,12 @@ test('tilts the picture while the angle is dragged, and draws it where the drag 
   await section(page, 'Crop')
   const before = await pixels(page)
   const tilted = () => artwork(page).evaluate((canvas) => getComputedStyle(canvas.parentElement!.parentElement!).transform)
-  const thumb = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const thumb = await straightenTrack(page)
   const y = thumb.y + thumb.height / 2
   await page.mouse.move(thumb.x + thumb.width / 2, y)
   await page.mouse.down()
   await page.mouse.move(thumb.x + thumb.width * 0.7, y, { steps: 4 })
+  await expect(setting(page, 'Straighten'), 'the press missed the slider').not.toHaveValue('0.0')
   await expect.poll(tilted).not.toBe('none')
   expect(await pixels(page)).toBe(before)
   await expect(page.getByTestId('level')).toBeVisible()
@@ -1825,10 +1838,11 @@ test('lays a grid over the photo while the angle is dragged on the crop', async 
   await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop' }).click()
   const level = page.getByTestId('crop').getByTestId('level')
   await expect(level).toHaveCount(0)
-  const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const track = await straightenTrack(page)
   await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2)
   await page.mouse.down()
   await page.mouse.move(track.x + track.width * 0.6, track.y + track.height / 2, { steps: 3 })
+  await expect(setting(page, 'Straighten'), 'the press missed the slider').not.toHaveValue('0.0')
   await expect(level).toBeVisible()
   await page.mouse.up()
   await expect(level).toHaveCount(0)

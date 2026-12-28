@@ -274,6 +274,8 @@ test('holds the page up for no long task during a drag, a straightening, a toggl
   await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
   times.curve = await longest('curve', () => bend(page))
   await page.getByRole('tab', { name: /^Crop/ }).click()
+  // The section before stays in the page for a frame, and its slider would be dragged instead.
+  await expect(page.locator('#settings [role="tabpanel"]')).toHaveCount(1)
   await still(page)
   await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
   times.straighten = await longest('straighten', () => drag(page))
