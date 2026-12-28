@@ -15,7 +15,7 @@ it('lists without a cutout only the looks that show what they are named for', ()
 })
 
 it('knows the effects that draw from the cutout alone', () => {
-  expect(registry.post.map((effect) => effect.id).filter(needsMask)).toEqual(['drop-shadow', 'outline'])
+  expect(registry.post.map((effect) => effect.id).filter(needsMask)).toEqual(['drop-shadow', 'outline', 'echo'])
 })
 
 it('keeps colors, effects and adjustments when the style changes', () => {

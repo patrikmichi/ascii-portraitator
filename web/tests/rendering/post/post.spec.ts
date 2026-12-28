@@ -9,14 +9,21 @@ const effects = [
   'pixelate',
   'posterize',
   'duotone',
+  'heat-map',
   'color-filter',
   'levels',
   'curves',
+  'pixel-sort',
   'halftone-overlay',
   'drop-shadow',
   'outline',
+  'echo',
   'bloom',
+  'light-streaks',
   'wave',
+  'liquid',
+  'fluted-glass',
+  'kaleidoscope',
   'lens-distortion',
   'zoom-blur',
   'tilt-blur',
@@ -24,6 +31,7 @@ const effects = [
   'chromatic-aberration',
   'vhs',
   'crt',
+  'hologram',
   'light-leak',
   'vignette',
   'grain',
@@ -31,8 +39,8 @@ const effects = [
   'paper-texture',
 ]
 
-/** Outline and shadow are around the subject by nature, and have no scope. */
-const unscoped = ['outline', 'drop-shadow']
+/** Outline, shadow and echo are around the subject by nature, and have no scope. */
+const unscoped = ['outline', 'drop-shadow', 'echo']
 
 for (const id of effects) {
   test(`${id} has its stored look, the same in tiles as in one piece`, async ({ page }) => {
@@ -110,6 +118,14 @@ const added = [
   'light-leak',
   'dust-scratches',
   'paper-texture',
+  'heat-map',
+  'pixel-sort',
+  'echo',
+  'light-streaks',
+  'liquid',
+  'fluted-glass',
+  'kaleidoscope',
+  'hologram',
 ]
 
 /** These have no strength to take away: their defaults are what changes nothing. */

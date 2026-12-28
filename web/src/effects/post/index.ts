@@ -7,14 +7,22 @@ import { curves } from './curves'
 import { dropShadow } from './dropShadow'
 import { duotone } from './duotone'
 import { dustScratches } from './dustScratches'
+import { echo } from './echo'
+import { flutedGlass } from './flutedGlass'
 import { glitch } from './glitch'
 import { grain } from './grain'
 import { halftoneOverlay } from './halftoneOverlay'
+import { heatMap } from './heatMap'
+import { hologram } from './hologram'
+import { kaleidoscope } from './kaleidoscope'
 import { lensDistortion } from './lensDistortion'
 import { levels } from './levels'
 import { lightLeak } from './lightLeak'
+import { lightStreaks } from './lightStreaks'
+import { liquid } from './liquid'
 import { outline } from './outline'
 import { paperTexture } from './paperTexture'
+import { pixelSort } from './pixelSort'
 import { pixelate } from './pixelate'
 import { posterize } from './posterize'
 import { tiltBlur } from './tiltBlur'
@@ -35,14 +43,21 @@ export const post: PostEffect[] = [
   pixelate,
   posterize,
   duotone,
+  heatMap,
   colorFilter,
   levels,
   curves,
+  pixelSort,
   halftoneOverlay,
   dropShadow,
   outline,
+  echo,
   bloom,
+  lightStreaks,
   wave,
+  liquid,
+  flutedGlass,
+  kaleidoscope,
   lensDistortion,
   zoomBlur,
   tiltBlur,
@@ -50,6 +65,7 @@ export const post: PostEffect[] = [
   chromaticAberration,
   vhs,
   crt,
+  hologram,
   lightLeak,
   vignette,
   grain,

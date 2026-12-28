@@ -311,9 +311,11 @@ function drawImage(
 
   // The copy is a rendering of its own, so it does not depend on the tiles.
   const reduced = posts.map(({ effect }, index) => {
-    if (!effect.passes.some((pass) => pass.reduced)) return undefined
-    const small = fitSize({ width, height }, Math.min(reducedSize, unit))
-    const image = drawImage(registry, scene, small.width, small.height, index, reducedSize)
+    const sizes = effect.passes.flatMap(({ reduced }) => (reduced ? [reduced === true ? reducedSize : reduced] : []))
+    if (!sizes.length) return undefined
+    const longest = Math.min(Math.max(...sizes), unit, gpu.maxTexture)
+    const small = fitSize({ width, height }, longest)
+    const image = drawImage(registry, scene, small.width, small.height, index, Math.min(tileSize, longest))
     return gpu.texture('RGBA8', small.width, small.height, bytes(premultiply(image).data), { filter: gl.LINEAR })
   })
 
