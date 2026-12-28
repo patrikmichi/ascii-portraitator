@@ -59,6 +59,47 @@ describe('a turned photo', () => {
     expect(quarter!.mouth).toEqual({ x: 1, y: 2 })
   })
 
+  it('takes the colors under a straightened mask from the subject alone, and keeps the photo whole', () => {
+    // A black square that the mask keeps, on a red ground that it discards.
+    const data = new Uint8ClampedArray(100 * 100 * 4)
+    const mask = { width: 100, height: 100, data: new Uint8Array(100 * 100) }
+    for (let i = 0; i < 100 * 100; i++) {
+      const inside = Math.abs((i % 100) - 49.5) < 20 && Math.abs(Math.floor(i / 100) - 49.5) < 20
+      data.set([inside ? 0 : 255, 0, 0, 255], i * 4)
+      mask.data[i] = inside ? 255 : 0
+    }
+    const result = turnedPhoto({ image: { width: 100, height: 100, data }, mask, turn: { straighten: 17 } })
+    let edge = 0
+    let reddest = 0
+    let ground = 0
+    for (let i = 0; i < 100 * 100; i++) {
+      const kept = result.mask!.data[i]!
+      if (kept > 0 && kept < 255) edge++
+      if (kept > 0) reddest = Math.max(reddest, result.foreground!.data[i * 4]!)
+      ground = Math.max(ground, result.image.data[i * 4]!)
+    }
+    expect(edge).toBeGreaterThan(100)
+    expect(reddest).toBe(0)
+    expect(ground).toBe(255)
+  })
+
+  it('bounds a straightened face by its four turned corners', () => {
+    const face = { box: { x: 10, y: 20, width: 40, height: 10 }, eyes: [{ x: 20, y: 22 }, { x: 40, y: 22 }], mouth: { x: 30, y: 28 }, score: 1 } as const
+    const image = { width: 100, height: 100, data: new Uint8ClampedArray(100 * 100 * 4) }
+    const turn: Turn = { straighten: 30 }
+    const { toTurned } = orientation(image, turn)
+    const corners = [[10, 20], [50, 20], [10, 30], [50, 30]].map(([x, y]) => toTurned({ x: x!, y: y! }))
+    const [{ box }] = turnedPhoto({ image, faces: [face], turn }).faces! as [typeof face]
+    expect(box.x).toBeCloseTo(Math.min(...corners.map((each) => each.x)))
+    expect(box.y).toBeCloseTo(Math.min(...corners.map((each) => each.y)))
+    expect(box.x + box.width).toBeCloseTo(Math.max(...corners.map((each) => each.x)))
+    expect(box.y + box.height).toBeCloseTo(Math.max(...corners.map((each) => each.y)))
+  })
+
+  it.each([{ straighten: NaN }, { rotate: 45 }])('refuses %o of a photo, as it does of its size', (turn) => {
+    expect(() => turnedPhoto({ ...numbered(), turn: turn as Turn })).toThrow('turn.')
+  })
+
   it('maps points both ways', () => {
     const turn: Turn = { rotate: 270, flipX: true, straighten: 20 }
     const { toTurned, toPhoto } = orientation(size, turn)

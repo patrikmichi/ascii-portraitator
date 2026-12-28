@@ -18,9 +18,17 @@ vi.mock('../../src/engine/store', async (original) => {
 // Cells need no drawing, so a context that only takes textures and a font that has everything do.
 vi.mock('../../src/engine/gpu', () => ({
   createGpu: () => ({
-    gl: { isContextLost: () => false },
+    // What is read back from an adjustment is an opaque white frame.
+    gl: {
+      isContextLost: () => false,
+      bindFramebuffer: () => {},
+      readPixels: (...args: unknown[]) => (args[6] as Uint8Array).fill(255),
+    },
     maxTexture: 8192,
     texture: () => ({}),
+    target: () => ({ texture: {}, framebuffer: {} }),
+    draw: () => {},
+    check: () => {},
     release: () => {},
   }),
 }))
@@ -40,6 +48,23 @@ it('keeps nothing for a frame once another has replaced it', async () => {
   await renderer.cells({ ...photo, crop: { x: 1, y: 0, width: 119, height: 150 } }, recipe)
   await renderer.cells(portrait(120, 150), recipe)
   expect(stores[0]!.bytes).toBe(one)
+})
+
+it('keeps nothing of a photo lit for another one', async () => {
+  const exposure = { id: 'exposure', label: 'Exposure', type: 'number', default: 0, min: -2, max: 2 } as const
+  const registry = createRegistry([
+    { kind: 'adjust', id: 'exposure', label: 'Exposure', light: true, params: [exposure], passes: [{ shader: '' }] },
+    toneStyle,
+  ])
+  const look = (adjust: object) =>
+    parseRecipe({ version: 1, style: { id: 'tone', params: { mark: 'block' } }, adjust }, registry)
+  const alone = createRenderer(registry)
+  await alone.cells(portrait(120, 150), look({}))
+  const one = stores.at(-1)!.bytes
+  const renderer = createRenderer(registry)
+  await renderer.cells(portrait(120, 150), look({ exposure: 1 }))
+  await renderer.cells(portrait(120, 150), look({}))
+  expect(stores.at(-1)!.bytes).toBe(one)
 })
 
 it('computes no cells anew when only the layers over one another change', async () => {

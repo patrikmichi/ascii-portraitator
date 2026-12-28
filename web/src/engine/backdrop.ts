@@ -38,11 +38,21 @@ export function pictureSize(
   return { width: picture.width * scale, height: picture.height * scale }
 }
 
-/** A blurred copy of a picture, premultiplied, smaller and so softer as `softness` goes to 1. */
+/** How far the softest blur reaches, as a standard deviation in shares of the longest edge. */
+const softest = 0.1
+
+/**
+ * A blurred copy of a picture, premultiplied, blurred by `softness` times `softest`. The more it
+ * is blurred, the smaller the copy can be.
+ */
 export function softened(picture: Bitmap, softness: number): Bitmap {
-  const longest = Math.round(512 * (24 / 512) ** softness)
-  const { width, height } = fitSize(picture, Math.min(longest, Math.max(picture.width, picture.height)))
-  return blur(premultiply(resample(picture, width, height)))
+  const sigma = softest * softness
+  // Small enough that the blur stays a few pixels of the copy, which keeps it fast.
+  const longest = Math.min(Math.max(picture.width, picture.height), 2048, Math.max(24, Math.round(2.4 / sigma)))
+  const { width, height } = fitSize(picture, longest)
+  // Three box blurs of radius r come close to a Gaussian whose variance is r(r + 1).
+  const radius = Math.sqrt(0.25 + (sigma * longest) ** 2) - 0.5
+  return blur(premultiply(resample(picture, width, height)), radius)
 }
 
 /** Whether the recipe uses a picture that was not passed with the photo: the look color shows. */

@@ -16,6 +16,8 @@ function turnedPixels<T extends Uint8ClampedArray | Uint8Array>(
   { width, height }: { width: number; height: number },
   turned: Orientation,
   straightened: boolean,
+  /** How much each pixel's color counts, beside its alpha. */
+  weight?: Uint8Array,
 ): T {
   // The transform is affine, so three points give it for every pixel.
   const origin = turned.toPhoto({ x: 0.5, y: 0.5 })
@@ -48,15 +50,27 @@ function turnedPixels<T extends Uint8ClampedArray | Uint8Array>(
         into[out] = Math.round(source[a]! * wa + source[b]! * wb + source[c]! * wc + source[d]! * wd)
         continue
       }
-      const la = wa * source[a + 3]!
-      const lb = wb * source[b + 3]!
-      const lc = wc * source[c + 3]!
-      const ld = wd * source[d + 3]!
+      let la = wa * source[a + 3]!
+      let lb = wb * source[b + 3]!
+      let lc = wc * source[c + 3]!
+      let ld = wd * source[d + 3]!
       const alpha = la + lb + lc + ld
+      let total = alpha
+      if (weight) {
+        const ma = la * weight[a / 4]!
+        const mb = lb * weight[b / 4]!
+        const mc = lc * weight[c / 4]!
+        const md = ld * weight[d / 4]!
+        // Where the mask keeps none of the four, nothing of them shows and any color will do.
+        if (ma + mb + mc + md > 0) {
+          ;[la, lb, lc, ld] = [ma, mb, mc, md]
+          total = ma + mb + mc + md
+        }
+      }
       for (let channel = 0; channel < 3; channel++) {
-        into[out + channel] = alpha
+        into[out + channel] = total
           ? Math.round(
-              (source[a + channel]! * la + source[b + channel]! * lb + source[c + channel]! * lc + source[d + channel]! * ld) / alpha,
+              (source[a + channel]! * la + source[b + channel]! * lb + source[c + channel]! * lc + source[d + channel]! * ld) / total,
             )
           : 0
       }
@@ -66,33 +80,44 @@ function turnedPixels<T extends Uint8ClampedArray | Uint8Array>(
   return into
 }
 
-function turnedFace({ box, eyes, mouth, score }: Face, turned: Orientation, quarter: boolean): Face {
+function turnedFace({ box, eyes, mouth, score }: Face, turned: Orientation): Face {
   // Whole numbers stay whole: the middle of a picture can leave a trace of rounding.
   const exact = (value: number) => Math.round(value * 1e6) / 1e6
   const move = (point: Point): Point => {
     const { x, y } = turned.toTurned(point)
     return { x: exact(x), y: exact(y) }
   }
-  const middle = move({ x: box.x + box.width / 2, y: box.y + box.height / 2 })
-  const width = exact((quarter ? box.height : box.width) * turned.scale)
-  const height = exact((quarter ? box.width : box.height) * turned.scale)
+  const corners = [0, 1].flatMap((across) =>
+    [0, 1].map((down) => move({ x: box.x + across * box.width, y: box.y + down * box.height })),
+  )
+  const xs = corners.map((corner) => corner.x)
+  const ys = corners.map((corner) => corner.y)
+  const [x, y] = [Math.min(...xs), Math.min(...ys)]
   const [first, second] = [move(eyes[0]), move(eyes[1])]
   return {
-    box: { x: exact(middle.x - width / 2), y: exact(middle.y - height / 2), width, height },
+    box: { x, y, width: exact(Math.max(...xs) - x), height: exact(Math.max(...ys) - y) },
     eyes: first.x <= second.x ? [first, second] : [second, first],
     mouth: move(mouth),
     score,
   }
 }
 
-/** The last turn made of each thing, so that a rendering with the same turn finds the same objects. */
-const made = new WeakMap<object, { key: string; result: unknown }>()
+function turnedMask(image: Bitmap, mask: Mask, turned: Orientation, straightened: boolean): Mask {
+  if (mask.width !== image.width || mask.height !== image.height || mask.data.length !== image.width * image.height) {
+    throw new Error('The mask does not have the size of the photo.')
+  }
+  const { width, height } = turned
+  return { width, height, data: turnedPixels(mask.data, new Uint8Array(width * height), 1, image, turned, straightened) }
+}
 
-function once<S extends object, R>(source: S, key: string, make: (source: S) => R): R {
+/** The last turn made of each thing, so that a rendering with the same turn finds the same objects. */
+const made = new WeakMap<object, { key: string; also?: object | undefined; result: unknown }>()
+
+function once<S extends object, R>(source: S, key: string, make: (source: S) => R, also?: object): R {
   const last = made.get(source)
-  if (last?.key === key) return last.result as R
+  if (last?.key === key && last.also === also) return last.result as R
   const result = make(source)
-  made.set(source, { key, result })
+  made.set(source, { key, also, result })
   return result
 }
 
@@ -102,29 +127,26 @@ function once<S extends object, R>(source: S, key: string, make: (source: S) => 
  */
 export function turnedPhoto(photo: Photo): Photo {
   const { turn, ...rest } = photo
-  const { rotate = 0, flipX = false, flipY = false, straighten = 0 } = turn ?? {}
-  if (!rotate && !flipX && !flipY && !straighten) return rest
+  if (!turn) return rest
   const { image, mask, faces } = rest
+  // Checked before the shortcut, so that a value that is no turn at all is refused like any other.
   const turned = orientation(image, turn)
+  const { rotate = 0, flipX = false, flipY = false, straighten = 0 } = turn
+  if (!rotate && !flipX && !flipY && !straighten) return rest
   const key = JSON.stringify([rotate, flipX, flipY, straighten, image.width, image.height])
   const { width, height } = turned
+  const pixels = (weight?: Uint8Array): Bitmap => {
+    const into = new Uint8ClampedArray(width * height * 4)
+    return { width, height, data: turnedPixels(image.data, into, 4, image, turned, straighten !== 0, weight) }
+  }
   return {
     ...rest,
-    image: once(image, key, ({ data }): Bitmap => {
-      const into = new Uint8ClampedArray(width * height * 4)
-      return { width, height, data: turnedPixels(data, into, 4, image, turned, straighten !== 0) }
-    }),
+    image: once(image, key, () => pixels()),
     ...(mask && {
-      mask: once(mask, key, ({ data }): Mask => {
-        if (mask.width !== image.width || mask.height !== image.height || data.length !== image.width * image.height) {
-          throw new Error('The mask does not have the size of the photo.')
-        }
-        const into = new Uint8Array(width * height)
-        return { width, height, data: turnedPixels(data, into, 1, image, turned, straighten !== 0) }
-      }),
+      mask: once(mask, key, () => turnedMask(image, mask, turned, straighten !== 0), image),
+      // Without straightening every pixel is a pixel of the photo, and nothing is blended.
+      ...(straighten && { foreground: once(mask.data, key, () => pixels(mask.data), image) }),
     }),
-    ...(faces && {
-      faces: once(faces, key, (all) => all.map((face) => turnedFace(face, turned, rotate === 90 || rotate === 270))),
-    }),
+    ...(faces && { faces: once(faces, key, (all) => all.map((face) => turnedFace(face, turned))) }),
   }
 }

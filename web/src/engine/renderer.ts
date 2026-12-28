@@ -34,6 +34,11 @@ export interface Photo {
    * and are turned with it; the crop is in the turned picture.
    */
   turn?: Turn
+  /**
+   * Set by `turnedPhoto`: the colors under the mask, where straightening blends them from the
+   * subject's pixels alone. `image` keeps the whole picture for the photo backdrops.
+   */
+  foreground?: Bitmap
   /** The user's own picture for the `picture` backdrop. A recipe only says that one is used. */
   picture?: Bitmap
   /** Faces in the image's pixels, whose features `faceDetail` brings out. */
@@ -99,12 +104,12 @@ function paramUniforms(schema: readonly Param[], params: Params): Uniforms {
   return uniforms
 }
 
-function cutout({ image, mask }: Photo): Bitmap {
+function cutout({ image, mask, foreground }: Photo): Bitmap {
   if (!mask) return image
   if (mask.width !== image.width || mask.height !== image.height || mask.data.length !== image.width * image.height) {
     throw new Error('The mask does not have the size of the photo.')
   }
-  const data = new Uint8ClampedArray(image.data)
+  const data = new Uint8ClampedArray((foreground ?? image).data)
   for (let i = 0; i < mask.data.length; i++) data[i * 4 + 3] = (data[i * 4 + 3]! * mask.data[i]!) / 255
   return { width: image.width, height: image.height, data }
 }
@@ -524,6 +529,11 @@ export function createRenderer(registry: Registry) {
       last.mask === photo.mask &&
       JSON.stringify(last.crop) === JSON.stringify(photo.crop)
     prepared = same ? prepared! : prepare({ ...photo, crop: photo.crop && { ...photo.crop } })
+    // What was kept of the photo before would otherwise stay until a light setting is used again.
+    if (unlit && unlit.ready !== prepared) {
+      store.release(unlit.frame)
+      unlit = undefined
+    }
     return prepared
   }
 
@@ -577,7 +587,10 @@ export function createRenderer(registry: Registry) {
     let texture: WebGLTexture
     if (softness) {
       const small = softened(image, softness)
-      texture = current.texture('RGBA8', small.width, small.height, bytes(small.data), { filter: current.gl.LINEAR })
+      texture = current.texture('RGBA8', small.width, small.height, bytes(small.data), {
+        filter: current.gl.LINEAR,
+        mipmaps: true,
+      })
     } else {
       texture = photoTexture(current, image)
     }

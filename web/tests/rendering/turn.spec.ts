@@ -37,3 +37,30 @@ test('a turned photo draws as the same picture turned beforehand, on every backd
   expect(result.svg).toContain('width="500" height="400"')
   expect(result.png).toEqual({ width: 750, height: 600 })
 })
+
+test('a straightened cutout has no color of the ground it was cut from', async ({ page }) => {
+  const red = await page.evaluate(async () => {
+    const { effects, engine, recipe } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    // A black square kept by the mask, on a red ground.
+    const image = new ImageData(400, 400)
+    const mask = { width: 400, height: 400, data: new Uint8Array(400 * 400) }
+    for (let i = 0; i < 400 * 400; i++) {
+      const inside = Math.abs((i % 400) - 199.5) < 90 && Math.abs(Math.floor(i / 400) - 199.5) < 90
+      image.data.set([inside ? 0 : 255, 0, 0, 255], i * 4)
+      mask.data[i] = inside ? 255 : 0
+    }
+    const look = recipe('full-block', { params: { columns: 200 }, color: { mode: 'photo' }, backdrop: 'transparent' })
+    // The subject is black, so any red in a cell comes from the ground that was cut away.
+    const of = async (straighten: number) => {
+      const { colors, coverage } = await renderer.cells({ image, mask, turn: { straighten } }, look)
+      let most = 0
+      for (let cell = 0; cell < coverage.length; cell++) {
+        if (coverage[cell]) most = Math.max(most, colors[cell * 3]! - colors[cell * 3 + 1]!)
+      }
+      return most
+    }
+    return { plain: await of(0), turned: await of(17) }
+  })
+  expect(red.turned).toBe(red.plain)
+})

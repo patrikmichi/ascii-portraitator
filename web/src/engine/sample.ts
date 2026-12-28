@@ -158,10 +158,13 @@ export function premultiply({ width, height, data }: Bitmap): Bitmap {
 }
 
 /**
- * Three box blurs of radius 2, close to a Gaussian, applied to all four channels. Pixels with
- * transparency must be premultiplied.
+ * Three box blurs of `radius`, close to a Gaussian, applied to all four channels. A radius between
+ * whole numbers takes that share of the next pixel on each side. Pixels with transparency must be
+ * premultiplied.
  */
-export function blur({ width, height, data }: Bitmap): Bitmap {
+export function blur({ width, height, data }: Bitmap, radius = 2): Bitmap {
+  const whole = Math.floor(radius)
+  const part = radius - whole
   let from = new Uint8ClampedArray(data)
   let to = new Uint8ClampedArray(data.length)
   for (let pass = 0; pass < 6; pass++) {
@@ -172,10 +175,11 @@ export function blur({ width, height, data }: Bitmap): Bitmap {
       for (let c = 0; c < 4; c++) {
         const start = line * next + c
         const at = (i: number) => from[start + Math.max(0, Math.min(length - 1, i)) * step]!
-        let sum = at(-2) + at(-1) + at(0) + at(1) + at(2)
+        let sum = 0
+        for (let i = -whole; i <= whole; i++) sum += at(i)
         for (let i = 0; i < length; i++) {
-          to[start + i * step] = sum / 5
-          sum += at(i + 3) - at(i - 2)
+          to[start + i * step] = (sum + part * (at(i - whole - 1) + at(i + whole + 1))) / (2 * radius + 1)
+          sum += at(i + whole + 1) - at(i - whole)
         }
       }
     }
