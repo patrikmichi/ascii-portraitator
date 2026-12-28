@@ -158,11 +158,7 @@ export const Inspector = memo(function Inspector(props: Props) {
         </div>
       </>
     ),
-    photo: (
-      <Group>
-        <AdjustSection {...shared} faces={faces} />
-      </Group>
-    ),
+    photo: <AdjustSection {...shared} faces={faces} />,
     cutout: <Group>{cutoutSettings}</Group>,
     crop: <Group>{cropSettings}</Group>,
   }

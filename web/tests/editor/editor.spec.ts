@@ -1586,3 +1586,19 @@ test('leaves the crop open when what is pasted holds no settings, and keeps it w
   await menu('Paste settings')
   await expect(crop).toHaveCount(0)
 })
+
+test('sets the light, texture and grain of the photo, each live and back again by its reset', async ({ page }) => {
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await section(page, 'Photo')
+  for (const [name, value] of [['Exposure', '1'], ['Highlights', '-60'], ['Shadows', '60'], ['Clarity', '80'], ['Noise reduction', '80']] as const) {
+    const before = await pixels(page)
+    await enter(page, name, value)
+    await button(page, `Reset ${name}`).click()
+    await expect(setting(page, name)).toHaveValue(/^0(\.0+)?$/)
+    await expect.poll(() => pixels(page), name).toBe(before)
+  }
+  await enter(page, 'Exposure', '1')
+  await button(page, 'Reset photo settings').click()
+  await expect(setting(page, 'Exposure')).toHaveValue(/^0(\.0+)?$/)
+})
