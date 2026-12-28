@@ -5,9 +5,10 @@ import { linear, luminance } from './glsl'
 const samples = 48
 
 /**
- * Runs of light pixels ordered by brightness. Every line is cut into pieces of one length, set
- * off by the seed, and each piece is read at the same points from all of its pixels, so no run
- * is longer than a piece and a tile needs no more than that around it.
+ * Runs of light pixels ordered by brightness. Every line is cut into pieces of a length of its
+ * own, set off by the seed, and each piece is read at the same points from all of its pixels, so
+ * no run is longer than a piece and a tile needs no more than that around it. Where a run ends is
+ * read from the small copy, so that the gaps between characters and lines do not cut it short.
  */
 export const pixelSort: PostEffect = {
   kind: 'post',
@@ -16,8 +17,8 @@ export const pixelSort: PostEffect = {
   spills: ({ amount }) => (amount as number) > 0,
   params: [
     { id: 'amount', label: 'Amount', type: 'number', default: 1, min: 0, max: 1, primary: true },
-    { id: 'length', label: 'Longest run', type: 'number', default: 0.04, min: 0.02, max: 0.1, primary: true },
-    { id: 'threshold', label: 'Threshold', type: 'number', default: 0.04, min: 0, max: 0.9, primary: true },
+    { id: 'length', label: 'Longest run', type: 'number', default: 0.11, min: 0.02, max: 0.18, primary: true },
+    { id: 'threshold', label: 'Threshold', type: 'number', default: 0.02, min: 0, max: 0.9, primary: true },
     {
       id: 'direction',
       label: 'Direction',
@@ -36,6 +37,7 @@ export const pixelSort: PostEffect = {
   passes: [
     {
       reach: ({ amount, length }) => ((amount as number) > 0 ? (length as number) : 0),
+      reduced: true,
       shader: `${linear}${luminance}
 uniform float u_amount;
 uniform float u_length;
@@ -48,8 +50,11 @@ vec4 effect(vec2 position) {
   bool down = u_direction < 2.0;
   float along = down ? position.y : position.x;
   float across = down ? position.x : position.y;
-  int line = int(floor(across / max(1.0, floor(u_unit * 0.002))));
-  float span = u_length * u_unit;
+  float thick = max(1.0, floor(u_unit * 0.006));
+  int line = int(floor(across / thick));
+  // All of a line's width is read along its middle, so that it moves as one streak.
+  float middle = (float(line) + 0.5) * thick;
+  float span = u_length * u_unit * (0.45 + 0.55 * hash(ivec2(line, 11)));
   float shift = (hash(ivec2(line, 7)) + u_offset) * span;
   float start = floor((along + shift) / span) * span - shift;
   float inside = clamp((along - start) / span, 0.0, 0.9999) * float(${samples});
@@ -60,9 +65,11 @@ vec4 effect(vec2 position) {
   int last = ${samples - 1};
   for (int i = 0; i < ${samples}; i++) {
     float at = floor(start + (float(i) + 0.5) / float(${samples}) * span) + 0.5;
-    read[i] = weighted(down ? vec2(position.x, at) : vec2(at, position.y));
+    vec2 point = down ? vec2(middle, at) : vec2(at, middle);
+    read[i] = weighted(point);
     light[i] = luminance(read[i].rgb);
-    if (light[i] < u_threshold) {
+    vec4 around = reducedPixel(point);
+    if (luminance(around.rgb) * around.a < u_threshold) {
       if (i < mine) first = i + 1;
       else if (i > mine) last = min(last, i - 1);
       else return color;

@@ -36,9 +36,9 @@ test('each effect that reads far is the same in tiles at 4096px on a 2048px text
     const photo = portrait()
     // As far as each of them goes.
     const posts = [
-      { id: 'pixel-sort', params: { length: 0.1, direction: 'right' } },
+      { id: 'pixel-sort', params: { length: 0.18, direction: 'right' } },
       { id: 'echo', params: { distance: 0.2, copies: 8 } },
-      { id: 'liquid', params: { amount: 0.05 } },
+      { id: 'liquid', params: { amount: 0.1, swirl: 0.5 } },
       { id: 'fluted-glass', params: { amount: 1, width: 0.08 } },
       { id: 'kaleidoscope', params: { zoom: 0.6 } },
       { id: 'light-streaks', params: { length: 0.35 } },
