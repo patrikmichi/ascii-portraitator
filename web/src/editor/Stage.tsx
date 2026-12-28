@@ -11,6 +11,7 @@ import { dragging as controlDragged, onDragsEnd } from './inspector/useDragged'
 import { SampleBar } from './SampleBar'
 import { CropBar } from './frame/CropBar'
 import { CropStage } from './frame/CropStage'
+import { Level } from './frame/Level'
 import { matrix, turnedSize } from './frame/turn'
 import type { Stroke } from './cutout/mask'
 import { fitSize, maxSize, orientation, RecipeError, type Recipe, type Rect, type Turn } from '../engine'
@@ -111,6 +112,8 @@ interface Props extends DropProps, DockProps {
   holding: boolean
   /** How the photo is turned. The photo given to be drawn may lag behind while its angle is dragged. */
   turn: Turn | undefined
+  /** The angle is being dragged, which a grid helps to judge. */
+  angling: boolean
   /** The crop being set on the stage. Absent outside that. */
   cropping: Frame | undefined
   /** Without a frame the whole photo is taken. */
@@ -120,7 +123,7 @@ interface Props extends DropProps, DockProps {
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, view, onView, onZoom, waiting, comparing, holding, cropping, turn } = props
+  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling } = props
   const [viewport, box] = useBox()
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
@@ -377,6 +380,7 @@ export const Stage = memo(function Stage(props: Props) {
               <CropStage
                 image={image}
                 turn={turn}
+                angling={angling}
                 frame={cropping}
                 box={room}
                 onChange={props.onCrop}
@@ -437,6 +441,7 @@ export const Stage = memo(function Stage(props: Props) {
                 style={sides && { clipPath: sides.photo }}
               />
               </div>
+              {angling && <Level />}
               {brush && brushed && (
                 <div className="absolute" style={{ left: seen!.x, top: seen!.y, width: seen!.width, height: seen!.height }}>
                   <BrushLayer brush={brush} crop={brushed} image={image!} turn={drawnTurn} onStroke={onStroke} />

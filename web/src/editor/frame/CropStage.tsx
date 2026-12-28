@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Turn } from '../../engine'
 import { moved, resized, type Frame, type Handle } from './crop'
+import { Level } from './Level'
 import { matrix, turnedSize } from './turn'
 
 interface Props {
   image: ImageData
   turn: Turn | undefined
+  angling: boolean
   /** In the turned picture. */
   frame: Frame
   /** The stage's size. */
@@ -45,7 +47,7 @@ function fit({ crop }: Frame, image: { width: number; height: number }, box: Pro
 }
 
 /** The whole photo, turned, with the crop on it, dragged by its inside, its corners and, when free, its edges. */
-export function CropStage({ image: pixels, turn, frame, box, onChange }: Props) {
+export function CropStage({ image: pixels, turn, angling, frame, box, onChange }: Props) {
   const image = turnedSize(pixels, turn)
   const [a, b, c, d, e, f] = matrix(pixels, turn)
   const photo = useRef<HTMLCanvasElement>(null)
@@ -100,6 +102,7 @@ export function CropStage({ image: pixels, turn, frame, box, onChange }: Props) 
               transform: `matrix(${a * scale}, ${b * scale}, ${c * scale}, ${d * scale}, ${e * scale}, ${f * scale})`,
             }}
           />
+          {angling && <Level />}
         </div>
         {/* What is left out is dimmed on the photo alone, so that nothing spills while the stage moves. */}
         <div aria-hidden="true" className="pointer-events-none absolute overflow-hidden" style={{ left: x, top: y, width: image.width * scale, height: image.height * scale }}>

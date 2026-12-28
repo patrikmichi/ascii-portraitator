@@ -1664,10 +1664,12 @@ test('tilts the picture while the angle is dragged, and draws it where the drag 
   await page.mouse.move(thumb.x + thumb.width * 0.7, y, { steps: 4 })
   await expect.poll(tilted).not.toBe('none')
   expect(await pixels(page)).toBe(before)
+  await expect(page.getByTestId('level')).toBeVisible()
   // Held still, the drag rests, and the angle is drawn.
   await expect.poll(tilted).toBe('none')
   await redrawn(page, before)
   await page.mouse.up()
+  await expect(page.getByTestId('level')).toHaveCount(0)
   await expect(setting(page, 'Straighten')).not.toHaveValue('0.0')
   await undo(page).click()
   await expect.poll(() => pixels(page)).toBe(before)
@@ -1817,4 +1819,33 @@ test('asks for a picture when a shared look uses one, and says in the dialog tha
   await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Choose picture' }).click()
   await (await chooser).setFiles(await pictureFile(page, '#884422'))
   await expect(asked).toHaveCount(0)
+})
+
+test('lays a grid over the photo while the angle is dragged on the crop', async ({ page }) => {
+  await openSample(page)
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop' }).click()
+  const level = page.getByTestId('crop').getByTestId('level')
+  await expect(level).toHaveCount(0)
+  const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(track.x + track.width * 0.6, track.y + track.height / 2, { steps: 3 })
+  await expect(level).toBeVisible()
+  await page.mouse.up()
+  await expect(level).toHaveCount(0)
+})
+
+test('fills the zoom of the crop from 100 percent', async ({ page }) => {
+  await openSample(page)
+  await section(page, 'Crop')
+  const slider = page.getByRole('slider', { name: 'Zoom' })
+  const filled = () =>
+    page
+      .locator('[data-slot="slider"]', { has: slider })
+      .locator('[data-slot="slider-range"]')
+      .evaluate((range) => Math.round(range.getBoundingClientRect().width))
+  await expect.poll(filled).toBe(0)
+  await slider.focus()
+  await slider.press('ArrowRight')
+  await expect.poll(filled).toBeLessThan(10)
 })

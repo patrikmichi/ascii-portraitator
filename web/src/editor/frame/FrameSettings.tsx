@@ -87,6 +87,7 @@ export function FrameSettings({ image, mask, cutout, faces, turn, frame, onTurn,
         {image && !cutout && <p className="text-xs text-muted-foreground">Fit to subject needs the cutout.</p>}
       </div>
       <NumberSetting
+        id="zoom"
         label="Zoom"
         unit={percent}
         value={zoom}

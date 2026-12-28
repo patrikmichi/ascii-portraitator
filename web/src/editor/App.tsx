@@ -23,7 +23,7 @@ import { FrameSettings } from './frame/FrameSettings'
 import { committed, openedDoc, reduce, start, type Source } from './history'
 import { HistogramPhoto } from './inspector/histogram'
 import { Inspector } from './inspector/Inspector'
-import { settleDrags } from './inspector/useDragged'
+import { onDragsEnd, settleDrags } from './inspector/useDragged'
 import type { Section } from './inspector/sections'
 import { moveFocus, shortScreen } from './layout'
 import { Looks } from './Looks'
@@ -405,8 +405,12 @@ export function App() {
     },
     [act, cropping, size],
   )
+  /** The angle is being dragged. */
+  const [angling, setAngling] = useState(false)
+  useEffect(() => onDragsEnd(() => setAngling(false)), [])
   const reorient = useCallback(
     (next: Turned, transient?: boolean) => {
+      if (transient) setAngling(true)
       act()
       dispatch({ type: 'turn', ...next, transient })
     },
@@ -706,6 +710,7 @@ export function App() {
               comparing={comparing}
               holding={holding}
               turn={turn}
+              angling={angling}
               cropping={draft}
               onCrop={reframe}
               onCropDone={finishCrop}
