@@ -2,8 +2,9 @@
 import type { Mask } from '../masking/types'
 import type { Face } from '../portrait/types'
 import type { Bitmap } from './bitmap'
-import { orientation, type Orientation, type Point } from './geometry'
-import type { Photo } from './renderer'
+import { fitSize, orientation, type Orientation, type Point } from './geometry'
+import { cutout, type Photo } from './renderer'
+import { resample } from './sample'
 
 /**
  * The pixels of the turned picture. Without straightening each one is a pixel of the photo; a
@@ -124,31 +125,105 @@ function once<S extends object, R>(source: S, key: string, make: (source: S) => 
   return result
 }
 
+/** The sizes copies are made in, so that a window resized a little keeps the one it has. */
+const copyStep = 256
+
+/** A copy of a masked photo and its cutout, or of a photo alone. */
+interface Copy {
+  mask: Mask | undefined
+  image: Bitmap
+  small?: Mask
+  foreground?: Bitmap
+}
+
+/** The last two copies of a photo, by their size: the editor draws its preview and its thumbnails. */
+const copies = new WeakMap<Bitmap, Map<string, Copy>>()
+
+function copy(photo: Photo, width: number, height: number): Copy {
+  const { image, mask } = photo
+  let sizes = copies.get(image)
+  if (!sizes) copies.set(image, (sizes = new Map()))
+  const size = `${width}×${height}`
+  const last = sizes.get(size)
+  if (last && last.mask === mask) return last
+  const made: Copy = { mask, image: resample(image, width, height) }
+  if (mask) {
+    // Cut out before it is made smaller, so that no color of the ground gets into the subject's.
+    made.foreground = resample(cutout({ image, mask }), width, height)
+    const alpha = new Uint8ClampedArray(mask.data.length * 4)
+    for (let i = 0; i < mask.data.length; i++) alpha[i * 4 + 3] = mask.data[i]!
+    const { data } = resample({ width: image.width, height: image.height, data: alpha }, width, height)
+    made.small = { width, height, data: Uint8Array.from({ length: width * height }, (_, i) => data[i * 4 + 3]!) }
+  }
+  sizes.delete(size)
+  sizes.set(size, made)
+  if (sizes.size > 2) sizes.delete(sizes.keys().next().value!)
+  return made
+}
+
+/** The photo made smaller, so that its crop is about `longest` pixels, or itself when that saves little. */
+function smaller(photo: Photo, turned: Orientation, longest: number): Photo {
+  const { image, crop, faces } = photo
+  const across = crop ?? turned
+  const by = (Math.ceil(longest / copyStep) * copyStep) / Math.max(across.width, across.height)
+  if (by > 0.75) return photo
+  const { width, height } = fitSize(image, Math.max(1, Math.round(Math.max(image.width, image.height) * by)))
+  const made = copy(photo, width, height)
+  const point = ({ x, y }: Point): Point => ({ x: x * by, y: y * by })
+  return {
+    ...photo,
+    image: made.image,
+    ...(made.small && { mask: made.small, foreground: made.foreground! }),
+    ...(crop && { crop: { x: crop.x * by, y: crop.y * by, width: crop.width * by, height: crop.height * by } }),
+    ...(faces && {
+      faces: once(faces, `by ${by}`, (all) =>
+        all.map(({ box, eyes, mouth, score }) => ({
+          box: { ...point(box), width: box.width * by, height: box.height * by },
+          eyes: [point(eyes[0]), point(eyes[1])] as const,
+          mouth: point(mouth),
+          score,
+        })),
+      ),
+    }),
+  }
+}
+
 /**
  * The photo as its turn shows it, with the crop left as it is: it is given in the turned picture.
  * Without a turn it is the photo itself.
+ *
+ * Straightening blends every pixel, which takes long for a large photo. Given `longest`, a
+ * straightened photo may come out smaller, its crop about that long, unless this very turn of
+ * the whole photo is made already.
  */
-export function turnedPhoto(photo: Photo): Photo {
-  const { turn, ...rest } = photo
-  if (!turn) return rest
-  const { image, mask, faces } = rest
+export function turnedPhoto(photo: Photo, longest = Infinity): Photo {
+  const { turn, ...given } = photo
+  if (!turn) return given
   // Checked before the shortcut, so that a value that is no turn at all is refused like any other.
-  const turned = orientation(image, turn)
+  const asked = orientation(given.image, turn)
   const { rotate = 0, flipX = false, flipY = false, straighten = 0 } = turn
-  if (!rotate && !flipX && !flipY && !straighten) return rest
-  const key = JSON.stringify([rotate, flipX, flipY, straighten, image.width, image.height])
+  if (!rotate && !flipX && !flipY && !straighten) return given
+  const keyOf = ({ width, height }: Bitmap) => JSON.stringify([rotate, flipX, flipY, straighten, width, height])
+  const whole = !straighten || longest === Infinity || made.get(given.image)?.key === keyOf(given.image)
+  const rest = whole ? given : smaller(given, asked, longest)
+  const { image, mask, faces, foreground } = rest
+  const turned = orientation(image, turn)
+  const key = keyOf(image)
   const { width, height } = turned
-  const pixels = (mask?: Uint8Array): Bitmap => {
+  const pixels = (source: Bitmap, mask?: Uint8Array): Bitmap => {
     const into = new Uint8ClampedArray(width * height * 4)
-    return { width, height, data: turnedPixels(image.data, into, 4, image, turned, straighten !== 0, mask) }
+    return { width, height, data: turnedPixels(source.data, into, 4, image, turned, straighten !== 0, mask) }
   }
   return {
     ...rest,
-    image: once(image, key, () => pixels()),
+    image: once(image, key, () => pixels(image)),
     ...(mask && {
       mask: once(mask, key, () => turnedMask(image, mask, turned, straighten !== 0), image),
       // Without straightening every pixel is a pixel of the photo, and nothing is blended.
-      ...(straighten && { foreground: once(mask.data, key, () => pixels(mask.data), image) }),
+      // A smaller copy comes with its cutout.
+      ...(straighten && {
+        foreground: once(mask.data, key, () => (foreground ? pixels(foreground) : pixels(image, mask.data)), image),
+      }),
     }),
     ...(faces && { faces: once(faces, key, (all) => all.map((face) => turnedFace(face, turned))) }),
   }

@@ -97,6 +97,42 @@ describe('a turned photo', () => {
     expect(Math.max(...covered.filter((_, i) => i % 4 === 3))).toBe(0)
   })
 
+  it('turns a copy of about the size asked for, and the whole photo where none is named', () => {
+    // A black square that the mask keeps, on a red ground that it discards.
+    const data = new Uint8ClampedArray(1200 * 900 * 4)
+    const mask = { width: 1200, height: 900, data: new Uint8Array(1200 * 900) }
+    for (let i = 0; i < 1200 * 900; i++) {
+      const inside = Math.abs((i % 1200) - 600) < 200 && Math.abs(Math.floor(i / 1200) - 450) < 200
+      data.set([inside ? 0 : 255, 0, 0, 255], i * 4)
+      mask.data[i] = inside ? 255 : 0
+    }
+    const face = { box: { x: 450, y: 300, width: 300, height: 300 }, eyes: [{ x: 525, y: 375 }, { x: 675, y: 375 }], mouth: { x: 600, y: 525 }, score: 1 } as const
+    const photo = {
+      image: { width: 1200, height: 900, data },
+      mask,
+      faces: [face],
+      crop: { x: 300, y: 150, width: 600, height: 600 },
+      turn: { straighten: 5 } as Turn,
+    }
+    const small = turnedPhoto(photo, 250)
+    expect([small.image.width, small.image.height, small.mask!.width, small.foreground!.width]).toEqual([512, 384, 512, 512])
+    expect(small.crop).toEqual({ x: 128, y: 64, width: 256, height: 256 })
+    expect(small.faces![0]!.box.width).toBeCloseTo(turnedPhoto(photo).faces![0]!.box.width * (512 / 1200))
+    let kept = 0
+    let reddest = 0
+    for (let i = 0; i < 512 * 384; i++) {
+      if (!small.foreground!.data[i * 4 + 3]) continue
+      kept++
+      reddest = Math.max(reddest, small.foreground!.data[i * 4]!)
+    }
+    expect(kept).toBeGreaterThan(20000)
+    expect(reddest).toBe(0)
+    // The whole photo is turned by now, and is no slower to draw from than a copy.
+    expect(turnedPhoto(photo, 250).image).toBe(turnedPhoto(photo).image)
+    expect(turnedPhoto(photo).image.width).toBe(1200)
+    expect(turnedPhoto({ ...photo, turn: { rotate: 90 } }, 250).image.width).toBe(900)
+  })
+
   it('bounds a straightened face by its four turned corners', () => {
     const face = { box: { x: 10, y: 20, width: 40, height: 10 }, eyes: [{ x: 20, y: 22 }, { x: 40, y: 22 }], mouth: { x: 30, y: 28 }, score: 1 } as const
     const image = { width: 100, height: 100, data: new Uint8ClampedArray(100 * 100 * 4) }

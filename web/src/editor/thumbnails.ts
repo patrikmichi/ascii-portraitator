@@ -53,7 +53,7 @@ function pump() {
       let thumbnail: Thumbnail
       try {
         renderer ??= createRenderer(registry)
-        thumbnail = shrink((await renderer.render(job.photo, job.recipe, { size: drawnEdge })).image)
+        thumbnail = shrink((await renderer.render(job.photo, job.recipe, { size: drawnEdge, preview: true })).image)
       } catch (error) {
         console.warn(`The thumbnail ${job.slot} could not be drawn`, error)
         thumbnail = 'failed'

@@ -81,6 +81,7 @@ export function createPreview(events: PreviewEvents) {
       watch()
       const { image } = await renderer.render(job.photo, job.recipe, {
         size: job.size,
+        preview: true,
         ...(job.region && { region: job.region }),
       })
       events.drawn(image, job)

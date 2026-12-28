@@ -49,6 +49,11 @@ export interface Photo {
 export interface RenderOptions {
   /** Longest edge of the image, at most 8192. */
   size: number
+  /**
+   * The image is for the screen: a straightened photo may be turned from a copy of about the
+   * size drawn, which is much quicker. Without it, as for an export, the whole photo is turned.
+   */
+  preview?: boolean
   /** Longest edge of the pieces the image is drawn in, a positive whole number. */
   tileSize?: number
   /**
@@ -636,8 +641,8 @@ export function createRenderer(registry: Registry) {
   }
 
   /** Runs `work`, and again on a new context when the graphics context is lost during it. */
-  async function draw<T>(given: Photo, input: Recipe, work: (drawing: Drawing) => T): Promise<T> {
-    const photo = turnedPhoto(given)
+  async function draw<T>(given: Photo, input: Recipe, work: (drawing: Drawing) => T, longest?: number): Promise<T> {
+    const photo = turnedPhoto(given, longest)
     forgetPicture(photo.picture)
     const recipe = parseRecipe(input, registry)
     const style = registry.styles.find((each) => each.id === recipe.style.id)!
@@ -675,7 +680,8 @@ export function createRenderer(registry: Registry) {
       return draw(photo, recipe, ({ cells }) => cells)
     },
 
-    async render(photo: Photo, input: Recipe, { size, tileSize = 1024, region }: RenderOptions): Promise<Rendering> {
+    async render(photo: Photo, input: Recipe, options: RenderOptions): Promise<Rendering> {
+      const { size, tileSize = 1024, region, preview } = options
       const largest = region ? 8 * maxSize : maxSize
       if (!Number.isInteger(size) || size < 1 || size > largest) {
         throw new Error(`The size must be a whole number from 1 to ${largest}.`)
@@ -718,7 +724,7 @@ export function createRenderer(registry: Registry) {
         const image = drawImage(registry, scene, width, height, recipe.post.length, tileSize, region)
         gpu.release([], Object.values(own))
         return { image, cells }
-      })
+      }, preview ? size : undefined)
     },
 
     dispose(): void {
