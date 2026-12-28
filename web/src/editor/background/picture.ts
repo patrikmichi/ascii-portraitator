@@ -1,14 +1,25 @@
 /** The user's own background picture. */
 import { acceptedTypes } from '../photo'
 
-const tones = new WeakMap<object, number>()
+/**
+ * A picture as its file, which is small beside its pixels: the history holds this, and only the
+ * picture in use is decoded.
+ */
+export interface Picture {
+  readonly file: Blob
+  /** How bright it is on the whole, 0 to 1. */
+  readonly tone: number | undefined
+}
 
-/** How bright a decoded picture is on the whole, 0 to 1, as read when it was decoded. */
-export const toneOf = (picture: object): number | undefined => tones.get(picture)
+const sources = new WeakMap<object, Picture>()
+
+/** The picture that pixels were decoded from. */
+export const pictureOf = (pixels: object): Picture | undefined => sources.get(pixels)
 
 type Decoded = { width: number; height: number; data: ArrayBuffer; tone: number | undefined } | { error: string }
 
-export async function decodePicture(file: Blob): Promise<ImageData> {
+/** The pixels of a file, or of a picture that was decoded before, given as `of`. */
+export async function decodePicture(file: Blob, of?: Picture): Promise<ImageData> {
   if (!acceptedTypes.includes(file.type)) throw new Error('Choose a PNG, JPEG or WebP.')
   const worker = new Worker(new URL('./picture.worker.ts', import.meta.url), { type: 'module' })
   try {
@@ -18,9 +29,10 @@ export async function decodePicture(file: Blob): Promise<ImageData> {
       worker.postMessage(file)
     })
     if ('error' in decoded) throw new Error(decoded.error)
-    const picture = new ImageData(new Uint8ClampedArray(decoded.data), decoded.width, decoded.height)
-    if (decoded.tone !== undefined) tones.set(picture, decoded.tone)
-    return picture
+    const pixels = new ImageData(new Uint8ClampedArray(decoded.data), decoded.width, decoded.height)
+    // Its own copy of the bytes: the file on disk may change or go.
+    sources.set(pixels, of ?? { file: new Blob([await file.arrayBuffer()], { type: file.type }), tone: decoded.tone })
+    return pixels
   } finally {
     worker.terminate()
   }

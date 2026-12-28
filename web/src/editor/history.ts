@@ -1,5 +1,6 @@
 import type { PostStep, Recipe, Turn } from '../engine'
 import { registry } from '../effects'
+import type { Picture } from './background/picture'
 import type { Stroke } from './cutout/mask'
 import type { Frame } from './frame/crop'
 import { colorFilterId } from './inspector/steps'
@@ -24,7 +25,7 @@ export interface Doc {
   /** How the open photo is set upright before it is cropped. */
   turn?: Turn | undefined
   /** The user's own background picture, which no recipe holds. */
-  picture?: ImageData | undefined
+  picture?: Picture | undefined
   /** The step to these settings switched the cutout on, which its undo takes back. */
   turnsCutoutOn?: boolean | undefined
 }
@@ -56,7 +57,7 @@ export type Action =
   | { type: 'frame'; frame: Frame | undefined; transient?: boolean | undefined }
   /** The photo turned or straightened, with the crop that goes with it. */
   | { type: 'turn'; turn: Turn | undefined; frame: Frame | undefined; transient?: boolean | undefined }
-  | { type: 'picture'; picture: ImageData | undefined }
+  | { type: 'picture'; picture: Picture | undefined }
   /** Another photo: what was brushed, turned and framed belonged to the one before. A project brings its own settings. */
   | { type: 'photo'; doc?: Doc | undefined }
   | { type: 'commit' }
@@ -70,7 +71,7 @@ export type Action =
 
 const limit = 200
 
-export const openedDoc = (name: string, recipe: Recipe, frame?: Frame, turn?: Turn, picture?: ImageData): Doc => ({
+export const openedDoc = (name: string, recipe: Recipe, frame?: Frame, turn?: Turn, picture?: Picture): Doc => ({
   recipe,
   frame,
   turn,

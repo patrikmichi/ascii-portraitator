@@ -1933,3 +1933,42 @@ test('chooses the background and turns the photo by keyboard alone', async ({ pa
   await page.keyboard.press('Enter')
   await redrawn(page, before)
 })
+
+/** Chooses a square picture of one color as the background, and waits for it to be drawn. */
+async function choosePictureOf(page: Page, edge: number, color: string): Promise<void> {
+  const before = await pixels(page)
+  await page.evaluate(
+    async ([edge, color]) => {
+      const canvas = new OffscreenCanvas(edge, edge)
+      const context = canvas.getContext('2d')!
+      context.fillStyle = color
+      context.fillRect(0, 0, edge, edge)
+      const held = new DataTransfer()
+      held.items.add(new File([await canvas.convertToBlob()], 'picture.png', { type: 'image/png' }))
+      const input = document.querySelector<HTMLInputElement>('input[aria-label="Background picture"]')!
+      input.files = held.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    },
+    [edge, color] as const,
+  )
+  await redrawn(page, before)
+}
+
+test('keeps the pixels of one background picture, however many were tried, and brings each back', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await choose(page, 'Mode', 'Your picture')
+  const session = await page.context().newCDPSession(page)
+  const held = async () => {
+    await session.send('HeapProfiler.collectGarbage')
+    return (await session.send('Runtime.getHeapUsage')).backingStorageSize
+  }
+  await choosePictureOf(page, 2048, '#ff0000')
+  const first = await pixels(page)
+  const before = await held()
+  for (const color of ['#00ff00', '#0000ff', '#ffff00', '#00ffff', '#ff00ff', '#884400', '#448800', '#004488']) await choosePictureOf(page, 2048, color)
+  // Each is 16 MB decoded. React holds on to the one or two before; the history must hold none.
+  await expect.poll(async () => (await held()) - before).toBeLessThan(40e6)
+  for (let step = 0; step < 8; step++) await undo(page).click()
+  await expect.poll(() => pixels(page)).toBe(first)
+})

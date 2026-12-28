@@ -42,7 +42,8 @@ import { TopBar } from './TopBar'
 import { usePhotos } from './usePhotos'
 import { fitted, stepped } from './view'
 import { meanLuminance } from './background/contrast'
-import { decodePicture, toneOf } from './background/picture'
+import { decodePicture, pictureOf } from './background/picture'
+import { useDecoded } from './background/useDecoded'
 import { turnedSize, upright, type Turned } from './frame/turn'
 import { useRestedTurn } from './frame/useRestedTurn'
 
@@ -110,7 +111,8 @@ export function App() {
   const opened = useRef(image)
   useEffect(() => void (opened.current = image), [image])
   const act = useCallback(() => setActedOn(opened.current), [])
-  const { strokes, frame, turn, picture } = present
+  const { strokes, frame, turn } = present
+  const { pixels: picture, waiting: decoding, show: showPicture } = useDecoded(present.picture)
   // An angle being dragged tilts the picture, and is drawn once it rests.
   const drawnTurn = useRestedTurn(turn)
   /** The turned picture's size, which the crop is in. */
@@ -146,7 +148,7 @@ export function App() {
   // What is still being made of the photo, which an export waits for.
   const pending =
     current !== undefined &&
-    (current.seeking ||
+    (decoding || current.seeking ||
       (cutout.on && !cutout.transparent && (cutout.run.status === 'running' || (!result && cutout.run.status === 'idle'))))
   // While the photo is still shown as it is, a file would not match what is on screen.
   /** Keeps the crop being set, if one is, before anything that takes the picture as it stands. */
@@ -169,7 +171,7 @@ export function App() {
   const { setOn } = cutout
   const restore = useCallback(
     ({ recipe, frame, turn, picture, cutout }: Project, image: ImageData) => {
-      arriving.current = { image, doc: openedDoc('Saved project', recipe, frame, turn, picture as ImageData | undefined) }
+      arriving.current = { image, doc: openedDoc('Saved project', recipe, frame, turn, picture && pictureOf(picture)) }
       setOn(cutout)
     },
     [setOn],
@@ -307,7 +309,9 @@ export function App() {
   const saveProject = async () => {
     if (!current) return
     const { image } = current.photo
-    const project = snapshot(current.name, cutout, strokes, frame, settled.recipe, turn, picture)
+    // A picture that has just come back may still be decoding.
+    const own = present.picture && (decoding ? await decodePicture(present.picture.file, present.picture) : picture)
+    const project = snapshot(current.name, cutout, strokes, frame, settled.recipe, turn, own)
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
 
@@ -376,16 +380,17 @@ export function App() {
   const removePicture = useCallback(() => dispatch({ type: 'picture', picture: undefined }), [])
   const takePicture = async (file: File) => {
     try {
-      const picture = await decodePicture(file)
+      const pixels = await decodePicture(file)
       act()
-      dispatch({ type: 'picture', picture })
+      showPicture(pixels)
+      dispatch({ type: 'picture', picture: pictureOf(pixels) })
     } catch (error) {
       console.warn('The background picture could not be opened', error)
       toast.error('This picture could not be opened. Choose a PNG, JPEG or WebP.')
     }
   }
   // A look that was opened or chosen may want a picture, which it cannot bring.
-  const missing = current !== undefined && present.recipe.backdrop === 'picture' && !picture
+  const missing = current !== undefined && present.recipe.backdrop === 'picture' && !present.picture
   useEffect(() => {
     if (!missing) return
     const asked = toast('This look uses a background picture of your own.', {
@@ -582,7 +587,7 @@ export function App() {
   const cut = !pictured || pictured.seeking ? undefined : shownMask ? cutCopy(pictured.small, shownMask) : pictured.small
   // The person's brightness, from the small copy, which is where the artwork's colors come from.
   const subject = useMemo(() => cut && meanLuminance(cut.image, cut.mask?.data), [cut])
-  const tones = { subject, picture: picture && toneOf(picture) }
+  const tones = { subject, picture: present.picture?.tone }
   // The looks are shown on the photo as it is turned.
   const small = cut && upright(cut, current ? drawnTurn : undefined)
 
@@ -731,7 +736,7 @@ export function App() {
                 disabled={!current}
                 faces={faces}
                 styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
-                picture={{ chosen: picture !== undefined, onChoose: choosePicture, onRemove: removePicture }}
+                picture={{ chosen: present.picture !== undefined, onChoose: choosePicture, onRemove: removePicture }}
                 tones={tones}
                 change={change}
                 commit={commit}
