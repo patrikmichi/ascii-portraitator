@@ -320,3 +320,46 @@ test('holds the page up for no long task while a large background picture is cho
   if (traces.length) console.log(traces.slice(0, 8).join('\n'))
   expect(longest).toBeLessThan(limit)
 })
+
+test('holds the page up for no long task while the crop is fitted to a large turned photo', async ({ page }) => {
+  await open(page)
+  // The sample, enlarged to a photograph's size.
+  await page.evaluate(async () => {
+    const bitmap = await createImageBitmap(await (await fetch('samples/grey-studio.jpg')).blob())
+    const scale = 4096 / Math.max(bitmap.width, bitmap.height)
+    const canvas = new OffscreenCanvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale))
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const held = new DataTransfer()
+    held.items.add(new File([await canvas.convertToBlob({ type: 'image/jpeg' })], 'large.jpg', { type: 'image/jpeg' }))
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Photo file"]')!
+    input.files = held.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await page.getByRole('tab', { name: /^Crop/ }).click()
+  const fits = [page.getByRole('button', { name: 'Fit to face' }), page.getByRole('button', { name: 'Fit to subject' })]
+  // The cutout and the faces of a photo this large take a while.
+  for (const fit of fits) await expect(fit).toBeEnabled({ timeout: 90_000 })
+  await page.getByRole('button', { name: 'Rotate right' }).click()
+  const angle = page.getByRole('textbox', { name: 'Straighten value' })
+  await angle.fill('8')
+  await angle.press('Enter')
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await page.waitForTimeout(1500)
+  await page.evaluate(() => {
+    const tasks: number[] = []
+    Object.assign(window, { tasks })
+    new PerformanceObserver((list) => tasks.push(...list.getEntries().map((each) => each.duration))).observe({ type: 'longtask' })
+  })
+  const longest: Record<string, number> = {}
+  for (const [name, fit] of [['face', fits[0]!], ['subject', fits[1]!]] as const) {
+    const zoom = page.getByRole('textbox', { name: 'Zoom value' })
+    const before = await zoom.inputValue()
+    await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
+    await fit.click()
+    await expect(zoom).not.toHaveValue(before)
+    await page.waitForTimeout(1500)
+    longest[name] = await page.evaluate(() => Math.max(0, ...(window as unknown as { tasks: number[] }).tasks))
+  }
+  console.log('longest tasks, ms, fitting', JSON.stringify(longest))
+  expect(Math.max(...Object.values(longest))).toBeLessThan(limit)
+})

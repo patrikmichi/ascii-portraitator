@@ -67,6 +67,25 @@ export function subjectCrop({ data, width, height }: Bitmap, aspect: Aspect, pad
     right = Math.max(right, x + 1)
     bottom = Math.max(bottom, y + 1)
   }
+  return cropAround({ left, top, right, bottom, hidden }, { width, height }, aspect, padding)
+}
+
+/** What of a photo can be seen: the box around it, and whether anything is hidden. */
+export interface Seen {
+  left: number
+  top: number
+  right: number
+  bottom: number
+  hidden: boolean
+}
+
+/** `subjectCrop` of a photo of this size of which this is seen. */
+export function cropAround(
+  { left, top, right, bottom, hidden }: Seen,
+  { width, height }: { width: number; height: number },
+  aspect: Aspect,
+  padding = 0.045,
+): Rect {
   if (right <= left || bottom <= top) throw new Error('Foreground mask is empty.')
   const [across, down] = String(aspect).split(':').map(Number)
   const ratio = aspect === 'original' ? width / height : typeof aspect === 'number' ? aspect : across! / down!

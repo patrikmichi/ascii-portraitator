@@ -1,3 +1,4 @@
+import { turnedPhoto } from '../../../src/engine'
 import { describe, expect, it } from 'vitest'
 import { fitFace, inside, masked, moved, reshaped, zoomed, zoomOf, fitSubject, aspects, bounded, resized, swapped, type Frame } from '../../../src/editor/frame/crop'
 import { checkCrop, subjectCrop } from '../../../src/engine'
@@ -168,5 +169,26 @@ it('keeps both sides of a crop at least a pixel long, whatever is done to it', (
         expect(() => checkCrop(crop, tiny), `${tiny.width}x${tiny.height} ${aspect} ${index}: ${crop.width}x${crop.height}`).not.toThrow()
       }
     }
+  }
+})
+
+it('finds in a large photo, however it is turned, the crop that the turned picture itself gives', () => {
+  // A blob off the middle, with a thin line out of it.
+  const [width, height] = [2400, 1800]
+  const data = new Uint8ClampedArray(width * height * 4)
+  const alpha = new Uint8Array(width * height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (((x - 700) / 300) ** 2 + ((y - 600) / 400) ** 2 < 1 || (y >= 601 && y < 606 && x >= 700 && x < 1503)) alpha[y * width + x] = 255
+      data[(y * width + x) * 4 + 3] = 255
+    }
+  }
+  const image = { width, height, data }
+  const mask = { width, height, data: alpha }
+  for (const turn of [undefined, { rotate: 90 as const }, { flipX: true, straighten: 11 }]) {
+    const upright = turnedPhoto({ image, mask, ...(turn && { turn }) })
+    const made = subjectCrop(masked(upright.image, upright.mask), '4:5')
+    const found = fitSubject(image, mask, '4:5', undefined, turn)!.crop
+    for (const side of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(found[side] - made[side]), side).toBeLessThan(3)
   }
 })

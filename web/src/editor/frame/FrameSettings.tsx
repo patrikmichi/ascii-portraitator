@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import type { Mask } from '../../masking/types'
 import type { Face } from '../../portrait/types'
-import { turnedPhoto, type Turn } from '../../engine'
+import { turnedFaces, type Turn } from '../../engine'
 import { IconButton } from '../IconButton'
 import { NumberSetting } from '../inspector/NumberSetting'
 import { SelectSetting } from '../inspector/SelectSetting'
@@ -33,11 +33,8 @@ export function FrameSettings({ image, mask, cutout, faces, turn, frame, onTurn,
   const zoom = frame ? zoomOf(frame, size) : 100
   const whole: Frame = { aspect: 'original', crop: { x: 0, y: 0, width: size.width, height: size.height } }
 
-  /** The photo, its mask and faces as the turn shows them, which the fits work in. */
-  const turned = () => turnedPhoto({ image: image!, ...(mask && { mask }), ...(faces && { faces }), ...(turn && { turn }) })
   const toSubject = () => {
-    const upright = turned()
-    const fitted = fitSubject(upright.image, upright.mask, aspect, frame?.crop)
+    const fitted = fitSubject(image!, mask, aspect, frame?.crop, turn)
     if (fitted) onChange(fitted)
     else toast.error('The subject cannot be fitted. The cutout holds none, or this shape would be larger than a crop can be.')
   }
@@ -77,7 +74,7 @@ export function FrameSettings({ image, mask, cutout, faces, turn, frame, onTurn,
         onChange={(value) => onChange(reshaped(frame, size, value as FrameAspect))}
       />
       <div className="flex flex-col gap-2">
-        <Button variant="outline" disabled={!image || !faces?.length} onClick={() => onChange(fitFace(size, turned().faces!, aspect, frame?.crop))}>
+        <Button variant="outline" disabled={!image || !faces?.length} onClick={() => onChange(fitFace(size, turnedFaces(faces!, image!, turn), aspect, frame?.crop))}>
           Fit to face
         </Button>
         {image && faces?.length === 0 && <p className="text-xs text-muted-foreground">No face found</p>}
