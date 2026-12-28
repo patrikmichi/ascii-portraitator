@@ -1890,6 +1890,8 @@ test('brings the settings of an effect that was switched on into sight, and only
 
 for (const width of [1440, 900, 390]) {
   test(`has no serious accessibility problem in the photo, crop and background controls at ${width}px, in both themes`, async ({ page }) => {
+    // A notice that is fading out would be judged in its half-drawn colors.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.setViewportSize({ width, height: 900 })
     await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
     await openSample(page)
