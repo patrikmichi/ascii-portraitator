@@ -95,7 +95,15 @@ function start() {
 
   return {
     ready,
-    post,
+    /** Lets go of a channel and of what it alone drew from. */
+    release(channel: Channel) {
+      const before = held[channel]
+      held[channel] = []
+      for (const key of before) {
+        if (!holds(key)) post({ type: 'drop', key })
+      }
+      post({ type: 'dispose', channel })
+    },
     ask(channel: Channel, photo: Photo, recipe: Recipe, options: DrawOptions, tally: boolean): Promise<ImageBitmap | Uint32Array> {
       const now: number[] = []
       const sent: SentPhoto = {
@@ -150,7 +158,7 @@ export function createDrawer(channel: Channel): Drawer {
     dispose() {
       local?.dispose()
       local = undefined
-      running?.post({ type: 'dispose', channel })
+      running?.release(channel)
     },
   }
 }

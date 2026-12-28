@@ -24,6 +24,8 @@ export function useHistogram(recipe: Recipe, effect: string): Uint32Array | unde
   const [counts, setCounts] = useState<Uint32Array>()
   const counted = JSON.stringify(before(recipe, effect))
   const { image, mask, faces, crop } = photo ?? {}
+  // The worker would otherwise keep the photo and a renderer for a graph that is gone.
+  useEffect(() => () => drawer.dispose(), [])
   useEffect(() => {
     if (!image) return
     let dropped = false

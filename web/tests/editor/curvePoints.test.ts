@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addPoint, movePoint, removePoint } from '../../src/editor/inspector/curvePoints'
+import { addPoint, movePoint, removePoint, roomiestInput } from '../../src/editor/inspector/curvePoints'
 import type { Curve } from '../../src/engine'
 
 const straight: Curve = [[0, 0], [255, 255]]
@@ -24,5 +24,10 @@ describe('the points of a curve', () => {
     expect(removePoint(bent, 1)).toEqual(straight)
     expect(removePoint(bent, 0)).toBe(bent)
     expect(removePoint(bent, 2)).toBe(bent)
+  })
+
+  it('have most room in the middle of the widest gap between their inputs', () => {
+    expect(roomiestInput(straight)).toBe(128)
+    expect(roomiestInput(bent)).toBe(178)
   })
 })

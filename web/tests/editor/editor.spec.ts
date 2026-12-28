@@ -1373,3 +1373,100 @@ test.describe('by touch', () => {
     await expect.poll(() => pixels(page)).toBe(plain)
   })
 })
+
+test('turns the cutout back off when what turned it on is undone', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await section(page, 'Cutout')
+  const cutOut = page.getByRole('switch', { name: 'Cut out person' })
+  const everything = async () => {
+    await button(page, 'Main menu').click()
+    await page.getByRole('menuitem', { name: 'Reset everything' }).click()
+  }
+  for (const reset of [everything, () => button(page, 'Reset cutout settings').click()]) {
+    await cutOut.click()
+    await expect(cutOut).not.toBeChecked()
+    await reset()
+    await expect(cutOut).toBeChecked()
+    await undo(page).click()
+    await expect(cutOut).not.toBeChecked()
+    await redo(page).click()
+    await expect(cutOut).toBeChecked()
+  }
+})
+
+test('ends the hold of a curve point when a change is undone under it', async ({ page }) => {
+  await openSample(page)
+  await section(page, 'Effects')
+  await page.getByRole('switch', { name: 'Curves' }).click()
+  const graph = page.getByTestId('curve-graph')
+  await expect(page.getByTestId('histogram')).toBeAttached()
+  await graph.scrollIntoViewIfNeeded()
+  const plain = await pixels(page)
+  const box = (await graph.boundingBox())!
+  const at = (x: number, y: number) => [box.x + (x / 255) * box.width, box.y + (1 - y / 255) * box.height] as const
+  for (const held of [false, true]) {
+    // Undone after the point has been moved, and while one that was there is only held.
+    if (held) await page.mouse.click(...at(128, 128))
+    await page.mouse.move(...at(128, 128))
+    await page.mouse.down()
+    if (!held) await page.mouse.move(...at(128, 200), { steps: 4 })
+    await page.keyboard.press('Control+z')
+    await expect(graph.getByRole('button', { name: /^Point/ })).toHaveCount(2)
+    await page.mouse.move(...at(128, 60), { steps: 4 })
+    await page.mouse.up()
+    await expect(graph.getByRole('button', { name: /^Point/ })).toHaveCount(2)
+    await expect.poll(() => pixels(page)).toBe(plain)
+  }
+})
+
+test('offers the import dialog where the page cannot read the clipboard', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator.clipboard, 'readText', { value: undefined }))
+  await openSample(page)
+  await button(page, 'Main menu').click()
+  await page.getByRole('menuitem', { name: 'Paste settings' }).click()
+  await expect(page.getByRole('dialog', { name: 'Import a look' })).toBeVisible()
+})
+
+test('lets the drawing worker go of the histogram once the curves are out of sight', async ({ page }) => {
+  await page.addInitScript(() => {
+    const released: string[] = []
+    Object.assign(window, { released })
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: { type?: string; channel?: string }, options?: StructuredSerializeOptions) {
+      if (message.type === 'dispose') released.push(message.channel!)
+      post.call(this, message, options)
+    } as typeof post
+  })
+  await openSample(page)
+  const released = () =>
+    page.evaluate(() => (window as unknown as { released: string[] }).released.filter((channel) => channel === 'histogram').length)
+  await section(page, 'Effects')
+  await page.getByRole('switch', { name: 'Curves' }).click()
+  await expect(page.getByTestId('histogram')).toBeAttached()
+  const before = await released()
+  await section(page, 'Style')
+  await expect.poll(released).toBeGreaterThan(before)
+  // And counts again when they are back.
+  await section(page, 'Effects')
+  await expect(page.getByTestId('histogram')).toBeAttached()
+})
+
+test('adds a point to a curve from the keyboard, where there is most room for one', async ({ page }) => {
+  await openSample(page)
+  await section(page, 'Effects')
+  await page.getByRole('switch', { name: 'Curves' }).click()
+  const points = page.getByTestId('curve-graph').getByRole('button', { name: /^Point/ })
+  const add = page.getByRole('button', { name: 'Add point to RGB curve' })
+  await add.focus()
+  await page.keyboard.press('Enter')
+  await expect(points).toHaveCount(3)
+  await expect(points.nth(1)).toBeFocused()
+  await expect(points.nth(1)).toHaveAccessibleName('Point 2, input 128, output 128')
+  const plain = await pixels(page)
+  await page.keyboard.press('Shift+ArrowUp')
+  await redrawn(page, plain)
+  for (let added = 3; added < 8; added++) await add.click()
+  await expect(points).toHaveCount(8)
+  await expect(add).toBeDisabled()
+})

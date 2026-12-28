@@ -27,6 +27,8 @@ export function useDragged<T>(value: T, onChange: (value: T) => void, onCommit: 
 
   return {
     value: held ? held.value : value,
+    /** Whether a drag is under way, which undo and redo end. */
+    active: held !== undefined,
     change(next: T) {
       setHeld({ value: next })
       drags.add(settle)

@@ -174,3 +174,26 @@ it('takes the brush strokes back as one step', () => {
   expect(history.present.strokes).toBeUndefined()
   expect(reduce(history, { type: 'undo' }).present.strokes).toHaveLength(1)
 })
+
+it('keeps Effect strength over a color filter, which is none of the effects', () => {
+  const full = after({ type: 'edit', update: (recipe) => ({ ...recipe, post: [{ id: 'duotone', scope: 'all', params: { amount: 0.8 } }] }) })
+  const filtered = reduce(reduce(full, { type: 'strength', value: 0 }), {
+    type: 'edit',
+    update: (recipe) => ({ ...recipe, post: [{ id: 'color-filter', scope: 'all', params: { grayscale: 1 } }, ...recipe.post] }),
+  })
+  expect(filtered.present.strength?.value).toBe(0)
+  const back = reduce(filtered, { type: 'strength', value: 100 })
+  expect(back.present.recipe.post.find((step) => step.id === 'duotone')!.params.amount).toBe(0.8)
+})
+
+it('notes the step that turns the cutout on, and says what the switch is to be on the way back and again', () => {
+  const { recipe } = initialDoc
+  const reset = after({ type: 'reset', recipe, turnsCutoutOn: true })
+  expect(reset.past).toHaveLength(1)
+  const later = reduce(reset, faceDetail(0.8))
+  expect(reduce(later, { type: 'undo' }).cutout).toBeUndefined()
+  const undone = reduce(reduce(later, { type: 'undo' }), { type: 'undo' })
+  expect(undone.cutout).toEqual({ on: false })
+  expect(reduce(undone, { type: 'redo' }).cutout).toEqual({ on: true })
+  expect(reduce(reset, faceDetail(reset.present.recipe.faceDetail)).past).toHaveLength(1)
+})

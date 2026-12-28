@@ -6,6 +6,8 @@ import type { Channel, Message, Reply } from './render'
 
 const held = new Map<number, unknown>()
 const renderers = new Map<Channel, Renderer>()
+/** Settles once a channel has drawn all it was asked for. */
+const drawing = new Map<Channel, Promise<unknown>>()
 const watching = new Map<Channel, { canvas: EventTarget; lost: () => void }>()
 
 const reply = (message: Reply, transfer: Transferable[] = []) => self.postMessage(message, { transfer })
@@ -82,9 +84,11 @@ self.onmessage = ({ data }: MessageEvent<Message>) => {
   else if (data.type === 'drop') held.delete(data.key)
   else if (data.type === 'dispose') {
     unwatch(data.channel)
-    renderers.get(data.channel)?.dispose()
+    const renderer = renderers.get(data.channel)
     renderers.delete(data.channel)
-  } else void draw(data)
+    // A renderer disposed of while it draws would make itself another context, and keep it.
+    void Promise.resolve(drawing.get(data.channel)).then(() => renderer?.dispose())
+  } else drawing.set(data.channel, Promise.allSettled([drawing.get(data.channel), draw(data)]))
 }
 
 reply({ type: 'ready', supported: supportsWebGl2() })

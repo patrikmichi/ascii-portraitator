@@ -2,6 +2,7 @@ import type { PostStep, Recipe } from '../engine'
 import { registry } from '../effects'
 import type { Stroke } from './cutout/mask'
 import type { Frame } from './frame/crop'
+import { colorFilterId } from './inspector/steps'
 
 /** The look, saved look or opened file the settings started from. */
 export interface Source {
@@ -20,6 +21,8 @@ export interface Doc {
   strokes?: readonly Stroke[] | undefined
   /** The part of the open photo to draw, all of it when absent. */
   frame?: Frame | undefined
+  /** The step to these settings switched the cutout on, which its undo takes back. */
+  turnsCutoutOn?: boolean | undefined
 }
 
 export interface History {
@@ -30,6 +33,8 @@ export interface History {
   before?: Doc | undefined
   /** The crop is being set. It is the change still being made, until it is kept or given up. */
   cropping?: boolean | undefined
+  /** How undo or redo wants the cutout switch, which is kept outside the history. A new object each time. */
+  cutout?: { on: boolean } | undefined
 }
 
 export type Action =
@@ -41,9 +46,9 @@ export type Action =
   /** Forgets what was brushed, for good: another mask has replaced the one it was brushed on. */
   | { type: 'unbrush' }
   /** Takes back what was brushed, as a step of its own. */
-  | { type: 'erase' }
+  | { type: 'erase'; turnsCutoutOn?: boolean | undefined }
   /** The look as made: no strength of the effects, nothing brushed and nothing framed. */
-  | { type: 'reset'; recipe: Recipe }
+  | { type: 'reset'; recipe: Recipe; turnsCutoutOn?: boolean | undefined }
   | { type: 'frame'; frame: Frame | undefined; transient?: boolean | undefined }
   /** Another photo: what was brushed and framed belonged to the one before. A project brings its own settings. */
   | { type: 'photo'; doc?: Doc | undefined }
@@ -78,7 +83,10 @@ function forget(history: History, bare: (doc: Doc) => Doc): History {
   const present = bare(history.present)
   const before = history.before && bare(history.before)
   const distinct = (docs: readonly Doc[]) =>
-    docs.map(bare).filter((doc, i, all) => !same(doc, all[i + 1] ?? before ?? present))
+    docs.map(bare).filter((doc, i, all) => {
+      const next = all[i + 1] ?? before ?? present
+      return doc.turnsCutoutOn || next.turnsCutoutOn || !same(doc, next)
+    })
   const future = distinct(history.future.toReversed()).toReversed()
   return { ...history, past: distinct(history.past), present, before, future }
 }
@@ -86,17 +94,24 @@ function forget(history: History, bare: (doc: Doc) => Doc): History {
 function commit(history: History): History {
   const { before, present, past } = history
   if (!before) return history
-  if (same(before, present)) {
-    return { ...history, before: undefined }
+  if (!present.turnsCutoutOn && same(before, present)) {
+    // A change that came to nothing leaves the step before it as it was.
+    return { ...history, present: before.turnsCutoutOn ? before : present, before: undefined }
   }
   return { past: [...past, before].slice(-limit), present, future: [] }
 }
 
-const change = (history: History, present: Doc): History => ({
+const change = (history: History, { turnsCutoutOn: _, ...present }: Doc): History => ({
   ...history,
   present,
   before: history.before ?? history.present,
 })
+
+/** One step of its own, which may switch the cutout on as well. */
+function step(history: History, present: Doc, turnsCutoutOn: boolean | undefined): History {
+  const next = change(history, present)
+  return commit(turnsCutoutOn ? { ...next, present: { ...next.present, turnsCutoutOn } } : next)
+}
 
 /** The setting that takes an effect from nothing to all of it. */
 function mainParam(id: string) {
@@ -127,7 +142,8 @@ function withStrength(doc: Doc, value: number): Doc {
 
 /** A change made by hand to the effects makes them the ones at 100 percent. */
 function edited(doc: Doc, recipe: Recipe): Doc {
-  const sameEffects = JSON.stringify(recipe.post) === JSON.stringify(doc.recipe.post)
+  const effects = ({ post }: Recipe) => JSON.stringify(post.filter((step) => step.id !== colorFilterId))
+  const sameEffects = effects(recipe) === effects(doc.recipe)
   return { ...doc, recipe, strength: sameEffects ? doc.strength : undefined }
 }
 
@@ -163,11 +179,11 @@ export function reduce(history: History, action: Action): History {
     }
     case 'erase': {
       const done = commit(history)
-      return commit(change(done, { ...done.present, strokes: undefined }))
+      return step(done, { ...done.present, strokes: undefined }, action.turnsCutoutOn)
     }
     case 'reset': {
       const done = commit(history)
-      return commit(change(done, { recipe: action.recipe, source: done.present.source }))
+      return step(done, { recipe: action.recipe, source: done.present.source }, action.turnsCutoutOn)
     }
     case 'frame': {
       const next = change(history, { ...history.present, frame: action.frame })
@@ -187,14 +203,16 @@ export function reduce(history: History, action: Action): History {
     case 'undo': {
       const done = commit(history)
       const last = done.past.at(-1)
-      return last
-        ? { past: done.past.slice(0, -1), present: last, future: [done.present, ...done.future] }
-        : done
+      if (!last) return done
+      const undone = { past: done.past.slice(0, -1), present: last, future: [done.present, ...done.future] }
+      return done.present.turnsCutoutOn ? { ...undone, cutout: { on: false } } : undone
     }
     case 'redo': {
       const done = commit(history)
       const [next, ...rest] = done.future
-      return next ? { past: [...done.past, done.present], present: next, future: rest } : done
+      if (!next) return done
+      const redone = { past: [...done.past, done.present], present: next, future: rest }
+      return next.turnsCutoutOn ? { ...redone, cutout: { on: true } } : redone
     }
   }
 }

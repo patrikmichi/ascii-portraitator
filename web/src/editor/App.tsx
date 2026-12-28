@@ -214,18 +214,22 @@ export function App() {
   const shown = source.opened
   const own = (look ?? preset ?? shown)?.recipe ?? present.recipe
   const { transparent } = cutout
-  const uncut = (!transparent && !cutout.on) || Boolean(strokes?.length)
+  // Switched only when it is off, which leaves a chosen model and its mask alone.
+  const off = !transparent && !cutout.on
   const resetCutout = useCallback(() => {
     act()
-    setOn(true)
-    if (strokes?.length) dispatch({ type: 'erase' })
-  }, [act, setOn, strokes])
+    if (off) setOn(true)
+    dispatch({ type: 'erase', turnsCutoutOn: off })
+  }, [act, off, setOn])
   const resetAll = useCallback(() => {
     act()
     setBrush(undefined)
-    setOn(true)
-    dispatch({ type: 'reset', recipe: own })
-  }, [act, setOn, own])
+    if (off) setOn(true)
+    dispatch({ type: 'reset', recipe: own, turnsCutoutOn: off })
+  }, [act, off, setOn, own])
+  useEffect(() => {
+    if (history.cutout) setOn(history.cutout.on)
+  }, [history.cutout, setOn])
 
   const select = useCallback(
     ({ kind, id }: Source) => {
@@ -329,7 +333,9 @@ export function App() {
   const pasteSettings = useCallback(async () => {
     finishCrop()
     // A browser may keep the clipboard from the page, and it may hold something else.
-    const read = await navigator.clipboard.readText().then(readLook, () => 'malformed' as const)
+    const read = await Promise.resolve()
+      .then(() => navigator.clipboard.readText())
+      .then(readLook, () => 'malformed' as const)
     if (read === 'malformed') return setImporting(true)
     dispatch({ type: 'apply', doc: openedDoc('Pasted settings', read) })
     toast.success('Settings pasted')
@@ -663,7 +669,7 @@ export function App() {
                 change={change}
                 commit={commit}
                 onUncrop={frame && uncrop}
-                onResetCutout={uncut ? resetCutout : undefined}
+                onResetCutout={off || strokes?.length ? resetCutout : undefined}
                 cutoutSettings={
                   <CutoutSettings
                     cutout={cutout}

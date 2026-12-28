@@ -1,12 +1,13 @@
-import { memo, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { PlusIcon } from 'lucide-react'
+import { memo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { curveFunction, sameValue, type Curve, type Param, type ParamValue, type Recipe } from '../../engine'
+import { curveFunction, curvePoints, sameValue, type Curve, type Param, type ParamValue, type Recipe } from '../../engine'
 import { curvesPresets } from '../../effects'
 import { ChipRow } from '../ChipRow'
-import { addPoint, movePoint, removable, removePoint } from './curvePoints'
+import { addPoint, movePoint, removable, removePoint, roomiestInput } from './curvePoints'
 import { useHistogram } from './histogram'
 import { SelectSetting } from './SelectSetting'
 import { useDragged } from './useDragged'
@@ -71,6 +72,7 @@ interface Props {
 export const CurveSetting = memo(function CurveSetting({ params, values, disabled, histogram, onChange, onCommit }: Props) {
   const [tab, setTab] = useState(params[0]!.id)
   const [chosen, setChosen] = useState<number>()
+  const graph = useRef<HTMLDivElement>(null)
   /** The drag under way: the curve as it was taken hold of, and the point held. */
   const [held, setHeld] = useState<{ from: Curve; at: number }>()
   const param = params.find(({ id }) => id === tab) ?? params[0]!
@@ -111,7 +113,8 @@ export const CurveSetting = memo(function CurveSetting({ params, values, disable
     graph.setPointerCapture(event.pointerId)
     flushSync(() => {
       setHeld({ from: taken.points, at: taken.at })
-      if (taken.points !== points) dragged.change(taken.points)
+      // Under way from the press on, so that undo ends it.
+      dragged.change(taken.points)
     })
     // The point taken is there now, to be moved by keys or taken off.
     graph.querySelectorAll('button')[taken.at]!.focus({ preventScroll: true })
@@ -120,6 +123,7 @@ export const CurveSetting = memo(function CurveSetting({ params, values, disable
 
   const move = (event: PointerEvent<HTMLElement>) => {
     if (!held) return
+    if (!dragged.active) return setHeld(undefined)
     const { x, y, outside } = where(event)
     const off = outside > reach.out && removable(held.from, held.at)
     setChosen(off ? undefined : held.at)
@@ -133,6 +137,8 @@ export const CurveSetting = memo(function CurveSetting({ params, values, disable
   }
 
   const key = (event: KeyboardEvent, index: number) => {
+    // The pointer has the point.
+    if (held) return
     const by = event.shiftKey ? 10 : 1
     const step = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, by], ArrowDown: [0, -by] }[event.key]
     if (step) {
@@ -144,6 +150,15 @@ export const CurveSetting = memo(function CurveSetting({ params, values, disable
     } else return
     event.preventDefault()
     event.stopPropagation()
+  }
+
+  const add = () => {
+    const input = roomiestInput(points)
+    const added = addPoint(points, input, curveFunction(points)(input))
+    if (!added || added.points === points) return
+    // The new point is focused, to be moved by the arrow keys.
+    flushSync(() => change(added.points))
+    graph.current!.querySelectorAll('button')[added.at]!.focus()
   }
 
   const pick = (next: string) => {
@@ -177,6 +192,7 @@ export const CurveSetting = memo(function CurveSetting({ params, values, disable
         </>
       )}
       <div
+        ref={graph}
         data-testid="curve-graph"
         role="group"
         aria-label={`${name} curve`}
@@ -211,9 +227,21 @@ export const CurveSetting = memo(function CurveSetting({ params, values, disable
           />
         ))}
       </div>
-      <div className="flex items-center justify-between gap-1">
+      <div className="flex items-center justify-between gap-2">
         <ToneInput label="Input" disabled={disabled} value={at === undefined ? undefined : points[at]![0]} onEnter={(x) => change(movePoint(points, at!, x, points[at!]![1]))} />
         <ToneInput label="Output" disabled={disabled} value={at === undefined ? undefined : points[at]![1]} onEnter={(y) => change(movePoint(points, at!, points[at!]![0], y))} />
+      </div>
+      <div className="flex justify-between gap-2">
+        <Button
+          variant="outline"
+          className="h-7 px-2 text-xs pointer-coarse:h-9"
+          aria-label={`Add point to ${name} curve`}
+          disabled={disabled || points.length >= curvePoints.max}
+          onClick={add}
+        >
+          <PlusIcon />
+          Add point
+        </Button>
         <Button
           variant="ghost"
           className="h-7 px-1.5 text-xs text-muted-foreground"
