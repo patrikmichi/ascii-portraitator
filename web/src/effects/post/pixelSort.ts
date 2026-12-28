@@ -6,17 +6,17 @@ const samples = 32
 /** Steps of brightness the points of a run are ordered by. */
 const buckets = 32
 
+/** How far from a point of a run its color is averaged, as a share of the image. */
+const spread = 1 / 2800
+
+const sorts = ({ amount, lines }: Params) => (amount as number) > 0 && (lines as number) > 0
+
 /**
  * Runs of light pixels ordered by brightness. Every line is cut into pieces of a length of its
  * own, set off by the seed, and each piece is read at the same points from all of its pixels, so
  * no run is longer than a piece and a tile needs no more than that around it. Where a run ends is
  * read from the small copy, so that the gaps between characters and lines do not cut it short.
  */
-/** How far from a point of a run its color is averaged, as a share of the image. */
-const spread = 1 / 2800
-
-const sorts = ({ amount, lines }: Params) => (amount as number) > 0 && (lines as number) > 0
-
 export const pixelSort: PostEffect = {
   kind: 'post',
   id: 'pixel-sort',
