@@ -25,3 +25,16 @@ for (const [style, backdrop] of [
     }
   })
 }
+
+test('the SVG masks subject layers once when a layer of the whole photo is under them', async ({ page }) => {
+  const masked = await page.evaluate(async () => {
+    const { effects, engine, output, portrait, recipe } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const layers = [{ style: { id: 'ascii' } }, { style: { id: 'ascii' } }]
+    const look = recipe('ascii', { area: 'all', backdrop: 'transparent', layers })
+    const { svg } = await output.toSvg(renderer, portrait(), look, { size: 300 })
+    renderer.dispose()
+    return svg.split('mask="url(#subject)"').length - 1
+  })
+  expect(masked).toBe(1)
+})

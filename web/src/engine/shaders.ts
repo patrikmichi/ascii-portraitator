@@ -39,6 +39,8 @@ uniform float u_backdrop;
 uniform float u_coverage;
 /** 1 where the finished layers are cut along the mask, so that none of them is cut before. */
 uniform float u_open;
+/** 1 where a transparent image is cut along the mask once the layers lie together. */
+uniform float u_unmasked;
 
 uniform sampler2D u_input;
 uniform sampler2D u_source;
@@ -157,7 +159,7 @@ vec4 effect(vec2 position) {
   if (u_backdrop == 1.0) {
     back = vec4(0.0);
     // Cells overlap the subject's edge; a transparent image ends at the mask.
-    if (u_open != 1.0) layer.a *= maskAt(position);
+    if (u_open != 1.0 && u_unmasked != 1.0) layer.a *= maskAt(position);
   } else if (u_backdrop == 2.0) {
     vec2 uv = photoCoordinate(position);
     if (inPhoto(uv)) {
@@ -224,7 +226,7 @@ vec4 effect(vec2 position) {
   vec4 under = sourcePixel(position);
   layer.a *= u_opacity;
   // A transparent image ends at the mask.
-  if (u_backdrop == 1.0 && u_open != 1.0) layer.a *= maskAt(position);
+  if (u_backdrop == 1.0 && u_open != 1.0 && u_unmasked != 1.0) layer.a *= maskAt(position);
   if (u_blend != 0.0 && under.a > 0.0) {
     vec3 mixed = vec3(blendChannel(under.r, layer.r), blendChannel(under.g, layer.g), blendChannel(under.b, layer.b));
     layer.rgb = mix(layer.rgb, mixed, under.a);

@@ -75,6 +75,28 @@ for (const backdrop of ['color', 'transparent']) {
   })
 }
 
+for (const under of [false, true]) {
+  test(`subject layers over one another end at the mask once, ${under ? 'over a whole one' : 'alone'}`, async ({ page }) => {
+    const result = await page.evaluate(
+      async ({ whole, red, blue }) => {
+        const { engine, registry, recipe, portrait } = window.harness
+        const renderer = engine.createRenderer(registry)
+        const photo = portrait()
+        const look = (layers: object[]) => recipe({ ...layers[0], layers: layers.slice(1), backdrop: 'transparent' })
+        const base = whole ? [whole] : []
+        const both = (await renderer.render(photo, look([...base, red, blue]), { size: 750 })).image
+        const upper = (await renderer.render(photo, look([...base, blue]), { size: 750 })).image
+        // Blue covers red wholly, so red must make no difference, on the soft edge either.
+        let shows = 0
+        for (let i = 0; i < both.data.length; i++) if (Math.abs(both.data[i]! - upper.data[i]!) > 2) shows++
+        return shows
+      },
+      { whole: under ? solid('#00FF00', { area: 'all' }) : undefined, red: solid('#FF0000'), blue: solid('#0000FF') },
+    )
+    expect(result).toBe(0)
+  })
+}
+
 test('a layer of the whole photo covers the background too, with its opacity and blend mode', async ({ page }) => {
   const result = await page.evaluate(
     async ({ under, over }) => {

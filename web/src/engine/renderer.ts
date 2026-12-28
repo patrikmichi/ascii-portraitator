@@ -110,6 +110,8 @@ interface Scene {
    * doubled edge.
    */
   split: boolean
+  /** The layers are stacked whole, on either side of the mask, which then mixes the two. */
+  apart: boolean
   /** A layer takes the whole photo, so the mask is not where the picture ends. */
   uncut: boolean
   /** The cells and the developed frame of the recipe's own style. */
@@ -480,7 +482,7 @@ function drawImage(
   region: Rect,
   take: Take,
 ): void {
-  const { gpu, recipe, layers, split, crop, frame: developed, photo } = scene
+  const { gpu, recipe, layers, split, apart, crop, frame: developed, photo } = scene
   const { gl } = gpu
   const unit = Math.max(width, height)
   const posts = recipe.post.slice(0, postCount).map((step) => ({
@@ -523,8 +525,8 @@ function drawImage(
     }
     const fboWidth = Math.min(side + 2 * around, width)
     const fboHeight = Math.min(side + 2 * around, height)
-    // A split picture keeps one side while the other is drawn.
-    const targets = Array.from({ length: split ? 4 : 3 }, () => gpu.target(fboWidth, fboHeight))
+    // One side is kept while the other is drawn.
+    const targets = Array.from({ length: apart ? 4 : 3 }, () => gpu.target(fboWidth, fboHeight))
 
     gl.enable(gl.SCISSOR_TEST)
     for (const planned of planTiles(region.width, region.height, side)) {
@@ -536,6 +538,7 @@ function drawImage(
         u_backdrop: recipe.backdrop === 'picture' && !scene.picture ? 0 : backdrops.indexOf(recipe.backdrop),
         u_coverage: recipe.intensity.coverage,
         u_open: Number(split),
+        u_unmasked: Number(apart),
       }
       let passed = from === 0 ? farthest.length : 0
       /** Targets whose picture is still to be read. */
@@ -622,7 +625,7 @@ function drawImage(
         return image
       }
       const drawnLayers = () => {
-        if (!split) return stack(layers)
+        if (!apart) return stack(layers)
         const outside = stack(layers.filter(({ layer }) => layer.area !== 'subject'))
         held.add(outside)
         const inside = stack(layers.filter(({ layer }) => layer.area !== 'background'))
@@ -958,6 +961,9 @@ export function createRenderer(registry: Registry) {
         const masked = ready.photo.mask !== undefined
         const split = splits(layers, ready.photo)
         const uncut = masked && sheets.some(({ layer }) => layer.area !== 'subject')
+        // Masked one by one, subject layers would show through one another along the mask.
+        const subjects = sheets.filter(({ layer }) => layer.area === 'subject').length
+        const apart = split || (masked && recipe.backdrop === 'transparent' && subjects > 1)
         const own: Textures = {}
         const made: Textures[] = []
         // A style that takes the whole photo sees no mask.
@@ -994,6 +1000,7 @@ export function createRenderer(registry: Registry) {
           recipe,
           layers: drawable,
           split,
+          apart,
           uncut,
           cells,
           frame,

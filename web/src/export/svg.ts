@@ -421,9 +421,15 @@ export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { 
   const upper = hidden ? layers : layers.slice(1)
   // A hidden bottom layer still gives the file its size of type and its font.
   const bottom = hidden ? { ...(await marks(states[0]!)), blend: 'normal' as const } : layers[0]!
-  const split = photo.mask !== undefined && drawn.some(({ layer }) => layer.area === 'background')
 
   const { backdrop, backdropSoftness, backdropOpacity } = look
+  // As in the renderer: two stacks mixed by the mask, where one group cannot be masked at once.
+  const apart =
+    photo.mask !== undefined &&
+    (drawn.some(({ layer }) => layer.area === 'background') ||
+      (backdrop === 'transparent' &&
+        drawn.some(({ layer }) => layer.area === 'all') &&
+        drawn.filter(({ layer }) => layer.area === 'subject').length > 1))
   // Scaled by the viewer from the photo's own pixels, as the renderer does.
   const native = fitSize(crop, Math.min(embedded, Math.round(Math.max(crop.width, crop.height))))
   const copy = (longest: number) => {
@@ -471,7 +477,7 @@ export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { 
     ...(states.some((each) => each.omitted === 'no cutout') ? ['Without a cutout, background layers are left out.'] : []),
   ]
   const transparent = backdrop === 'transparent'
-  const subject = transparent || split ? subjectMask(photo, crop, native.width, native.height) : undefined
+  const subject = transparent || apart ? subjectMask(photo, crop, native.width, native.height) : undefined
   return {
     svg: buildSvg({
       ...bottom,
@@ -486,7 +492,7 @@ export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { 
       ...(fill && { fill }),
       ...(picture && { picture }),
       ...(subject && { mask: await dataUrl(subject) }),
-      ...(split && { outside: await dataUrl(negative(subject!)) }),
+      ...(apart && { outside: await dataUrl(negative(subject!)) }),
     }),
     omitted,
     ...(notices.length && { notice: notices.join(' ') }),
