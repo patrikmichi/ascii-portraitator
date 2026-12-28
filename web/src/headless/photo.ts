@@ -122,8 +122,10 @@ async function background(url: string): Promise<ImageData> {
 
 export async function preparePhoto(url: string, job: Cutting): Promise<Photo> {
   const image = await decodeImage(await fetchBlob('photo', url))
+  // Read before the cutout: a picture that cannot be used is refused before anything is paid for.
+  const picture = job.picture ? await background(job.picture) : undefined
   const mask = await cutOut(image, job)
-  if (job.picture && !mask && !hasTransparency(image)) {
+  if (picture && !mask && !hasTransparency(image)) {
     throw new Refusal('A background picture needs a subject that is cut out from the photo.')
   }
   // The crop is in the turned picture; all else stays in the photo's own pixels.
@@ -133,7 +135,7 @@ export async function preparePhoto(url: string, job: Cutting): Promise<Photo> {
     mask,
     turn: job.turn,
     crop: crop(upright.image, upright.mask, job),
-    ...(job.picture && { picture: await background(job.picture) }),
+    ...(picture && { picture }),
   }
 }
 

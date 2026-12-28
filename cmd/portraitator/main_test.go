@@ -533,6 +533,8 @@ func TestRefusedJobsAreNotPaidFor(t *testing.T) {
 		{"--style", "dither", "--format", "text"},
 		{"--style", "ascii", "--set", "ascii.custom= 漢"},
 		{"--style", "ascii", "--columns", "400"},
+		// A file that is no picture.
+		{"--picture", "transparent.json"},
 	} {
 		args = append([]string{"render", "portrait.jpg", "--model", "fal:fal-ai/imageutils/rembg"}, args...)
 		if got := command(t, dir, env, args...); got.code != 2 {

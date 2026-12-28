@@ -109,3 +109,28 @@ test('the page of the command line refuses a picture with nothing cut out, and s
   expect(result.refused).toBe('A background picture needs a subject that is cut out from the photo.')
   expect(result.notice).toBe('The look uses a background picture of its own, and none was given.')
 })
+
+test('the page of the command line refuses a picture it cannot read before it has anything cut out', async ({ page }) => {
+  let cut = 0
+  await page.route('**/job-mask', (route) => {
+    cut++
+    return route.fulfill({ status: 500 })
+  })
+  const refused = await page.evaluate(async () => {
+    await window.studio.headless()
+    const canvas = new OffscreenCanvas(100, 100)
+    canvas.getContext('2d')!.fillRect(0, 0, 100, 100)
+    const report = await window.portraitator.run({
+      photo: URL.createObjectURL(await canvas.convertToBlob()),
+      // Stands for every way of cutting out, of which one is paid for.
+      mask: `${location.origin}/job-mask`,
+      picture: URL.createObjectURL(new Blob(['not a picture'], { type: 'image/png' })),
+      size: 200,
+      format: 'png',
+      result: `${location.origin}/job-result`,
+    })
+    return report.refused
+  })
+  expect(refused).toContain('The background picture cannot be used')
+  expect(cut).toBe(0)
+})
