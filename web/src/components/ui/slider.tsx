@@ -1,12 +1,16 @@
 import { Slider as SliderPrimitive } from "@base-ui/react/slider"
 import { cn } from "cn"
 
-/** A slider over one value. */
+/** A slider over one value. One that goes both ways is filled from its zero. */
 function Slider({
   className,
   label,
   ...props
 }: SliderPrimitive.Root.Props & { label: string }) {
+  const { min = 0, max = 100, value } = props
+  /** Where a value is, in percent of the track. */
+  const at = (of: number) => ((of - min) / (max - min)) * 100
+  const zero = min < 0 && max > 0 && typeof value === "number" ? at(0) : undefined
   return (
     <SliderPrimitive.Root
       className={cn("data-horizontal:w-full data-vertical:h-full", className)}
@@ -18,10 +22,18 @@ function Slider({
           data-slot="slider-track"
           className="relative grow overflow-hidden rounded-full bg-muted select-none data-horizontal:h-[3px] data-horizontal:w-full data-vertical:h-full data-vertical:w-1"
         >
-          <SliderPrimitive.Indicator
-            data-slot="slider-range"
-            className="bg-foreground select-none data-horizontal:h-full data-vertical:w-full"
-          />
+          {zero === undefined ? (
+            <SliderPrimitive.Indicator
+              data-slot="slider-range"
+              className="bg-foreground select-none data-horizontal:h-full data-vertical:w-full"
+            />
+          ) : (
+            <span
+              data-slot="slider-range"
+              className="absolute inset-y-0 bg-foreground"
+              style={{ left: `${Math.min(zero, at(value as number))}%`, width: `${Math.abs(at(value as number) - zero)}%` }}
+            />
+          )}
         </SliderPrimitive.Track>
         <SliderPrimitive.Thumb
           data-slot="slider-thumb"

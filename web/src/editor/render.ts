@@ -7,7 +7,7 @@ import { registry } from '../effects'
 import { shrink, type Picture } from './bitmaps'
 
 /** Each has a renderer of its own, so that look previews do not undo what the preview keeps between changes. */
-export type Channel = 'preview' | 'thumbnail'
+export type Channel = 'preview' | 'thumbnail' | 'histogram'
 
 export interface DrawOptions extends RenderOptions {
   /** Shrinks the finished picture until its shorter edge is this long. */
@@ -31,16 +31,18 @@ export type Message =
   | { type: 'part'; key: number; at: number; data: ArrayBuffer }
   | { type: 'drop'; key: number }
   | { type: 'dispose'; channel: Channel }
-  | { type: 'draw'; id: number; channel: Channel; photo: SentPhoto; recipe: Recipe; options: DrawOptions }
+  | { type: 'draw'; id: number; channel: Channel; photo: SentPhoto; recipe: Recipe; options: DrawOptions; count: boolean }
 
 export type Reply =
   | { type: 'ready'; supported: boolean }
   | { type: 'drawn'; id: number; picture: ImageBitmap; ms?: number }
+  | { type: 'counted'; id: number; counts: Uint32Array }
   | { type: 'failed'; id: number; message: string; field?: string }
   | { type: 'lost'; channel: Channel }
 
 interface Waiting {
-  resolve(picture: ImageBitmap): void
+  /** A picture, or the counts of its brightnesses when those were asked for. */
+  resolve(answer: ImageBitmap | Uint32Array): void
   reject(error: Error): void
   /** Told how long the graphics processor took over a picture, where that was measured. */
   timed?: ((ms: number) => void) | undefined
@@ -59,7 +61,7 @@ const large = (value: object): value is Pixels =>
   'data' in value && ArrayBuffer.isView(value.data) && value.data.byteLength > strip
 
 /** Told when a channel's context is lost between two renderings. */
-const losses: Record<Channel, EventTarget> = { preview: new EventTarget(), thumbnail: new EventTarget() }
+const losses: Record<Channel, EventTarget> = { preview: new EventTarget(), thumbnail: new EventTarget(), histogram: new EventTarget() }
 let unavailable = typeof Worker === 'undefined'
 let running: ReturnType<typeof start> | undefined
 
@@ -89,7 +91,8 @@ function start() {
   const waiting = new Map<number, Waiting>()
   const keys = new WeakMap<object, number>()
   /** The keys each channel last drew from, which is all the worker holds. */
-  const held: Record<Channel, number[]> = { preview: [], thumbnail: [] }
+  const held: Record<Channel, number[]> = { preview: [], thumbnail: [], histogram: [] }
+  const holds = (key: number) => Object.values(held).some((keys) => keys.includes(key))
   let count = 0
   let settle: (supported: boolean) => void
   let settled = false
@@ -110,6 +113,7 @@ function start() {
       if (data.ms !== undefined) asked?.timed?.(data.ms)
       return asked?.resolve(data.picture)
     }
+    if (data.type === 'counted') return asked?.resolve(data.counts)
     asked?.reject(data.field === undefined ? new Error(data.message) : new RecipeError(data.field, data.message))
   }
   // A worker that never started is not tried again; one that stopped later is replaced.
@@ -126,7 +130,7 @@ function start() {
     if (!value) return
     let key = keys.get(value)
     if (key === undefined) keys.set(value, (key = ++count))
-    if (!held.preview.includes(key) && !held.thumbnail.includes(key) && !now.includes(key)) {
+    if (!holds(key) && !now.includes(key)) {
       if (large(value)) copy(key, value)
       else post({ type: 'put', key, value })
     }
@@ -136,8 +140,16 @@ function start() {
 
   return {
     ready,
-    post,
-    draw(channel: Channel, photo: Photo, recipe: Recipe, options: DrawOptions, timed?: (ms: number) => void): Promise<ImageBitmap> {
+    /** Lets go of a channel and of what it alone drew from. */
+    release(channel: Channel) {
+      const before = held[channel]
+      held[channel] = []
+      for (const key of before) {
+        if (!holds(key)) post({ type: 'drop', key })
+      }
+      post({ type: 'dispose', channel })
+    },
+    ask(channel: Channel, photo: Photo, recipe: Recipe, options: DrawOptions, tally: boolean, timed?: (ms: number) => void): Promise<ImageBitmap | Uint32Array> {
       const now: number[] = []
       const sent: SentPhoto = {
         image: send(photo.image, now)!,
@@ -150,12 +162,12 @@ function start() {
       const before = held[channel]
       held[channel] = now
       for (const key of before) {
-        if (!held.preview.includes(key) && !held.thumbnail.includes(key)) post({ type: 'drop', key })
+        if (!holds(key)) post({ type: 'drop', key })
       }
       const id = ++count
       return new Promise((resolve, reject) => {
         waiting.set(id, { resolve, reject, timed })
-        post({ type: 'draw', id, channel, photo: sent, recipe, options })
+        post({ type: 'draw', id, channel, photo: sent, recipe, options, count: tally })
       })
     },
   }
@@ -166,6 +178,8 @@ export interface Drawer {
   readonly context: { canvas: EventTarget }
   /** `timed` is told what the drawing took, only where it can be measured. */
   draw(photo: Photo, recipe: Recipe, options: DrawOptions, timed?: (ms: number) => void): Promise<Picture>
+  /** How many pixels of the picture have each brightness. Counted in the worker alone, so not without one. */
+  count(photo: Photo, recipe: Recipe, options: DrawOptions): Promise<Uint32Array | undefined>
   dispose(): void
 }
 
@@ -183,20 +197,29 @@ function workerOf(): ReturnType<typeof start> | undefined {
 export function createDrawer(channel: Channel): Drawer {
   let local: ReturnType<typeof createRenderer> | undefined
   const inPage = () => (local ??= createRenderer(registry))
+  /** How often this was disposed of, after which what was still to be asked for is not wanted. */
+  let disposals = 0
   return {
     get context() {
       return unavailable ? inPage().context : { canvas: losses[channel] }
     },
     async draw(photo, recipe, { edge, ...options }, timed) {
       const worker = workerOf()
-      if (worker && (await worker.ready)) return worker.draw(channel, photo, recipe, { ...options, ...(edge && { edge }) }, timed)
+      if (worker && (await worker.ready)) return worker.ask(channel, photo, recipe, { ...options, ...(edge && { edge }) }, false, timed) as Promise<ImageBitmap>
       const { image } = await inPage().render(photo, recipe, options)
       return edge ? shrink(image, edge) : image
     },
+    async count(photo, recipe, options) {
+      const asked = disposals
+      const worker = workerOf()
+      // Sent after it was given up, the request would leave a renderer and the photo behind.
+      if (worker && (await worker.ready) && asked === disposals) return worker.ask(channel, photo, recipe, options, true) as Promise<Uint32Array>
+    },
     dispose() {
+      disposals++
       local?.dispose()
       local = undefined
-      running?.post({ type: 'dispose', channel })
+      running?.release(channel)
     },
   }
 }

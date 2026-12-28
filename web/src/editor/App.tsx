@@ -21,6 +21,7 @@ import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
 import { committed, openedDoc, reduce, start, type Source } from './history'
+import { HistogramPhoto } from './inspector/histogram'
 import { Inspector } from './inspector/Inspector'
 import { settleDrags } from './inspector/useDragged'
 import type { Section } from './inspector/sections'
@@ -32,7 +33,7 @@ import { projectExtension, writeProject, type Project } from './project/file'
 import { snapshot } from './project/snapshot'
 import { loadFavorites, loadPresets, storeFavorites, storePresets, type Preset } from './presets'
 import { ImportDialog, ShareDialog } from './project/ShareDialog'
-import { readLink } from './project/share'
+import { readLink, readLook } from './project/share'
 import { SavePreset } from './SavePreset'
 import { samples } from './samples'
 import { ShortcutsDialog } from './ShortcutsDialog'
@@ -212,6 +213,23 @@ export function App() {
   const preset = source.kind === 'preset' ? presets.find((each) => each.id === source.id) : undefined
   const shown = source.opened
   const own = (look ?? preset ?? shown)?.recipe ?? present.recipe
+  const { transparent } = cutout
+  // Switched only when it is off, which leaves a chosen model and its mask alone.
+  const off = !transparent && !cutout.on
+  const resetCutout = useCallback(() => {
+    act()
+    if (off) setOn(true)
+    dispatch({ type: 'erase', turnsCutoutOn: off })
+  }, [act, off, setOn])
+  const resetAll = useCallback(() => {
+    act()
+    setBrush(undefined)
+    if (off) setOn(true)
+    dispatch({ type: 'reset', recipe: own, turnsCutoutOn: off })
+  }, [act, off, setOn, own])
+  useEffect(() => {
+    if (history.cutout) setOn(history.cutout.on)
+  }, [history.cutout, setOn])
 
   const select = useCallback(
     ({ kind, id }: Source) => {
@@ -300,18 +318,28 @@ export function App() {
       toast.error(`The project could not be saved. ${error instanceof Error ? error.message : ''}`)
     }
   }, [])
-  const copyLook = useCallback(async () => {
+  const copySettings = useCallback(async () => {
     finishCrop()
     try {
       await navigator.clipboard.writeText(JSON.stringify(settled.recipe))
-      toast.success('Look copied')
+      toast.success('Settings copied')
     } catch (error) {
-      console.warn('The look could not be copied', error)
+      console.warn('The settings could not be copied', error)
       // The dialog shows the text, to be copied by hand.
       setShared(settled.recipe)
     }
   }, [settled.recipe, finishCrop])
   const openImport = useCallback(() => setImporting(true), [])
+  // Applying the settings keeps the crop; until then it stays open.
+  const pasteSettings = useCallback(async () => {
+    // A browser may keep the clipboard from the page, and it may hold something else.
+    const read = await Promise.resolve()
+      .then(() => navigator.clipboard.readText())
+      .then(readLook, () => 'malformed' as const)
+    if (read === 'malformed') return setImporting(true)
+    dispatch({ type: 'apply', doc: openedDoc('Pasted settings', read) })
+    toast.success('Settings pasted')
+  }, [])
   const openShortcuts = useCallback(() => setListing(true), [])
 
   const openSaving = useCallback(() => {
@@ -530,7 +558,9 @@ export function App() {
           onOpenProject={openProjectFile}
           onSaveProject={current && save}
           onImportLook={openImport}
-          onCopyLook={copyLook}
+          onCopySettings={copySettings}
+          onPasteSettings={pasteSettings}
+          onResetAll={current && resetAll}
           onShortcuts={openShortcuts}
         />
         <input
@@ -623,46 +653,49 @@ export function App() {
             />
           </main>
           <aside id="settings" aria-label="Settings" tabIndex={-1} className="relative min-h-0 min-w-0 border-l bg-background [grid-area:settings] narrow:border-t narrow:border-l-0">
-            <Inspector
-              section={section}
-              onSection={setSection}
-              name={(look ?? preset ?? shown)?.name ?? 'Custom look'}
-              own={own}
-              strength={present.strength?.value ?? 100}
-              onStrength={strength}
-              recipe={present.recipe}
-              cutout={hasCutout}
-              disabled={!current}
-              faces={faces}
-              styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
-              change={change}
-              commit={commit}
-              onUncrop={frame && uncrop}
-              cutoutSettings={
-                <CutoutSettings
-                  cutout={cutout}
-                  onAct={act}
-                  added={added}
-                  local={local}
-                  image={image}
-                  opening={current?.opening}
-                  refining={brush !== undefined}
-                  onRefine={refine}
-                  onModelAdded={reload}
-                />
-              }
-              cropSettings={
-                <FrameSettings
-                  image={image}
-                  mask={mask}
-                  cutout={hasCutout}
-                  faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
-                  frame={draft ?? frame}
-                  onChange={reframe}
-                  onCommit={commit}
-                />
-              }
-            />
+            <HistogramPhoto value={photo}>
+              <Inspector
+                section={section}
+                onSection={setSection}
+                name={(look ?? preset ?? shown)?.name ?? 'Custom look'}
+                own={own}
+                strength={present.strength?.value ?? 100}
+                onStrength={strength}
+                recipe={present.recipe}
+                cutout={hasCutout}
+                disabled={!current}
+                faces={faces}
+                styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
+                change={change}
+                commit={commit}
+                onUncrop={frame && uncrop}
+                onResetCutout={off || strokes?.length ? resetCutout : undefined}
+                cutoutSettings={
+                  <CutoutSettings
+                    cutout={cutout}
+                    onAct={act}
+                    added={added}
+                    local={local}
+                    image={image}
+                    opening={current?.opening}
+                    refining={brush !== undefined}
+                    onRefine={refine}
+                    onModelAdded={reload}
+                  />
+                }
+                cropSettings={
+                  <FrameSettings
+                    image={image}
+                    mask={mask}
+                    cutout={hasCutout}
+                    faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
+                    frame={draft ?? frame}
+                    onChange={reframe}
+                    onCommit={commit}
+                  />
+                }
+              />
+            </HistogramPhoto>
           </aside>
         </div>
         <p role="status" className="sr-only">

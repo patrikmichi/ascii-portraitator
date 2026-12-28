@@ -160,3 +160,50 @@ it('forgets the brush for a new mask without ending a crop or a drag under way',
   expect(dragging.past).toHaveLength(1)
   expect(reduce(dragging, { type: 'undo' }).present.strokes).toBeUndefined()
 })
+
+it('takes the look back to how it was made as one step, the crop and the strength with it', () => {
+  const { recipe } = initialDoc
+  const history = after(faceDetail(0.8), framed(10), { type: 'commit' }, { type: 'reset', recipe })
+  expect(history.present).toEqual({ recipe, source: initialDoc.source })
+  expect(reduce(history, { type: 'undo' }).present.recipe.faceDetail).toBe(0.8)
+  expect(reduce(history, { type: 'undo' }).present.frame).toBeDefined()
+})
+
+it('takes the brush strokes back as one step', () => {
+  const history = after({ type: 'stroke', stroke: { erase: true, radius: 10, points: [1, 1] } }, { type: 'erase' })
+  expect(history.present.strokes).toBeUndefined()
+  expect(reduce(history, { type: 'undo' }).present.strokes).toHaveLength(1)
+})
+
+it('keeps Effect strength over a color filter, which is none of the effects', () => {
+  const full = after({ type: 'edit', update: (recipe) => ({ ...recipe, post: [{ id: 'duotone', scope: 'all', params: { amount: 0.8 } }] }) })
+  const filtered = reduce(reduce(full, { type: 'strength', value: 0 }), {
+    type: 'edit',
+    update: (recipe) => ({ ...recipe, post: [{ id: 'color-filter', scope: 'all', params: { grayscale: 1 } }, ...recipe.post] }),
+  })
+  expect(filtered.present.strength?.value).toBe(0)
+  const back = reduce(filtered, { type: 'strength', value: 100 })
+  expect(back.present.recipe.post.find((step) => step.id === 'duotone')!.params.amount).toBe(0.8)
+})
+
+it('notes the step that turns the cutout on, and says what the switch is to be on the way back and again', () => {
+  const { recipe } = initialDoc
+  const reset = after({ type: 'reset', recipe, turnsCutoutOn: true })
+  expect(reset.past).toHaveLength(1)
+  const later = reduce(reset, faceDetail(0.8))
+  expect(reduce(later, { type: 'undo' }).cutout).toBeUndefined()
+  const undone = reduce(reduce(later, { type: 'undo' }), { type: 'undo' })
+  expect(undone.cutout).toEqual({ on: false })
+  expect(reduce(undone, { type: 'redo' }).cutout).toEqual({ on: true })
+  expect(reduce(reset, faceDetail(reset.present.recipe.faceDetail)).past).toHaveLength(1)
+})
+
+it('keeps the settings saved right after a reset that turned the cutout on, and what its undo takes back', () => {
+  const { recipe } = initialDoc
+  const reset = after({ type: 'reset', recipe, turnsCutoutOn: true })
+  const source = { kind: 'preset' as const, id: 'saved' }
+  const saved = reduce(reset, { type: 'apply', doc: { recipe, source } })
+  expect(saved.present.source).toEqual(source)
+  expect(saved.past).toHaveLength(1)
+  expect(reduce(saved, { type: 'undo' }).cutout).toEqual({ on: false })
+})

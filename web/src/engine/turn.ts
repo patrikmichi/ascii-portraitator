@@ -138,7 +138,7 @@ interface Copy {
 
 /**
  * The last copies of a photo, by their size: the editor draws its preview, smaller while a control
- * is dragged, and its thumbnails.
+ * is dragged, its thumbnails and a histogram.
  */
 const copies = new WeakMap<Bitmap, Map<string, Copy>>()
 
@@ -160,7 +160,7 @@ function copy(photo: Photo, width: number, height: number): Copy {
   }
   sizes.delete(size)
   sizes.set(size, made)
-  if (sizes.size > 3) sizes.delete(sizes.keys().next().value!)
+  if (sizes.size > 4) sizes.delete(sizes.keys().next().value!)
   return made
 }
 
