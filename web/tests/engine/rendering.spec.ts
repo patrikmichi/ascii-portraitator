@@ -493,3 +493,25 @@ test('a region of an image is that part of the whole image', async ({ page }) =>
   })
   expect(differing).toBe(0)
 })
+
+test('fails a drawing for the screen that went wrong in any of its tiles', async ({ page }) => {
+  const outcome = await page.evaluate(async () => {
+    const { engine, registry, recipe, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const draw = WebGL2RenderingContext.prototype.drawArrays
+    let draws = 0
+    // A call that WebGL refuses, some tiles into the picture.
+    WebGL2RenderingContext.prototype.drawArrays = function (...args) {
+      if (++draws === 20) this.enable(0)
+      draw.apply(this, args)
+    }
+    const look = recipe({ style: { id: 'soft' } })
+    try {
+      await renderer.renderBitmap(portrait(), look, { size: 900, tileSize: 128 })
+      return `drawn with ${draws} draws`
+    } catch (error) {
+      return String(error)
+    }
+  })
+  expect(outcome).toContain('WebGL error')
+})

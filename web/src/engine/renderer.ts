@@ -456,8 +456,10 @@ function drawImage(
     }
 
     take(image, tile, [tile.x - origin[0], tile.y - origin[1]], [planned.x, planned.y])
-    gpu.check(`tile ${tile.x},${tile.y} of ${width}×${height}px`, shape)
   }
+  // Once all tiles are drawn: an error stays recorded until it is asked for, and a shape that was
+  // asked about after its first tile would be trusted for the others.
+  gpu.check(`a picture of ${width}×${height}px`, shape)
 
   gl.disable(gl.SCISSOR_TEST)
   gpu.release(targets, reduced)
