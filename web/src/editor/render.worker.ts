@@ -108,7 +108,14 @@ self.onmessage = ({ data }: MessageEvent<Message>) => {
     renderers.delete(data.channel)
     // A renderer disposed of while it draws would make itself another context, and keep it.
     void Promise.resolve(drawing.get(data.channel)).then(() => renderer?.dispose())
-  } else drawing.set(data.channel, Promise.allSettled([drawing.get(data.channel), draw(data)]))
+  } else {
+    const { channel } = data
+    // Resolves to nothing, so that no drawing holds on to the ones before it.
+    const next: Promise<void> = Promise.allSettled([drawing.get(channel), draw(data)]).then(() => {
+      if (drawing.get(channel) === next) drawing.delete(channel)
+    })
+    drawing.set(channel, next)
+  }
 }
 
 reply({ type: 'ready', supported: supportsWebGl2() })
