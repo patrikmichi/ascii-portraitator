@@ -31,8 +31,10 @@ export const removable = (points: Curve, at: number) => at > 0 && at < points.le
 
 export const removePoint = (points: Curve, at: number): Curve => (removable(points, at) ? points.filter((_, i) => i !== at) : points)
 
-/** The input in the middle of the widest gap between points, where a new one has most room. */
+/** The input in the middle of the widest free stretch, where a new point has most room. */
 export function roomiestInput(points: Curve): number {
-  const gaps = points.slice(1).map(([x], i) => ({ middle: (x + points[i]![0]) / 2, width: x - points[i]![0] }))
+  // One past each end of the tones, so that the stretches outside the points count like those between.
+  const marks = [-1, ...points.map(([x]) => x), 256]
+  const gaps = marks.slice(1).map((x, i) => ({ middle: (x + marks[i]!) / 2, width: x - marks[i]! }))
   return tone(gaps.reduce((widest, gap) => (gap.width > widest.width ? gap : widest)).middle)
 }

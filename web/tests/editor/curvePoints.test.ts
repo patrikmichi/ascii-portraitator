@@ -31,3 +31,9 @@ describe('the points of a curve', () => {
     expect(roomiestInput(bent)).toBe(178)
   })
 })
+
+it('finds room for a point before the first and after the last, where the ends leave none between', () => {
+  expect(roomiestInput([[100, 0], [101, 255]])).toBe(179)
+  expect(roomiestInput([[200, 0], [201, 255]])).toBe(100)
+  expect(roomiestInput([[0, 0], [255, 255]])).toBe(128)
+})
