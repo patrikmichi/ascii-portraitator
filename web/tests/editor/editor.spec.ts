@@ -1240,6 +1240,8 @@ test('bends the tones along curves, by pointer and keyboard, a channel at a time
   await expect(page.getByTestId('histogram')).toHaveAttribute('d', /L/)
   const plain = await pixels(page)
 
+  // The graph opens low in the list, and the pointer only reaches what is in sight.
+  await graph.scrollIntoViewIfNeeded()
   let box = (await graph.boundingBox())!
   const at = (x: number, y: number) => [box.x + (x / 255) * box.width, box.y + (1 - y / 255) * box.height] as const
   await page.mouse.move(...at(64, 64))
