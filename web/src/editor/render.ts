@@ -193,6 +193,8 @@ function workerOf(): ReturnType<typeof start> | undefined {
 export function createDrawer(channel: Channel): Drawer {
   let local: ReturnType<typeof createRenderer> | undefined
   const inPage = () => (local ??= createRenderer(registry))
+  /** How often this was disposed of, after which what was still to be asked for is not wanted. */
+  let disposals = 0
   return {
     get context() {
       return unavailable ? inPage().context : { canvas: losses[channel] }
@@ -204,10 +206,13 @@ export function createDrawer(channel: Channel): Drawer {
       return edge ? shrink(image, edge) : image
     },
     async count(photo, recipe, options) {
+      const asked = disposals
       const worker = workerOf()
-      if (worker && (await worker.ready)) return worker.ask(channel, photo, recipe, options, true) as Promise<Uint32Array>
+      // Sent after it was given up, the request would leave a renderer and the photo behind.
+      if (worker && (await worker.ready) && asked === disposals) return worker.ask(channel, photo, recipe, options, true) as Promise<Uint32Array>
     },
     dispose() {
+      disposals++
       local?.dispose()
       local = undefined
       running?.release(channel)
