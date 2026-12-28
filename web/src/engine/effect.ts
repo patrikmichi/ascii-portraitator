@@ -63,6 +63,13 @@ export interface AdjustEffect extends Definition {
    * range of the photo without it, or the stretch would take it back.
    */
   light?: boolean
+  /**
+   * In place of passes: GLSL that changes `color.rgb`, with the numeric params as uniforms. It may
+   * take a color past white or below black. Those of adjustments that follow one another run in
+   * one pass, which clamps after the last, so a later one can bring back what an earlier one
+   * pushed out.
+   */
+  tone?: string
 }
 
 export interface CellContext {

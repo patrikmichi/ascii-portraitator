@@ -5,7 +5,7 @@ import type { Face } from '../portrait/types'
 import type { Bitmap, Rect } from './bitmap'
 import { createCellCache } from './cellCache'
 import { createPainter, detectSwatches, rgb, type Rgb } from './color'
-import type { CellContext, Param, Params, Pass, Registry, StyleEffect } from './effect'
+import type { AdjustEffect, CellContext, Param, Params, Pass, Registry, StyleEffect } from './effect'
 import { drawAtlas, fontById, loadFont, type Font, type LoadedFont } from './font'
 import { checkCrop, fitSize, maxSize , type Turn } from './geometry'
 import { turnedPhoto } from './turn'
@@ -144,12 +144,37 @@ function placement(
   }
 }
 
+/** The adjustments as they are run, each run of tones as one with one pass. */
+function joinTones(adjustments: readonly AdjustEffect[]): Pick<AdjustEffect, 'params' | 'passes'>[] {
+  const runs: AdjustEffect[][] = []
+  for (const effect of adjustments) {
+    const last = runs.at(-1)
+    if (effect.tone && last?.[0]!.tone) last.push(effect)
+    else runs.push([effect])
+  }
+  return runs.map((run) => (run[0]!.tone ? toned(run) : run[0]!))
+}
+
+function toned(run: readonly AdjustEffect[]): Pick<AdjustEffect, 'params' | 'passes'> {
+  const params = run.flatMap((effect) => effect.params)
+  const shader = `
+${params.map((param) => `uniform float u_${param.id};`).join('\n')}
+vec4 effect(vec2 position) {
+  vec4 color = pixel(position);
+  ${run.map((effect) => effect.tone).join('\n  ')}
+  return vec4(clamp(color.rgb, 0.0, 1.0), color.a);
+}`
+  return { params, passes: [{ shader }] }
+}
+
 /** Runs the adjustments over the frame. Each one gets and leaves the frame's alpha. */
 function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, photo }: Prepared, mask: WebGLTexture): Bitmap {
   // An adjustment with every number at its default changes nothing, so its passes are not run.
-  const active = registry.adjustments.filter(
-    ({ params, passes }) =>
-      passes.length && params.some((param) => param.type !== 'number' || recipe.adjust[param.id] !== param.default),
+  const active = joinTones(
+    registry.adjustments.filter(
+      ({ params, passes, tone }) =>
+        (passes.length || tone) && params.some((param) => param.type !== 'number' || recipe.adjust[param.id] !== param.default),
+    ),
   )
   if (!active.length) return frame
   const { gl } = gpu

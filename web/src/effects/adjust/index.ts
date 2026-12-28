@@ -6,7 +6,7 @@ function adjustment(
   id: string,
   label: string,
   range: { value: number; min: number; max: number; primary?: boolean },
-  passes: readonly Pass[],
+  passes: readonly Pass[] = [],
 ): AdjustEffect {
   const { value, min, max, primary } = range
   const param: Param = { id, label, type: 'number', default: value, min, max, ...(primary && { primary }) }
@@ -23,10 +23,6 @@ vec4 effect(vec2 position) {
   return vec4(clamp(${change}, 0.0, 1.0), color.a);
 }`,
 })
-
-/** A change of each pixel's brightness, `change` in GLSL from `light`. The color differences stay. */
-const toneCurve = (uniform: string, change: string): Pass =>
-  each(uniform, '0.0', `color.rgb + ${uniform} * 0.25 * ${change.replaceAll('light', 'dot(color.rgb, vec3(0.2126, 0.7152, 0.0722))')}`)
 
 /**
  * Half of a Gaussian blur of `radius`, along one axis, skipped while `uniform` is 0. Color counts
@@ -117,7 +113,12 @@ vec4 effect(vec2 position) {
 }`,
 }
 
-const light = (effect: AdjustEffect): AdjustEffect => ({ ...effect, light: true })
+/** A change of the light, which the adjustments of light after it see whole. */
+const light = (effect: AdjustEffect, tone: string): AdjustEffect => ({ ...effect, light: true, tone })
+
+/** A change of each pixel's brightness, `weight` in GLSL from `light`. The color differences stay. */
+const toneCurve = (uniform: string, weight: string): string =>
+  `color.rgb += ${uniform} * 0.25 * ${weight.replaceAll('light', 'dot(color.rgb, vec3(0.2126, 0.7152, 0.0722))')};`
 
 /**
  * Noise first, before anything makes it stronger. Then the light of the photo, from the whole to
@@ -129,19 +130,16 @@ export const adjustments: AdjustEffect[] = [
   auto,
   // In stops of light, which an image holds raised to the power of 1 / 2.2.
   light(
-    adjustment('exposure', 'Exposure', { value: 0, min: -2, max: 2, primary: true }, [
-      each('u_exposure', '0.0', 'color.rgb * pow(2.0, u_exposure / 2.2)'),
-    ]),
+    adjustment('exposure', 'Exposure', { value: 0, min: -2, max: 2, primary: true }),
+    'color.rgb *= pow(2.0, u_exposure / 2.2);',
   ),
   light(
-    adjustment('highlights', 'Highlights', { value: 0, min: -1, max: 1 }, [
-      toneCurve('u_highlights', 'smoothstep(0.4, 1.0, light)'),
-    ]),
+    adjustment('highlights', 'Highlights', { value: 0, min: -1, max: 1 }),
+    toneCurve('u_highlights', 'smoothstep(0.4, 1.0, light)'),
   ),
   light(
-    adjustment('shadows', 'Shadows', { value: 0, min: -1, max: 1 }, [
-      toneCurve('u_shadows', '(1.0 - smoothstep(0.0, 0.6, light))'),
-    ]),
+    adjustment('shadows', 'Shadows', { value: 0, min: -1, max: 1 }),
+    toneCurve('u_shadows', '(1.0 - smoothstep(0.0, 0.6, light))'),
   ),
   adjustment('brightness', 'Brightness', { value: 0, min: -1, max: 1, primary: true }, [
     each('u_brightness', '0.0', 'color.rgb + u_brightness * 0.5'),

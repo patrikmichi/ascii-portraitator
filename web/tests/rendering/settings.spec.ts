@@ -49,3 +49,24 @@ test('the shadow of a large stud goes on along its brick', async ({ page }) => {
   expect(seams).toBeGreaterThan(0)
   expect(cut).toBe(0)
 })
+
+test('a change of light brings back what the one before it took past white', async ({ page }) => {
+  const reds = await page.evaluate(async () => {
+    const { effects, engine, recipe } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    // Two light grays, one half of the photo each.
+    const image = new ImageData(400, 400)
+    for (let i = 0; i < 400 * 400; i++) {
+      const tone = i % 400 < 200 ? 200 : 240
+      image.data.set([tone, tone, tone, 255], i * 4)
+    }
+    const of = async (adjust: Record<string, number | boolean>) => {
+      const look = recipe('full-block', { params: { columns: 100 }, color: { mode: 'photo' }, adjust: { auto: false, ...adjust } })
+      const { colors, columns, rows } = await renderer.cells({ image }, look)
+      return [0.25, 0.75].map((across) => colors[(Math.floor(rows / 2) * columns + Math.floor(columns * across)) * 3]!)
+    }
+    return { plain: await of({}), raised: await of({ exposure: 1 }), back: await of({ exposure: 1, highlights: -1 }) }
+  })
+  expect(reds.raised[0]).toBe(reds.raised[1])
+  expect(reds.back[1]! - reds.back[0]!).toBeGreaterThan(20)
+})
