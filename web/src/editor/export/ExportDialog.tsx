@@ -12,11 +12,14 @@ import { shortName } from '../catalog'
 import { copiesPictures, copyBlob, download } from './files'
 import { fileName, formats, isPicture, unavailable, type Format } from './formats'
 import { produce, type Settings } from './produce'
+import { useSettled } from './useSettled'
 
 export interface ExportDialogProps {
   open: boolean
   /** The photo as the preview draws it, with its mask and crop. */
   photo: Photo | undefined
+  /** Whether faces or a cutout are still to come, without which a file would not hold what is shown next. */
+  pending: boolean
   name: string | undefined
   recipe: Recipe
   onClose(): void
@@ -29,7 +32,7 @@ const sizes = [
   { value: 'original', label: 'Original' },
 ]
 
-function Form({ photo, name, recipe, announce, onClose }: Required<Omit<ExportDialogProps, 'open' | 'photo' | 'name'>> & { photo: Photo; name: string }) {
+function Form({ photo, pending, name, recipe, announce, onClose }: Required<Omit<ExportDialogProps, 'open' | 'photo' | 'name'>> & { photo: Photo; name: string }) {
   const [chosen, setFormat] = useState<Format>('png')
   const [size, setSize] = useState<PngSize>('4k')
   const [transparent, setTransparent] = useState(recipe.backdrop === 'transparent')
@@ -37,6 +40,8 @@ function Form({ photo, name, recipe, announce, onClose }: Required<Omit<ExportDi
   const [running, setRunning] = useState<'download' | 'copy'>()
   const [problem, setProblem] = useState('')
   const work = useRef<AbortController>(undefined)
+
+  const settled = useSettled(photo, pending)
 
   useEffect(() => void writesType('image/webp').then(setWebp), [])
   useEffect(() => () => work.current?.abort(), [])
@@ -55,7 +60,8 @@ function Form({ photo, name, recipe, announce, onClose }: Required<Omit<ExportDi
     setRunning(action)
     setProblem('')
     try {
-      const blob = produce(photo, recipe, settings, signal, action === 'copy')
+      // Not awaited: the clipboard takes what is to come only in the turn of the click.
+      const blob = settled(signal).then((latest) => produce(latest, recipe, settings, signal, action === 'copy'))
       if (action === 'download') {
         download(await blob, file)
       } else {

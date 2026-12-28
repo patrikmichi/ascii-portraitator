@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect as baseExpect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 // The model and software WebGL both take their time.
@@ -340,4 +341,76 @@ test('asks before the first photo goes to fal.ai, and never sends one by itself'
   expect(sent).toEqual(['/api/fal/mask'])
   await choose()
   await expect(question).toContainText('Send this photo to fal.ai?')
+})
+
+/** The bytes of every file the page hands over, in order. */
+function downloads(page: Page) {
+  const files: Promise<Buffer>[] = []
+  page.on('download', (download) => files.push(download.path().then((path) => readFile(path))))
+  return files
+}
+
+const exporting = async (page: Page) => {
+  await button(page, 'Export').click()
+  await button(page, 'Download').click()
+  await expect(button(page, 'Download')).toBeDisabled()
+}
+
+test('makes an export of the photo with its faces, however early it is asked for', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(
+    (url) => url.pathname.includes('blaze-face') && !url.searchParams.has('url'),
+    async (route) => {
+      await held
+      await route.continue()
+    },
+  )
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'off'))
+  const files = downloads(page)
+  await page.goto('/')
+  await openFile(page)
+
+  // Given up while it waits, an export hands over nothing when the faces do arrive.
+  await exporting(page)
+  await button(page, 'Cancel').click()
+  await expect(button(page, 'Download')).toBeEnabled()
+
+  await button(page, 'Download').click()
+  await expect(button(page, 'Download')).toBeDisabled()
+  release()
+  await expect(button(page, 'Download')).toBeEnabled()
+  // By now the faces are known, so this one is what the first had to be.
+  await button(page, 'Download').click()
+  await expect.poll(() => files.length).toBe(2)
+  const [early, late] = await Promise.all(files)
+  expect(early!.equals(late!)).toBe(true)
+})
+
+test('makes an export of the photo cut out, however early it is asked for', async ({ page }) => {
+  const release = await holdModel(page)
+  const files = downloads(page)
+  await page.goto('/')
+  await page.getByLabel('Photo file').setInputFiles(portrait)
+  await expect(page.getByRole('group', { name: 'Canvas, grey-studio.jpg' })).toBeVisible()
+  // A choice of look is asking for a picture before the cutout is there.
+  await page.getByRole('radio', { name: 'Classic ASCII', exact: true }).click()
+  await exporting(page)
+  release()
+  await expect(button(page, 'Download')).toBeEnabled()
+  await button(page, 'Download').click()
+  await expect.poll(() => files.length).toBe(2)
+  const [early, late] = await Promise.all(files)
+  expect(early!.equals(late!)).toBe(true)
+})
+
+test('does not wait for a cutout that failed', async ({ page }) => {
+  await page.route(modelUrl, (route) => route.abort())
+  const files = downloads(page)
+  await page.goto('/')
+  await openFile(page)
+  await expect(status(page)).toContainText('could not')
+  await button(page, 'Export').click()
+  await button(page, 'Download').click()
+  await expect.poll(() => files.length).toBe(1)
 })

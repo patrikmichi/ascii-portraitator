@@ -135,6 +135,11 @@ export function App() {
     () => current && { ...current.photo, mask, crop: frame?.crop },
     [current?.photo, mask, frame?.crop],
   )
+  // What is still being made of the photo, which an export waits for.
+  const pending =
+    current !== undefined &&
+    (current.seeking ||
+      (cutout.on && !cutout.transparent && (cutout.run.status === 'running' || (!result && cutout.run.status === 'idle'))))
   // While the photo is still shown as it is, a file would not match what is on screen.
   /** Keeps the crop being set, if one is, before anything that takes the picture as it stands. */
   const finishCrop = useCallback(() => dispatch({ type: 'cropped' }), [])
@@ -676,6 +681,7 @@ export function App() {
       <ExportDialog
         open={exporting}
         photo={photo}
+        pending={pending}
         name={current?.name}
         recipe={present.recipe}
         onClose={closeExport}
