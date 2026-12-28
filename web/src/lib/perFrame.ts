@@ -1,9 +1,9 @@
 /**
- * Passes values on at most once a frame, the newest, after that frame is on screen: what taking
- * one costs never holds back what shows it. `flush` passes on what waits, at once.
+ * Runs work at most once a frame, the newest asked for, after that frame is on screen: what it
+ * costs never holds back what shows it. `flush` runs what waits, at once.
  */
-export function perFrame<T>(pass: (value: T) => void) {
-  let waiting: { value: T } | undefined
+export function perFrame() {
+  let waiting: (() => void) | undefined
   let frame: number | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const flush = () => {
@@ -12,11 +12,11 @@ export function perFrame<T>(pass: (value: T) => void) {
     frame = undefined
     const last = waiting
     waiting = undefined
-    if (last) pass(last.value)
+    last?.()
   }
   return {
-    push(value: T) {
-      waiting = { value }
+    push(run: () => void) {
+      waiting = run
       frame ??= requestAnimationFrame(() => (timer = setTimeout(flush)))
     },
     flush,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { perFrame } from '../../lib/perFrame'
 
 /**
@@ -7,11 +7,7 @@ import { perFrame } from '../../lib/perFrame'
  */
 export function useDragged<T>(value: T, onChange: (value: T) => void, onCommit: () => void) {
   const [held, setHeld] = useState<{ value: T }>()
-  const latest = useRef(onChange)
-  useEffect(() => {
-    latest.current = onChange
-  })
-  const [passed] = useState(() => perFrame<T>((next) => latest.current(next)))
+  const [passed] = useState(perFrame)
   // A control that goes in the middle of a drag still hands over where it was.
   useEffect(() => passed.flush, [passed])
 
@@ -19,7 +15,7 @@ export function useDragged<T>(value: T, onChange: (value: T) => void, onCommit: 
     value: held ? held.value : value,
     change(next: T) {
       setHeld({ value: next })
-      passed.push(next)
+      passed.push(() => onChange(next))
     },
     commit() {
       passed.flush()

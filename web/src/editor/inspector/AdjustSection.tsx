@@ -1,3 +1,4 @@
+import type { ParamValue } from '../../engine'
 import { adjustParams, defaultFaceDetail } from '../catalog'
 import type { SectionProps } from './context'
 import { NumberSetting } from './NumberSetting'
@@ -11,6 +12,8 @@ interface Props extends SectionProps {
 export function AdjustSection({ recipe, disabled, change, commit, faces }: Props) {
   // Automatic exposure is the first adjustment, which the others apply on top of.
   const [auto, ...manual] = adjustParams
+  const set = (id: string, value: ParamValue, transient?: boolean) =>
+    change((now) => ({ ...now, adjust: { ...now.adjust, [id]: value as number } }), transient)
   const setting = (param: (typeof adjustParams)[number]) => (
     <ParamSetting
       key={param.id}
@@ -18,9 +21,7 @@ export function AdjustSection({ recipe, disabled, change, commit, faces }: Props
       value={recipe.adjust[param.id]!}
       disabled={disabled}
       onCommit={commit}
-      onChange={(value, transient) =>
-        change((now) => ({ ...now, adjust: { ...now.adjust, [param.id]: value } }), transient)
-      }
+      onChange={set}
     />
   )
   return (

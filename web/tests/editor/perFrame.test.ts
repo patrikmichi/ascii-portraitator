@@ -16,15 +16,15 @@ const frame = () => frames.splice(0).forEach((run) => run?.())
 
 it('passes on the newest value once a frame, and only after the frame', () => {
   const passed: number[] = []
-  const passing = perFrame<number>((value) => passed.push(value))
-  for (let i = 1; i <= 50; i++) passing.push(i)
+  const passing = perFrame()
+  for (let i = 1; i <= 50; i++) passing.push(() => passed.push(i))
   expect(passed).toEqual([])
   frame()
   // The frame is painted before the task that follows it.
   expect(passed).toEqual([])
   vi.runAllTimers()
   expect(passed).toEqual([50])
-  passing.push(51)
+  passing.push(() => passed.push(51))
   frame()
   vi.runAllTimers()
   expect(passed).toEqual([50, 51])
@@ -32,8 +32,8 @@ it('passes on the newest value once a frame, and only after the frame', () => {
 
 it('passes on what waits at once when asked, and never twice', () => {
   const passed: number[] = []
-  const passing = perFrame<number>((value) => passed.push(value))
-  passing.push(1)
+  const passing = perFrame()
+  passing.push(() => passed.push(1))
   passing.flush()
   frame()
   vi.runAllTimers()

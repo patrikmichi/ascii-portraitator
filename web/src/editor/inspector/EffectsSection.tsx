@@ -1,5 +1,5 @@
 import { Switch } from '@/components/ui/switch'
-import type { PostEffect, PostStep, Recipe, Scope } from '../../engine'
+import type { ParamValue, PostEffect, PostStep, Recipe, Scope } from '../../engine'
 import { parseRecipe, registry } from '../../effects'
 import { needsMask } from '../catalog'
 import type { SectionProps } from './context'
@@ -32,6 +32,8 @@ function EffectRow({ effect, recipe, cutout, disabled, change, commit }: Section
       const current = now.post.find(({ id }) => id === effect.id)
       return current ? withStep(now, { ...current, ...part(current) }) : now
     }, transient)
+  const set = (id: string, value: ParamValue, transient?: boolean) =>
+    update((now) => ({ params: { ...now.params, [id]: value } }), transient)
 
   return (
     <li>
@@ -58,9 +60,7 @@ function EffectRow({ effect, recipe, cutout, disabled, change, commit }: Section
                 value={step.params[param.id]!}
                 disabled={disabled}
                 onCommit={commit}
-                onChange={(value, transient) =>
-                  update((now) => ({ params: { ...now.params, [param.id]: value } }), transient)
-                }
+                onChange={set}
               />
             ))}
           </div>

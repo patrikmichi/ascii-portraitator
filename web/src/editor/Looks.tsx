@@ -24,9 +24,10 @@ import { useThumbnail, type Thumbnail } from './thumbnails'
 function Picture({ photo, slot, recipe }: { photo: EditorPhoto | undefined; slot: string; recipe: Recipe }) {
   const drawn = useThumbnail(photo, slot, recipe)
   // While the same photo is drawn anew, for example once it is cut out, the last picture stays.
-  const last = useRef<{ image: ImageData; thumbnail: Thumbnail }>(undefined)
-  if (photo && drawn) last.current = { image: photo.image, thumbnail: drawn }
-  const thumbnail = drawn ?? (last.current?.image === photo?.image ? last.current?.thumbnail : undefined)
+  const [last, setLast] = useState<{ image: ImageData; thumbnail: Thumbnail }>()
+  if (photo && drawn && (last?.thumbnail !== drawn || last.image !== photo.image)) setLast({ image: photo.image, thumbnail: drawn })
+  const same = last && photo && last.image === photo.image
+  const thumbnail = drawn ?? (same ? last.thumbnail : undefined)
   const canvas = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -150,31 +151,7 @@ export const Looks = memo(function Looks(props: Props) {
     )
   }
 
-  return (
-    <div ref={root} className="relative h-full">
-      {/* What is left of the column when the panel is gone, under what slides over it. */}
-      <div aria-hidden="true" className="absolute inset-y-0 left-0 z-10 w-[calc(var(--rail)+1px)] border-r bg-background narrow:hidden short:hidden" />
-      {/* Where the panels are stacked it stays in the flow, and gives its row the height. */}
-      <div
-        ref={slider}
-        data-slide="shift"
-        data-stays
-        className="looks-slide absolute inset-y-0 -right-px z-20 w-[calc(var(--gallery)+1px)] border-r bg-background narrow:static narrow:w-full narrow:border-r-0 short:right-0 short:w-full short:border-r-0"
-      >
-        <div data-fade="0.5" className="looks-content h-full">
-          {panel()}
-        </div>
-      </div>
-      <div ref={rail} data-fade="0.333" data-stays className="looks-rail absolute inset-y-0 left-0 z-30 flex w-(--rail) justify-center pt-2 narrow:hidden short:hidden">
-        <IconButton ref={show} label="Show looks" onClick={(event) => collapse(false, event.detail === 0)}>
-          <PanelLeftOpenIcon />
-        </IconButton>
-      </div>
-    </div>
-  )
-
-  function panel() {
-    return (
+  const panel = (
       <Tabs value={tab} onValueChange={(next) => setTab(next as Tab)} className="h-full w-(--gallery) min-w-0 narrow:w-full short:w-full">
         <div className="flex h-12 shrink-0 items-center justify-between pr-2 pl-4 narrow:hidden short:hidden">
           <h2 className="text-[0.9375rem] font-semibold">Looks</h2>
@@ -251,6 +228,28 @@ export const Looks = memo(function Looks(props: Props) {
           )}
         </ScrollArea>
       </Tabs>
-    )
-  }
+  )
+
+  return (
+    <div ref={root} className="relative h-full">
+      {/* What is left of the column when the panel is gone, under what slides over it. */}
+      <div aria-hidden="true" className="absolute inset-y-0 left-0 z-10 w-[calc(var(--rail)+1px)] border-r bg-background narrow:hidden short:hidden" />
+      {/* Where the panels are stacked it stays in the flow, and gives its row the height. */}
+      <div
+        ref={slider}
+        data-slide="shift"
+        data-stays
+        className="looks-slide absolute inset-y-0 -right-px z-20 w-[calc(var(--gallery)+1px)] border-r bg-background narrow:static narrow:w-full narrow:border-r-0 short:right-0 short:w-full short:border-r-0"
+      >
+        <div data-fade="0.5" className="looks-content h-full">
+          {panel}
+        </div>
+      </div>
+      <div ref={rail} data-fade="0.333" data-stays className="looks-rail absolute inset-y-0 left-0 z-30 flex w-(--rail) justify-center pt-2 narrow:hidden short:hidden">
+        <IconButton ref={show} label="Show looks" onClick={(event) => collapse(false, event.detail === 0)}>
+          <PanelLeftOpenIcon />
+        </IconButton>
+      </div>
+    </div>
+  )
 })
