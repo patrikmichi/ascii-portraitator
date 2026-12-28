@@ -36,6 +36,11 @@ async function drawing(supported = true) {
   vi.stubGlobal('Worker', Fake)
   const { createDrawer } = await import('../../src/editor/render')
   const drawer = createDrawer('preview')
+  const count = async (photo: Photo) => {
+    void createDrawer('histogram').count(photo, {} as Recipe, { size: 1 })
+    await new Promise((resolve) => setTimeout(resolve))
+  }
+  const release = () => createDrawer('histogram').dispose()
   const draw = async (photo: Photo) => {
     const picture = drawer.draw(photo, {} as Recipe, { size: 1 })
     const worker = Fake.made.at(-1)!
@@ -43,7 +48,7 @@ async function drawing(supported = true) {
     await new Promise((resolve) => setTimeout(resolve))
     return { picture, worker }
   }
-  return { draw }
+  return { draw, count, release }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -61,6 +66,17 @@ it('sends a photo and its mask once, and lets go of what nothing draws from any 
   expect(sent(worker)).toEqual(['draw'])
   await draw({ ...photo, mask: mask() })
   expect(sent(worker)).toEqual(['put', 'drop', 'draw'])
+})
+
+it('lets go of what a channel alone drew from when it is done with', async () => {
+  const { draw, count, release } = await drawing()
+  const first = { image: image() }
+  const { worker } = await draw(first)
+  await count(first)
+  await draw({ image: image() })
+  sent(worker)
+  release()
+  expect(sent(worker)).toEqual(['drop', 'dispose'])
 })
 
 it('copies large pixels a strip a task, and asks for the drawing only when the worker has them all', async () => {
@@ -122,4 +138,21 @@ it('fails what a stopped worker owed, and starts another for the next', async ()
   await expect(picture).rejects.toThrow('gone')
   await draw({ image: image() })
   expect(Fake.made).toHaveLength(2)
+})
+
+it('asks for no count that was given up while the worker was starting, and counts again after', async () => {
+  vi.resetModules()
+  Fake.made = []
+  vi.stubGlobal('Worker', Fake)
+  const { createDrawer } = await import('../../src/editor/render')
+  const drawer = createDrawer('histogram')
+  const count = () => drawer.count({ image: image() }, {} as Recipe, { size: 1 })
+  const dropped = count()
+  drawer.dispose()
+  Fake.made[0]!.say({ type: 'ready', supported: true })
+  await expect(dropped).resolves.toBeUndefined()
+  expect(sent(Fake.made[0]!)).toEqual(['dispose'])
+  void count()
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(sent(Fake.made[0]!)).toEqual(['put', 'draw'])
 })

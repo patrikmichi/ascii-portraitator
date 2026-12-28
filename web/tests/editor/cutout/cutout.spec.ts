@@ -441,3 +441,48 @@ test('gives up an export that waits for its photo when another photo takes its p
   await expect.poll(() => names.length).toBeGreaterThan(0)
   expect(names).toEqual([expect.stringMatching(/^studio-suit-/)])
 })
+
+for (const [what, reset] of [
+  ['the cutout', (page: Page) => button(page, 'Reset cutout settings').click()],
+  [
+    'everything',
+    async (page: Page) => {
+      await button(page, 'Main menu').click()
+      await page.getByRole('menuitem', { name: 'Reset everything' }).click()
+    },
+  ],
+] as const) {
+  test(`keeps the chosen fal.ai cutout when resetting ${what} takes the brush strokes back`, async ({ page }) => {
+    await served(page, [])
+    // The photo itself serves as its mask.
+    const mask = await readFile(portrait)
+    await page.route('**/api/fal/mask', (route) => route.fulfill({ body: mask, contentType: 'image/jpeg' }))
+    await opened(page)
+    await section(page, 'Cutout')
+    const select = page.getByRole('combobox', { name: 'Cutout model' })
+    const shipped = await pixels(page)
+    await select.click()
+    await page.getByRole('option', { name: 'BiRefNet (fal.ai)' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Send photo' }).click()
+    await expect.poll(() => pixels(page)).not.toBe(shipped)
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+    const sent = await pixels(page)
+
+    await button(page, 'Refine edges').click()
+    const box = (await page.getByTestId('brush').boundingBox())!
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.6)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(() => pixels(page)).not.toBe(sent)
+    await button(page, 'Done').click()
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+    const brushed = await pixels(page)
+
+    await reset(page)
+    await expect.poll(() => pixels(page)).toBe(sent)
+    await expect(select).toContainText('BiRefNet')
+    await button(page, 'Undo').click()
+    await expect.poll(() => pixels(page)).toBe(brushed)
+  })
+}
