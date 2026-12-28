@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -28,8 +29,10 @@ import (
 )
 
 var (
-	// ErrNoChrome means that no installed Chrome or Chromium could be started.
+	// ErrNoChrome means that no installed Chrome or Chromium was found.
 	ErrNoChrome = errors.New("cannot start Chrome: install Google Chrome or Chromium")
+	// ErrChromeStart means that Chrome was found and did not start.
+	ErrChromeStart = errors.New("Chrome was found but did not start")
 	// ErrNoWebGL means that Chrome started but cannot draw.
 	ErrNoWebGL = errors.New("Chrome has no WebGL2: update Google Chrome or Chromium and do not turn off its 3D graphics")
 	// ErrNoWebBuild means that the binary was built before the web app.
@@ -40,6 +43,11 @@ var (
 const (
 	closeTimeout = 10 * time.Second
 	loadTimeout  = time.Minute
+
+	// How often Chrome is started for one job, and how much longer each time
+	// is waited before the next.
+	startAttempts = 3
+	startPause    = 200 * time.Millisecond
 )
 
 // Config is what jobs may use besides their photo.
@@ -119,7 +127,7 @@ func (h *Host) Render(ctx context.Context, job Job) (Result, error) {
 		return Result{}, err
 	}
 
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	listener, err := server.ListenFree()
 	if err != nil {
 		return Result{}, fmt.Errorf("listen on loopback: %w", err)
 	}
@@ -298,7 +306,7 @@ func (h *Host) startAPI() error {
 }
 
 func freePort() (int, error) {
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	listener, err := server.ListenFree()
 	if err != nil {
 		return 0, fmt.Errorf("listen on loopback: %w", err)
 	}
@@ -306,20 +314,51 @@ func freePort() (int, error) {
 	return listener.Addr().(*net.TCPAddr).Port, nil
 }
 
+// startBrowser starts Chrome. One that exits before it is ready, as happens now
+// and then on a busy machine, is started again with a fresh profile.
 func (h *Host) startBrowser(ctx context.Context) error {
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		cmd, err := h.launch(ctx)
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case err == nil:
+			return nil
+		}
+		failure := startFailure(cmd, attempt, err)
+		// One that does not answer was waited for long enough.
+		if errors.Is(failure, ErrNoChrome) || attempt == startAttempts || errors.Is(err, chromedp.ErrStartTimeout) {
+			return failure
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(attempt) * startPause):
+		}
+	}
+}
+
+// launch runs one Chrome and keeps it when it is ready. The command tells how a
+// Chrome that is not kept ended.
+func (h *Host) launch(ctx context.Context) (cmd *exec.Cmd, err error) {
+	options := append(slices.Clip(h.options), chromedp.ModifyCmdFunc(func(started *exec.Cmd) {
+		cmd = started
+		endWithParent(started)
+	}))
 	// The allocator does not follow ctx, because Chrome outlives the job.
-	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), h.options...)
+	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), options...)
 	browser, cancelBrowser := chromedp.NewContext(allocCtx)
 	stop := context.AfterFunc(ctx, cancelAlloc)
-	err := chromedp.Do(browser)
+	err = chromedp.Do(browser)
 	stop()
 	if err != nil || ctx.Err() != nil {
 		cancelBrowser()
+		// This waits for the process.
 		cancelAlloc()
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return fmt.Errorf("%w: %w", ErrNoChrome, err)
+		return cmd, err
 	}
 	h.browser = browser
 	h.closeBrowser = func() {
@@ -330,7 +369,22 @@ func (h *Host) startBrowser(ctx context.Context) error {
 		cancelBrowser()
 		cancelAlloc()
 	}
-	return nil
+	return cmd, nil
+}
+
+// startFailure tells a Chrome that is not there from one that did not start.
+func startFailure(cmd *exec.Cmd, attempts int, err error) error {
+	switch {
+	case cmd == nil:
+		return fmt.Errorf("%w: %w", ErrChromeStart, err)
+	case cmd.Process == nil && (errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist)):
+		return fmt.Errorf("%w: %w", ErrNoChrome, err)
+	}
+	ended := "it could not be run"
+	if cmd.ProcessState != nil {
+		ended = cmd.ProcessState.String()
+	}
+	return fmt.Errorf("%w: %s, tried %d times, ended with %s: %w", ErrChromeStart, cmd.Path, attempts, ended, err)
 }
 
 // openTab loads the page through a link that lets the tab use the local API. The

@@ -1,0 +1,160 @@
+package renderhost
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The test binary stands in for Chrome when it is started as one. standInKind
+// says how it behaves, and standInStarts names the file that counts its starts.
+const (
+	standInKind   = "PORTRAITATOR_STAND_IN"
+	standInStarts = "PORTRAITATOR_STAND_IN_STARTS"
+)
+
+// standIn fails to start, hangs, or answers enough of the protocol on the pipe
+// to be taken for a browser.
+func standIn(kind string) {
+	file, err := os.OpenFile(os.Getenv(standInStarts), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		os.Exit(1)
+	}
+	_, _ = file.WriteString(".")
+	_ = file.Close()
+	switch {
+	case kind == "hang":
+		time.Sleep(time.Minute)
+		os.Exit(1)
+	case kind == "fail" || starts(os.Getenv(standInStarts)) == 1:
+		fmt.Println("the stand-in gives up")
+		os.Exit(7)
+	}
+	commands := bufio.NewReader(os.NewFile(3, "commands"))
+	answers := os.NewFile(4, "answers")
+	for {
+		data, err := commands.ReadBytes(0)
+		if err != nil {
+			os.Exit(0)
+		}
+		var command struct {
+			ID      int64  `json:"id"`
+			Session string `json:"sessionId,omitempty"`
+			Method  string `json:"method"`
+		}
+		if json.Unmarshal(data[:len(data)-1], &command) != nil {
+			os.Exit(1)
+		}
+		result := map[string]any{}
+		switch command.Method {
+		case "Target.createTarget":
+			result["targetId"] = "page"
+		case "Target.attachToTarget":
+			result["sessionId"] = "session"
+		case "Runtime.evaluate":
+			result["result"] = map[string]any{"type": "object", "className": "Window"}
+		case "Browser.close":
+			os.Exit(0)
+		}
+		answer, err := json.Marshal(map[string]any{"id": command.ID, "sessionId": command.Session, "result": result})
+		if err != nil {
+			os.Exit(1)
+		}
+		_, _ = answers.Write(append(answer, 0))
+		if command.Method == "Target.setDiscoverTargets" {
+			// The first tab, which the client waits to hear of.
+			_, _ = answers.WriteString(`{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"page","type":"page","title":"","url":"about:blank","attached":false,"canAccessOpener":false}}}` + "\x00")
+		}
+	}
+}
+
+func starts(file string) int {
+	data, _ := os.ReadFile(file) // no file, no starts
+	return len(data)
+}
+
+// withStandIn makes the stand-in the user's Chrome and returns a host and the
+// count of its starts.
+func withStandIn(t *testing.T, kind string) (*Host, func() int) {
+	t.Helper()
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "starts")
+	t.Setenv("PORTRAITATOR_CHROME", program)
+	t.Setenv(standInKind, kind)
+	t.Setenv(standInStarts, file)
+	return newHost(t), func() int { return starts(file) }
+}
+
+func TestChromeThatExitsIsStartedAgain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in reads the pipe by its file descriptors")
+	}
+	host, started := withStandIn(t, "once")
+	if err := host.startBrowser(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := started(); n != 2 {
+		t.Errorf("started %d times, want 2", n)
+	}
+}
+
+func TestChromeThatAlwaysExitsIsReported(t *testing.T) {
+	host, started := withStandIn(t, "fail")
+	err := host.startBrowser(t.Context())
+	if !errors.Is(err, ErrChromeStart) || errors.Is(err, ErrNoChrome) {
+		t.Fatalf("error = %v, want %v", err, ErrChromeStart)
+	}
+	program, _ := os.Executable()
+	for _, want := range []string{program, "exit status 7", "the stand-in gives up"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %v, without %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "install") {
+		t.Errorf("error = %v, asks to install Chrome", err)
+	}
+	if n := started(); n != startAttempts {
+		t.Errorf("started %d times, want %d", n, startAttempts)
+	}
+}
+
+func TestChromeThatIsAbsentIsAskedFor(t *testing.T) {
+	t.Setenv("PORTRAITATOR_CHROME", filepath.Join(t.TempDir(), "no-chrome"))
+	err := newHost(t).startBrowser(t.Context())
+	if !errors.Is(err, ErrNoChrome) || errors.Is(err, ErrChromeStart) {
+		t.Fatalf("error = %v, want %v", err, ErrNoChrome)
+	}
+}
+
+func TestStartingChromeEndsWithItsContext(t *testing.T) {
+	host, started := withStandIn(t, "fail")
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := host.startBrowser(canceled); !errors.Is(err, context.Canceled) || started() != 0 {
+		t.Errorf("error = %v after %d starts, want %v and none", err, started(), context.Canceled)
+	}
+
+	host, started = withStandIn(t, "hang")
+	waiting, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		for started() == 0 && waiting.Err() == nil {
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+	}()
+	if err := host.startBrowser(waiting); !errors.Is(err, context.Canceled) || started() != 1 {
+		t.Errorf("error = %v after %d starts, want %v and one", err, started(), context.Canceled)
+	}
+}

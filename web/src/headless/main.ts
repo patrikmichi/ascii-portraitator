@@ -14,7 +14,7 @@ import {
 } from '../engine'
 import { encodePng, gridStyles, isTextStyle, renderGrid, toSvg, toText } from '../export'
 import { looks } from '../looks'
-import { preparePhoto, Refusal, withFaces, type Cutting } from './photo'
+import { preparePhoto, Refusal, request, withFaces, type Cutting } from './photo'
 import { buildRecipe, styleIds, type Choices } from './recipe'
 
 type Format = 'png' | 'svg' | 'text'
@@ -80,7 +80,7 @@ const catalog = {
 }
 
 async function post(result: string, name: string, format: Format, body: Blob | string): Promise<void> {
-  const posted = await fetch(`${result}/${name}.${format}`, { method: 'POST', body })
+  const posted = await request(`send ${name}.${format}`, `${result}/${name}.${format}`, { method: 'POST', body })
   if (!posted.ok) throw new Error(`result request failed: ${posted.status}`)
 }
 
@@ -199,4 +199,12 @@ async function run(job: Job): Promise<Report> {
   return report(outputs, notice)
 }
 
-window.portraitator = { run, describe: () => catalog }
+/** A failed request that nothing has named, as of a model's download, still says what failed. */
+function named(error: unknown): never {
+  if (error instanceof TypeError && error.message === 'Failed to fetch') {
+    throw new Error('a download, or a request of the page to this program, failed (Failed to fetch)')
+  }
+  throw error
+}
+
+window.portraitator = { run: (job) => run(job).catch(named), describe: () => catalog }

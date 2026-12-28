@@ -124,7 +124,7 @@ func Listen(config Config) (*Server, error) {
 	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	defaultTaken := err != nil && config.Port == 0
 	if defaultTaken {
-		listener, err = net.Listen("tcp4", "127.0.0.1:0")
+		listener, err = ListenFree()
 	}
 	if err != nil {
 		return nil, fmt.Errorf("listen on loopback: %w", err)
