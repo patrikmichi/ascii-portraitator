@@ -2,9 +2,12 @@
  * What keeps the editor quick, checked on a production build. Apart from the longest task, none
  * of it depends on how fast the machine is.
  */
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import { build, preview, type PreviewServer } from 'vite'
+
+// Software WebGL draws slowly, and the gallery draws beside the preview.
+const expect = baseExpect.configure({ timeout: 60_000 })
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const outDir = fileURLToPath(new URL('../../node_modules/.cache/speed-build', import.meta.url))
@@ -31,6 +34,8 @@ async function open(page: Page) {
   await page.goto(address)
   await expect(artwork(page)).toBeVisible()
   await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  // Each look pulses until its preview is drawn, one after another, which a small machine takes long over.
+  await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0, { timeout: 180_000 })
   await still(page)
 }
 

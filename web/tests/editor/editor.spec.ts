@@ -32,7 +32,7 @@ const section = (page: Page, name: string) => page.getByRole('tab', { name: new 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click()
 
 async function choose(page: Page, field: string, option: string) {
-  await page.getByRole('combobox', { name: field }).click()
+  await page.getByRole('combobox', { name: field, exact: true }).click()
   await page.getByRole('option', { name: option, exact: true }).click()
 }
 
@@ -481,7 +481,7 @@ test('weakens the effects with one drag of Effect strength', async ({ page }) =>
 
 test('offers a background behind the person of a transparent photo', async ({ page }) => {
   await openSample(page)
-  const mode = page.getByRole('combobox', { name: 'Mode' })
+  const mode = page.getByRole('combobox', { name: 'Mode', exact: true })
   await expect(mode).toBeDisabled()
   await expect(page.getByText('Cut out the person first.')).toBeVisible()
   const url = await page.evaluate(() => {
