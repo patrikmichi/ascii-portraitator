@@ -69,6 +69,8 @@ function cutCopy(small: EditorPhoto, mask: Mask): EditorPhoto {
 
 const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
 
+const pictureLost = () => void toast.error('The background picture could not be opened again. Choose it once more.')
+
 export function App() {
   const { theme, toggle } = useTheme()
   const [message, announce] = useState('')
@@ -112,7 +114,9 @@ export function App() {
   useEffect(() => void (opened.current = image), [image])
   const act = useCallback(() => setActedOn(opened.current), [])
   const { strokes, frame, turn } = present
-  const { pixels: picture, waiting: decoding, show: showPicture } = useDecoded(present.picture)
+  const { pixels: picture, waiting: decoding, lost, show: showPicture } = useDecoded(present.picture, pictureLost)
+  /** The picture that the settings have, unless it could not be opened again. */
+  const held = lost ? undefined : present.picture
   // An angle being dragged tilts the picture, and is drawn once it rests.
   const drawnTurn = useRestedTurn(turn)
   /** The turned picture's size, which the crop is in. */
@@ -314,7 +318,7 @@ export function App() {
     if (!current) return
     const { image } = current.photo
     // A picture that has just come back may still be decoding.
-    const own = present.picture && (decoding ? await decodePicture(present.picture.file, present.picture) : picture)
+    const own = held && (decoding ? await decodePicture(held.file, held) : picture)
     const project = snapshot(current.name, cutout, strokes, frame, settled.recipe, turn, own)
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
@@ -400,7 +404,7 @@ export function App() {
     }
   }
   // A look that was opened or chosen may want a picture, which it cannot bring.
-  const missing = current !== undefined && present.recipe.backdrop === 'picture' && !present.picture
+  const missing = current !== undefined && present.recipe.backdrop === 'picture' && !held
   useEffect(() => {
     if (!missing) return
     const asked = toast('This look uses a background picture of your own.', {
@@ -597,7 +601,7 @@ export function App() {
   const cut = !pictured || pictured.seeking ? undefined : shownMask ? cutCopy(pictured.small, shownMask) : pictured.small
   // The person's brightness, from the small copy, which is where the artwork's colors come from.
   const subject = useMemo(() => cut && meanLuminance(cut.image, cut.mask?.data), [cut])
-  const tones = { subject, picture: present.picture?.tone }
+  const tones = { subject, picture: held?.tone }
   // The looks are shown on the photo as it is turned.
   const small = cut && upright(cut, current ? drawnTurn : undefined)
 
@@ -746,7 +750,7 @@ export function App() {
                 disabled={!current}
                 faces={faces}
                 styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
-                picture={{ chosen: present.picture !== undefined, onChoose: choosePicture, onRemove: removePicture }}
+                picture={{ chosen: held !== undefined, onChoose: choosePicture, onRemove: removePicture }}
                 tones={tones}
                 change={change}
                 commit={commit}

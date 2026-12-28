@@ -2090,3 +2090,30 @@ test('keeps the settings in sight while the page around them takes no input', as
   await page.evaluate(() => ((document.querySelector('#settings')!.parentElement as HTMLElement).inert = true))
   await expect(page.locator('#settings [role="tabpanel"]')).toBeVisible()
 })
+
+test('asks for the background picture again, and holds no export, when it cannot be decoded once more', async ({ page }) => {
+  // The worker that decodes pictures fails from the moment the page says so.
+  await page.addInitScript(() => {
+    localStorage.setItem('portraitator-cutout', 'on')
+    window.Worker = class extends Worker {
+      postMessage(message: unknown, options?: unknown) {
+        if (message instanceof Blob && (window as { broken?: boolean }).broken) {
+          setTimeout(() => this.dispatchEvent(new ErrorEvent('error', { message: 'broken' })))
+        } else super.postMessage(message, options as StructuredSerializeOptions)
+      }
+    }
+  })
+  await openSample(page)
+  await choose(page, 'Mode', 'Your picture')
+  await choosePictureOf(page, 64, '#ff0000')
+  await choosePictureOf(page, 64, '#00ff00')
+  await page.evaluate(() => Object.assign(window, { broken: true }))
+  await undo(page).click()
+  await expect(page.getByText('The background picture could not be opened again.')).toBeVisible()
+  await expect(page.locator('#settings').getByRole('button', { name: 'Choose picture' })).toBeVisible()
+
+  await button(page, 'Export').click()
+  const download = page.waitForEvent('download', { timeout: 30_000 })
+  await page.getByRole('dialog').getByRole('button', { name: /^Download/ }).click()
+  await download
+})
