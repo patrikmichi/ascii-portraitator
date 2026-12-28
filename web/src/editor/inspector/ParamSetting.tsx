@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/input'
 import type { Param, ParamValue } from '../../engine'
 import { stepOf } from '../catalog'
 import { ColorSetting } from './ColorSetting'
+import { CurveSetting } from './CurveSetting'
 import { Field } from './Field'
 import { NumberSetting } from './NumberSetting'
 import { SelectSetting } from './SelectSetting'
@@ -79,5 +80,7 @@ export const ParamSetting = memo(function ParamSetting(props: Props) {
       return <ColorSetting {...common} value={value as string} initial={param.default} onChange={onChange} />
     case 'text':
       return <TextSetting {...props} param={param} />
+    case 'curve':
+      return <CurveSetting params={[param]} values={{ [param.id]: value }} disabled={disabled ?? false} onChange={props.onChange} onCommit={onCommit} />
   }
 })

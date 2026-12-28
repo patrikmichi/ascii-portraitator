@@ -3,6 +3,7 @@ import type { ParamValue, PostEffect, PostStep } from '../../engine'
 import { parseRecipe, registry } from '../../effects'
 import { needsMask } from '../catalog'
 import type { SectionProps } from './context'
+import { CurveSetting } from './CurveSetting'
 import { ParamSetting } from './ParamSetting'
 import { Reveal } from './Reveal'
 import { ScopeSetting } from './ScopeSetting'
@@ -36,16 +37,28 @@ function EffectRow({ effect, recipe, cutout, disabled, change, commit }: Section
             {effect.scoped !== false && (cutout || step.scope !== 'all') && (
               <ScopeSetting effect={effect.label} value={step.scope} disabled={disabled} onChange={(scope) => update(() => ({ scope }))} />
             )}
-            {effect.params.map((param) => (
-              <ParamSetting
-                key={param.id}
-                param={param}
-                value={step.params[param.id]!}
+            {effect.params.every(({ type }) => type === 'curve') ? (
+              // The channels of one graph.
+              <CurveSetting
+                params={effect.params}
+                values={step.params}
                 disabled={disabled}
-                onCommit={commit}
+                histogram={{ recipe, effect: effect.id }}
                 onChange={set}
+                onCommit={commit}
               />
-            ))}
+            ) : (
+              effect.params.map((param) => (
+                <ParamSetting
+                  key={param.id}
+                  param={param}
+                  value={step.params[param.id]!}
+                  disabled={disabled}
+                  onCommit={commit}
+                  onChange={set}
+                />
+              ))
+            )}
           </div>
         )}
       </Reveal>
@@ -55,14 +68,9 @@ function EffectRow({ effect, recipe, cutout, disabled, change, commit }: Section
 
 export function EffectsSection(props: SectionProps) {
   const { recipe, cutout } = props
-  // Without a cutout, the effects drawn from it alone would do nothing. A curve has no control here,
-  // so an effect made of curves is listed only to be taken off a look that has it.
+  // Without a cutout, the effects drawn from it alone would do nothing. The color filter is with the colors.
   const listed = registry.post.filter(
-    (effect) =>
-      // The color filter is with the colors.
-      effect.id !== colorFilterId &&
-      (recipe.post.some(({ id }) => id === effect.id) ||
-        ((cutout || !needsMask(effect.id)) && !effect.params.some(({ type }) => type === 'curve'))),
+    (effect) => effect.id !== colorFilterId && (cutout || !needsMask(effect.id) || recipe.post.some(({ id }) => id === effect.id)),
   )
   return (
     <ul className="flex flex-col">

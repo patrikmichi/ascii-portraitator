@@ -52,6 +52,30 @@ async function drag(page: Page, held = async () => {}, arrived = async () => {})
   await page.mouse.up()
 }
 
+const graph = (page: Page) => page.getByTestId('curve-graph')
+
+/** Switches the curves on and waits for their graph, its histogram and the picture. */
+async function openCurves(page: Page) {
+  await page.getByRole('tab', { name: /^Effects/ }).click()
+  await page.getByRole('switch', { name: 'Curves' }).click()
+  await expect(page.getByTestId('histogram')).toBeAttached()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await graph(page).scrollIntoViewIfNeeded()
+  await still(page)
+}
+
+/** Takes the curve in the middle and bends it up and down; `held` and `arrived` run while it is held. */
+async function bend(page: Page, held = async () => {}, arrived = async () => {}) {
+  const box = (await graph(page).boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await held()
+  for (let step = 1; step <= 40; step++) await page.mouse.move(box.x + box.width / 2, box.y + box.height * (0.5 - Math.sin(step / 6) / 4))
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await arrived()
+  await page.mouse.up()
+}
+
 const chooseLook = (page: Page) => page.getByRole('radio', { name: 'Braille cyan', exact: true }).click()
 
 test('draws nothing with WebGL in the page while a slider is dragged or a look is chosen', async ({ page }) => {
@@ -150,6 +174,35 @@ test('renders no look card and no other setting while a slider is dragged', asyn
   expect(found.others).toEqual([])
 })
 
+test('renders no look card and no other setting while a curve is bent', async ({ page }) => {
+  await noteRenders(page)
+  await open(page)
+  await openCurves(page)
+  let others = ['not looked']
+  await bend(
+    page,
+    async () => {
+      // The press adds the point, which also offers Undo; what follows is the drag itself.
+      await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
+      await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+      await page.evaluate(() => (window as unknown as { rendered: Set<Element> }).rendered.clear())
+    },
+    async () => {
+      others = await page.evaluate(() => {
+        const rendered = (window as unknown as { rendered: Set<Element> }).rendered
+        const row = document.querySelector('[data-testid="curve-graph"]')!.closest('li')!
+        return [
+          ...document.querySelectorAll('header, header *, [aria-label="Looks"] [role="radio"], [aria-label="Looks"] [role="radio"] *'),
+          ...[...document.querySelectorAll('[aria-label="Settings"] :is(button, input, [role="slider"], [role="switch"], [role="combobox"])')].filter((each) => !row.contains(each)),
+        ]
+          .filter((each) => rendered.has(each))
+          .map((each) => each.outerHTML.slice(0, 120))
+      })
+    },
+  )
+  expect(others).toEqual([])
+})
+
 /**
  * Presses as a mouse does and reads what moves in the same round trip, before any of it is over:
  * the animated properties.
@@ -208,7 +261,12 @@ test('holds the page up for no long task during a drag, a toggle and opening the
     toggle: await longest(() => page.getByRole('switch', { name: 'Duotone' }).click()),
     hide: await longest(() => page.getByRole('button', { name: 'Hide looks' }).click()),
     show: await longest(() => page.getByRole('button', { name: 'Show looks' }).click()),
+    curve: 0,
   }
+  // Switching it on counts the histogram, which is not the drag.
+  await openCurves(page)
+  await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
+  times.curve = await longest(() => bend(page))
   console.log('longest tasks, ms', JSON.stringify(times))
   for (const [what, time] of Object.entries(times)) expect(time, what).toBeLessThan(limit)
 })

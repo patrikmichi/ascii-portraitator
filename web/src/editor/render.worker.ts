@@ -26,7 +26,19 @@ function watch(channel: Channel, renderer: Renderer) {
   watching.set(channel, { canvas, lost })
 }
 
-async function draw({ id, channel, photo, recipe, options: { edge, ...options } }: Extract<Message, { type: 'draw' }>) {
+/** How many of the pictured pixels have each brightness, as the eye weighs the colors. */
+function brightnesses(picture: ImageBitmap) {
+  const context = new OffscreenCanvas(picture.width, picture.height).getContext('2d', { willReadFrequently: true })!
+  context.drawImage(picture, 0, 0)
+  const { data } = context.getImageData(0, 0, picture.width, picture.height)
+  const counts = new Uint32Array(256)
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3]) counts[Math.round(0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!)]!++
+  }
+  return counts
+}
+
+async function draw({ id, channel, photo, recipe, count, options: { edge, ...options } }: Extract<Message, { type: 'draw' }>) {
   let renderer = renderers.get(channel)
   if (!renderer) renderers.set(channel, (renderer = createRenderer(registry)))
   const { image, mask, faces, crop } = photo
@@ -48,6 +60,11 @@ async function draw({ id, channel, photo, recipe, options: { edge, ...options } 
       const small = shrink(picture, edge)
       picture.close()
       picture = small
+    }
+    if (count) {
+      const counts = brightnesses(picture)
+      picture.close()
+      return reply({ type: 'counted', id, counts }, [counts.buffer])
     }
     reply({ type: 'drawn', id, picture }, [picture])
   } catch (error) {

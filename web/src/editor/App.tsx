@@ -21,6 +21,7 @@ import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
 import { committed, openedDoc, reduce, start, type Source } from './history'
+import { HistogramPhoto } from './inspector/histogram'
 import { Inspector } from './inspector/Inspector'
 import { settleDrags } from './inspector/useDragged'
 import type { Section } from './inspector/sections'
@@ -623,46 +624,48 @@ export function App() {
             />
           </main>
           <aside id="settings" aria-label="Settings" tabIndex={-1} className="relative min-h-0 min-w-0 border-l bg-background [grid-area:settings] narrow:border-t narrow:border-l-0">
-            <Inspector
-              section={section}
-              onSection={setSection}
-              name={(look ?? preset ?? shown)?.name ?? 'Custom look'}
-              own={own}
-              strength={present.strength?.value ?? 100}
-              onStrength={strength}
-              recipe={present.recipe}
-              cutout={hasCutout}
-              disabled={!current}
-              faces={faces}
-              styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
-              change={change}
-              commit={commit}
-              onUncrop={frame && uncrop}
-              cutoutSettings={
-                <CutoutSettings
-                  cutout={cutout}
-                  onAct={act}
-                  added={added}
-                  local={local}
-                  image={image}
-                  opening={current?.opening}
-                  refining={brush !== undefined}
-                  onRefine={refine}
-                  onModelAdded={reload}
-                />
-              }
-              cropSettings={
-                <FrameSettings
-                  image={image}
-                  mask={mask}
-                  cutout={hasCutout}
-                  faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
-                  frame={draft ?? frame}
-                  onChange={reframe}
-                  onCommit={commit}
-                />
-              }
-            />
+            <HistogramPhoto value={photo}>
+              <Inspector
+                section={section}
+                onSection={setSection}
+                name={(look ?? preset ?? shown)?.name ?? 'Custom look'}
+                own={own}
+                strength={present.strength?.value ?? 100}
+                onStrength={strength}
+                recipe={present.recipe}
+                cutout={hasCutout}
+                disabled={!current}
+                faces={faces}
+                styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
+                change={change}
+                commit={commit}
+                onUncrop={frame && uncrop}
+                cutoutSettings={
+                  <CutoutSettings
+                    cutout={cutout}
+                    onAct={act}
+                    added={added}
+                    local={local}
+                    image={image}
+                    opening={current?.opening}
+                    refining={brush !== undefined}
+                    onRefine={refine}
+                    onModelAdded={reload}
+                  />
+                }
+                cropSettings={
+                  <FrameSettings
+                    image={image}
+                    mask={mask}
+                    cutout={hasCutout}
+                    faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
+                    frame={draft ?? frame}
+                    onChange={reframe}
+                    onCommit={commit}
+                  />
+                }
+              />
+            </HistogramPhoto>
           </aside>
         </div>
         <p role="status" className="sr-only">

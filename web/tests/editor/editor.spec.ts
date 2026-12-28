@@ -1223,3 +1223,62 @@ test('grades the picture by a named color filter and by its settings, among the 
   await section(page, 'Effects')
   await expect(page.getByRole('switch', { name: 'Color filter' })).toHaveCount(0)
 })
+
+test('bends the tones along curves, by pointer and keyboard, a channel at a time', async ({ page }) => {
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await section(page, 'Effects')
+  await page.getByRole('switch', { name: 'Curves' }).click()
+  const graph = page.getByTestId('curve-graph')
+  const point = (name: string) => graph.getByRole('button', { name: new RegExp(`^${name}`) })
+  await expect(graph.getByRole('button')).toHaveCount(2)
+  // The histogram of the picture, which the worker counts.
+  await expect(page.getByTestId('histogram')).toHaveAttribute('d', /L/)
+  const plain = await pixels(page)
+
+  let box = (await graph.boundingBox())!
+  const at = (x: number, y: number) => [box.x + (x / 255) * box.width, box.y + (1 - y / 255) * box.height] as const
+  await page.mouse.move(...at(64, 64))
+  await page.mouse.down()
+  await page.mouse.move(...at(64, 160), { steps: 5 })
+  await page.mouse.up()
+  await redrawn(page, plain)
+  await expect(graph.getByRole('button')).toHaveCount(3)
+  await expect(setting(page, 'Input')).toHaveValue('64')
+  await expect(setting(page, 'Output')).toHaveValue('160')
+
+  await point('Point 2').press('ArrowUp')
+  await point('Point 2').press('Shift+ArrowRight')
+  await expect(setting(page, 'Input')).toHaveValue('74')
+  await expect(setting(page, 'Output')).toHaveValue('161')
+  await enter(page, 'Output', '200')
+  await expect(point('Point 2')).toHaveAccessibleName('Point 2, input 74, output 200')
+
+  await page.getByRole('button', { name: 'Red', exact: true }).click()
+  await expect(graph.getByRole('button')).toHaveCount(2)
+  await page.getByRole('button', { name: 'RGB', exact: true }).click()
+  await point('Point 2').press('Delete')
+  await expect(graph.getByRole('button')).toHaveCount(2)
+  await expect.poll(() => pixels(page)).toBe(plain)
+
+  // Dragged out of the graph, a point is gone. The panel has scrolled to what was typed in.
+  box = (await graph.boundingBox())!
+  await page.mouse.click(...at(128, 200))
+  await expect(graph.getByRole('button')).toHaveCount(3)
+  await page.mouse.move(...at(128, 200))
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y - 60, { steps: 5 })
+  await page.mouse.up()
+  await expect(graph.getByRole('button')).toHaveCount(2)
+
+  const chip = (name: string) => page.getByRole('group', { name: 'Curve presets' }).getByRole('button', { name, exact: true })
+  await chip('Negative').click()
+  await redrawn(page, plain)
+  await expect(chip('Negative')).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Reset RGB curve' }).click()
+  await expect.poll(() => pixels(page)).toBe(plain)
+  // A preset is one step back.
+  await page.keyboard.press('Control+z')
+  await redrawn(page, plain)
+  await expect(chip('Negative')).toHaveAttribute('aria-pressed', 'true')
+})
