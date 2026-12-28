@@ -9,6 +9,7 @@ import type { CellContext, Param, Params, Pass, Registry, StyleEffect } from './
 import { drawAtlas, fontById, loadFont, type Font, type LoadedFont } from './font'
 import { checkCrop, fitSize, maxSize , type Turn } from './geometry'
 import { turnedPhoto } from './turn'
+import { gradientLine, pictureSize, softened } from './backdrop'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
 import type { CellGrid } from './grid'
 import { backdrops, blends, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
@@ -33,6 +34,8 @@ export interface Photo {
    * and are turned with it; the crop is in the turned picture.
    */
   turn?: Turn
+  /** The user's own picture for the `picture` backdrop. A recipe only says that one is used. */
+  picture?: Bitmap
   /** Faces in the image's pixels, whose features `faceDetail` brings out. */
   faces?: readonly Face[]
 }
@@ -68,6 +71,7 @@ interface Prepared {
 
 /** Everything about one rendering that does not depend on the output size. */
 interface Scene {
+  picture: Bitmap | undefined
   gpu: Gpu
   recipe: Recipe
   style: StyleEffect
@@ -296,6 +300,25 @@ interface Upload {
   original?: WebGLTexture
 }
 
+/** The uniforms of the backdrops of the recipe's own. */
+function ownBackdrop(recipe: Recipe, picture: Bitmap | undefined, width: number, height: number): Uniforms {
+  const fraction = (color: string) => rgb(color).map((channel) => channel / 255)
+  if (recipe.backdrop === 'picture') {
+    if (!picture) return {}
+    const drawn = pictureSize(picture, recipe.backdropPicture.fit, width, height)
+    return { u_drawn: [drawn.width, drawn.height] }
+  }
+  if (recipe.backdrop !== 'color' && recipe.backdrop !== 'gradient') return {}
+  const flat = recipe.backdrop === 'color'
+  const { from, to, shape } = recipe.backdropGradient
+  return {
+    u_from: fraction(flat ? recipe.backdropColor : from),
+    u_to: fraction(flat ? recipe.backdropColor : to),
+    u_line: gradientLine(recipe.backdropGradient, width, height),
+    u_radial: Number(shape === 'radial'),
+  }
+}
+
 /** Draws the style, the backdrop and the first `postCount` post effects, tile by tile. */
 function drawImage(
   registry: Registry,
@@ -345,7 +368,8 @@ function drawImage(
     const origin = [Math.max(0, tile.x - around), Math.max(0, tile.y - around)] as const
     const place = {
       ...placement(origin, width, height, crop, photo),
-      u_backdrop: backdrops.indexOf(recipe.backdrop),
+      // Without its picture, the backdrop is the look's color.
+      u_backdrop: recipe.backdrop === 'picture' && !scene.picture ? 0 : backdrops.indexOf(recipe.backdrop),
       u_coverage: recipe.intensity.coverage,
     }
     let passed = 0
@@ -397,6 +421,7 @@ function drawImage(
       { input: layer },
       {
         u_background: rgb(recipe.color.background).map((channel) => channel / 255),
+        ...ownBackdrop(recipe, scene.picture, width, height),
         ...(mixed && { u_blend: blends.indexOf(blend), u_backdropOpacity: backdropOpacity, u_styleOpacity: styleOpacity }),
       },
     )
@@ -441,6 +466,7 @@ interface Developed {
 }
 
 interface Drawing {
+  picture: Bitmap | undefined
   gpu: Gpu
   recipe: Recipe
   style: StyleEffect
@@ -457,6 +483,7 @@ export function createRenderer(registry: Registry) {
   let prepared: Prepared | undefined
   let uploaded: Upload | undefined
   let developed: Developed | undefined
+  let picture: { gpu: Gpu; image: Bitmap; softness: number; texture: WebGLTexture } | undefined
 
   function context(): Gpu {
     if (!gpu || gpu.gl.isContextLost()) gpu = createGpu()
@@ -498,6 +525,20 @@ export function createRenderer(registry: Registry) {
     return developed
   }
 
+  function pictureTexture(current: Gpu, image: Bitmap, softness: number): WebGLTexture {
+    if (picture?.gpu === current && picture.image === image && picture.softness === softness) return picture.texture
+    if (picture?.gpu === current) current.release([], [picture.texture])
+    let texture: WebGLTexture
+    if (softness) {
+      const small = softened(image, softness)
+      texture = current.texture('RGBA8', small.width, small.height, bytes(small.data), { filter: current.gl.LINEAR })
+    } else {
+      texture = photoTexture(current, image)
+    }
+    picture = { gpu: current, image, softness, texture }
+    return texture
+  }
+
   /** Runs `work`, and again on a new context when the graphics context is lost during it. */
   async function draw<T>(given: Photo, input: Recipe, work: (drawing: Drawing) => T): Promise<T> {
     const photo = turnedPhoto(given)
@@ -512,7 +553,7 @@ export function createRenderer(registry: Registry) {
         const held = upload(current, ready.photo)
         const { adjusted, frame } = develop(current, ready, recipe, photo.faces, held.mask)
         const cells = styleCells(style, recipe, ready.crop, frame, adjusted, font, face, current.maxTexture, kept)
-        return work({ gpu: current, recipe, style, cells, frame, ready, upload: held })
+        return work({ gpu: current, recipe, style, cells, frame, ready, upload: held, picture: photo.picture })
       } catch (error) {
         const lost = current.gl.isContextLost()
         // What a failed rendering made is freed with its context.
@@ -544,7 +585,7 @@ export function createRenderer(registry: Registry) {
       if (!Number.isInteger(tileSize) || tileSize < 1) {
         throw new Error('The tile size must be a positive whole number.')
       }
-      return draw(photo, input, ({ gpu, recipe, style, cells, frame, ready, upload }) => {
+      return draw(photo, input, ({ gpu, recipe, style, cells, frame, ready, upload, picture }) => {
         const { width, height } = fitSize(ready.crop, size)
         const own: Textures = cellTextures(gpu, cells, height / width, fontById(recipe.font))
         if (recipe.backdrop === 'blurred') {
@@ -561,7 +602,11 @@ export function createRenderer(registry: Registry) {
         if (recipe.backdrop === 'original') {
           textures.u_photo = upload.original ??= photoTexture(gpu, ready.photo.image)
         }
+        if (recipe.backdrop === 'picture' && picture) {
+          textures.u_picture = pictureTexture(gpu, picture, recipe.backdropPicture.softness)
+        }
         const scene: Scene = {
+          picture,
           gpu,
           recipe,
           style,

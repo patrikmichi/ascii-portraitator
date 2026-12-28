@@ -1,5 +1,6 @@
 export type { Mask, MaskProvider } from '../masking/types'
 export type { Bitmap, Rect } from './bitmap'
+export { gradientLine, missingPicture, pictureSize, softened, type Gradient, type PictureFit } from './backdrop'
 export * from './color'
 export { leaveOut } from './coverage'
 export * from './curve'
