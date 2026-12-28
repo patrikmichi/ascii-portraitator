@@ -11,6 +11,10 @@ const changes = [
   { id: 'saturation', value: 0, measure: 'color', direction: -1 },
   { id: 'blur', value: 0.012, measure: 'detail', direction: -1 },
   { id: 'sharpen', value: 1.5, measure: 'detail', direction: 1 },
+  { id: 'exposure', value: 1, measure: 'mean', direction: 1 },
+  { id: 'highlights', value: -1, measure: 'mean', direction: -1 },
+  { id: 'shadows', value: 1, measure: 'mean', direction: 1 },
+  { id: 'clarity', value: 1, measure: 'spread', direction: 1 },
 ] as const
 
 test('each adjustment changes the photo its way, and not at all at its default', async ({ page }) => {
@@ -127,3 +131,32 @@ for (const [style, mode] of [
     if (mode === 'photo') expect(result.off.dark).toBeGreaterThan(16)
   })
 }
+
+test('noise reduction evens out grain and keeps edges', async ({ page }) => {
+  const { grain, edge } = await page.evaluate(async () => {
+    const { effects, engine, recipe } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    // Two flat halves with grain of one pixel.
+    const image = new ImageData(400, 400)
+    for (let i = 0; i < 400 * 400; i++) {
+      const tone = (i % 400 < 200 ? 70 : 190) + (((i * 2654435761) >>> 24) % 41) - 20
+      image.data.set([tone, tone, tone, 255], i * 4)
+    }
+    const measure = async (noise: number) => {
+      const look = recipe('full-block', { params: { columns: 320 }, color: { mode: 'photo' }, adjust: { noise } })
+      const { colors, columns, rows } = await renderer.cells({ image }, look)
+      const row = (rows / 2) * columns
+      const tones = Array.from({ length: columns }, (_, column) => colors[(row + column) * 3]!)
+      const flat = tones.slice(10, columns / 2 - 10)
+      const mean = flat.reduce((sum, each) => sum + each, 0) / flat.length
+      return {
+        grain: flat.reduce((sum, each) => sum + Math.abs(each - mean), 0) / flat.length,
+        edge: tones[columns / 2 + 2]! - tones[columns / 2 - 3]!,
+      }
+    }
+    const [before, after] = [await measure(0), await measure(1)]
+    return { grain: after.grain / before.grain, edge: after.edge / before.edge }
+  })
+  expect(grain).toBeLessThan(0.5)
+  expect(edge).toBeGreaterThan(0.9)
+})

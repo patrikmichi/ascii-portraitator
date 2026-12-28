@@ -24,24 +24,75 @@ vec4 effect(vec2 position) {
 }`,
 })
 
-/** Half of a Gaussian blur, along one axis. Color counts by its alpha. */
-const smear = (axis: string): Pass => ({
-  reach: ({ blur }) => blur as number,
+/** A change of each pixel's brightness, `change` in GLSL from `light`. The color differences stay. */
+const toneCurve = (uniform: string, change: string): Pass =>
+  each(uniform, '0.0', `color.rgb + ${uniform} * 0.25 * ${change.replaceAll('light', 'dot(color.rgb, vec3(0.2126, 0.7152, 0.0722))')}`)
+
+/**
+ * Half of a Gaussian blur of `radius`, along one axis, skipped while `uniform` is 0. Color counts
+ * by its alpha.
+ */
+const smear = (axis: string, uniform: string, radius: string): Pass => ({
   shader: `
-uniform float u_blur;
+uniform float ${uniform};
 vec4 effect(vec2 position) {
-  if (u_blur == 0.0) return pixel(position);
+  if (${uniform} == 0.0) return pixel(position);
   vec4 sum = vec4(0.0);
   float total = 0.0;
   for (int i = -16; i <= 16; i++) {
     float weight = exp(-float(i * i) / 72.0);
-    vec4 color = pixel(position + ${axis} * (float(i) / 16.0 * u_blur * u_unit));
+    vec4 color = pixel(position + ${axis} * (float(i) / 16.0 * ${radius} * u_unit));
     sum += vec4(color.rgb * color.a, color.a) * weight;
     total += weight;
   }
   return sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a / total) : pixel(position);
 }`,
 })
+
+/** Grain between the pixels of the frame, in steps of this size. */
+const grainStep = 0.0015
+
+/**
+ * Averages each pixel with those around it that are close to it in color, so that grain goes and
+ * edges stay.
+ */
+const denoise: Pass = {
+  shader: `
+uniform float u_noise;
+vec4 effect(vec2 position) {
+  vec4 color = pixel(position);
+  if (u_noise == 0.0) return color;
+  float apart = max(1.0, ${grainStep} * u_unit);
+  float tolerance = 0.03 + 0.17 * u_noise;
+  vec3 sum = vec3(0.0);
+  float total = 0.0;
+  for (int y = -3; y <= 3; y++) {
+    for (int x = -3; x <= 3; x++) {
+      vec4 near = pixel(position + vec2(x, y) * apart);
+      vec3 off = near.rgb - color.rgb;
+      float weight = near.a * exp(-float(x * x + y * y) / 8.0 - dot(off, off) / (2.0 * tolerance * tolerance));
+      sum += near.rgb * weight;
+      total += weight;
+    }
+  }
+  return total > 0.0 ? vec4(mix(color.rgb, sum / total, min(1.0, 2.0 * u_noise)), color.a) : color;
+}`,
+}
+
+/** How far around a pixel clarity looks for the tone to set it against. */
+const clarityRadius = '0.03'
+
+/** Pushes each pixel away from the tone around it, or towards it. */
+const localContrast: Pass = {
+  shader: `
+uniform float u_clarity;
+vec4 effect(vec2 position) {
+  vec4 color = sourcePixel(position);
+  if (u_clarity == 0.0) return color;
+  float local = dot(color.rgb - pixel(position).rgb, vec3(0.2126, 0.7152, 0.0722));
+  return vec4(clamp(color.rgb + local * u_clarity * (u_clarity > 0.0 ? 1.5 : 0.8), 0.0, 1.0), color.a);
+}`,
+}
 
 const sharpenRadius = 0.006
 
@@ -66,9 +117,24 @@ vec4 effect(vec2 position) {
 }`,
 }
 
-/** Automatic exposure first, so that the others apply on top of it. */
+/**
+ * Noise first, before anything makes it stronger. Then the light of the photo, from the whole to
+ * its ends, and the tone curve on what that gives. Clarity works on the tones as graded, and blur
+ * and sharpen on the picture as it will be.
+ */
 export const adjustments: AdjustEffect[] = [
+  adjustment('noise', 'Noise reduction', { value: 0, min: 0, max: 1 }, [denoise]),
   auto,
+  // In stops of light, which an image holds raised to the power of 1 / 2.2.
+  adjustment('exposure', 'Exposure', { value: 0, min: -2, max: 2, primary: true }, [
+    each('u_exposure', '0.0', 'color.rgb * pow(2.0, u_exposure / 2.2)'),
+  ]),
+  adjustment('highlights', 'Highlights', { value: 0, min: -1, max: 1 }, [
+    toneCurve('u_highlights', 'smoothstep(0.4, 1.0, light)'),
+  ]),
+  adjustment('shadows', 'Shadows', { value: 0, min: -1, max: 1 }, [
+    toneCurve('u_shadows', '(1.0 - smoothstep(0.0, 0.6, light))'),
+  ]),
   adjustment('brightness', 'Brightness', { value: 0, min: -1, max: 1, primary: true }, [
     each('u_brightness', '0.0', 'color.rgb + u_brightness * 0.5'),
   ]),
@@ -78,9 +144,17 @@ export const adjustments: AdjustEffect[] = [
   adjustment('gamma', 'Gamma', { value: 1, min: 0.3, max: 3 }, [
     each('u_gamma', '1.0', 'pow(color.rgb, vec3(1.0 / u_gamma))'),
   ]),
+  adjustment('clarity', 'Clarity', { value: 0, min: -1, max: 1 }, [
+    smear('vec2(1.0, 0.0)', 'u_clarity', clarityRadius),
+    smear('vec2(0.0, 1.0)', 'u_clarity', clarityRadius),
+    localContrast,
+  ]),
   adjustment('saturation', 'Saturation', { value: 1, min: 0, max: 2 }, [
     each('u_saturation', '1.0', 'mix(vec3(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722))), color.rgb, u_saturation)'),
   ]),
-  adjustment('blur', 'Blur', { value: 0, min: 0, max: 0.02 }, [smear('vec2(1.0, 0.0)'), smear('vec2(0.0, 1.0)')]),
+  adjustment('blur', 'Blur', { value: 0, min: 0, max: 0.02 }, [
+    smear('vec2(1.0, 0.0)', 'u_blur', 'u_blur'),
+    smear('vec2(0.0, 1.0)', 'u_blur', 'u_blur'),
+  ]),
   adjustment('sharpen', 'Sharpen', { value: 0, min: 0, max: 2 }, [unsharp]),
 ]
