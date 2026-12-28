@@ -74,13 +74,15 @@ export function leaveOut(grid: CellGrid, share: number): CellGrid {
   if (share >= 1 || !marks) return grid
   const { of, strength } = marks
   const chosen = of ? heaviest({ ...marks, of }, coverage, share) : highest(strength, columns, share)
+  const faint = marks.unseen && highest(marks.unseen, columns, share)
   const kept = new Uint8Array(columns * rows)
   const whole = coverage.slice()
   for (let cell = 0; cell < columns * rows; cell++) {
     const mark = of ? of[cell]! : cell
     const there = mark >= 0 && !Number.isNaN(strength[mark]!)
     if (there) kept[cell] = chosen[mark] ? 2 : 1
-    if (!there || !chosen[mark]) coverage[cell] = 0
+    else if (marks.unseen && !Number.isNaN(marks.unseen[cell]!)) kept[cell] = faint![cell] ? 2 : 1
+    if (kept[cell] !== 2) coverage[cell] = 0
   }
   grid.kept = kept
   grid.whole = whole

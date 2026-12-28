@@ -74,6 +74,7 @@ export function toneCells(
 ): CellGrid {
   const grid = createCellGrid(columns, rows, glyphs, planes)
   const strength = noMarks(columns * rows)
+  const unseen = noMarks(columns * rows)
   eachTone(
     sample(columns, rows, antialias),
     painter,
@@ -83,12 +84,13 @@ export function toneCells(
         const [index, ...colors] = value
         setCell(grid, tone.cell, index, tone.alpha, ...colors)
         // Coverage chooses among the marks that show, so that its share is of what is seen.
-        if (draws(value)) strength[tone.cell] = tone.strength
+        const among = draws(value) ? strength : unseen
+        among[tone.cell] = tone.strength
       }
     },
     params.invert === true,
   )
-  grid.marks = { strength }
+  grid.marks = { strength, unseen }
   return grid
 }
 

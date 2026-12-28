@@ -18,6 +18,7 @@ export const fallingCode: StyleEffect = style({
     const glyphs = [...symbols]
     const grid = createCellGrid(columns, rows, glyphs, 2)
     const marked = noMarks(columns * rows)
+    const unseen = noMarks(columns * rows)
     eachTone(
       sample(columns, rows),
       painter,
@@ -31,11 +32,12 @@ export const fallingCode: StyleEffect = style({
         const index = 1 + Math.floor(hash(seed, column, row) * (glyphs.length - 1))
         const paint = painter.paint(color, coverage, Math.min(1, lit), head ? 0.6 : (bright - 1) * 0.6)
         setCell(grid, cell, index, alpha, paint, [level(head ? 1 : bright * 0.6), 0, 0])
-        if (!isBlank(painter, paint)) marked[cell] = strength
+        const among = isBlank(painter, paint) ? unseen : marked
+        among[cell] = strength
       },
       params.invert === true,
     )
-    grid.marks = { strength: marked }
+    grid.marks = { strength: marked, unseen }
     return grid
   },
   // A blurred copy of each symbol, from a coarse level of the atlas, glows around it.

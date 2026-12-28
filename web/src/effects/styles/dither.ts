@@ -84,6 +84,7 @@ export const dither: StyleEffect = style({
     const grid = createCellGrid(columns, rows)
     const tones: Tone[] = []
     const marked = noMarks(columns * rows)
+    const unseen = noMarks(columns * rows)
     eachTone(sample(columns, rows), painter, (tone) => tones.push(tone), params.invert === true)
 
     let diffused: Uint8Array | undefined
@@ -108,9 +109,11 @@ export const dither: StyleEffect = style({
       const value = chosen / steps
       // The photo color modes keep each cell's color, so the pattern shows as tints of it.
       setCell(grid, cell, chosen, alpha, painter.paint(color, coverage, value, 0.65 * (value - strength)))
-      if (!isBlank(painter, grid.colors.subarray(cell * 3, cell * 3 + 3) as unknown as Parameters<typeof isBlank>[1])) marked[cell] = strength
+      const blank = isBlank(painter, grid.colors.subarray(cell * 3, cell * 3 + 3) as unknown as Parameters<typeof isBlank>[1])
+      const among = blank ? unseen : marked
+      among[cell] = strength
     }
-    grid.marks = { strength: marked }
+    grid.marks = { strength: marked, unseen }
     return grid
   },
   shader: `

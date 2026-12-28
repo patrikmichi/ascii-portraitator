@@ -31,6 +31,11 @@ export interface Marks {
   strength: Float64Array
   /** How much of the picture each mark of several cells covers, the number of its cells by default. */
   weight?: Float64Array
+  /**
+   * The strength of the mark of each cell that does not show on the sheet, NaN elsewhere. Other
+   * backdrops show these, so coverage takes the same share of them, apart from the rest.
+   */
+  unseen?: Float64Array
 }
 
 /** A strength for each of `count` marks, none of them there yet. */

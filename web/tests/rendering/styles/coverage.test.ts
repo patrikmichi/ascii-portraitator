@@ -115,15 +115,12 @@ describe('coverage of the marks that show', () => {
             if (['braille', 'stipple', 'halftone'].includes(id)) return grid.index[cell]! > 0
             return grid.colors[cell * 3]! > 0
           }
-          return [...grid.coverage.keys()].filter((cell) => grid.coverage[cell] && (coverage < 1 || shows(cell))).map((cell) => ({
-            cell,
-            shows: shows(cell),
-          }))
+          return [...grid.coverage.keys()].filter((cell) => grid.coverage[cell] && shows(cell))
         }
-        const all = new Set(drawn(1).map(({ cell }) => cell))
+        const all = new Set(drawn(1))
         for (const coverage of [0.25, 0.5]) {
           const part = drawn(coverage)
-          expect(part.filter(({ cell, shows }) => !shows || !all.has(cell))).toHaveLength(0)
+          expect(part.filter((cell) => !all.has(cell))).toHaveLength(0)
           expect(part.length / all.size).toBeCloseTo(coverage, 2)
         }
       }
@@ -190,6 +187,42 @@ describe('coverage of marks of several cells', () => {
       expect(part.colors).toEqual(whole.colors)
     }
   })
+})
+
+describe('coverage of cells in the color of the sheet', () => {
+  /** Black on the left beside a ramp of light, much of which these styles paint like the sheet. */
+  const dim = (width: number, height: number): Bitmap => {
+    const data = new Uint8ClampedArray(width * height * 4).fill(255)
+    for (let i = 0; i < width * height; i++) data.fill(Math.max(0, (i % width) / width - 0.4) * 425, i * 4, i * 4 + 3)
+    return { width, height, data }
+  }
+
+  // A transparent or photo backdrop shows them, so they thin out with the rest.
+  // With the settings and the ink that leave many of its cells in the color of the sheet.
+  it.each([
+    ['dither', {}, '#FFFFFF'],
+    ['half-block', { flat: 1 }, '#FFFFFF'],
+    ['full-block', { flat: 1 }, '#FFFFFF'],
+    ['poster-ink', { tones: 2 }, '#FFFFFF'],
+    ['hex-mosaic', {}, '#030303'],
+    ['word-fill', {}, '#FFFFFF'],
+    ['falling-code', {}, '#030303'],
+  ] as const)(
+    'takes its share of all the cells of %s',
+    (id, changes, ink) => {
+      const style = registry.styles.find((each) => each.id === id)!
+      const params = { ...parseRecipe({ version: 1, style: { id } }).style.params, columns: 48, ...changes }
+      const { columns, rows } = style.grid(params, 1)
+      const drawn = (coverage: number) => {
+        const intensity = { brightness: 0, contrast: 0, coverage }
+        const painter = createPainter({ mode: 'palette', background: '#000000', ink }, [], intensity)
+        const context: CellContext = { params, columns, rows, seed: 1, shapes: () => new Float32Array(), painter, sample: dim }
+        return covered(leaveOut(style.cells(context), coverage))
+      }
+      const all = drawn(1)
+      for (const coverage of [0.99, 0.5]) expect(Math.abs(drawn(coverage) - all * coverage)).toBeLessThanOrEqual(2)
+    },
+  )
 })
 
 describe('coverage of circles', () => {
