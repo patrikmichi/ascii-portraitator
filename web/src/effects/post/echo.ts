@@ -35,6 +35,8 @@ vec4 effect(vec2 position) {
   // The nearest copy lies on top.
   for (float i = 1.0; i <= u_copies; i++) {
     vec2 from = position - apart * i;
+    // What the crop cuts away has no copy: a read past the frame would repeat its edge.
+    if (any(lessThan(from, vec2(0.0))) || any(greaterThan(from, u_size))) continue;
     float there = maskAt(from);
     if (there <= 0.0) continue;
     vec4 copy = reducedPixel(from);

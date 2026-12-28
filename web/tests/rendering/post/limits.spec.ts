@@ -28,6 +28,50 @@ test('long reaches fit a small texture limit, the same as in one piece', async (
   expect(differing).toBe(0)
 })
 
+test('effects that read far export together, the same as in one piece', async ({ page }) => {
+  // The stacks are drawn twice each, without a graphics card on some systems.
+  test.setTimeout(240_000)
+  const results = await page.evaluate(async () => {
+    const { effects, engine, portrait, recipe, compare } = window.studio
+    const photo = portrait()
+    // Each at its farthest, and so far that together they do not fit around a tile.
+    const sort = { id: 'pixel-sort', params: { length: 0.18, lines: 1, direction: 'right' } }
+    const glass = { id: 'fluted-glass', params: { amount: 1, width: 0.08 } }
+    const liquid = { id: 'liquid', params: { amount: 0.1, swirl: 0.5 } }
+    const stacks = [
+      [sort, glass, liquid],
+      [{ id: 'zoom-blur', params: { amount: 0.12 } }, { ...liquid, scope: 'subject' }, { id: 'wave', params: { amount: 0.04 } }, sort, glass, { id: 'vignette' }],
+    ]
+    const roomy = engine.createRenderer(effects.registry)
+    const wholes = []
+    for (const post of stacks) {
+      wholes.push((await roomy.render(photo, recipe('ascii', { post }), { size: 2048, tileSize: 2048 })).image)
+    }
+    // A context is made at the first use, and asks for its limit then.
+    const limit = WebGL2RenderingContext.prototype.getParameter
+    WebGL2RenderingContext.prototype.getParameter = function (name) {
+      return name === this.MAX_TEXTURE_SIZE ? 1024 : limit.call(this, name)
+    }
+    const small = engine.createRenderer(effects.registry)
+    const found: (number | string)[] = []
+    for (const [i, post] of stacks.entries()) {
+      try {
+        const tiled = await small.render(photo, recipe('ascii', { post }), { size: 2048 })
+        found.push(compare(wholes[i]!, tiled.image).differing)
+        const region = { x: 600, y: 900, width: 300, height: 200 }
+        const part = await small.render(photo, recipe('ascii', { post }), { size: 2048, region })
+        const same = await roomy.render(photo, recipe('ascii', { post }), { size: 2048, region, tileSize: 2048 })
+        found.push(compare(same.image, part.image).differing)
+      } catch (error) {
+        found.push(String(error))
+      }
+    }
+    WebGL2RenderingContext.prototype.getParameter = limit
+    return found
+  })
+  expect(results).toEqual([0, 0, 0, 0])
+})
+
 test('each effect that reads far is the same in tiles at 4096px on a 2048px texture limit', async ({ page }) => {
   // Thirty-two million pixels for each effect, without a graphics card on some systems.
   test.setTimeout(480_000)
@@ -36,7 +80,7 @@ test('each effect that reads far is the same in tiles at 4096px on a 2048px text
     const photo = portrait()
     // As far as each of them goes.
     const posts = [
-      { id: 'pixel-sort', params: { length: 0.18, direction: 'right' } },
+      { id: 'pixel-sort', params: { length: 0.18, lines: 1, direction: 'right' } },
       { id: 'echo', params: { distance: 0.2, copies: 8 } },
       { id: 'liquid', params: { amount: 0.1, swirl: 0.5 } },
       { id: 'fluted-glass', params: { amount: 1, width: 0.08 } },

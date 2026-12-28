@@ -2,7 +2,9 @@ import type { PostEffect } from '../../engine'
 import { linear, luminance } from './glsl'
 
 /** Points a run is read at. A run is a stretch of them that are all light enough. */
-const samples = 48
+const samples = 32
+/** Steps of brightness the points of a run are ordered by. */
+const buckets = 32
 
 /**
  * Runs of light pixels ordered by brightness. Every line is cut into pieces of a length of its
@@ -18,6 +20,7 @@ export const pixelSort: PostEffect = {
   params: [
     { id: 'amount', label: 'Amount', type: 'number', default: 1, min: 0, max: 1, primary: true },
     { id: 'length', label: 'Longest run', type: 'number', default: 0.11, min: 0.02, max: 0.18, primary: true },
+    { id: 'lines', label: 'Lines sorted', type: 'number', default: 0.3, min: 0, max: 1, primary: true },
     { id: 'threshold', label: 'Threshold', type: 'number', default: 0.02, min: 0, max: 0.9, primary: true },
     {
       id: 'direction',
@@ -42,8 +45,21 @@ export const pixelSort: PostEffect = {
 uniform float u_amount;
 uniform float u_length;
 uniform float u_threshold;
+uniform float u_lines;
 uniform float u_direction;
 uniform float u_offset;
+// Each point of the run's place from dark to light among the buckets, and how many are in each.
+int bucket[${samples}];
+int count[${buckets}];
+/** The point of the run with a rank, the darkest first. Equal buckets keep the order they lie in. */
+int ranked(int rank, int first, int last) {
+  int of = 0;
+  for (; of < ${buckets - 1} && rank >= count[of]; of++) rank -= count[of];
+  for (int i = first; i <= last; i++) {
+    if (bucket[i] == of && rank-- == 0) return i;
+  }
+  return last;
+}
 vec4 effect(vec2 position) {
   vec4 color = pixel(position);
   if (u_amount == 0.0) return color;
@@ -52,6 +68,8 @@ vec4 effect(vec2 position) {
   float across = down ? position.x : position.y;
   float thick = max(1.0, floor(u_unit * 0.006));
   int line = int(floor(across / thick));
+  // The lines left as they are keep the picture readable between the streaks.
+  if (hash(ivec2(line, 13)) >= u_lines) return color;
   // All of a line's width is read along its middle, so that it moves as one streak.
   float middle = (float(line) + 0.5) * thick;
   float span = u_length * u_unit * (0.45 + 0.55 * hash(ivec2(line, 11)));
@@ -59,40 +77,42 @@ vec4 effect(vec2 position) {
   float start = floor((along + shift) / span) * span - shift;
   float inside = clamp((along - start) / span, 0.0, 0.9999) * float(${samples});
   int mine = int(inside);
-  vec4 read[${samples}];
-  float light[${samples}];
-  int first = 0;
-  int last = ${samples - 1};
-  for (int i = 0; i < ${samples}; i++) {
-    float at = floor(start + (float(i) + 0.5) / float(${samples}) * span) + 0.5;
-    vec2 point = down ? vec2(middle, at) : vec2(at, middle);
-    read[i] = weighted(point);
-    light[i] = luminance(read[i].rgb);
-    vec4 around = reducedPixel(point);
-    if (luminance(around.rgb) * around.a < u_threshold) {
-      if (i < mine) first = i + 1;
-      else if (i > mine) last = min(last, i - 1);
-      else return color;
+  float step = span / float(${samples});
+  // The run is followed outward from here to the first dark sample on either side.
+  int first = mine;
+  int last = mine;
+  for (int way = -1; way <= 1; way += 2) {
+    for (int i = way < 0 ? mine : mine + 1; i >= 0 && i < ${samples}; i += way) {
+      float at = floor(start + (float(i) + 0.5) * step) + 0.5;
+      vec4 around = reducedPixel(down ? vec2(middle, at) : vec2(at, middle));
+      if (luminance(around.rgb) * around.a < u_threshold) {
+        if (i == mine) return color;
+        break;
+      }
+      first = min(first, i);
+      last = max(last, i);
     }
   }
-  if (first > mine || last <= first) return color;
+  if (last <= first) return color;
+  for (int i = first; i <= last; i++) {
+    float at = floor(start + (float(i) + 0.5) * step) + 0.5;
+    vec4 read = weighted(down ? vec2(middle, at) : vec2(at, middle));
+    // By the square root, so that dark colors are told apart as well as light ones.
+    bucket[i] = min(int(sqrt(luminance(read.rgb)) * float(${buckets})), ${buckets - 1});
+    count[bucket[i]]++;
+  }
   // The run's colors from dark to light, or the other way for the opposite direction.
-  float order = u_direction == 0.0 || u_direction == 2.0 ? 1.0 : -1.0;
-  for (int i = first + 1; i <= last; i++) {
-    vec4 moved = read[i];
-    float key = light[i];
-    int to = i;
-    for (; to > first && (light[to - 1] - key) * order > 0.0; to--) {
-      read[to] = read[to - 1];
-      light[to] = light[to - 1];
-    }
-    read[to] = moved;
-    light[to] = key;
-  }
   float place = clamp(inside - 0.5, float(first), float(last));
   int low = int(floor(place));
-  vec4 sorted = mix(read[low], read[min(low + 1, last)], place - float(low));
-  return straight(mix(vec4(color.rgb * color.a, color.a), sorted, u_amount));
+  int high = min(low + 1, last);
+  bool rising = u_direction == 0.0 || u_direction == 2.0;
+  int darker = ranked(rising ? low - first : last - low, first, last);
+  int lighter = ranked(rising ? high - first : last - high, first, last);
+  float at = floor(start + (float(darker) + 0.5) * step) + 0.5;
+  vec4 from = weighted(down ? vec2(middle, at) : vec2(at, middle));
+  at = floor(start + (float(lighter) + 0.5) * step) + 0.5;
+  vec4 to = weighted(down ? vec2(middle, at) : vec2(at, middle));
+  return straight(mix(vec4(color.rgb * color.a, color.a), mix(from, to, place - float(low)), u_amount));
 }`,
     },
   ],
