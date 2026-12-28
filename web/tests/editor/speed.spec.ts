@@ -12,10 +12,11 @@ const expect = baseExpect.configure({ timeout: 60_000 })
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const outDir = fileURLToPath(new URL('../../node_modules/.cache/speed-build', import.meta.url))
 /**
- * The longest task in ms. None reaches 50 where the editor is developed; hosted machines draw in
- * software on a few shared cores, and are given room. Each run prints what it measured.
+ * The longest task in ms. A task is noted from 50 on, and none is where the editor is developed or
+ * on the hosted machines. Those share their cores, so there one pause may reach the 100 within which
+ * an answer still feels immediate. Each run prints what it measured.
  */
-const limit = process.env.CI ? 200 : 50
+const limit = process.env.CI ? 100 : 50
 let server: PreviewServer
 let address: string
 

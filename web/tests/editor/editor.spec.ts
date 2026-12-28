@@ -47,6 +47,7 @@ async function openSample(page: Page) {
   await page.goto('/')
   await expect(artwork(page)).toBeVisible()
   await expect(page.locator('[data-thumbnail="look:a-classic"]')).toBeAttached()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   await button(page, 'Close').click()
 }
 
@@ -93,6 +94,9 @@ test('opens a photo and shows a chosen look without a render button', async ({ p
   await page.getByLabel('Photo file').setInputFiles(portrait)
   await expect(artwork(page)).toBeVisible()
   await expect(stage(page, 'grey-studio.jpg')).toBeVisible()
+  // The faces are found by now, which the previews wait for and which draw the picture again.
+  await expect(page.locator('[data-thumbnail="look:a-classic"]')).toBeAttached()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   const first = await pixels(page)
   await card(page, 'Braille on white').click()
   await expect(lookName(page)).toHaveText('Braille on white')
