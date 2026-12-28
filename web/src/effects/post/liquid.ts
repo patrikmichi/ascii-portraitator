@@ -8,7 +8,7 @@ export const liquid: PostEffect = {
   label: 'Liquid',
   spills: ({ amount }) => (amount as number) > 0,
   params: [
-    { id: 'amount', label: 'Amount', type: 'number', default: 0.04, min: 0, max: 0.08, primary: true },
+    { id: 'amount', label: 'Amount', type: 'number', default: 0.025, min: 0, max: 0.05, primary: true },
     { id: 'swirl', label: 'Swirl size', type: 'number', default: 0.22, min: 0.08, max: 0.5, primary: true },
     { id: 'phase', label: 'Flow', type: 'number', default: 0, min: 0, max: 1, primary: true },
   ],

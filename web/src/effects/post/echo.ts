@@ -1,5 +1,7 @@
 import type { PostEffect } from '../../engine'
-import { linear } from './glsl'
+
+/** The image's longest edge up to which a copy is as sharp as what it copies. */
+const sharp = 2048
 
 /** Copies of the subject trailing behind it, each fainter than the one before. */
 export const echo: PostEffect = {
@@ -16,8 +18,9 @@ export const echo: PostEffect = {
   ],
   passes: [
     {
-      reach: ({ amount, distance }) => ((amount as number) > 0 ? (distance as number) : 0),
-      shader: `${linear}
+      // The copies lie far from where they come from, so they are read from a copy of the image.
+      reduced: sharp,
+      shader: `
 uniform float u_amount;
 uniform float u_distance;
 uniform float u_copies;
@@ -27,20 +30,21 @@ vec4 effect(vec2 position) {
   float inside = maskAt(position);
   if (inside >= 1.0 || u_amount == 0.0) return color;
   float angle = radians(u_angle);
-  vec2 step_ = vec2(cos(angle), sin(angle)) * u_distance * u_unit / u_copies;
+  vec2 apart = vec2(cos(angle), sin(angle)) * u_distance * u_unit / u_copies;
   vec4 echoes = vec4(0.0);
   // The nearest copy lies on top.
   for (float i = 1.0; i <= u_copies; i++) {
-    vec2 from = position - step_ * i;
+    vec2 from = position - apart * i;
     float there = maskAt(from);
     if (there <= 0.0) continue;
+    vec4 copy = reducedPixel(from);
     float share = there * u_amount * (1.0 - (i - 1.0) / u_copies);
-    echoes += between(from) * share * (1.0 - echoes.a);
+    echoes += vec4(copy.rgb * copy.a, copy.a) * share * (1.0 - echoes.a);
   }
-  float share = 1.0 - inside;
-  echoes *= share;
+  echoes *= 1.0 - inside;
   vec4 under = vec4(color.rgb * color.a, color.a);
-  return straight(echoes + under * (1.0 - echoes.a));
+  vec4 both = echoes + under * (1.0 - echoes.a);
+  return both.a > 0.0 ? vec4(both.rgb / both.a, both.a) : vec4(0.0);
 }`,
     },
   ],

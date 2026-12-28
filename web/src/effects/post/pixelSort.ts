@@ -16,7 +16,7 @@ export const pixelSort: PostEffect = {
   spills: ({ amount }) => (amount as number) > 0,
   params: [
     { id: 'amount', label: 'Amount', type: 'number', default: 1, min: 0, max: 1, primary: true },
-    { id: 'length', label: 'Longest run', type: 'number', default: 0.06, min: 0.02, max: 0.12, primary: true },
+    { id: 'length', label: 'Longest run', type: 'number', default: 0.04, min: 0.02, max: 0.1, primary: true },
     { id: 'threshold', label: 'Threshold', type: 'number', default: 0.04, min: 0, max: 0.9, primary: true },
     {
       id: 'direction',

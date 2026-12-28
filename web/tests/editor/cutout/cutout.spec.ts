@@ -58,7 +58,7 @@ test('shows the first screen cut out without asking for the model', async ({ pag
   page.on('request', (request) => request.url().endsWith('.onnx') && request.url().includes('modnet') && asked.push(request.url()))
   await page.goto('/')
   await expect(lookName(page)).toHaveText('Poster sticker')
-  await expect(looks(page)).toHaveCount(45)
+  await expect(looks(page)).toHaveCount(53)
   await expect(page.locator('[data-thumbnail="look:a-colorblocks"]')).toBeAttached()
   // Color block ASCII leaves the ground around the person in its own color.
   const ground = () =>
@@ -93,7 +93,7 @@ test('cuts out an opened photo by itself and shows the photo meanwhile', async (
   await expect(artwork(page)).toBeHidden()
   await expect(status(page)).toContainText('Cutting out the person…')
   await expect(lookName(page)).toHaveText('Poster sticker')
-  await expect(looks(page)).toHaveCount(45)
+  await expect(looks(page)).toHaveCount(53)
   await expect(page.getByRole('combobox', { name: 'Mode' })).toBeDisabled()
   release()
   await expect(artwork(page)).toBeVisible()
@@ -145,7 +145,7 @@ test('shows the whole photo when the cutout is off, and remembers that', async (
   await cutOut(page).click()
   await section(page, 'Style')
   await expect(page.getByRole('combobox', { name: 'Mode' })).toBeDisabled()
-  await expect(looks(page)).toHaveCount(41)
+  await expect(looks(page)).toHaveCount(48)
   await page.reload()
   await expect(lookName(page)).toHaveText('Classic ASCII')
   await openFile(page)

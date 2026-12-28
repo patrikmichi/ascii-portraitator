@@ -28,6 +28,45 @@ test('long reaches fit a small texture limit, the same as in one piece', async (
   expect(differing).toBe(0)
 })
 
+test('each effect that reads far is the same in tiles at 4096px on a 2048px texture limit', async ({ page }) => {
+  // Thirty-two million pixels for each effect, without a graphics card on some systems.
+  test.setTimeout(480_000)
+  const differing = await page.evaluate(async () => {
+    const { effects, engine, portrait, recipe, compare } = window.studio
+    const photo = portrait()
+    // As far as each of them goes.
+    const posts = [
+      { id: 'pixel-sort', params: { length: 0.1, direction: 'right' } },
+      { id: 'echo', params: { distance: 0.2, copies: 8 } },
+      { id: 'liquid', params: { amount: 0.05 } },
+      { id: 'fluted-glass', params: { amount: 1, width: 0.08 } },
+      { id: 'kaleidoscope', params: { zoom: 0.6 } },
+      { id: 'light-streaks', params: { length: 0.35 } },
+      { id: 'hologram', params: { amount: 1 } },
+      { id: 'heat-map', params: {} },
+    ]
+    const roomy = engine.createRenderer(effects.registry)
+    const found: Record<string, number> = {}
+    const wholes = []
+    for (const post of posts) {
+      wholes.push((await roomy.render(photo, recipe('ascii', { post: [post] }), { size: 4096, tileSize: 4096 })).image)
+    }
+    // A context is made at the first use, and asks for its limit then.
+    const limit = WebGL2RenderingContext.prototype.getParameter
+    WebGL2RenderingContext.prototype.getParameter = function (name) {
+      return name === this.MAX_TEXTURE_SIZE ? 2048 : limit.call(this, name)
+    }
+    const small = engine.createRenderer(effects.registry)
+    for (const [i, post] of posts.entries()) {
+      const tiled = await small.render(photo, recipe('ascii', { post: [post] }), { size: 4096 })
+      found[post.id] = compare(wholes[i]!, tiled.image).differing
+    }
+    WebGL2RenderingContext.prototype.getParameter = limit
+    return found
+  })
+  for (const [id, pixels] of Object.entries(differing)) expect.soft(pixels, id).toBe(0)
+})
+
 test('all the post effects in small tiles are identical to one piece', async ({ page }) => {
   const differing = await page.evaluate(async (settings) => {
     const { effects, engine, portrait, recipe, compare } = window.studio

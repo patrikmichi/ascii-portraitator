@@ -8,7 +8,7 @@ export const flutedGlass: PostEffect = {
   label: 'Fluted glass',
   params: [
     { id: 'amount', label: 'Amount', type: 'number', default: 0.75, min: 0, max: 1, primary: true },
-    { id: 'width', label: 'Rib width', type: 'number', default: 0.045, min: 0.012, max: 0.1, primary: true },
+    { id: 'width', label: 'Rib width', type: 'number', default: 0.045, min: 0.012, max: 0.08, primary: true },
     { id: 'offset', label: 'Offset', type: 'number', default: 0, min: 0, max: 1, primary: true },
   ],
   passes: [
