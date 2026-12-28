@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { shareLink, readLink } from '../../src/editor/project/share'
 import { parseRecipe as parseShipped } from '../../src/effects'
-import { createRegistry, layersOf, maxLayers, parseRecipe, RecipeError } from '../../src/engine'
+import { createCellGrid, createRegistry, layersOf, maxLayers, parseRecipe, RecipeError, spread } from '../../src/engine'
 import { testEffects } from '../fixtures/effects'
 
 const registry = createRegistry(testEffects)
@@ -84,6 +84,18 @@ describe('the layers that are drawn', () => {
       { index: 0, layer: expect.objectContaining({ name: 'Own', style: own.style, opacity: 0.5, blend: 'screen' }) },
     ])
   })
+})
+
+it('spreads each mark one cell into the empty ones around it', () => {
+  const grid = createCellGrid(4, 1, ['a', 'b'])
+  grid.index.set([0, 1, 0, 0])
+  grid.coverage.set([0, 200, 0, 0])
+  grid.colors.set([1, 2, 3], 3)
+  const out = spread(grid)
+  expect([...out.coverage]).toEqual([200, 200, 200, 0])
+  expect([...out.index]).toEqual([1, 1, 1, 0])
+  expect([...out.colors.subarray(0, 9)]).toEqual([1, 2, 3, 1, 2, 3, 1, 2, 3])
+  expect([...grid.coverage]).toEqual([0, 200, 0, 0])
 })
 
 it('fits four layers with all their settings into a share link', () => {

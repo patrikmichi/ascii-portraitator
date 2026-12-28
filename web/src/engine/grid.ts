@@ -65,3 +65,43 @@ export function setCell(grid: CellGrid, cell: number, index: number, coverage: n
     grid.colors[at + 2] = color[2]
   }
 }
+
+/**
+ * Gives every cell without a mark the one of its most covered neighbor, so that marks reach a
+ * cell past where the style put them. Where a layer is cut along the mask afterwards, this
+ * leaves none of the edge bare.
+ */
+export function spread(grid: CellGrid): CellGrid {
+  const { columns, rows, planes, coverage, whole, kept } = grid
+  const count = columns * rows
+  const own = whole ?? coverage
+  const out = {
+    ...grid,
+    index: grid.index.slice(),
+    coverage: coverage.slice(),
+    colors: grid.colors.slice(),
+    ...(whole && { whole: whole.slice() }),
+    ...(kept && { kept: kept.slice() }),
+  }
+  for (let cell = 0; cell < count; cell++) {
+    if (own[cell]) continue
+    const column = cell % columns
+    const row = (cell - column) / columns
+    let from = -1
+    for (let y = Math.max(0, row - 1); y <= Math.min(rows - 1, row + 1); y++) {
+      for (let x = Math.max(0, column - 1); x <= Math.min(columns - 1, column + 1); x++) {
+        const near = y * columns + x
+        if (own[near] && (from < 0 || own[near]! > own[from]!)) from = near
+      }
+    }
+    if (from < 0) continue
+    out.index[cell] = grid.index[from]!
+    out.coverage[cell] = coverage[from]!
+    if (whole) out.whole![cell] = whole[from]!
+    if (kept) out.kept![cell] = kept[from]!
+    for (let plane = 0; plane < planes; plane++) {
+      out.colors.set(grid.colors.subarray((plane * count + from) * 3, (plane * count + from) * 3 + 3), (plane * count + cell) * 3)
+    }
+  }
+  return out
+}
