@@ -117,6 +117,13 @@ function typed(params: readonly Param[], { param, value }: Setting): unknown {
   const type = params.find((each) => each.id === param)?.type
   if (type === 'number' && value.trim() !== '' && !Number.isNaN(Number(value))) return Number(value)
   if (type === 'boolean' && (value === 'true' || value === 'false')) return value === 'true'
+  if (type === 'curve') {
+    try {
+      return JSON.parse(value)
+    } catch {
+      return value
+    }
+  }
   return value
 }
 
