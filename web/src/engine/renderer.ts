@@ -11,7 +11,7 @@ import { checkCrop, fitSize, maxSize , type Turn } from './geometry'
 import { turnedPhoto } from './turn'
 import { gradientLine, pictureSize, softened } from './backdrop'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
-import { laidLast, letterInto, loadLettering, overlap, paintText, setText, touches, type Lettered, type Lettering, type SetText } from './textPaint'
+import { laidLast, leavesMark, letterInto, loadLettering, overlap, paintText, setText, touches, type Lettered, type Lettering, type SetText } from './textPaint'
 import { createCellGrid, filled, type CellGrid } from './grid'
 import { backdrops, blends, groundOf, layersOf, parseRecipe, RecipeError, scopes, shows, type LayerStatus, type Recipe } from './recipe'
 import { averaged, blur, enlarged, premultiply, resample, spread } from './sample'
@@ -1145,8 +1145,22 @@ export function createRenderer(registry: Registry) {
     )
   }
 
+  /** How many pictures for the screen have been asked for, so that only the newest is kept. */
+  let asked = 0
+
+  function letGo(picture: Below | undefined) {
+    // What a lost context held went with it.
+    if (picture && picture.gpu === gpu) picture.gpu.release([picture.target], [])
+  }
+
+  function forgetBelow() {
+    letGo(below)
+    below = undefined
+  }
+
   const shown = (photo: Photo, input: Recipe, options: RenderOptions) =>
     paint(photo, input, options, ({ gpu, recipe }, region, run) => {
+      began = performance.now()
       run(showOn(gpu, region, recipe.seed))
       return (gpu.gl.canvas as OffscreenCanvas).transferToImageBitmap()
     })
@@ -1155,22 +1169,27 @@ export function createRenderer(registry: Registry) {
    * As `shown`, but with the picture below the texts that are laid last kept in a texture, so
    * that changing only those draws no layer and no effect again.
    */
-  async function lettered(photo: Photo, input: Recipe, options: RenderOptions): Promise<ImageBitmap> {
+  async function lettered(photo: Photo, input: Recipe, options: RenderOptions, attempt = 1): Promise<ImageBitmap> {
+    const turn = ++asked
     const recipe = parseRecipe(input, registry)
-    const last = recipe.texts?.filter(laidLast)
-    if (!last?.length || options.region) {
-      if (below && below.gpu === gpu) below.gpu.release([below.target], [])
-      below = undefined
+    const texts = recipe.texts?.filter(leavesMark) ?? []
+    const last = texts.filter(laidLast)
+    if (!last.length || options.region) {
+      forgetBelow()
       return shown(photo, recipe, options)
     }
-    const texts = await loadLettering(last)
-    const rest = { ...recipe, texts: recipe.texts!.filter((text) => !laidLast(text)) }
+    const lettering = await loadLettering(last)
+    const rest = { ...recipe, texts: texts.filter((text) => !laidLast(text)) }
     const key = JSON.stringify([rest, options.size, options.tileSize, options.preview, photo.crop, photo.turn])
     const parts = [photo.image, photo.mask, photo.faces, photo.picture, photo.foreground]
-    const kept = below?.gpu === gpu && !gpu?.gl.isContextLost() && below?.key === key && below.parts.every((part, i) => part === parts[i])
-    if (!kept) {
-      if (below && below.gpu === gpu) below.gpu.release([below.target], [])
-      below = await paint(photo, rest, options, ({ gpu, recipe }, region, run) => {
+    const same = below?.gpu === gpu && below?.key === key && below.parts.every((part, i) => part === parts[i])
+    let under = same && !below!.gpu.gl.isContextLost() ? below : undefined
+    const kept = under !== undefined
+    if (!under) {
+      // Before the new one is drawn, which other drawings may overlap: none may find a released one.
+      forgetBelow()
+      under = await paint(photo, rest, options, ({ gpu, recipe }, region, run): Below => {
+        began = performance.now()
         const { width, height } = region
         const target = gpu.target(width, height)
         run(copyInto(gpu, cropShader, target, width, height, recipe.seed))
@@ -1178,11 +1197,19 @@ export function createRenderer(registry: Registry) {
       })
     }
     try {
-      return showOver(below!, texts, recipe.seed)
+      if (kept) began = performance.now()
+      const picture = showOver(under, lettering, recipe.seed)
+      if (turn !== asked) {
+        if (under !== below) letGo(under)
+      } else if (under !== below) {
+        forgetBelow()
+        below = under
+      }
+      return picture
     } catch (error) {
-      if (!below!.gpu.gl.isContextLost()) throw error
+      if (!under.gpu.gl.isContextLost() || attempt > 1) throw error
       below = undefined
-      return lettered(photo, input, options)
+      return lettered(photo, input, options, attempt + 1)
     }
   }
 
@@ -1226,7 +1253,6 @@ export function createRenderer(registry: Registry) {
      * The same picture for the screen, which is never read back: it stays on the GPU.
      */
     async renderBitmap(photo: Photo, input: Recipe, options: RenderOptions): Promise<ImageBitmap> {
-      began = performance.now()
       return lettered(photo, input, options)
     },
 
@@ -1253,6 +1279,7 @@ export function createRenderer(registry: Registry) {
       uploaded = undefined
       picture = undefined
       below = undefined
+      asked++
       store.clear()
     },
   }

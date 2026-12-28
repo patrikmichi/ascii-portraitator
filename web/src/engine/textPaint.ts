@@ -22,14 +22,16 @@ export interface SetText {
   bounds: Tile
 }
 
+/** Whether a text shows: it has something written and is neither hidden nor at opacity 0. */
+export const leavesMark = ({ hidden, opacity, content }: Text): boolean => !hidden && opacity > 0 && content.trim() !== ''
+
 /**
  * The texts that leave a mark, with their fonts, which must hold every letter: a missing one is
  * refused by name before anything is drawn.
  */
 export function loadLettering(texts: readonly Text[] = []): Promise<Lettering[]> {
-  const seen = texts.filter((text) => !text.hidden && text.opacity > 0 && text.content.trim())
   return Promise.all(
-    seen.map(async (text) => {
+    texts.filter(leavesMark).map(async (text) => {
       const font = await loadTextFont(text.font, text.weight)
       const missing = missingLetters(text.content, font)
       if (missing.length) {

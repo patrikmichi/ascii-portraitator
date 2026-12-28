@@ -267,3 +267,70 @@ test('a text in the photo is drawn alike in tiles and in one piece, over face de
   )
   expect(result).toEqual(Array(7).fill([0, 1]))
 })
+
+test('drawings for the screen that overlap keep one picture, and draw from none that was let go', async ({ page }) => {
+  const result = await page.evaluate(async (title) => {
+    const { engine, registry, recipe, compare, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const photo = portrait()
+    const look = (post: string, y = 0.3) => recipe({ post: [{ id: post }], texts: [{ ...title, y }] })
+    const size = { size: 500 }
+    await renderer.renderBitmap(photo, look('grain'), size)
+    const gl = renderer.context
+    let held = 0
+    const [create, remove] = [gl.createFramebuffer.bind(gl), gl.deleteFramebuffer.bind(gl)]
+    gl.createFramebuffer = () => (held++, create())
+    gl.deleteFramebuffer = (buffer) => (held--, remove(buffer))
+    // The second asks for the picture that is let go while the first is drawn.
+    await Promise.all([renderer.renderBitmap(photo, look('spread'), size), renderer.renderBitmap(photo, look('grain', 0.6), size)])
+    await Promise.all([renderer.renderBitmap(photo, look('haze'), size), renderer.renderBitmap(photo, look('clear'), size)])
+    // One picture stays kept, as before these.
+    const kept = held
+    const shown = await renderer.renderBitmap(photo, look('grain', 0.6), size)
+    const context = new OffscreenCanvas(shown.width, shown.height).getContext('2d')!
+    context.drawImage(shown, 0, 0)
+    const { image } = await renderer.render(photo, look('grain', 0.6), size)
+    return { kept, differing: compare(context.getImageData(0, 0, shown.width, shown.height), image).average }
+  }, title)
+  expect(result).toEqual({ kept: 0, differing: 0 })
+})
+
+test('a context that is lost again and again fails a drawing over a kept picture', async ({ page }) => {
+  const result = await page.evaluate(async (title) => {
+    const { engine, registry, recipe, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const transfer = OffscreenCanvas.prototype.transferToImageBitmap
+    let attempts = 0
+    OffscreenCanvas.prototype.transferToImageBitmap = function () {
+      // Past a few attempts the context is left alone, so that a renderer without a limit ends too.
+      if (++attempts < 6) this.getContext('webgl2')!.getExtension('WEBGL_lose_context')!.loseContext()
+      return transfer.call(this)
+    }
+    try {
+      const failed = await renderer.renderBitmap(portrait(), recipe({ texts: [title] }), { size: 300 }).then(
+        () => false,
+        () => true,
+      )
+      return { failed, attempts }
+    } finally {
+      OffscreenCanvas.prototype.transferToImageBitmap = transfer
+    }
+  }, title)
+  expect(result).toEqual({ failed: true, attempts: 2 })
+})
+
+test('texts that leave no mark keep no picture for the screen', async ({ page }) => {
+  const held = await page.evaluate(async (title) => {
+    const { engine, registry, recipe, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const gl = renderer.context
+    let held = 0
+    const [create, remove] = [gl.createFramebuffer.bind(gl), gl.deleteFramebuffer.bind(gl)]
+    gl.createFramebuffer = () => (held++, create())
+    gl.deleteFramebuffer = (buffer) => (held--, remove(buffer))
+    const texts = [{ content: ' ' }, { ...title, hidden: true }, { ...title, opacity: 0 }]
+    await renderer.renderBitmap(portrait(), recipe({ texts }), { size: 300 })
+    return held
+  }, title)
+  expect(held).toBe(0)
+})
