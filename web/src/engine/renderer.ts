@@ -748,8 +748,11 @@ interface Drawing {
   gpu: Gpu
   recipe: Recipe
   layers: readonly LayerStatus[]
-  /** Makes a layer's cells from the photo. */
-  sheet(layer: LayerStatus): Sheet
+  /**
+   * Makes a layer's cells from the photo. `cut` says that they are cut along the mask where
+   * subject and background layers meet, so their marks may reach past it.
+   */
+  sheet(layer: LayerStatus, cut: boolean): Sheet
   ready: Prepared
   upload: Upload
 }
@@ -904,7 +907,7 @@ export function createRenderer(registry: Registry) {
       const current = context()
       try {
         const held = upload(current, ready.photo)
-        const sheet = (status: LayerStatus): Sheet => {
+        const sheet = (status: LayerStatus, cutLater: boolean): Sheet => {
           const { index, layer } = status
           // Without a mask the cut photo is the whole one.
           const uncut = photo.mask !== undefined && layer.area !== 'subject'
@@ -915,7 +918,7 @@ export function createRenderer(registry: Registry) {
           const view = { ...recipe, style: layer.style, font: layer.font, intensity: layer.intensity, color: layer.color }
           const { face, font } = fonts[index]!
           // A subject layer is cut along the mask where it meets a background layer.
-          const meets = !uncut && splits(layers, photo)
+          const meets = cutLater && !uncut && splits(layers, photo)
           const cells = styleCells(style, view, own.crop, frame, adjusted, tonesOf, font, face, current.maxTexture, kept, index, meets)
           return { ...status, style, cells, frame }
         }
@@ -950,8 +953,8 @@ export function createRenderer(registry: Registry) {
         const { width, height } = fitSize(ready.crop, size)
         if (region) checkRegion(region, width, height)
         // The recipe's own cells are part of a rendering even when their layer is not drawn.
-        const bottom = sheet(layers[0]!)
-        const sheets = layers.filter((each) => !each.omitted).map((each) => (each.index ? sheet(each) : bottom))
+        const bottom = sheet(layers[0]!, true)
+        const sheets = layers.filter((each) => !each.omitted).map((each) => (each.index ? sheet(each, true) : bottom))
         const masked = ready.photo.mask !== undefined
         const split = splits(layers, ready.photo)
         const uncut = masked && sheets.some(({ layer }) => layer.area !== 'subject')
@@ -1020,12 +1023,22 @@ export function createRenderer(registry: Registry) {
     /** The recipe with every setting filled in, as a rendering reads it. */
     parse: (input: Recipe): Recipe => parseRecipe(input, registry),
 
-    /** The cell grid of one layer alone, for text output: 0 is the recipe's own style. */
-    cells(photo: Photo, recipe: Recipe, layer = 0): Promise<CellGrid> {
-      return draw(photo, recipe, ({ layers, sheet }) => {
+    /**
+     * The cell grid of one layer alone, for text and SVG output: 0 is the recipe's own style.
+     * `cut` is for output that cuts the layers along the mask itself, as the picture does where
+     * subject and background layers meet. Without it, the cells are those in sight: a background
+     * layer has none where the subject is.
+     */
+    cells(photo: Photo, recipe: Recipe, layer = 0, { cut: cutLater = false } = {}): Promise<CellGrid> {
+      return draw(photo, recipe, ({ layers, sheet, ready }) => {
         const found = layers[layer]
         if (!found) throw new Error(`The recipe has no layer ${layer}.`)
-        return sheet(found).cells
+        const { cells } = sheet(found, cutLater)
+        if (!cutLater && ready.photo.mask && found.layer.area === 'background') {
+          const { data } = resample(ready.frame, cells.columns, cells.rows)
+          for (let cell = 0; cell < cells.coverage.length; cell++) if (data[cell * 4 + 3]! >= 128) cells.coverage[cell] = 0
+        }
+        return cells
       })
     },
 

@@ -5,6 +5,7 @@ import {
   fitSize,
   fontById,
   fonts,
+  layersOf,
   loadFont,
   palettes,
   RecipeError,
@@ -12,7 +13,7 @@ import {
   type Recipe,
   type Renderer,
 } from '../engine'
-import { encodePng, gridStyles, isTextStyle, renderGrid, toSvg, toText } from '../export'
+import { encodePng, gridStyles, isTextStyle, renderGrid, toSvg, renderText } from '../export'
 import { looks } from '../looks'
 import { preparePhoto, Refusal, request, withFaces, type Cutting } from './photo'
 import { buildRecipe, styleIds, type Choices } from './recipe'
@@ -121,8 +122,12 @@ async function check(job: Job, styles: readonly (string | undefined)[]): Promise
     return buildRecipe({ ...job, sets }, style, job.size)
   })
   for (const recipe of recipes) {
-    const { id, params } = recipe.style
-    if (job.format !== 'png' && !isTextStyle(id, params)) {
+    // What a cutout would leave out is not known yet.
+    const drawn = layersOf(recipe, { mask: true }).filter((each) => !each.omitted)
+    const textless = drawn.filter(({ layer }) => !isTextStyle(layer.style.id, layer.style.params))
+    // SVG holds every layer, text one of them.
+    if (job.format === 'svg' ? textless.length : job.format !== 'png' && textless.length === drawn.length) {
+      const id = textless[0]?.layer.style.id ?? recipe.style.id
       throw new Error(`The ${id} style has no ${job.format === 'svg' ? 'SVG' : 'text'} form.`)
     }
     await checkFont(recipe)
@@ -172,11 +177,10 @@ async function run(job: Job): Promise<Report> {
       await post(job.result, name, format, body)
       outputs.push({ name, format, style: style ?? recipe.style.id, ...size })
     }
-    const { id, params } = recipe.style
     const text = async () => {
-      const kind = isTextStyle(id, params) ? id : undefined
-      if (!kind) return
-      const written = toText(await renderer.cells(photo, recipe), kind)
+      const holds = layersOf(recipe, photo).some(({ omitted, layer }) => !omitted && isTextStyle(layer.style.id, layer.style.params))
+      if (!holds) return
+      const written = await renderText(renderer, photo, recipe)
       // Every line has the full width and ends in a newline.
       const lines = written.split('\n')
       await add('text', written, { columns: [...lines[0]!].length, lines: lines.length - 1 })

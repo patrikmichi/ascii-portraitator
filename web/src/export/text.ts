@@ -1,4 +1,4 @@
-import type { CellGrid, Params } from '../engine'
+import { layersOf, type CellGrid, type LayerStatus, type Params, type Photo, type Recipe, type Renderer } from '../engine'
 
 /** The styles whose cells are characters, which text and SVG can therefore hold. */
 export const textStyles = [
@@ -17,6 +17,34 @@ export type TextStyle = (typeof textStyles)[number]
 /** Whether a look can be text: letters typed over one another cannot. */
 export const isTextStyle = (style: string, params?: Params): style is TextStyle =>
   (textStyles as readonly string[]).includes(style) && !(style === 'typewriter' && params?.strikes !== 1)
+
+/** What a message calls a layer: its name, else its place from the bottom and its style. */
+export const layerName = ({ index, layer }: LayerStatus): string =>
+  layer.name ? `"${layer.name}"` : `${index + 1} (${layer.style.id})`
+
+/**
+ * The layer a text export holds: the chosen one, and without a choice the topmost of those
+ * drawn whose style is text.
+ */
+export function textLayer(layers: readonly LayerStatus[], chosen?: number): LayerStatus {
+  const holds = ({ omitted, layer }: LayerStatus) => !omitted && isTextStyle(layer.style.id, layer.style.params)
+  if (chosen !== undefined) {
+    const found = layers[chosen]
+    if (!found) throw new Error(`The recipe has no layer ${chosen}.`)
+    if (found.omitted) throw new Error(`Layer ${layerName(found)} is not drawn: ${found.omitted}.`)
+    if (!holds(found)) throw new Error(`Layer ${layerName(found)} has no text form.`)
+    return found
+  }
+  const found = layers.findLast(holds)
+  if (found) return found
+  const [only] = layers
+  throw new Error(layers.length === 1 ? `This ${only!.layer.style.id} look has no text form.` : 'No drawn layer has a text form.')
+}
+
+export async function renderText(renderer: Renderer, photo: Photo, recipe: Recipe, layer?: number): Promise<string> {
+  const { index, layer: found } = textLayer(layersOf(renderer.parse(recipe), photo), layer)
+  return toText(await renderer.cells(photo, recipe, index), found.style.id as TextStyle)
+}
 
 const shades = ' ░▒▓█'
 /** Thresholds for marks that are only on or off, so that middle tones become a pattern. */

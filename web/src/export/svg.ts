@@ -14,12 +14,15 @@ import {
   turnedPhoto,
   cutout,
   gradientLine,
+  layersOf,
   missingPicture,
   pictureSize,
+  type LayerStatus,
+  type Scope,
   softened,
   type Gradient,
 } from '../engine'
-import { isTextStyle, type TextStyle } from './text'
+import { isTextStyle, layerName, type TextStyle } from './text'
 
 export const postNotice = 'Post effects are not part of SVG.'
 
@@ -71,22 +74,33 @@ function shape(
   return `<text transform="matrix(${round(scaleX)} 0 0 ${round(scaleY)} ${round(left)} ${round(baseline)})" fill="${color}"${attributes}>${glyph}</text>`
 }
 
-export interface SvgInput {
-  /** A color or gradient over the background color. */
-  fill?: { paint: string | Gradient; opacity: number }
-  picture?: { href: string; size: { width: number; height: number }; opacity: number }
+/** What one layer's marks are drawn from. */
+export interface SvgMarks {
   cells: CellGrid
   style: TextStyle
   /** `gap` of the block styles, `dot` of braille and the looks of the character styles. */
   params: Recipe['style']['params']
-  width: number
-  height: number
   /** How much of its cell each shade character covers, which are drawn as even tones. */
   tones: Readonly<Record<'░' | '▒' | '▓', number>>
   /** The font the characters are in, the first one by default. */
   face?: Font
   /** That font's file, as base64. */
   fontData: string
+  /** How much of the marks covers what is behind them, 1 by default. */
+  opacity?: number
+  /** How the marks mix with what is behind them. */
+  blend?: Blend
+  /** `subject` by default. */
+  area?: Scope
+}
+
+/** The bottom layer, the backdrop and what lies on them. */
+export interface SvgInput extends SvgMarks {
+  /** A color or gradient over the background color. */
+  fill?: { paint: string | Gradient; opacity: number }
+  picture?: { href: string; size: { width: number; height: number }; opacity: number }
+  width: number
+  height: number
   /** Color behind everything, left out for a transparent image. */
   background?: string
   /**
@@ -95,12 +109,17 @@ export interface SvgInput {
    * background it covers.
    */
   photo?: { href: string; blur: number; bleed: readonly [number, number]; opacity?: number }
-  /** How much of the marks covers what is behind them, 1 by default. */
-  opacity?: number
-  /** How the marks mix with what is behind them. */
-  blend?: Blend
   /** Grayscale data URL over the whole image; the marks show where it is white. */
   mask?: string
+  /**
+   * The mask's negative. With it the layers meet along the mask: those of the background show
+   * where the mask is black, those of the subject where it is white, those of all in both.
+   */
+  outside?: string
+  /** The bottom layer is left out. */
+  hidden?: boolean
+  /** The layers above the bottom one. */
+  upper?: readonly SvgMarks[]
 }
 
 /** A color or a gradient over the background color. */
@@ -124,13 +143,21 @@ function placed({ href, size, opacity }: NonNullable<SvgInput['picture']>, width
   return `<image href="${href}" ${box} preserveAspectRatio="none"${opacity < 1 ? ` opacity="${round(opacity)}"` : ''}/>`
 }
 
-/** The cell grid as SVG, each mark a text element in the embedded font. */
-export function buildSvg(input: SvgInput): string {
-  const { cells, style, params, width, height, tones, face = font, fontData, background, photo, mask, fill } = input
-  const { opacity = 1, blend = 'normal' } = input
-  // A group is drawn as one layer before it is faded or mixed, as the renderer's is.
-  const layer = `${opacity < 1 ? ` opacity="${round(opacity)}"` : ''}${blend !== 'normal' ? ` style="mix-blend-mode:${blend}"` : ''}`
-  const covers = photo?.opacity !== undefined && photo.opacity < 1 ? ` opacity="${round(photo.opacity)}"` : ''
+/** The family and file of each font, and how its text is set. */
+function fontRules(layers: readonly SvgMarks[], shared: boolean): string {
+  const faces = new Map(layers.map(({ face = font, fontData }) => [face.family, { face, fontData }]))
+  const rules = [...faces.values()].map(({ face, fontData }) => {
+    const [type, format] = face.file.endsWith('.otf') ? ['otf', 'opentype'] : ['ttf', 'truetype']
+    return `@font-face{font-family:'${face.family}';font-weight:700;src:url(data:font/${type};base64,${fontData}) format('${format}')}`
+  })
+  // With one font for all, the rule names it. Otherwise each layer's group does.
+  const family = shared ? `font-family:'${[...faces.keys()][0]}';` : ''
+  return `${rules.join('')}text{${family}font-weight:700;white-space:pre;text-rendering:geometricPrecision}`
+}
+
+/** One layer's marks: what they need defined, and a group of them that takes further attributes. */
+function marksOf(input: SvgMarks, width: number, height: number, suffix: string, shared: boolean) {
+  const { cells, style, params, tones, face = font, opacity = 1, blend = 'normal' } = input
   const { columns, rows, glyphs, index, coverage, colors } = cells
   const cellWidth = width / columns
   const cellHeight = height / rows
@@ -163,7 +190,7 @@ export function buildSvg(input: SvgInput): string {
         `<text x="${round(x + cellWidth * (0.5 + shift))}" y="${round(y + cellHeight * face.baseline)}" fill="${color}"${attributes}>${escape(glyph)}</text>`
       if (glow) {
         const strength = (colors[(columns * rows + cell) * 3]! / 255) * Number(params.glow)
-        marks.push(text(0, ` fill-opacity="${round(strength)}" filter="url(#glow)"`))
+        marks.push(text(0, ` fill-opacity="${round(strength)}" filter="url(#glow${suffix})"`))
       }
       // Word fill draws strong tones heavier, as the letter a little to each side of itself.
       const shift = style === 'word-fill' ? wordWeight(colors[(columns * rows + cell) * 3]!, Number(params.weight)) : 0
@@ -180,33 +207,97 @@ export function buildSvg(input: SvgInput): string {
     }
   }
 
-  const image = (href: string, [left, top]: readonly [number, number] = [0, 0], extra = '') =>
-    `<image href="${href}" x="${round(-left * width)}" y="${round(-top * height)}" width="${round(width * (1 + 2 * left))}" height="${round(height * (1 + 2 * top))}" preserveAspectRatio="none"${extra}/>`
   // Tall characters end at their row, as they do in the renderer's atlas.
   const content = lines.map((marks, row) =>
-    characters && marks.length ? `<g clip-path="url(#row${row})">\n${marks.join('\n')}\n</g>` : marks.join('\n'),
+    characters && marks.length ? `<g clip-path="url(#row${suffix}${row})">\n${marks.join('\n')}\n</g>` : marks.join('\n'),
   )
   const clips = lines.map((marks, row) =>
     characters && marks.length
-      ? `<clipPath id="row${row}"><path d="M0 ${round(row * cellHeight)}H${width}V${round((row + 1) * cellHeight)}H0z"/></clipPath>`
+      ? `<clipPath id="row${suffix}${row}"><path d="M0 ${round(row * cellHeight)}H${width}V${round((row + 1) * cellHeight)}H0z"/></clipPath>`
       : '',
   )
-  const [type, format] = face.file.endsWith('.otf') ? ['otf', 'opentype'] : ['ttf', 'truetype']
   const size = characters ? cellWidth / face.advance : em
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+  // A group is drawn as one layer before it is faded or mixed, as the renderer's is.
+  const fade = `${opacity < 1 ? ` opacity="${round(opacity)}"` : ''}${blend !== 'normal' ? ` style="mix-blend-mode:${blend}"` : ''}`
+  const family = shared ? '' : ` font-family="${face.family}"`
+  return {
+    area: input.area ?? 'subject',
+    filter: glow
+      ? `<filter id="glow${suffix}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${round(cellWidth * 0.11)}"/></filter>`
+      : '',
+    clips: clips.join(''),
+    group: (attributes = '') =>
+      `<g font-size="${round(size)}"${characters ? ' text-anchor="middle"' : ''}${family}${attributes}${fade}>\n${[...blocks, ...content].filter(Boolean).join('\n')}\n</g>`,
+  }
+}
+
+/** The layers as SVG, each mark a text element in the embedded font. */
+export function buildSvg(input: SvgInput): string {
+  const { width, height, background, photo, mask, outside, fill, upper = [] } = input
+  const covers = photo?.opacity !== undefined && photo.opacity < 1 ? ` opacity="${round(photo.opacity)}"` : ''
+  const stack = [...(input.hidden ? [] : [input]), ...upper]
+  const shared = new Set(stack.map(({ face = font }) => face.family)).size <= 1
+  const layers = stack.map((each) => marksOf(each, width, height, each === input ? '' : `-${upper.indexOf(each) + 1}-`, shared))
+
+  const image = (href: string, [left, top]: readonly [number, number] = [0, 0], extra = '') =>
+    `<image href="${href}" x="${round(-left * width)}" y="${round(-top * height)}" width="${round(width * (1 + 2 * left))}" height="${round(height * (1 + 2 * top))}" preserveAspectRatio="none"${extra}/>`
+  const masking = (id: string, href: string) =>
+    `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}">${image(href)}</mask>`
+  const ground = [
+    background ? `<rect width="${width}" height="${height}" fill="${background}"/>` : '',
+    fill ? filled(fill, width, height) : '',
+    input.picture ? placed(input.picture, width, height) : '',
+    photo ? image(photo.href, photo.bleed, `${photo.blur ? ' filter="url(#blur)"' : ''}${covers}`) : '',
+  ]
+
+  const subject = ' mask="url(#subject)"'
+  let body: string[]
+  if (outside) {
+    // A layer of the whole photo is in both stacks, and its marks are written once.
+    const written = new Set<(typeof layers)[number]>()
+    const drawn = (area: Scope) =>
+      layers.flatMap((each, i) => {
+        if (each.area !== 'all' && each.area !== area) return []
+        if (each.area !== 'all') return [each.group()]
+        if (written.has(each)) return [`<use xlink:href="#layer-${i}"/>`]
+        written.add(each)
+        return [each.group(` id="layer-${i}"`)]
+      })
+    if (background) {
+      // Over an opaque backdrop the outside stack lies whole, and the inside one over it through
+      // the mask: the same mix, in the plain terms that every SVG program knows.
+      body = [`<g id="ground">`, ...ground, '</g>', ...drawn('background'), `<g${subject}>`, '<use xlink:href="#ground"/>', ...drawn('subject'), '</g>']
+    } else {
+      // Without one, the two sides of the edge have to add up, which only `plus-lighter` does.
+      body = [
+        '<g style="isolation:isolate">',
+        '<g mask="url(#rest)">',
+        ...drawn('background'),
+        '</g>',
+        `<g${subject} style="mix-blend-mode:plus-lighter">`,
+        ...drawn('subject'),
+        '</g>',
+        '</g>',
+      ]
+    }
+  } else {
+    const uncut = layers.some(({ area }) => area !== 'subject')
+    if (!mask) body = [...ground, ...layers.map((each) => each.group())]
+    else if (uncut) body = [...ground, ...layers.map((each) => each.group(each.area === 'subject' ? subject : ''))]
+    else if (layers.length === 1) body = [...ground, layers[0]!.group(subject)]
+    else body = [...ground, `<g${subject}>`, ...layers.map((each) => each.group()), '</g>']
+  }
+
+  const linked = body.some((part) => part.includes('xlink:href')) ? ' xmlns:xlink="http://www.w3.org/1999/xlink"' : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg"${linked} width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
 <desc>${postNotice}</desc>
-<style>@font-face{font-family:'${face.family}';font-weight:700;src:url(data:font/${type};base64,${fontData}) format('${format}')}text{font-family:'${face.family}';font-weight:700;white-space:pre;text-rendering:geometricPrecision}</style>
-${background ? `<rect width="${width}" height="${height}" fill="${background}"/>` : ''}
-${fill ? filled(fill, width, height) : ''}
-${glow ? `<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${round(cellWidth * 0.11)}"/></filter>` : ''}
+<style>${fontRules(stack.length ? stack : [input], shared)}</style>
+${layers.map((each) => each.filter).join('')}
 ${photo?.blur ? `<filter id="blur" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${round(photo.blur)}"/></filter>` : ''}
-${input.picture ? placed(input.picture, width, height) : ''}
-${photo ? image(photo.href, photo.bleed, `${photo.blur ? ' filter="url(#blur)"' : ''}${covers}`) : ''}
-${clips.join('')}
-${mask ? `<mask id="subject" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}">${image(mask)}</mask>` : ''}
-<g font-size="${round(size)}"${characters ? ' text-anchor="middle"' : ''}${mask ? ' mask="url(#subject)"' : ''}${layer}>
-${[...blocks, ...content].filter(Boolean).join('\n')}
-</g>
+${layers.map((each) => each.clips).join('')}
+${mask ? masking('subject', mask) : ''}
+${outside ? masking('rest', outside) : ''}
+${body.filter(Boolean).join('\n')}
 </svg>
 `
 }
@@ -267,6 +358,10 @@ function subjectMask(photo: Photo, crop: NonNullable<Photo['crop']>, width: numb
   return scaled
 }
 
+function negative({ width, height, data }: Bitmap): Bitmap {
+  return { width, height, data: data.map((value, i) => (i % 4 === 3 ? value : 255 - value)) }
+}
+
 export interface Svg {
   svg: string
   /** Post effects of the recipe that the SVG does not have. */
@@ -278,16 +373,57 @@ export interface Svg {
 export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { size }: { size: number }): Promise<Svg> {
   const photo = turnedPhoto(given)
   const look = renderer.parse(recipe)
-  const { id: style, params } = look.style
-  if (!isTextStyle(style, params)) throw new Error(`This ${style} look has no SVG form.`)
-  const cells = await renderer.cells(photo, look)
+  const states = layersOf(look, photo)
+  const drawn = states.filter((each) => !each.omitted)
+  const textless = drawn.find(({ layer }) => !isTextStyle(layer.style.id, layer.style.params))
+  if (textless) {
+    const what = states.length === 1 ? `This ${look.style.id} look` : `Layer ${layerName(textless)}`
+    throw new Error(`${what} has no SVG form.`)
+  }
   const crop = photo.crop ?? { x: 0, y: 0, width: photo.image.width, height: photo.image.height }
   const { width, height } = fitSize(crop, size)
-  const face = shaped.includes(style) ? font : fontById(look.font)
-  const response = await fetch(import.meta.env.BASE_URL + face.file)
-  if (!response.ok) throw new Error(`The font could not be loaded: ${response.status}`)
 
-  const { backdrop, backdropSoftness, backdropOpacity, styleOpacity, blend } = look
+  /** What draws one layer, with the font file it needs. */
+  const files = new Map<string, Promise<string>>()
+  const file = (face: Font) => {
+    let found = files.get(face.file)
+    if (!found) {
+      found = fetch(import.meta.env.BASE_URL + face.file).then(async (response) => {
+        if (!response.ok) throw new Error(`The font could not be loaded: ${response.status}`)
+        return base64(new Uint8Array(await response.arrayBuffer()))
+      })
+      files.set(face.file, found)
+    }
+    return found
+  }
+  const marks = async ({ index, layer }: LayerStatus): Promise<SvgMarks> => {
+    const { id, params } = layer.style
+    const style = id as TextStyle
+    const cells = await renderer.cells(photo, look, index, { cut: true })
+    const face = shaped.includes(style) ? font : fontById(layer.font)
+    return {
+      cells,
+      style,
+      params,
+      tones: measureShades((height * cells.columns) / (width * cells.rows), face),
+      face,
+      fontData: await file(face),
+      opacity: layer.opacity,
+      blend: layer.blend,
+      area: layer.area,
+    }
+  }
+  // Without a cutout every layer covers everything, so none is masked by area.
+  const areas = (each: SvgMarks): SvgMarks => (photo.mask ? each : { ...each, area: 'subject' })
+  const layers: SvgMarks[] = []
+  for (const each of drawn) layers.push(areas(await marks(each)))
+  const hidden = drawn[0]?.index !== 0
+  const upper = hidden ? layers : layers.slice(1)
+  // A hidden bottom layer still gives the file its size of type and its font.
+  const bottom = hidden ? { ...(await marks(states[0]!)), blend: 'normal' as const } : layers[0]!
+  const split = photo.mask !== undefined && drawn.some(({ layer }) => layer.area === 'background')
+
+  const { backdrop, backdropSoftness, backdropOpacity } = look
   // Scaled by the viewer from the photo's own pixels, as the renderer does.
   const native = fitSize(crop, Math.min(embedded, Math.round(Math.max(crop.width, crop.height))))
   const copy = (longest: number) => {
@@ -332,25 +468,25 @@ export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { 
   const notices = [
     ...(omitted.length ? [postNotice] : []),
     ...(missing ? ['The background picture was not given, so the look color is behind the portrait.'] : []),
+    ...(states.some((each) => each.omitted === 'no cutout') ? ['Without a cutout, background layers are left out.'] : []),
   ]
+  const transparent = backdrop === 'transparent'
+  const subject = transparent || split ? subjectMask(photo, crop, native.width, native.height) : undefined
   return {
     svg: buildSvg({
-      cells,
-      style,
-      params,
+      ...bottom,
+      // A transparent image has nothing to mix the bottom layer with.
+      ...(transparent && { blend: 'normal' as const }),
+      ...(hidden && { hidden }),
+      upper,
       width,
       height,
-      tones: measureShades((height * cells.columns) / (width * cells.rows), face),
-      face,
-      fontData: base64(new Uint8Array(await response.arrayBuffer())),
-      ...(backdrop !== 'transparent' && { background: look.color.background }),
+      ...(!transparent && { background: look.color.background }),
       ...(behind && { photo: behind }),
       ...(fill && { fill }),
       ...(picture && { picture }),
-      opacity: styleOpacity,
-      // A transparent image has nothing to mix with.
-      ...(backdrop !== 'transparent' && { blend }),
-      ...(backdrop === 'transparent' && { mask: await dataUrl(subjectMask(photo, crop, native.width, native.height)) }),
+      ...(subject && { mask: await dataUrl(subject) }),
+      ...(split && { outside: await dataUrl(negative(subject!)) }),
     }),
     omitted,
     ...(notices.length && { notice: notices.join(' ') }),
