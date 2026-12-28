@@ -31,21 +31,39 @@ it('counts a faded background with the look’s color behind it', () => {
   expect(contrastFix(recipe({ color: white, backdrop: 'color', backdropColor: '#FFFFFF', backdropOpacity: 0.2 }), {})).toBeUndefined()
 })
 
-it('changes a gradient that no one ink stands out from', () => {
-  const next = fixed(recipe({ color: white, backdrop: 'gradient', backdropGradient: { from: '#000000', to: '#FFFFFF' } }))
-  expect(next.backdropGradient).toMatchObject({ from: '#000000', to: '#000000' })
+it('moves both ends of a gradient that no one ink stands out from, as far as needed, and keeps them two', () => {
+  const gradient = { from: '#000000', to: '#FFFFFF' }
+  const next = fixed(recipe({ color: white, backdrop: 'gradient', backdropGradient: gradient }))
+  const { from, to } = next.backdropGradient
+  expect(from).toBe('#000000')
+  expect(to).not.toBe(from)
+  // Grey enough for white to show on it, and no darker.
+  expect(to > '#A0A0A0' && to < '#C0C0C0').toBe(true)
 })
 
-it('changes the background where the photo gives the artwork its colors', () => {
+it('moves the background where the photo gives the artwork its colors, only as far as needed', () => {
   const photo = { mode: 'photo', background: '#000000', ink: '#FFFFFF' }
   const next = fixed(recipe({ color: photo, backdrop: 'color', backdropColor: '#101010' }), { subject: 0.02 })
-  expect(next.backdropColor).toBe('#FFFFFF')
+  expect(next.backdropColor).not.toBe('#FFFFFF')
+  expect(next.backdropColor > '#404040' && next.backdropColor < '#A0A0A0').toBe(true)
 })
 
-it('judges the user’s own picture by how bright it is', () => {
+it('judges the user’s own picture by how bright it is, and fades it rather than give it up', () => {
   const on = recipe({ color: white, backdrop: 'picture' })
   expect(contrastFix(on, { picture: 0.02 })).toBeUndefined()
-  expect(fixed(on, { picture: 0.9 }).color.ink).toBe('#000000')
+  const next = fixed(on, { picture: 0.9 })
+  expect(next).toMatchObject({ backdrop: 'picture', color: { ink: '#FFFFFF', background: '#000000' } })
+  expect(next.backdropOpacity).toBeGreaterThan(0.5)
+  expect(next.backdropOpacity).toBeLessThan(1)
+  // No further than the limit needs.
+  expect(contrastFix({ ...next, backdropOpacity: next.backdropOpacity + 0.01 }, { picture: 0.9 })).toBeDefined()
+})
+
+it('fades a picture towards white behind dark artwork', () => {
+  const photo = { mode: 'photo', background: '#101010', ink: '#FFFFFF' }
+  const next = fixed(recipe({ color: photo, backdrop: 'picture' }), { picture: 0.03, subject: 0.02 })
+  expect(next).toMatchObject({ backdrop: 'picture', color: { background: '#FFFFFF' } })
+  expect(next.backdropOpacity).toBeGreaterThan(0)
 })
 
 it('averages what shows of a picture alone', () => {

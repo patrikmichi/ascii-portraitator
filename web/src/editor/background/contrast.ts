@@ -4,13 +4,16 @@ import { rgb, type Recipe } from '../../engine'
 /** Contrast as WCAG counts it, below which the artwork is hard to make out. */
 const least = 2
 
+/** A channel of 0 to 255 as the light it gives, and back. */
+const linear = (channel: number) => {
+  const value = channel / 255
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+}
+const encoded = (light: number) => 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055)
+
 /** How bright a color looks, 0 to 1, from channels of 0 to 255. */
 export function luminance(red: number, green: number, blue: number): number {
-  const [r, g, b] = [red, green, blue].map((channel) => {
-    const value = channel / 255
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+  return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
 }
 
 /** The average of a picture's pixels, each counting by its alpha and by `weight` of its place. */
@@ -41,40 +44,66 @@ export interface Tones {
   picture?: number | undefined
 }
 
-/**
- * Where the artwork is hard to make out against its background, the change that makes it clear:
- * the ink, where the recipe chooses it, and otherwise the background.
- */
-export function contrastFix(recipe: Recipe, { subject, picture }: Tones): ((now: Recipe) => Recipe) | undefined {
-  const { backdrop, color, backdropGradient, backdropColor, backdropOpacity } = recipe
-  const inked = color.mode === 'palette'
+/** How bright each of the background's colors is behind the artwork, none where it is not judged. */
+function groundsOf({ backdrop, color, backdropColor, backdropGradient, backdropOpacity }: Recipe, { picture }: Tones): number[] {
   const under = of(color.background)
-  // A backdrop that is faded shows the look's color through it.
-  const faded = (ground: number) => under + (ground - under) * backdropOpacity
-  const grounds =
-    backdrop === 'color' ? [faded(of(backdropColor))]
-    : backdrop === 'gradient' ? [faded(of(backdropGradient.from)), faded(of(backdropGradient.to))]
-    : backdrop === 'picture' && picture !== undefined ? [faded(picture)]
-    // Colors taken from the photo over the look's own color are as the look was made.
-    : (backdrop === 'palette' || backdrop === 'picture') && inked ? [under]
-    : []
-  const front = inked ? of(color.ink) : subject
-  if (front === undefined || !grounds.some((ground) => contrast(front, ground) < least)) return
+  // A backdrop that is faded shows the look's color through it, mixed as the pixels are.
+  const faded = (ground: number) => {
+    const from = encoded(under)
+    return linear(from + (encoded(ground) - from) * backdropOpacity)
+  }
+  if (backdrop === 'color') return [faded(of(backdropColor))]
+  if (backdrop === 'gradient') return [faded(of(backdropGradient.from)), faded(of(backdropGradient.to))]
+  if (backdrop === 'picture' && picture !== undefined) return [faded(picture)]
+  // Colors taken from the photo over the look's own color are as the look was made.
+  return (backdrop === 'palette' || backdrop === 'picture') && color.mode === 'palette' ? [under] : []
+}
 
-  if (inked) {
-    const ink = against(grounds)
-    if (grounds.every((ground) => contrast(of(ink), ground) >= least)) {
-      return (now) => ({ ...now, color: { ...now.color, ink, ...(now.color.accent && { accent: ink }) } })
+const clear = (recipe: Recipe, front: number, tones: Tones) =>
+  groundsOf(recipe, tones).every((ground) => contrast(front, ground) >= least)
+
+/** A color `share` of the way to black or white. */
+const towards = (color: string, end: number, share: number) =>
+  `#${rgb(color)
+    .map((channel) => Math.round(channel + (end - channel) * share).toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase()}`
+
+/**
+ * Where the artwork is hard to make out against its background, the change that makes it clear.
+ * The user's own picture stays and is faded; otherwise the ink changes, where the recipe chooses
+ * it and one color will do, and else the background, no further than needed.
+ */
+export function contrastFix(recipe: Recipe, tones: Tones): ((now: Recipe) => Recipe) | undefined {
+  const front = recipe.color.mode === 'palette' ? of(recipe.color.ink) : tones.subject
+  if (front === undefined || clear(recipe, front, tones)) return
+
+  if (recipe.color.mode === 'palette' && recipe.backdrop !== 'picture') {
+    const ink = against(groundsOf(recipe, tones))
+    const inked = (now: Recipe) => ({ ...now, color: { ...now.color, ink, ...(now.color.accent && { accent: ink }) } })
+    if (clear(inked(recipe), of(ink), tones)) return inked
+  }
+
+  // Black or white, whichever the artwork stands out from.
+  const end = contrast(front, 0) >= contrast(front, 1) ? 0 : 255
+  const behind = towards('#808080', end, 1)
+  const at = (share: number) => (now: Recipe): Recipe => {
+    if (now.backdrop === 'picture') {
+      // Faded, the picture shows the look's color, which is black or white for that.
+      const opacity = Math.round(now.backdropOpacity * (1 - share) * 100) / 100
+      return { ...now, color: { ...now.color, background: behind }, backdropOpacity: opacity }
+    }
+    const { from, to } = now.backdropGradient
+    return {
+      ...now,
+      ...(now.backdropOpacity < 1 && { color: { ...now.color, background: behind } }),
+      ...(now.backdrop === 'color' && { backdropColor: towards(now.backdropColor, end, share) }),
+      ...(now.backdrop === 'gradient' && {
+        backdropGradient: { ...now.backdropGradient, from: towards(from, end, share), to: towards(to, end, share) },
+      }),
     }
   }
-  // No one color stands out from all of the background, or the artwork's colors are the photo's.
-  const ground = inked ? against([front]) : contrast(front, 0) >= contrast(front, 1) ? '#000000' : '#FFFFFF'
-  return (now) => ({
-    ...now,
-    backdrop: now.backdrop === 'picture' ? 'color' : now.backdrop,
-    backdropColor: ground,
-    backdropGradient: { ...now.backdropGradient, from: ground, to: ground },
-    backdropOpacity: 1,
-    ...(now.backdrop === 'palette' && { color: { ...now.color, background: ground } }),
-  })
+  for (let step = 0; step <= 100; step++) {
+    if (clear(at(step / 100)(recipe), front, tones)) return at(step / 100)
+  }
 }
