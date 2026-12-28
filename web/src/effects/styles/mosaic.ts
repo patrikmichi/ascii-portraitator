@@ -25,7 +25,7 @@ uniform float u_gap;
 uniform float u_irregularity;
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
-  if (cellCoverage(cell) == 0.0) return vec4(0.0);
+  if (!drawn(cell)) return vec4(0.0);
   vec2 size = cellSize();
   vec3 chance = vec3(hash(cell), hash(cell + ivec2(1000, 0)), hash(cell + ivec2(0, 1000))) - 0.5;
   float turn = chance.z * 0.3 * u_irregularity;

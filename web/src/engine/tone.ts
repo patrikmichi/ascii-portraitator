@@ -1,5 +1,5 @@
 import type { Bitmap } from './bitmap'
-import { clamp, luma, lumaOf, type Painter, type Rgb } from './color'
+import { clamp, lumaOf, type Painter, type Rgb } from './color'
 import { nth } from './select'
 
 const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -18,6 +18,18 @@ export function toneRange({ data }: Bitmap): { lower: number; upper: number } {
   return { lower, upper }
 }
 
+/** How strongly a style takes the picture. */
+export interface Intensity {
+  /** -1 to 1: how much lighter or darker the style sees the photo. */
+  brightness: number
+  /** -1 to 1: how far apart it sets light and dark. */
+  contrast: number
+  /** The share of the subject's cells that are marked, 0 to 1. The faintest are left out first. */
+  coverage: number
+}
+
+export const usualIntensity: Intensity = { brightness: 0, contrast: 0, coverage: 1 }
+
 export interface Tone {
   /** Position of the sample, also its index in a grid of the samples' size. */
   cell: number
@@ -33,10 +45,29 @@ export interface Tone {
   noise: number
 }
 
-/** Calls `visit` for every sample that the subject covers, with its tone. */
+/** A value from 0 to 1 after brightness and contrast. */
+export function shifted(value: number, { brightness, contrast }: Intensity): number {
+  const gain = contrast > 0 ? 1 + 2 * contrast : 1 + contrast
+  return clamp((value + brightness / 2 - 0.5) * gain + 0.5)
+}
+
+/**
+ * Calls `visit` for every sample that the subject covers, with its tone, which the painter's
+ * intensity shifts.
+ */
 export function eachTone(samples: Bitmap, painter: Painter, visit: (tone: Tone) => void, invert = false): void {
   const { lower, upper } = toneRange(samples)
   const { width, height, data } = samples
+  const intensity = painter.intensity ?? usualIntensity
+  const shifts = intensity.brightness !== 0 || intensity.contrast !== 0
+  const lightInk = painter.lightInk !== invert
+  const thresholdOf = (cell: number) => (bayer[(Math.floor(cell / width) % 4) * 4 + ((cell % width) % 4)]! + 0.5) / 16
+  const lightOf = (cell: number) => {
+    const i = cell * 4
+    let value = clamp((lumaOf(data[i]!, data[i + 1]!, data[i + 2]!) - lower) / (upper - lower))
+    if (shifts) value = shifted(value, intensity)
+    return lightInk ? value : 1 - value
+  }
   for (let cell = 0; cell < width * height; cell++) {
     const i = cell * 4
     const alpha = data[i + 3]!
@@ -45,9 +76,8 @@ export function eachTone(samples: Bitmap, painter: Painter, visit: (tone: Tone) 
     const row = Math.floor(cell / width)
     const color: Rgb = [data[i]!, data[i + 1]!, data[i + 2]!]
     const coverage = (alpha / 255) ** 0.75
-    const value = clamp((luma(color) - lower) / (upper - lower))
-    const noise = (bayer[(row % 4) * 4 + (column % 4)]! + 0.5) / 16
-    const light = painter.lightInk !== invert ? value : 1 - value
+    const noise = thresholdOf(cell)
+    const light = lightOf(cell)
     const strength = clamp((0.155 + 0.845 * light ** 0.88) * coverage + 0.025 * (noise - 0.5) * coverage)
     visit({ cell, column, row, color, alpha, coverage, strength, noise })
   }

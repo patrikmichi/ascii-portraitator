@@ -51,7 +51,7 @@ export const ascii: StyleEffect = style({
   shader: `
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
-  if (cellCoverage(cell) == 0.0) return vec4(0.0);
+  if (!drawn(cell)) return vec4(0.0);
   return vec4(cellColor(cell, 0), crispGlyph(cellIndex(cell), position / cellSize() - vec2(cell)));
 }`,
 })

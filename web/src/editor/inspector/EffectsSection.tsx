@@ -72,9 +72,12 @@ function EffectRow({ effect, recipe, cutout, disabled, change, commit }: Section
 
 export function EffectsSection(props: SectionProps) {
   const { recipe, cutout } = props
-  // Without a cutout, the effects drawn from it alone would do nothing.
+  // Without a cutout, the effects drawn from it alone would do nothing. A curve has no control here,
+  // so an effect made of curves is listed only to be taken off a look that has it.
   const listed = registry.post.filter(
-    (effect) => cutout || !needsMask(effect.id) || recipe.post.some(({ id }) => id === effect.id),
+    (effect) =>
+      recipe.post.some(({ id }) => id === effect.id) ||
+      ((cutout || !needsMask(effect.id)) && !effect.params.some(({ type }) => type === 'curve')),
   )
   return (
     <ul className="flex flex-col">

@@ -17,7 +17,7 @@ export const stipple: StyleEffect = style({
     const noise = blueNoise()
     const { seed } = context
     const shift = [Math.floor(hash(seed, 3, 0) * noiseSize), Math.floor(hash(seed, 4, 0) * noiseSize)] as const
-    return toneCells(context, {}, ({ color, coverage, strength, column, row }) => {
+    return toneCells(context, { draws: ([dot]) => dot > 0 }, ({ color, coverage, strength, column, row }) => {
       const threshold = noise[((row + shift[1]) % noiseSize) * noiseSize + ((column + shift[0]) % noiseSize)]!
       const dot = strength ** 1.8 * 0.9 > threshold
       return [dot ? level(strength) : 0, context.painter.paint(color, coverage, 0.7 + 0.3 * strength, 0.1)]
@@ -34,7 +34,7 @@ vec4 effect(vec2 position) {
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       ivec2 cell = home + ivec2(dx, dy);
-      if (!inGrid(cell) || cellCoverage(cell) == 0.0 || cellIndex(cell) == 0u) continue;
+      if (!inGrid(cell) || !drawn(cell) || cellIndex(cell) == 0u) continue;
       vec2 jitter = vec2(hash(cell), hash(cell + ivec2(1000, 0))) - 0.5;
       vec2 center = (vec2(cell) + 0.5 + jitter * u_scatter) * size;
       float radius = u_dot * size.x * (0.55 + 0.45 * strengthOf(cell));

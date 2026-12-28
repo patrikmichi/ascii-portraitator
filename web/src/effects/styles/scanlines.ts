@@ -16,7 +16,7 @@ uniform float u_weight;
 uniform float u_wash;
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
-  if (cellCoverage(cell) == 0.0) return vec4(0.0);
+  if (!drawn(cell)) return vec4(0.0);
   vec2 size = cellSize();
   float thickness = min(1.0, (0.1 + 0.7 * strengthOf(cell)) * u_weight) * size.y;
   float middle = (float(cell.y) + 0.5) * size.y;

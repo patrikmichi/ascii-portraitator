@@ -1,6 +1,7 @@
 import {
   createCellGrid,
   eachTone,
+  noMarks,
   luma,
   setCell,
   shapeMatcher,
@@ -110,6 +111,7 @@ export const edgeAscii: StyleEffect = style({
     }
     // Without a fill there is only the space to choose.
     const choose = params.fill ? matched() : () => 0
+    const marked = noMarks(columns * rows)
     eachTone(
       sample(columns, rows),
       painter,
@@ -125,22 +127,25 @@ export const edgeAscii: StyleEffect = style({
           // In the photo colors the line stands out from its own surroundings.
           const tint = painter.lightInk ? 0.5 : -0.35
           setCell(grid, cell, first + edge.line, alpha, painter.paint(color, coverage, coverage, tint))
+          marked[cell] = strength
         } else {
           const last = first - 1
           const byTone = Math.max(0, Math.min(last, Math.floor(strength * 0.9 * last + noise)))
           const index = choose(cell, byTone)
           const paint = painter.paint(color, coverage, (0.35 + 0.45 * strength) * coverage)
           setCell(grid, cell, index, alpha, paint)
+          if (glyphs[index] !== ' ') marked[cell] = strength
         }
       },
       params.invert === true,
     )
+    grid.marks = { strength: marked }
     return grid
   },
   shader: `
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
-  if (cellCoverage(cell) == 0.0) return vec4(0.0);
+  if (!drawn(cell)) return vec4(0.0);
   return vec4(cellColor(cell, 0), crispGlyph(cellIndex(cell), position / cellSize() - vec2(cell)));
 }`,
 })

@@ -1,4 +1,4 @@
-import { fonts, type Backdrop, type FontId, type Param, type Recipe } from '../../engine'
+import { fonts, type Backdrop, type FontId, type Param, type ParamValue, type Recipe } from '../../engine'
 import { styleById } from '../catalog'
 import type { SectionProps } from './context'
 import { Group } from './Group'
@@ -22,7 +22,7 @@ interface Props extends SectionProps {
 export function StyleSection({ recipe, own, cutout, disabled, change, commit, error }: Props) {
   const style = styleById(recipe.style.id)
   const columns = style.params.find((param) => param.id === 'columns') as { default: number; min: number; max: number }
-  const set = (id: string, value: string | number | boolean, transient?: boolean) =>
+  const set = (id: string, value: ParamValue, transient?: boolean) =>
     change((now) => ({ ...now, style: { id: now.style.id, params: { ...now.style.params, [id]: value } } }), transient)
   const setting = (param: Param) => (
     <ParamSetting

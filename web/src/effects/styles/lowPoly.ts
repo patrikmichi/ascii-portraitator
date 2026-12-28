@@ -93,6 +93,22 @@ export const lowPoly: StyleEffect = style({
         row * fine + (snapped ? best[1] - row * fine : loose(2)) * free,
       ]
     }
+    // Each facet of the lattice is a mark, as strong as its samples are on average.
+    const asked = Float64Array.from({ length: columns * rows }, (_, facet) => {
+      const column = facet % columns
+      const row = (facet - column) / columns
+      let sum = 0
+      let shown = 0
+      for (let dy = 0; dy < fine; dy++) {
+        for (let dx = 0; dx < fine; dx++) {
+          const at = (row * fine + dy) * sheet.columns + column * fine + dx
+          if (!sheet.cover[at]) continue
+          sum += sheet.strength[at]!
+          shown++
+        }
+      }
+      return shown ? sum / shown : NaN
+    })
     const grid = createCellGrid(columns, rows, [], 3)
     for (let row = 0; row < rows; row++) {
       for (let column = 0; column < columns; column++) {
@@ -107,13 +123,15 @@ export const lowPoly: StyleEffect = style({
           for (let dx = 0; dx < fine; dx++) covered = Math.max(covered, sheet.cover[(row * fine + dy) * sheet.columns + column * fine + dx]!)
         }
         const moved = (offset: number) => Math.round(128 + (offset / fine) * 200)
-        setCell(grid, row * columns + column, level(turned ? 1 : 0), covered, first[0], second[0], [
+        const facet = row * columns + column
+        setCell(grid, facet, level(turned ? 1 : 0), covered, first[0], second[0], [
           moved(a[0] - column * fine),
           moved(a[1] - row * fine),
           0,
         ])
       }
     }
+    grid.marks = { strength: asked }
     return grid
   },
   shader: `${fields}
@@ -132,7 +150,9 @@ vec4 effect(vec2 position) {
   if (alpha == 0.0) return vec4(0.0);
   ivec2 home = cellAt(position);
   vec2 best = vec2(1e9);
-  vec3 colors[2] = vec3[](cellColor(home, 0), cellColor(home, 0));
+  // Colors times whether their facet is drawn, so that a facet left out adds none to an edge.
+  vec4 start = leftOut(home) ? vec4(0.0) : vec4(cellColor(home, 0), 1.0);
+  vec4 colors[2] = vec4[](start, start);
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       ivec2 cell = home + ivec2(dx, dy);
@@ -151,10 +171,11 @@ vec4 effect(vec2 position) {
         // Each facet faces its own way, lit from the upper left.
         float facing = hash(cell + ivec2(half_ * 2000, 0)) - 0.5;
         float across = dot(position - (p + q + r) / 3.0, vec2(0.6, 0.8)) / cellSize().x;
-        vec3 color = cellColor(cell, half_) * (1.0 + u_relief * (facing * 0.22 - across * 0.14));
+        vec3 lit = cellColor(cell, half_) * (1.0 + u_relief * (facing * 0.22 - across * 0.14));
+        vec4 color = leftOut(cell) ? vec4(0.0) : vec4(lit, 1.0);
         if (away < best.x) {
           best = vec2(away, best.x);
-          colors = vec3[](color, colors[0]);
+          colors = vec4[](color, colors[0]);
         } else {
           best.y = away;
           colors[1] = color;
@@ -162,6 +183,8 @@ vec4 effect(vec2 position) {
       }
     }
   }
-  return vec4(clamp(mix(colors[1], colors[0], clamp(0.5 - best.x, 0.0, 1.0)), 0.0, 1.0), alpha);
+  vec4 drawn = mix(colors[1], colors[0], clamp(0.5 - best.x, 0.0, 1.0));
+  if (drawn.a == 0.0) return vec4(0.0);
+  return vec4(clamp(drawn.rgb / drawn.a, 0.0, 1.0), alpha * drawn.a);
 }`,
 })

@@ -24,7 +24,7 @@ export const halftone: StyleEffect = style({
   ],
   grid: ({ columns }, aspect) => squareGrid(columns as number, aspect),
   cells: (context) =>
-    toneCells(context, { antialias: true }, ({ color, coverage, strength }) => [
+    toneCells(context, { antialias: true, draws: ([dot]) => dot > 0 }, ({ color, coverage, strength }) => [
       level(strength),
       context.painter.paint(color, coverage, (0.68 + 0.32 * strength) * coverage, 0.12),
     ]),
@@ -49,7 +49,7 @@ vec4 effect(vec2 position) {
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       ivec2 cell = home + ivec2(dx, dy);
-      if (!inGrid(cell) || cellCoverage(cell) == 0.0) continue;
+      if (!inGrid(cell) || !drawn(cell)) continue;
       float radius = u_dot * size.x * sqrt(strengthOf(cell));
       layer = over(layer, cellColor(cell, 0), mark(position, (vec2(cell) + 0.5) * size, radius));
     }

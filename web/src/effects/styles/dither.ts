@@ -1,6 +1,6 @@
-import { createCellGrid, eachTone, hash, setCell, type CellGrid, type StyleEffect, type Tone } from '../../engine'
+import { createCellGrid, eachTone, noMarks, hash, setCell, type CellGrid, type StyleEffect, type Tone } from '../../engine'
 import { blueNoise, noiseSize } from './blueNoise'
-import { columnsParam, invertParam, squareGrid, style } from './common'
+import { columnsParam, invertParam, squareGrid, isBlank, style } from './common'
 
 type Algorithm = 'ordered' | 'blue-noise' | 'floyd-steinberg' | 'atkinson'
 
@@ -83,6 +83,8 @@ export const dither: StyleEffect = style({
     const steps = (params.tones as number) - 1
     const grid = createCellGrid(columns, rows)
     const tones: Tone[] = []
+    const marked = noMarks(columns * rows)
+    const unseen = noMarks(columns * rows)
     eachTone(sample(columns, rows), painter, (tone) => tones.push(tone), params.invert === true)
 
     let diffused: Uint8Array | undefined
@@ -107,12 +109,16 @@ export const dither: StyleEffect = style({
       const value = chosen / steps
       // The photo color modes keep each cell's color, so the pattern shows as tints of it.
       setCell(grid, cell, chosen, alpha, painter.paint(color, coverage, value, 0.65 * (value - strength)))
+      const blank = isBlank(painter, grid.colors.subarray(cell * 3, cell * 3 + 3) as unknown as Parameters<typeof isBlank>[1])
+      const among = blank ? unseen : marked
+      among[cell] = strength
     }
+    grid.marks = { strength: marked, unseen }
     return grid
   },
   shader: `
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
-  return cellCoverage(cell) == 0.0 ? vec4(0.0) : vec4(cellColor(cell, 0), 1.0);
+  return !drawn(cell) ? vec4(0.0) : vec4(cellColor(cell, 0), 1.0);
 }`,
 })

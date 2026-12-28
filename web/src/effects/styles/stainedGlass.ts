@@ -35,6 +35,7 @@ export const stainedGlass: StyleEffect = style({
       }
     }
     const sums = new Float64Array(columns * rows * 4)
+    const tones = new Float64Array(columns * rows)
     for (let y = 0; y < tall; y++) {
       for (let x = 0; x < wide; x++) {
         if (!sheet.cover[y * wide + x]) continue
@@ -54,8 +55,10 @@ export const stainedGlass: StyleEffect = style({
         }
         for (let c = 0; c < 3; c++) sums[pane * 4 + c]! += sheet.color[(y * wide + x) * 3 + c]!
         sums[pane * 4 + 3]!++
+        tones[pane]! += sheet.strength[y * wide + x]!
       }
     }
+    const asked = tones.map((sum, pane) => (sums[pane * 4 + 3] ? sum / sums[pane * 4 + 3]! : NaN))
     const grid = createCellGrid(columns, rows, [], 2)
     for (let pane = 0; pane < columns * rows; pane++) {
       const total = sums[pane * 4 + 3]!
@@ -68,6 +71,7 @@ export const stainedGlass: StyleEffect = style({
         : colorAt(sheet.color, Math.floor((row + my) * fine) * wide + Math.floor((column + mx) * fine))
       setCell(grid, pane, 0, total ? 255 : 0, color, [Math.round(mx * 255), Math.round(my * 255), 0])
     }
+    grid.marks = { strength: asked }
     return grid
   },
   shader: `${fields}
@@ -96,6 +100,7 @@ vec4 effect(vec2 position) {
       }
     }
   }
+  if (leftOut(pane)) return vec4(0.0);
   // Distance to the closest border of the pane.
   float border = 1e6;
   for (int dy = -2; dy <= 2; dy++) {

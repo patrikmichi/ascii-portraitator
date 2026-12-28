@@ -41,7 +41,7 @@ float stamp(uint index, vec2 point, float unit) {
 }
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
-  if (cellCoverage(cell) == 0.0) return vec4(0.0);
+  if (!drawn(cell)) return vec4(0.0);
   vec2 q = position - vec2(cell) * cellSize();
   float unit = cellSize().x / 9.0 * u_mark;
   // Marks of another size stay in the middle of their tile.

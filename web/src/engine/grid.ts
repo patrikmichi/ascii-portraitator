@@ -16,7 +16,30 @@ export interface CellGrid {
    */
   colors: Uint8Array
   planes: number
+  /** The marks that coverage chooses among. Without them nothing is left out. */
+  marks?: Marks
+  /** The coverage of every cell, those left out too, which passes shape their marks by. */
+  whole?: Uint8Array
+  /** What coverage did to each cell, when it leaves some out: 0 is in no mark, 1 left out, 2 kept. */
+  kept?: Uint8Array
 }
+
+export interface Marks {
+  /** The mark each cell is part of, -1 for none. Without this every cell is a mark of its own. */
+  of?: Int32Array
+  /** The strength each mark is drawn with, NaN for one that is not there. */
+  strength: Float64Array
+  /** How much of the picture each mark of several cells covers, the number of its cells by default. */
+  weight?: Float64Array
+  /**
+   * The strength of the mark of each cell that does not show on the sheet, NaN elsewhere. Other
+   * backdrops show these, so coverage takes the same share of them, apart from the rest.
+   */
+  unseen?: Float64Array
+}
+
+/** A strength for each of `count` marks, none of them there yet. */
+export const noMarks = (count: number): Float64Array => new Float64Array(count).fill(NaN)
 
 export function createCellGrid(columns: number, rows: number, glyphs: readonly string[] = [], planes = 1): CellGrid {
   const cells = columns * rows

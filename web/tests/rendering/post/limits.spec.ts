@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { open, save } from '../support'
+import { settings } from './settings'
 
 test.beforeEach(async ({ page }) => open(page))
 
@@ -28,15 +29,15 @@ test('long reaches fit a small texture limit, the same as in one piece', async (
 })
 
 test('all the post effects in small tiles are identical to one piece', async ({ page }) => {
-  const differing = await page.evaluate(async () => {
+  const differing = await page.evaluate(async (settings) => {
     const { effects, engine, portrait, recipe, compare } = window.studio
     const renderer = engine.createRenderer(effects.registry)
     const photo = portrait()
-    const look = recipe('ascii', { post: effects.registry.post.map(({ id }) => ({ id })) })
+    const look = recipe('ascii', { post: effects.registry.post.map(({ id }) => ({ id, params: settings[id] ?? {} })) })
     const whole = await renderer.render(photo, look, { size: 1000, tileSize: 2048 })
     const tiled = await renderer.render(photo, look, { size: 1000, tileSize: 256 })
     return compare(whole.image, tiled.image).differing
-  })
+  }, settings)
   expect(differing).toBe(0)
 })
 

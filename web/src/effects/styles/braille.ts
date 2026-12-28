@@ -11,7 +11,7 @@ export const braille: StyleEffect = style({
     rows: Math.max(4, 4 * Math.round(((columns as number) * aspect) / 2)),
   }),
   cells: (context) =>
-    toneCells(context, {}, ({ color, coverage, strength, noise }) =>
+    toneCells(context, { draws: ([dot]) => dot > 0 }, ({ color, coverage, strength, noise }) =>
       strength + (context.params.fill as number) > noise
         ? [255, context.painter.paint(color, coverage, 0.65 + 0.35 * strength, 0.12)]
         : [0, context.painter.paint(color, coverage, 0)],
@@ -20,7 +20,7 @@ export const braille: StyleEffect = style({
 uniform float u_dot;
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
-  if (cellCoverage(cell) == 0.0 || cellIndex(cell) == 0u) return vec4(0.0);
+  if (!drawn(cell) || cellIndex(cell) == 0u) return vec4(0.0);
   vec2 size = cellSize();
   float ink = disc(position - vec2(cell) * size, size * 0.5, u_dot * min(size.x, size.y));
   return vec4(cellColor(cell, 0), ink);

@@ -1,5 +1,5 @@
 import type { StyleEffect } from '../../engine'
-import { columnsParam, invertParam, level, ratioParam, style, toneCells } from './common'
+import { columnsParam, invertParam, level, ratioParam, isBlank, style, toneCells } from './common'
 
 export const hexMosaic: StyleEffect = style({
   id: 'hex-mosaic',
@@ -12,7 +12,7 @@ export const hexMosaic: StyleEffect = style({
     rows: Math.max(1, Math.round(((columns as number) * aspect * 2) / Math.sqrt(3))),
   }),
   cells: (context) =>
-    toneCells(context, { antialias: true }, ({ color, coverage, strength, column, row }) =>
+    toneCells(context, { antialias: true, draws: ([, color]) => !isBlank(context.painter, color!) }, ({ color, coverage, strength, column, row }) =>
       column % 2 === row % 2 ? [level(strength), context.painter.paint(color, coverage, strength)] : undefined,
     ),
   shader: `
@@ -32,7 +32,7 @@ vec4 effect(vec2 position) {
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       ivec2 cell = home + ivec2(dx, dy);
-      if (!inGrid(cell) || cellCoverage(cell) == 0.0) continue;
+      if (!inGrid(cell) || !drawn(cell)) continue;
       vec2 reach = size * vec2(0.95, 0.63) * (1.0 - u_gap);
       vec2 point = position - (vec2(cell) + 0.5) * size;
       vec3 color = cellColor(cell, 0);

@@ -3,6 +3,7 @@ import { adjustments } from './adjust'
 import { post } from './post'
 import { styles } from './styles'
 
+export { colorFilterPresets, curvesPresets } from './post'
 export { styleGroups, type StyleGroup } from './styles'
 
 export const effects = [...adjustments, ...styles, ...post]

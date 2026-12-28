@@ -2,6 +2,7 @@ import {
   blend,
   createCellGrid,
   eachTone,
+  noMarks,
   setCell,
   zones,
   type CellContext,
@@ -55,15 +56,25 @@ export interface ToneCells {
   glyphs?: readonly string[]
   /** Blend neighboring tones, for marks large enough to shimmer on fine texture. */
   antialias?: boolean
+  /** Whether a mark shows at all. By default every one does, except a space. */
+  draws?: (mark: Mark) => boolean
+}
+
+/** Whether a color is that of the sheet the marks are on, in which they do not show. */
+export function isBlank(painter: Painter, color: Rgb): boolean {
+  const sheet = painter.paint([0, 0, 0], 0, 0)
+  return color.every((channel, i) => channel === sheet[i])
 }
 
 /** One mark per sample of the photo at the grid's size. Undefined leaves the cell empty. */
 export function toneCells(
   { columns, rows, painter, params, sample }: CellContext,
-  { planes = 1, glyphs = [], antialias = false }: ToneCells,
+  { planes = 1, glyphs = [], antialias = false, draws = ([index]) => glyphs[index] !== ' ' }: ToneCells,
   mark: (tone: Tone) => Mark | undefined,
 ): CellGrid {
   const grid = createCellGrid(columns, rows, glyphs, planes)
+  const strength = noMarks(columns * rows)
+  const unseen = noMarks(columns * rows)
   eachTone(
     sample(columns, rows, antialias),
     painter,
@@ -72,10 +83,14 @@ export function toneCells(
       if (value) {
         const [index, ...colors] = value
         setCell(grid, tone.cell, index, tone.alpha, ...colors)
+        // Coverage chooses among the marks that show, so that its share is of what is seen.
+        const among = draws(value) ? strength : unseen
+        among[tone.cell] = tone.strength
       }
     },
     params.invert === true,
   )
+  grid.marks = { strength, unseen }
   return grid
 }
 
