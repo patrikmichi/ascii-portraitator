@@ -31,12 +31,23 @@ export interface TextLayout {
 const segmenter = new Intl.Segmenter()
 
 /**
+ * Letters whose scripts run right to left, or join and reorder their letters, and the marks that
+ * turn the direction. Letters are set one after another from the left, which would misspell them.
+ */
+const unshaped =
+  /[\p{Bidi_Control}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Samaritan}\p{Script=Mandaic}\p{Script=Adlam}\p{Script=Hanifi_Rohingya}\p{Script=Mongolian}\p{Script=Phags_Pa}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Thai}\p{Script=Lao}\p{Script=Tibetan}\p{Script=Myanmar}\p{Script=Khmer}]/u
+
+/** The letters of a text that cannot be set whatever the font, each once. */
+export const unshapedLetters = (content: string): string[] => [...new Set([...content].filter((each) => unshaped.test(each)))]
+
+/**
  * The letters of a text that its font cannot draw, each once. A combining mark that no
  * composed character holds counts as one: the outlines are placed without mark positioning.
  */
 export function missingLetters(content: string, font: Font): string[] {
-  const missing = new Set<string>()
+  const missing = new Set(unshapedLetters(content))
   for (const { segment } of segmenter.segment(content.normalize('NFC').replace(/\n/g, ''))) {
+    if (unshaped.test(segment)) continue
     const lacking = /\p{M}/u.test(segment) || [...segment].some((each) => !font.charToGlyphIndex(each))
     if (lacking) missing.add(segment)
   }

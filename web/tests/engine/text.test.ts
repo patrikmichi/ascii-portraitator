@@ -36,6 +36,16 @@ async function fontOf(id: TextFontId, weight: TextWeight = 400) {
 const picture = { width: 800, height: 1000 }
 
 describe('texts in a recipe', () => {
+  it('are refused, by their letters, in a script that joins letters or runs right to left', async () => {
+    const font = await fontOf('dejavu', 700)
+    for (const [content, letter] of [['سلام', 'س'], ['שלום', 'ש'], ['नमस्ते', 'न'], ['abc \u202Edef', '\u202E']]) {
+      expect(missingLetters(content!, font)).toContain(letter)
+      expect(() => textOf({ content, font: 'dejavu' })).toThrow(/join letters or run right to left/)
+    }
+    expect(() => textOf({ content: 'سلام', hidden: true })).toThrow(RecipeError)
+    expect(missingLetters('Žluťoučký kůň, Ελλάδα, Київ', font)).toEqual([])
+  })
+
   it('say of a text in the photo that the effects apply to it, as they always do', () => {
     expect(textOf({ into: true, effects: false })).toMatchObject({ into: true, effects: true })
     expect(textOf({ into: true }).effects).toBe(true)

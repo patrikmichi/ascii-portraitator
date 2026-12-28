@@ -73,3 +73,8 @@ test('a letter that the font of a text lacks refuses the job before the photo is
   const report = await run(page, { recipe: { version: 1, ...ascii, texts: [{ content: 'Nine lives 漢', font: 'bebas' }] } }, 'none')
   expect(report.refused).toContain('"Nine lives 漢"')
 })
+
+test('a text in a script that needs shaping refuses the job before the photo is read', async ({ page }) => {
+  const report = await run(page, { recipe: { version: 1, ...ascii, texts: [{ content: 'سلام', font: 'dejavu' }] } }, 'none')
+  expect(report.refused).toContain('join letters or run right to left')
+})

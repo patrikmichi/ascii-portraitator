@@ -3,7 +3,7 @@ import { curvePoints, type Curve, type CurvePoint } from './curve'
 import type { Param, Params, ParamValue, Registry } from './effect'
 import { fonts, type FontId } from './font'
 import { textFontById, textFonts, type TextFontId, type TextWeight } from './textFont'
-import { textName } from './textLayout'
+import { textName, unshapedLetters } from './textLayout'
 import { usualIntensity, type Intensity } from './tone'
 
 export type Backdrop = 'palette' | 'transparent' | 'original' | 'blurred' | 'color' | 'gradient' | 'picture'
@@ -356,6 +356,11 @@ function text(value: unknown, place: string): Text {
   const written = content(or(given.content, ''), `${place}.content`)
   // A message names a text by what it says, which its place in the list does not tell anyone.
   const field = written.trim() ? `text ${textName(written)}` : place
+  const unset = unshapedLetters(written)
+  if (unset.length) {
+    const letters = unset.map((letter) => JSON.stringify(letter)).join(', ')
+    throw new RecipeError(field, `cannot draw ${letters}: scripts that join letters or run right to left are not supported`)
+  }
   const face = choice(or(given.font, textFonts[0].id), `${field}.font`, textFonts.map((each) => each.id))
   const weights = Object.keys(textFontById(face).files).map(Number) as TextWeight[]
   const weight = or(given.weight, weights.at(-1)) as TextWeight
