@@ -11,7 +11,7 @@ import { checkCrop, fitSize, maxSize } from './geometry'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
 import type { CellGrid } from './grid'
 import { backdrops, blends, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
-import { averaged, blur, premultiply, resample } from './sample'
+import { averaged, blur, enlarged, premultiply, resample } from './sample'
 import { zoneCoverage } from './shapeMatch'
 import { alphaShader, clipShader, composeShader, mixShader, scopeShader } from './shaders'
 import { createStore, type Store } from './store'
@@ -356,7 +356,7 @@ function drawImage(
     const tooLarge = (size: number) => Math.min(tileSize + 2 * around, size) > gpu.maxTexture
     const side = tooLarge(width) || tooLarge(height) ? gpu.maxTexture - 2 * around : tileSize
     if (side < 1) {
-      throw new Error('The effects read too far for this size. A long reach needs a reduced pass.')
+      throw new Error('The effects read too far for this size.')
     }
     const fboWidth = Math.min(side + 2 * around, width)
     const fboHeight = Math.min(side + 2 * around, height)
@@ -479,8 +479,14 @@ function drawImage(
   const tiled = Math.max(width, height) > Math.min(tileSize, gpu.maxTexture)
   // Three eighths of a texture around a tile leave a quarter of it for the tile.
   const limit = Math.floor(Math.min(tileSize / 4, (gpu.maxTexture * 3) / 8))
-  const starts = tiled ? cuts(steps, unit, limit) : []
-  const bounds = [0, ...starts, steps.length]
+  // A step that reads too far to leave room for a tile cannot be drawn at this size in any
+  // number of renderings. It and what lies under it are drawn smaller, as large as it allows.
+  const room = (gpu.maxTexture * 7) / 16
+  const far =
+    Math.max(width, height) > gpu.maxTexture ? steps.findLastIndex((step) => margin(step, unit) > room) : -1
+  const first = far + 1
+  const starts = tiled ? cuts(steps.slice(first), unit, limit).map((start) => start + first) : []
+  const bounds = first < steps.length ? [first, ...starts, steps.length] : [first]
   // From the last rendering back: each draws what the ones after it read of the region.
   const areas = [region]
   for (let i = bounds.length - 2; i > 0; i--) {
@@ -488,8 +494,15 @@ function drawImage(
     areas.unshift(grown(areas[0]!, around, width, height))
   }
   let drawn: Drawn | undefined
-  areas.forEach((area, i) => {
-    drawn = { image: rendering(bounds[i]!, bounds[i + 1]!, drawn, area), area }
+  if (far >= 0) {
+    // Each pass reads two pixels more than its reach, which the smaller size does not shrink.
+    const longest = Math.floor((unit * (room - 2 * steps[far]!.length)) / margin(steps[far]!, unit))
+    const small = fitSize({ width, height }, longest)
+    const image = drawImage(registry, scene, small.width, small.height, far, tileSize)
+    drawn = { image: enlarged(image, width, height, areas[0]!), area: areas[0]! }
+  }
+  bounds.slice(1).forEach((to, i) => {
+    drawn = { image: rendering(bounds[i]!, to, drawn, areas[i]!), area: areas[i]! }
   })
   gpu.release([], reduced)
   return drawn!.image
