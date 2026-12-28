@@ -1336,3 +1336,40 @@ test('copies the settings and pastes them back, or takes them in the import dial
   await menu('Paste settings')
   await expect(page.getByRole('dialog', { name: 'Import a look' })).toBeVisible()
 })
+
+test.describe('by touch', () => {
+  test.use({ hasTouch: true })
+
+  test('drags a point of a curve with a finger, which does not scroll the panel', async ({ page }) => {
+    await openSample(page)
+    await section(page, 'Effects')
+    await page.getByRole('switch', { name: 'Curves' }).click()
+    const graph = page.getByTestId('curve-graph')
+    await expect(page.getByTestId('histogram')).toBeAttached()
+    await graph.scrollIntoViewIfNeeded()
+    const plain = await pixels(page)
+    const box = (await graph.boundingBox())!
+    const at = (x: number, y: number) => ({ x: box.x + (x / 255) * box.width, y: box.y + (1 - y / 255) * box.height })
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', point?: { x: number; y: number }) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] })
+
+    await touch('touchStart', at(128, 128))
+    for (let step = 1; step <= 8; step++) await touch('touchMove', at(128, 128 + step * 8))
+    await touch('touchEnd')
+    await redrawn(page, plain)
+    await expect(setting(page, 'Input')).toHaveValue('128')
+    await expect(setting(page, 'Output')).toHaveValue('192')
+    expect((await graph.boundingBox())!.y).toBe(box.y)
+
+    // A finger takes a point from further off than a mouse does.
+    await touch('touchStart', { x: at(128, 192).x + 18, y: at(128, 192).y })
+    await touch('touchMove', at(128, 64))
+    await touch('touchEnd')
+    await expect(setting(page, 'Output')).toHaveValue('64')
+    await expect(graph.getByRole('button')).toHaveCount(3)
+    await undo(page).click()
+    await undo(page).click()
+    await expect.poll(() => pixels(page)).toBe(plain)
+  })
+})
