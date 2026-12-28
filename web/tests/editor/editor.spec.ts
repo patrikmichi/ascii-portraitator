@@ -1103,3 +1103,35 @@ test('leaves the looks slide to the compositor, which a busy page does not stop'
   expect(slides).toBeGreaterThan(3)
   expect(refused).toEqual([])
 })
+
+/** Moves a slider that is held and presses undo before the next frame. */
+async function undoneWithinTheFrame(page: Page) {
+  const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const y = track.y + track.height / 2
+  await page.mouse.move(track.x + track.width * 0.3, y)
+  await page.mouse.down()
+  await page.mouse.move(track.x + track.width * 0.4, y)
+  await expect(undo(page)).toBeEnabled()
+  await page.evaluate(
+    ({ x, y }) => {
+      document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y, buttons: 1, pointerId: 1 }))
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }))
+    },
+    { x: track.x + track.width * 0.9, y },
+  )
+}
+
+test('undoes a slider drag whole, with the value that had yet to be passed on', async ({ page }) => {
+  await openSample(page)
+  const value = page.getByRole('textbox', { name: 'Detail value' })
+  const start = await value.inputValue()
+  await undoneWithinTheFrame(page)
+  await expect(value).toHaveValue(start)
+  await page.mouse.up()
+  // Neither what waited nor the letting go puts the drag back, and redo still has it.
+  await expect(value).toHaveValue(start)
+  const redo = page.getByRole('button', { name: 'Redo' })
+  await expect(redo).toBeEnabled()
+  await redo.click()
+  await expect(value).not.toHaveValue(start)
+})

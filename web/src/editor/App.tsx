@@ -22,6 +22,7 @@ import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
 import { committed, openedDoc, reduce, start, type Source } from './history'
 import { Inspector } from './inspector/Inspector'
+import { settleDrags } from './inspector/useDragged'
 import type { Section } from './inspector/sections'
 import { moveFocus, shortScreen } from './layout'
 import { Looks } from './Looks'
@@ -115,6 +116,7 @@ export function App() {
   const commit = useCallback(() => dispatch({ type: 'commit' }), [])
   const travel = useCallback(
     (type: 'undo' | 'redo') => {
+      settleDrags()
       act()
       dispatch({ type })
     },
