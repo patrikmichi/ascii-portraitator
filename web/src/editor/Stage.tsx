@@ -2,10 +2,12 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardE
 import { flushSync } from 'react-dom'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { paint } from './bitmaps'
 import { BrushBar, type Brush } from './cutout/BrushBar'
 import { BrushLayer } from './cutout/BrushLayer'
 import { CompareDivider } from './CompareDivider'
 import type { Frame } from './frame/crop'
+import { dragging as controlDragged, onDragsEnd } from './inspector/useDragged'
 import { SampleBar } from './SampleBar'
 import { CropBar } from './frame/CropBar'
 import { CropStage } from './frame/CropStage'
@@ -127,19 +129,19 @@ export const Stage = memo(function Stage(props: Props) {
   /** What the sharp part on screen was drawn from. */
   const [sharp, setSharp] = useState<PreviewJob>()
   const preview = useRef<ReturnType<typeof createPreview>>(undefined)
+  /** Compared with the photo or zoomed into, the artwork is looked at pixel by pixel. */
+  const exact = useRef(false)
+  exact.current = comparing || view.zoom !== undefined
 
   useEffect(() => {
     if (!supported) return
     const created = createPreview({
       busy: setBusy,
-      drawn: (image, job) => {
+      drawn: (picture, job) => {
         const target = job.region ? detail.current : canvas.current
         if (!target) return
-        if (target.width !== image.width || target.height !== image.height) {
-          target.width = image.width
-          target.height = image.height
-        }
-        target.getContext('2d')!.putImageData(image, 0, 0)
+        paint(target, picture)
+        if ('close' in picture) picture.close()
         if (job.region) return setSharp(job)
         setDrawn(job.photo.image)
         setProblem(undefined)
@@ -159,9 +161,12 @@ export const Stage = memo(function Stage(props: Props) {
         asked.current = undefined
         setProblem('lost')
       },
+      mayShrink: () => controlDragged() && !exact.current,
     })
     preview.current = created
+    const off = onDragsEnd(created.settle)
     return () => {
+      off()
       asked.current = undefined
       created.dispose()
     }
@@ -385,7 +390,8 @@ export const Stage = memo(function Stage(props: Props) {
             <div
               data-testid="picture"
               data-slide="move"
-              className="absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px]"
+              // The crop has the photo itself to show, and the artwork would lie behind it.
+              className={`absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px] ${covered ? 'invisible' : ''}`}
               style={laid}
             >
               <div className="absolute inset-0" style={sides && { clipPath: sides.artwork }}>
@@ -394,6 +400,7 @@ export const Stage = memo(function Stage(props: Props) {
                   data-testid="artwork"
                   role="img"
                   aria-label="Artwork"
+                  aria-busy={busy}
                   className={`size-full ${shown && !bare ? '' : 'invisible'}`}
                   style={sharpened && !bare ? { clipPath: sharpened.hole } : undefined}
                 />

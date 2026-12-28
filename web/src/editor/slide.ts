@@ -9,8 +9,8 @@
  * at the end. `data-stays` keeps an element in sight until the movement is over, `data-unclip`
  * lets what is moving be seen beyond it, and `data-relayout` is told to lay itself out anew.
  */
-const duration = 250
-const easing = 'cubic-bezier(0.3, 0, 0.1, 1)'
+export const duration = 250
+export const easing = 'cubic-bezier(0.3, 0, 0.1, 1)'
 
 export interface Box {
   left: number

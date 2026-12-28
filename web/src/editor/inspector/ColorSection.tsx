@@ -3,6 +3,7 @@ import { paletteList, paletteOf } from '../catalog'
 import { ColorSetting } from './ColorSetting'
 import type { SectionProps } from './context'
 import { NumberSetting } from './NumberSetting'
+import { Reveal } from './Reveal'
 import { SelectSetting } from './SelectSetting'
 import { SwitchSetting } from './SwitchSetting'
 
@@ -64,7 +65,9 @@ export function ColorSection({ recipe, disabled, change, commit }: SectionProps)
         <>
           <ColorSetting label="Ink" value={color.ink} disabled={disabled} onChange={(ink, transient) => set({ ink }, transient)} onCommit={commit} />
           <SwitchSetting label="Accent color" checked={color.accent !== undefined} disabled={disabled} onChange={(on) => setAccent(on ? color.ink : undefined)} />
-          {color.accent !== undefined && <ColorSetting label="Accent" value={color.accent} disabled={disabled} onChange={setAccent} onCommit={commit} />}
+          <Reveal value={color.accent}>
+            {(accent) => <ColorSetting label="Accent" value={accent} disabled={disabled} onChange={setAccent} onCommit={commit} />}
+          </Reveal>
         </>
       )}
     </div>

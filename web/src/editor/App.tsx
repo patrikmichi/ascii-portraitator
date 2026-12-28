@@ -22,6 +22,7 @@ import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
 import { committed, openedDoc, reduce, start, type Source } from './history'
 import { Inspector } from './inspector/Inspector'
+import { settleDrags } from './inspector/useDragged'
 import type { Section } from './inspector/sections'
 import { moveFocus, shortScreen } from './layout'
 import { Looks } from './Looks'
@@ -102,7 +103,7 @@ export function App() {
   /** The photo whose settings or look the user has touched since it was opened. */
   const [actedOn, setActedOn] = useState<ImageData>()
   const opened = useRef(image)
-  opened.current = image
+  useEffect(() => void (opened.current = image), [image])
   const act = useCallback(() => setActedOn(opened.current), [])
   const { strokes, frame } = present
   const change = useCallback(
@@ -115,6 +116,7 @@ export function App() {
   const commit = useCallback(() => dispatch({ type: 'commit' }), [])
   const travel = useCallback(
     (type: 'undo' | 'redo') => {
+      settleDrags()
       act()
       dispatch({ type })
     },
@@ -131,22 +133,25 @@ export function App() {
     (cutout.run.status === 'idle' || cutout.run.status === 'running')
   // The looks that draw behind the person are offered as soon as a cutout is to be expected.
   const looks = looksFor(cutout.on || cutout.transparent)
-  const photo = useMemo(
-    () => current && { ...current.photo, mask, crop: frame?.crop },
-    [current?.photo, mask, frame?.crop],
-  )
+  const photo = current && { ...current.photo, mask, crop: frame?.crop }
+  // What is still being made of the photo, which an export waits for.
+  const pending =
+    current !== undefined &&
+    (current.seeking ||
+      (cutout.on && !cutout.transparent && (cutout.run.status === 'running' || (!result && cutout.run.status === 'idle'))))
   // While the photo is still shown as it is, a file would not match what is on screen.
   /** Keeps the crop being set, if one is, before anything that takes the picture as it stands. */
   const finishCrop = useCallback(() => dispatch({ type: 'cropped' }), [])
+  const loaded = current !== undefined
   const openExport = useMemo(
     () =>
-      current && !waiting
+      loaded && !waiting
         ? () => {
             finishCrop()
             setExporting(true)
           }
         : undefined,
-    [current !== undefined, waiting, finishCrop],
+    [loaded, waiting, finishCrop],
   )
   const closeExport = useCallback(() => setExporting(false), [])
 
@@ -274,15 +279,16 @@ export function App() {
   )
 
   const saveProject = async () => {
-    const { image } = current!.photo
-    const project = snapshot(current!.name, cutout, strokes, frame, settled.recipe)
-    download(await writeProject(image, project), `${baseName(current!.name)}${projectExtension}`)
+    if (!current) return
+    const { image } = current.photo
+    const project = snapshot(current.name, cutout, strokes, frame, settled.recipe)
+    download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
 
   const openProjectFile = useCallback(() => projectInput.current?.click(), [])
   // The menu keeps one handler while the project it saves changes with every edit.
   const saving = useRef(saveProject)
-  saving.current = saveProject
+  useEffect(() => void (saving.current = saveProject))
   const save = useCallback(async () => {
     finishCrop()
     try {
@@ -675,6 +681,8 @@ export function App() {
       <ExportDialog
         open={exporting}
         photo={photo}
+        opening={current?.opening}
+        pending={pending}
         name={current?.name}
         recipe={present.recipe}
         onClose={closeExport}

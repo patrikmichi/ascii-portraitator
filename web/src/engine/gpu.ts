@@ -77,8 +77,8 @@ export function createGpu() {
     return created
   }
 
-  function target(width: number, height: number): Target {
-    const image = texture('RGBA8', width, height, null)
+  function target(width: number, height: number, filter: number = gl.NEAREST): Target {
+    const image = texture('RGBA8', width, height, null, { filter })
     const framebuffer = gl.createFramebuffer()
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, image, 0)
@@ -93,7 +93,8 @@ export function createGpu() {
   /** Runs one shader over the first `size` pixels of the target. */
   function draw(
     body: string,
-    into: Target,
+    /** Without one, the pass goes to the canvas. */
+    into: Target | undefined,
     size: readonly [number, number],
     textures: Textures,
     uniforms: Uniforms,
@@ -118,12 +119,15 @@ export function createGpu() {
     }
     gl.uniform1ui(gl.getUniformLocation(used, 'u_seed'), seed)
     gl.uniform2i(gl.getUniformLocation(used, 'u_grid'), ...grid)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, into.framebuffer)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, into?.framebuffer ?? null)
     gl.viewport(0, 0, ...size)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
-  /** A lost context does not make reading fail, so both are checked after every read. */
+  /**
+   * A lost context does not make reading fail, so both are checked after every drawing. Asking for
+   * errors waits for the GPU.
+   */
   function check(what: string): void {
     const error = gl.getError()
     if (gl.isContextLost()) throw new Error(`the graphics context was lost at ${what}`)

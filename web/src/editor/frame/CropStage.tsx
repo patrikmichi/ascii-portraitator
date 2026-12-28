@@ -79,7 +79,7 @@ export function CropStage({ image, frame, box, onChange }: Props) {
   const dragged = { onPointerMove: move, onPointerUp: end, onPointerCancel: end }
 
   return (
-    <div className="absolute inset-0 overflow-hidden" data-testid="crop">
+    <div className="absolute inset-0 overflow-hidden" data-testid="crop" data-unclip>
       {/* The photo and its frame move as one when the panels beside the stage do. */}
       <div className="absolute inset-0" data-slide="move">
         <canvas
@@ -89,6 +89,13 @@ export function CropStage({ image, frame, box, onChange }: Props) {
           className="absolute"
           style={{ left: x, top: y, width: image.width * scale, height: image.height * scale }}
         />
+        {/* What is left out is dimmed on the photo alone, so that nothing spills while the stage moves. */}
+        <div aria-hidden="true" className="pointer-events-none absolute overflow-hidden" style={{ left: x, top: y, width: image.width * scale, height: image.height * scale }}>
+          <div
+            className="absolute shadow-[0_0_0_9999px_rgb(0_0_0/0.6)]"
+            style={{ left: frame.crop.x * scale, top: frame.crop.y * scale, width: frame.crop.width * scale, height: frame.crop.height * scale }}
+          />
+        </div>
         <div
           role="group"
           aria-label="Crop frame"
@@ -98,7 +105,7 @@ export function CropStage({ image, frame, box, onChange }: Props) {
           onKeyDown={nudge}
           onPointerDown={start}
           {...dragged}
-          className="absolute cursor-move touch-none border border-white shadow-[0_0_0_9999px_rgb(0_0_0/0.6)] outline-1 outline-black/60"
+          className="absolute cursor-move touch-none border border-white outline-1 outline-black/60"
           style={{ left: x + frame.crop.x * scale, top: y + frame.crop.y * scale, width: frame.crop.width * scale, height: frame.crop.height * scale }}
         >
           {[1, 2].map((third) => (
