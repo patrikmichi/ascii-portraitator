@@ -213,6 +213,18 @@ ${blendFunction}`,
   }`,
 )
 
+/** `layer` over `under`, mixed as `u_blend` says as far as there is something to mix with. */
+const laidOver = `
+vec4 laidOver(vec4 layer, vec4 under) {
+  if (u_blend != 0.0 && under.a > 0.0) {
+    vec3 mixed = vec3(blendChannel(under.r, layer.r), blendChannel(under.g, layer.g), blendChannel(under.b, layer.b));
+    layer.rgb = mix(layer.rgb, mixed, under.a);
+  }
+  float alpha = layer.a + under.a * (1.0 - layer.a);
+  if (alpha < 0.5 / 255.0) return vec4(0.0);
+  return vec4((layer.rgb * layer.a + under.rgb * under.a * (1.0 - layer.a)) / alpha, alpha);
+}`
+
 /**
  * Lays a layer's marks, the input, over the layers below, the source. The blend mode takes hold
  * only as far as there is something below to mix with.
@@ -221,19 +233,30 @@ export const overShader = `
 uniform float u_opacity;
 uniform float u_blend;
 ${blendFunction}
+${laidOver}
 vec4 effect(vec2 position) {
   vec4 layer = pixel(position);
   vec4 under = sourcePixel(position);
   layer.a *= u_opacity;
   // A transparent image ends at the mask.
   if (u_backdrop == 1.0 && u_open != 1.0 && u_unmasked != 1.0) layer.a *= maskAt(position);
-  if (u_blend != 0.0 && under.a > 0.0) {
-    vec3 mixed = vec3(blendChannel(under.r, layer.r), blendChannel(under.g, layer.g), blendChannel(under.b, layer.b));
-    layer.rgb = mix(layer.rgb, mixed, under.a);
-  }
-  float alpha = layer.a + under.a * (1.0 - layer.a);
-  if (alpha < 0.5 / 255.0) return vec4(0.0);
-  return vec4((layer.rgb * layer.a + under.rgb * under.a * (1.0 - layer.a)) / alpha, alpha);
+  return laidOver(layer, under);
+}`
+
+/** Lays a text, the input, whose corner is at `u_at` of the picture, over the source. */
+export const textShader = `
+uniform vec2 u_at;
+uniform float u_opacity;
+uniform float u_blend;
+${blendFunction}
+${laidOver}
+vec4 effect(vec2 position) {
+  vec4 under = sourcePixel(position);
+  ivec2 at = ivec2(floor(position - u_at));
+  if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, textureSize(u_input, 0)))) return under;
+  vec4 layer = texelFetch(u_input, at, 0);
+  layer.a *= u_opacity;
+  return laidOver(layer, under);
 }`
 
 /** Keeps a post effect's result only inside its scope. */
@@ -250,12 +273,15 @@ vec4 effect(vec2 position) {
   return vec4(mix(before.rgb * before.a, after.rgb * after.a, weight) / alpha, alpha);
 }`
 
-/** Ends a transparent image at the mask, whatever the effects drew outside it. */
+/**
+ * Ends a transparent image at the mask, whatever the effects drew outside it. Where the source
+ * has the texts under the effects, the image reaches as far as they do.
+ */
 export const clipShader = `
 vec4 effect(vec2 position) {
   vec4 color = pixel(position);
   // A limit, not a factor, so the mask's soft edge is not applied a second time.
-  color.a = min(color.a, maskAt(position));
+  color.a = min(color.a, max(maskAt(position), sourcePixel(position).a));
   return color.a > 0.0 ? color : vec4(0.0);
 }`
 

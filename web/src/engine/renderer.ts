@@ -11,13 +11,14 @@ import { checkCrop, fitSize, maxSize , type Turn } from './geometry'
 import { turnedPhoto } from './turn'
 import { gradientLine, pictureSize, softened } from './backdrop'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
+import { laidLast, loadLettering, paintText, setText, touches, type Lettering, type SetText } from './textPaint'
 import { createCellGrid, filled, type CellGrid } from './grid'
 import { backdrops, blends, groundOf, layersOf, parseRecipe, RecipeError, scopes, shows, type LayerStatus, type Recipe } from './recipe'
 import { averaged, blur, enlarged, premultiply, resample, spread } from './sample'
 import { zoneCoverage } from './shapeMatch'
-import { alphaShader, clipShader, composeShader, mixShader, overShader, premultiplyShader, cropShader, presentShader, scopeShader } from './shaders'
+import { alphaShader, clipShader, composeShader, mixShader, overShader, textShader, premultiplyShader, cropShader, presentShader, scopeShader } from './shaders'
 import { createStore, type Store } from './store'
-import { cuts, margin, planTiles } from './tiles'
+import { cuts, margin, planTiles, type Tile } from './tiles'
 
 /**
  * The renderer keeps work on these objects between calls: pass new ones for changed pixels, and a
@@ -114,6 +115,7 @@ interface Scene {
   apart: boolean
   /** A layer takes the whole photo, so the mask is not where the picture ends. */
   uncut: boolean
+  texts: readonly Lettering[]
   /** The cells and the developed frame of the recipe's own style. */
   cells: CellGrid
   frame: Bitmap
@@ -471,6 +473,73 @@ function copyInto(gpu: Gpu, shader: string, into: Target, width: number, height:
   }
 }
 
+let lettering: OffscreenCanvas | undefined
+
+/** The texts as they lie in `area`, one over another. `faded` gives each the alpha its opacity leaves it. */
+function textTexture(gpu: Gpu, texts: readonly SetText[], area: Tile, faded = false): WebGLTexture {
+  lettering ??= new OffscreenCanvas(1, 1)
+  lettering.width = area.width
+  lettering.height = area.height
+  const context = lettering.getContext('2d', { willReadFrequently: true })!
+  for (const set of texts) {
+    context.globalAlpha = faded ? set.text.opacity : 1
+    paintText(context, set, area)
+  }
+  const { gl } = gpu
+  const texture = gpu.texture('RGBA8', area.width, area.height, null)
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, lettering)
+  return texture
+}
+
+/** The part of a box that lies in an area it touches. */
+function overlap(box: Tile, area: Tile): Tile {
+  const x = Math.max(box.x, area.x)
+  const y = Math.max(box.y, area.y)
+  const width = Math.min(box.x + box.width, area.x + area.width) - x
+  const height = Math.min(box.y + box.height, area.y + area.height) - y
+  return { x, y, width, height }
+}
+
+const textUniforms = ({ text }: SetText, { x, y }: Tile): Uniforms => ({
+  u_at: [x, y],
+  u_opacity: text.opacity,
+  u_blend: blends.indexOf(text.blend),
+})
+
+/** The finished picture below the texts that are laid last, kept while only those change. */
+interface Below {
+  gpu: Gpu
+  key: string
+  /** The parts of the photo it was drawn from. */
+  parts: readonly unknown[]
+  target: Target
+  width: number
+  height: number
+}
+
+/** Lays texts over a kept picture and puts the result on the canvas. */
+function showOver({ gpu, target, width, height }: Below, texts: readonly Lettering[], seed: number): ImageBitmap {
+  const whole = { x: 0, y: 0, width, height }
+  const spare = [gpu.target(width, height), gpu.target(width, height)]
+  let image = target
+  texts.forEach((each) => {
+    const set = setText(each, { width, height })
+    if (!touches(set, whole)) return
+    const part = overlap(set.bounds, whole)
+    const letters = textTexture(gpu, [set], part)
+    const into = spare[image === spare[0] ? 1 : 0]!
+    const uniforms = { u_origin: [0, 0], u_size: [width, height], ...textUniforms(set, part) }
+    gpu.draw(textShader, into, [width, height], { u_input: letters, u_source: image.texture }, uniforms, { seed, grid: [1, 1] })
+    gpu.release([], [letters])
+    image = into
+  })
+  showOn(gpu, whole, seed)(image, whole, [0, 0], [0, 0])
+  const picture = (gpu.gl.canvas as OffscreenCanvas).transferToImageBitmap()
+  gpu.release(spare, [])
+  gpu.check(`a picture of ${width}×${height}px`)
+  return picture
+}
+
 /** Draws the style, the backdrop and the first `postCount` post effects, tile by tile. */
 function drawImage(
   registry: Registry,
@@ -510,6 +579,10 @@ function drawImage(
   const styled = layers.map(({ style, layer }) => reachesOf(style.passes, layer.style.params))
   const farthest = styled.reduce<number[]>((most, each) => (margin(each, unit) > margin(most, unit) ? each : most), [])
   const steps = [farthest].concat(posts.map(({ step, effect }) => reachesOf(effect.passes, step.params)))
+
+  const set = scene.texts.map((each) => setText(each, { width, height }))
+  const under = set.filter(({ text }) => text.effects && !text.into)
+  const over = set.filter(({ text }) => laidLast(text))
 
   /** Draws the steps from `from` up to `to` over what the steps before them drew, if any. */
   const rendering = (from: number, to: number, below: Drawn | undefined, region: Rect, take: Take): void => {
@@ -636,6 +709,17 @@ function drawImage(
         held.delete(outside)
         return run(scopeShader, { input: inside, source: outside }, { u_scope: scopes.indexOf('subject') })
       }
+      const area = { x: origin[0], y: origin[1], width: fboWidth, height: fboHeight }
+      /** `image` with each of `texts` that reaches the tile laid over it. */
+      const lettered = (image: Target, texts: readonly SetText[]) =>
+        texts.reduce((below, set) => {
+          if (!touches(set, area)) return below
+          const part = overlap(set.bounds, area)
+          const letters = textTexture(gpu, [set], part)
+          const over = run(textShader, { source: below, layer: { u_input: letters } }, textUniforms(set, part))
+          gpu.release([], [letters])
+          return over
+        }, image)
       /** The tile and what is around it, out of what the rendering before this one drew. */
       const taken = (below: Drawn) => {
         const { area } = below
@@ -653,7 +737,7 @@ function drawImage(
         gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0)
         return into
       }
-      let image = below ? taken(below) : drawnLayers()
+      let image = below ? taken(below) : lettered(drawnLayers(), under)
       posts.slice(Math.max(0, from - 1), to - 1).forEach(({ step, effect }, i) => {
         const index = Math.max(0, from - 1) + i
         const result = effect.passes.reduce(
@@ -679,8 +763,11 @@ function drawImage(
       // Layers over one another cover more of the mask's soft edge than one of them does.
       const past = (posts.length > 0 || layers.some(({ index }) => index > 0)) && !spills && !scene.uncut
       if (finished && recipe.backdrop === 'transparent' && past && postCount === recipe.post.length) {
-        image = run(clipShader, { input: image }, {})
+        const letters = under.length ? textTexture(gpu, under, area, true) : undefined
+        image = run(clipShader, { input: image, layer: letters && { u_source: letters } }, {})
+        if (letters) gpu.release([], [letters])
       }
+      if (finished && postCount === recipe.post.length) image = lettered(image, over)
 
       take(image, tile, [tile.x - origin[0], tile.y - origin[1]], [planned.x, planned.y])
     }
@@ -755,6 +842,7 @@ interface Drawing {
   gpu: Gpu
   recipe: Recipe
   layers: readonly LayerStatus[]
+  texts: readonly Lettering[]
   /**
    * Makes a layer's cells from the photo. `cut` says that they are cut along the mask where
    * subject and background layers meet, so their marks may reach past it.
@@ -859,6 +947,7 @@ export function createRenderer(registry: Registry) {
   let whole = createFrames(registry, store)
   let uploaded: Upload | undefined
   let picture: { gpu: Gpu; image: Bitmap; softness: number; texture: WebGLTexture } | undefined
+  let below: Below | undefined
   /** When the last picture for the screen began to be drawn. */
   let began = 0
 
@@ -908,6 +997,7 @@ export function createRenderer(registry: Registry) {
     const fonts = await Promise.all(
       layers.map(async ({ layer }) => ({ face: fontById(layer.font), font: await loadFont(fontById(layer.font)) })),
     )
+    const texts = await loadLettering(recipe.texts)
     const ready = cut.reuse(photo)
     whole.forget(photo.image)
     for (let attempt = 1; ; attempt++) {
@@ -936,7 +1026,7 @@ export function createRenderer(registry: Registry) {
           }
           return { ...status, style, cells, frame }
         }
-        return work({ gpu: current, recipe, layers, sheet, ready, upload: held, picture: photo.picture })
+        return work({ gpu: current, recipe, layers, sheet, ready, upload: held, picture: photo.picture, texts })
       } catch (error) {
         const lost = current.gl.isContextLost()
         // What a failed rendering made is freed with its context.
@@ -963,7 +1053,7 @@ export function createRenderer(registry: Registry) {
     return draw(
       photo,
       input,
-      ({ gpu, recipe, layers, sheet, ready, upload, picture }) => {
+      ({ gpu, recipe, layers, sheet, ready, upload, picture, texts }) => {
         const { width, height } = fitSize(ready.crop, size)
         if (region) checkRegion(region, width, height)
         // The recipe's own frame and grid are part of a rendering even when its layer is not drawn.
@@ -1013,6 +1103,7 @@ export function createRenderer(registry: Registry) {
           split,
           apart,
           uncut,
+          texts,
           cells,
           frame,
           crop: ready.crop,
@@ -1030,6 +1121,47 @@ export function createRenderer(registry: Registry) {
       },
       preview ? size : undefined,
     )
+  }
+
+  const shown = (photo: Photo, input: Recipe, options: RenderOptions) =>
+    paint(photo, input, options, ({ gpu, recipe }, region, run) => {
+      run(showOn(gpu, region, recipe.seed))
+      return (gpu.gl.canvas as OffscreenCanvas).transferToImageBitmap()
+    })
+
+  /**
+   * As `shown`, but with the picture below the texts that are laid last kept in a texture, so
+   * that changing only those draws no layer and no effect again.
+   */
+  async function lettered(photo: Photo, input: Recipe, options: RenderOptions): Promise<ImageBitmap> {
+    const recipe = parseRecipe(input, registry)
+    const last = recipe.texts?.filter(laidLast)
+    if (!last?.length || options.region) {
+      if (below && below.gpu === gpu) below.gpu.release([below.target], [])
+      below = undefined
+      return shown(photo, recipe, options)
+    }
+    const texts = await loadLettering(last)
+    const rest = { ...recipe, texts: recipe.texts!.filter((text) => !laidLast(text)) }
+    const key = JSON.stringify([rest, options.size, options.tileSize, options.preview, photo.crop, photo.turn])
+    const parts = [photo.image, photo.mask, photo.faces, photo.picture, photo.foreground]
+    const kept = below?.gpu === gpu && !gpu?.gl.isContextLost() && below?.key === key && below.parts.every((part, i) => part === parts[i])
+    if (!kept) {
+      if (below && below.gpu === gpu) below.gpu.release([below.target], [])
+      below = await paint(photo, rest, options, ({ gpu, recipe }, region, run) => {
+        const { width, height } = region
+        const target = gpu.target(width, height)
+        run(copyInto(gpu, cropShader, target, width, height, recipe.seed))
+        return { gpu, key, parts, target, width, height }
+      })
+    }
+    try {
+      return showOver(below!, texts, recipe.seed)
+    } catch (error) {
+      if (!below!.gpu.gl.isContextLost()) throw error
+      below = undefined
+      return lettered(photo, input, options)
+    }
   }
 
   return {
@@ -1072,11 +1204,8 @@ export function createRenderer(registry: Registry) {
      * The same picture for the screen, which is never read back: it stays on the GPU.
      */
     async renderBitmap(photo: Photo, input: Recipe, options: RenderOptions): Promise<ImageBitmap> {
-      return paint(photo, input, options, ({ gpu, recipe }, region, run) => {
-        began = performance.now()
-        run(showOn(gpu, region, recipe.seed))
-        return (gpu.gl.canvas as OffscreenCanvas).transferToImageBitmap()
-      })
+      began = performance.now()
+      return lettered(photo, input, options)
     },
 
     /**
@@ -1101,6 +1230,7 @@ export function createRenderer(registry: Registry) {
       whole = createFrames(registry, store)
       uploaded = undefined
       picture = undefined
+      below = undefined
       store.clear()
     },
   }
