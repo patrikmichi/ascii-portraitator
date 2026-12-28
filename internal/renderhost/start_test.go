@@ -39,17 +39,15 @@ func standIn(kind string) {
 	_, _ = file.WriteString(".")
 	_ = file.Close()
 	switch {
+	case kind == "hang-orphan":
+		leaveHelper()
+		time.Sleep(time.Minute)
+		os.Exit(1)
 	case kind == "hang":
 		time.Sleep(time.Minute)
 		os.Exit(1)
 	case strings.HasPrefix(kind, "orphan") && (kind == "orphan" || starts(os.Getenv(standInStarts)) == 1):
-		helper := exec.Command(os.Args[0], "--helper")
-		helper.Env = append(os.Environ(), standInKind+"=helper")
-		helper.Stdout = os.Stdout
-		helper.ExtraFiles = []*os.File{os.NewFile(3, "commands"), os.NewFile(4, "answers")}
-		if helper.Start() != nil {
-			os.Exit(1)
-		}
+		leaveHelper()
 		fmt.Println("the stand-in gives up")
 		os.Exit(7)
 	case kind == "fail" || (kind == "once" && starts(os.Getenv(standInStarts)) == 1):
@@ -91,6 +89,17 @@ func standIn(kind string) {
 			// The first tab, which the client waits to hear of.
 			_, _ = answers.WriteString(`{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"page","type":"page","title":"","url":"about:blank","attached":false,"canAccessOpener":false}}}` + "\x00")
 		}
+	}
+}
+
+// leaveHelper starts a process that keeps the pipes of this one open.
+func leaveHelper() {
+	helper := exec.Command(os.Args[0], "--helper")
+	helper.Env = append(os.Environ(), standInKind+"=helper")
+	helper.Stdout = os.Stdout
+	helper.ExtraFiles = []*os.File{os.NewFile(3, "commands"), os.NewFile(4, "answers")}
+	if helper.Start() != nil {
+		os.Exit(1)
 	}
 }
 
@@ -155,7 +164,7 @@ func TestChromeThatExitsAndLeavesItsPipeOpenIsStartedAgain(t *testing.T) {
 	}
 	for kind, want := range map[string]int{"orphan-once": 2, "orphan": startAttempts} {
 		host, started := withStandIn(t, kind)
-		host.options = append(host.options, chromedp.StartTimeout(15*time.Second))
+		host.startTimeout = 15 * time.Second
 		begun := time.Now()
 		err := host.startBrowser(t.Context())
 		if took := time.Since(begun); took > 12*time.Second {
@@ -178,8 +187,25 @@ func TestChromeThatExitsAndLeavesItsPipeOpenIsStartedAgain(t *testing.T) {
 
 func TestChromeThatDoesNotAnswerIsStartedOnce(t *testing.T) {
 	host, started := withStandIn(t, "hang")
-	host.options = append(host.options, chromedp.StartTimeout(time.Second))
+	host.startTimeout = time.Second
 	err := host.startBrowser(t.Context())
+	if !errors.Is(err, ErrChromeStart) || !errors.Is(err, chromedp.ErrStartTimeout) || started() != 1 {
+		t.Errorf("error = %v after %d starts, want a timeout after one", err, started())
+	}
+}
+
+// The kill at the limit leaves the pipes to a helper, and is no exit of Chrome's own.
+func TestChromeThatDoesNotAnswerAndLeavesItsPipeOpenIsStartedOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in hands on the pipe by its file descriptors")
+	}
+	host, started := withStandIn(t, "hang-orphan")
+	host.startTimeout = 2 * time.Second
+	begun := time.Now()
+	err := host.startBrowser(t.Context())
+	if took := time.Since(begun); took > 5*time.Second {
+		t.Errorf("took %v", took)
+	}
 	if !errors.Is(err, ErrChromeStart) || !errors.Is(err, chromedp.ErrStartTimeout) || started() != 1 {
 		t.Errorf("error = %v after %d starts, want a timeout after one", err, started())
 	}

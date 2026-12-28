@@ -44,6 +44,9 @@ const (
 	closeTimeout = 10 * time.Second
 	loadTimeout  = time.Minute
 
+	// How long Chrome has to answer once it runs.
+	startTimeout = 30 * time.Second
+
 	// How often Chrome is started for one job, and how much longer each time
 	// is waited before the next.
 	startAttempts = 3
@@ -94,6 +97,8 @@ type Output struct {
 type Host struct {
 	config  Config
 	options []chromedp.ExecAllocatorOption
+	// startTimeout is how long a Chrome has to answer.
+	startTimeout time.Duration
 
 	// turn holds what follows while a job, or Close, works with it.
 	turn   chan struct{}
@@ -110,7 +115,7 @@ type Host struct {
 
 // New returns a host. Nothing is started before the first job.
 func New(config Config) *Host {
-	return &Host{config: config, options: chromeOptions(), turn: make(chan struct{}, 1)}
+	return &Host{config: config, options: chromeOptions(), startTimeout: startTimeout, turn: make(chan struct{}, 1)}
 }
 
 // Render draws a job. After ctx is done it returns ctx.Err and the job stops.
@@ -352,6 +357,7 @@ func (h *Host) launch(ctx context.Context) (cmd *exec.Cmd, err error) {
 			endWithParent(started)
 		}),
 		chromedp.CombinedOutput(output),
+		chromedp.StartTimeout(h.startTimeout),
 	)
 	// The allocator does not follow ctx, because Chrome outlives the job.
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), options...)
@@ -359,7 +365,8 @@ func (h *Host) launch(ctx context.Context) (cmd *exec.Cmd, err error) {
 	var exited atomic.Bool
 	// The browser's options are applied once the process has started.
 	browser, cancelBrowser := chromedp.NewContext(allocCtx, chromedp.WithBrowserOption(func(*chromedp.Browser) {
-		go watchExit(cmd.Process, ready, func() {
+		// The limit of chromedp starts after this, so its kill is never before ours.
+		go watchExit(cmd.Process, time.Now().Add(h.startTimeout), ready, func() {
 			exited.Store(true)
 			cancelAlloc()
 		})

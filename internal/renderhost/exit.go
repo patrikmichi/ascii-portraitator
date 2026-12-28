@@ -20,10 +20,11 @@ const (
 	maxOutput = 8 << 10
 )
 
-// watchExit calls gone when the process has ended and ready has not been closed
-// a while after. A helper of Chrome that lives on keeps the pipe open, so the
-// pipe alone does not tell.
-func watchExit(process *os.Process, ready <-chan struct{}, gone func()) {
+// watchExit calls gone when the process has ended before limit and ready has not
+// been closed a while after. A helper of Chrome that lives on keeps the pipe
+// open, so the pipe alone does not tell. A process that ends at the limit was
+// killed for not answering.
+func watchExit(process *os.Process, limit time.Time, ready <-chan struct{}, gone func()) {
 	tick := time.NewTicker(exitPoll)
 	defer tick.Stop()
 	for !ended(process) {
@@ -32,6 +33,9 @@ func watchExit(process *os.Process, ready <-chan struct{}, gone func()) {
 			return
 		case <-tick.C:
 		}
+	}
+	if !time.Now().Before(limit) {
+		return
 	}
 	select {
 	case <-ready:
