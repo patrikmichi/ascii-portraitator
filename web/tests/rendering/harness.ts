@@ -75,7 +75,16 @@ function row(images: engine.Bitmap[], height: number): engine.Bitmap {
   return { width, height, data }
 }
 
-const studio = { engine, shapes, effects, output, detectFaces, recipe, cellColors, compare, png, load, decode, row, portrait }
+/** The page of the command line and what a photo goes through on its way there. */
+const headless = async () => ({
+  ...(await import('../../src/headless/photo')),
+  ...(await import('../../src/masking')),
+  ...(await import('../../src/masking/decode')),
+  ...(await import('../../src/editor/background/picture')),
+  ...(await import('../../src/headless/main')),
+})
+
+const studio = { engine, shapes, effects, output, detectFaces, recipe, cellColors, compare, png, load, decode, row, portrait, headless }
 
 declare global {
   interface Window {

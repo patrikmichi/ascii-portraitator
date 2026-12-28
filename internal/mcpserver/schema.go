@@ -19,6 +19,11 @@ const optionProperties = `
 "aspect": {"type": ["string", "null"], "enum": ["original", "1:1", "4:5", "3:2", "16:9", "9:16", null]},
 "color_mode": {"type": ["string", "null"], "enum": ["palette", "photo", "photo-palette", null]},
 "palette_size": {"type": "integer", "minimum": 2, "maximum": 16, "description": "Number of swatches in photo-palette mode, 8 by default."},
+"rotate": {"type": "integer", "enum": [0, 90, 180, 270], "description": "Turn the photo clockwise before it is cropped."},
+"flip_x": {"type": "boolean", "description": "Mirror the photo left to right."},
+"flip_y": {"type": "boolean", "description": "Mirror the photo top to bottom."},
+"straighten": {"type": "number", "minimum": -45, "maximum": 45, "description": "Degrees to straighten the photo by, clockwise."},
+"picture": {"type": ["string", "null"], "description": "PNG, JPEG or WebP within the workspace to put behind the subject."},
 "preview": {"type": "boolean", "default": true, "description": "Include a small image preview in the tool result."}`
 
 const commonProperties = `

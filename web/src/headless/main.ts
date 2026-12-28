@@ -6,6 +6,7 @@ import {
   fontById,
   fonts,
   loadFont,
+  missingPicture,
   palettes,
   RecipeError,
   type Photo,
@@ -163,7 +164,9 @@ async function run(job: Job): Promise<Report> {
 
   if (recipes.some((recipe) => recipe.faceDetail > 0)) photo = await withFaces(photo)
   const outputs: Output[] = []
-  let notice: string | undefined
+  let notice = recipes.some((recipe) => missingPicture(photo, recipe))
+    ? 'The look uses a background picture of its own, and none was given.'
+    : undefined
   for (const [i, recipe] of recipes.entries()) {
     const style = styles[i]
     const name = style ?? (typeof job.recipe === 'string' ? job.recipe : recipe.style.id)
@@ -189,7 +192,7 @@ async function run(job: Job): Promise<Report> {
     if (job.preview) await add('png', await encodePng((await renderer.render(photo, recipe, { size: job.size })).image))
     if (job.format === 'svg') {
       const svg = await toSvg(renderer, photo, recipe, { size: job.size })
-      notice = svg.notice
+      notice = [notice, svg.notice].filter(Boolean).join(' ') || undefined
       await add('svg', svg.svg)
       if (job.text) await text()
     } else {
