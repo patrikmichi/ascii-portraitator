@@ -123,15 +123,19 @@ function placement(
 
 /** Runs the adjustments over the frame. Each one gets and leaves the frame's alpha. */
 function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, photo }: Prepared, mask: WebGLTexture): Bitmap {
-  if (!registry.adjustments.some((effect) => effect.passes.length)) return frame
+  // An adjustment with every number at its default changes nothing, so its passes are not run.
+  const active = registry.adjustments.filter(
+    ({ params, passes }) =>
+      passes.length && params.some((param) => param.type !== 'number' || recipe.adjust[param.id] !== param.default),
+  )
+  if (!active.length) return frame
   const { gl } = gpu
   const { width, height } = frame
   const source = gpu.texture('RGBA8', width, height, bytes(frame.data))
   const targets = [gpu.target(width, height), gpu.target(width, height), gpu.target(width, height)]
   const place = placement([0, 0], width, height, crop, photo.image)
   let current: WebGLTexture = source
-  for (const effect of registry.adjustments) {
-    if (!effect.passes.length) continue
+  for (const effect of active) {
     const entry = current
     for (const pass of effect.passes) {
       // The effect's input must survive all its passes.
