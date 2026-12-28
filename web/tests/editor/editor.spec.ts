@@ -1181,3 +1181,22 @@ test('sets what lies behind the style, how the style mixes with it and how stron
   await expect(blend).toContainText('Normal')
   await expect(button(page, 'Reset style settings')).toHaveCount(0)
 })
+
+test('fills a slider that goes both ways from its zero, not from the start of the track', async ({ page }) => {
+  await openSample(page)
+  const control = page.locator('[data-slot="slider"]', { has: page.getByRole('slider', { name: 'Brightness' }) })
+  /** Where the filled part starts and ends, as shares of the track. */
+  const filled = () =>
+    control.evaluate((element) => {
+      const track = element.querySelector('[data-slot="slider-track"]')!.getBoundingClientRect()
+      const range = element.querySelector('[data-slot="slider-range"]')!.getBoundingClientRect()
+      return [range.left, range.right].map((at) => Math.round(((at - track.left) / track.width) * 100) / 100)
+    })
+  await expect.poll(filled).toEqual([0.5, 0.5])
+  await setting(page, 'Brightness').fill('50')
+  await setting(page, 'Brightness').press('Enter')
+  await expect.poll(filled).toEqual([0.5, 0.75])
+  await setting(page, 'Brightness').fill('-50')
+  await setting(page, 'Brightness').press('Enter')
+  await expect.poll(filled).toEqual([0.25, 0.5])
+})
