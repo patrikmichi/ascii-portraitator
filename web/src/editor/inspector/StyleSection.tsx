@@ -6,6 +6,7 @@ import { Group } from './Group'
 import { NumberSetting } from './NumberSetting'
 import { ParamSetting } from './ParamSetting'
 import { SelectSetting } from './SelectSetting'
+import type { contrastProblem } from '../background/contrast'
 
 const blendName: Record<Blend, string> = {
   normal: 'Normal',
@@ -30,10 +31,10 @@ interface Props extends SectionProps {
   error: string | undefined
   picture: PictureProps
   /** The change that would make the artwork stand out from its background, where it does not. */
-  fix: ((now: Recipe) => Recipe) | undefined
+  problem: ReturnType<typeof contrastProblem>
 }
 
-export function StyleSection({ recipe, own, cutout, disabled, change, commit, error, picture, fix }: Props) {
+export function StyleSection({ recipe, own, cutout, disabled, change, commit, error, picture, problem }: Props) {
   const style = styleById(recipe.style.id)
   const columns = style.params.find((param) => param.id === 'columns') as { default: number; min: number; max: number }
   const set = (id: string, value: ParamValue, transient?: boolean) =>
@@ -54,7 +55,7 @@ export function StyleSection({ recipe, own, cutout, disabled, change, commit, er
   return (
     <>
       <Group title="Background">
-        <BackgroundSettings {...{ recipe, own, cutout, disabled, change, commit, picture, fix }} />
+        <BackgroundSettings {...{ recipe, own, cutout, disabled, change, commit, picture, problem }} />
       </Group>
       <Group>
         <NumberSetting

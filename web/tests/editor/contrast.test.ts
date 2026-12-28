@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { contrastFix, meanLuminance, type Tones } from '../../src/editor/background/contrast'
+import { contrastProblem, meanLuminance, type Tones } from '../../src/editor/background/contrast'
 import { parseRecipe } from '../../src/effects'
 import type { Recipe } from '../../src/engine'
 import { looks } from '../../src/looks'
@@ -9,16 +9,16 @@ const white = { mode: 'palette', background: '#000000', ink: '#FFFFFF' }
 
 /** Fixed once, the artwork is clear. */
 function fixed(from: Recipe, tones: Tones = {}) {
-  const fix = contrastFix(from, tones)
+  const fix = contrastProblem(from, tones)?.fix
   expect(fix).toBeDefined()
   const next = parseRecipe(fix!(from))
-  expect(contrastFix(next, tones)).toBeUndefined()
+  expect(contrastProblem(next, tones)).toBeUndefined()
   return next
 }
 
 it('says nothing of an ink that stands out, nor of the looks as made', () => {
-  expect(contrastFix(recipe({ color: white }), {})).toBeUndefined()
-  for (const look of looks) expect(contrastFix(look.recipe, { subject: 0.15 }), look.id).toBeUndefined()
+  expect(contrastProblem(recipe({ color: white }), {})).toBeUndefined()
+  for (const look of looks) expect(contrastProblem(look.recipe, { subject: 0.15 }), look.id).toBeUndefined()
 })
 
 it('changes the ink where it is lost in a chosen color, and keeps the color', () => {
@@ -28,7 +28,7 @@ it('changes the ink where it is lost in a chosen color, and keeps the color', ()
 })
 
 it('counts a faded background with the look’s color behind it', () => {
-  expect(contrastFix(recipe({ color: white, backdrop: 'color', backdropColor: '#FFFFFF', backdropOpacity: 0.2 }), {})).toBeUndefined()
+  expect(contrastProblem(recipe({ color: white, backdrop: 'color', backdropColor: '#FFFFFF', backdropOpacity: 0.2 }), {})).toBeUndefined()
 })
 
 it('moves both ends of a gradient that no one ink stands out from, as far as needed, and keeps them two', () => {
@@ -50,13 +50,13 @@ it('moves the background where the photo gives the artwork its colors, only as f
 
 it('judges the user’s own picture by how bright it is, and fades it rather than give it up', () => {
   const on = recipe({ color: white, backdrop: 'picture' })
-  expect(contrastFix(on, { picture: 0.02 })).toBeUndefined()
+  expect(contrastProblem(on, { picture: 0.02 })).toBeUndefined()
   const next = fixed(on, { picture: 0.9 })
   expect(next).toMatchObject({ backdrop: 'picture', color: { ink: '#FFFFFF', background: '#000000' } })
   expect(next.backdropOpacity).toBeGreaterThan(0.5)
   expect(next.backdropOpacity).toBeLessThan(1)
   // No further than the limit needs.
-  expect(contrastFix({ ...next, backdropOpacity: next.backdropOpacity + 0.01 }, { picture: 0.9 })).toBeDefined()
+  expect(contrastProblem({ ...next, backdropOpacity: next.backdropOpacity + 0.01 }, { picture: 0.9 })).toBeDefined()
 })
 
 it('fades a picture towards white behind dark artwork', () => {
@@ -64,6 +64,22 @@ it('fades a picture towards white behind dark artwork', () => {
   const next = fixed(recipe({ color: photo, backdrop: 'picture' }), { picture: 0.03, subject: 0.02 })
   expect(next).toMatchObject({ backdrop: 'picture', color: { background: '#FFFFFF' } })
   expect(next.backdropOpacity).toBeGreaterThan(0)
+})
+
+it('judges the artwork as it is blended, and moves the background where no ink can help', () => {
+  const washed = recipe({ color: { mode: 'palette', background: '#FFFFFF', ink: '#FFFFFF' }, blend: 'screen' })
+  const next = fixed(washed)
+  // Screen leaves white whatever the ink is, so the white behind it has to give way.
+  expect(next.color.ink).toBe('#FFFFFF')
+  expect(next.color.background).not.toBe('#FFFFFF')
+
+  const multiplied = recipe({ color: { mode: 'palette', background: '#000000', ink: '#000000' }, blend: 'multiply' })
+  expect(fixed(multiplied).color.background).not.toBe('#000000')
+})
+
+it('warns without offering a change where the style is too faint to be helped', () => {
+  const faint = recipe({ color: white, styleOpacity: 0.1 })
+  expect(contrastProblem(faint, {})).toEqual({})
 })
 
 it('averages what shows of a picture alone', () => {

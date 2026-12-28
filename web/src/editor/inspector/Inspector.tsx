@@ -5,7 +5,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useMedia } from '@/lib/media'
 import type { PictureProps } from '../background/BackgroundSettings'
-import { contrastFix, type Tones } from '../background/contrast'
+import { contrastProblem, type Tones } from '../background/contrast'
 import { ContrastNotice } from '../background/ContrastNotice'
 import { styleGroups } from '../../effects'
 import type { Recipe } from '../../engine'
@@ -109,9 +109,9 @@ export const Inspector = memo(function Inspector(props: Props) {
     if (styleError) onSection('style')
   }, [styleError, onSection])
 
-  const fix = contrastFix(recipe, tones)
+  const problem = contrastProblem(recipe, tones)
   const body: Record<Section, ReactNode> = {
-    style: <StyleSection {...shared} own={own} error={styleError} picture={picture} fix={fix} />,
+    style: <StyleSection {...shared} own={own} error={styleError} picture={picture} problem={problem} />,
     colors: (
       <>
         <Group>
@@ -134,7 +134,7 @@ export const Inspector = memo(function Inspector(props: Props) {
         </Group>
         <Group title="Custom colors">
           <ColorSection {...shared} />
-          {!disabled && <ContrastNotice fix={fix} change={change} />}
+          {!disabled && <ContrastNotice problem={problem} change={change} />}
         </Group>
         <Group title="Color filter">
           <ColorFilter {...shared} />

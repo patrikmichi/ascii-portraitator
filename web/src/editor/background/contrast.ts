@@ -28,13 +28,37 @@ export function meanLuminance({ data }: { data: Uint8ClampedArray }, weight?: Ui
   return total ? sum / total : undefined
 }
 
-const of = (color: string) => luminance(...rgb(color))
+/** Channels of 0 to 1, as the pixels are mixed. */
+type Tint = readonly [number, number, number]
+
+const tint = (color: string) => rgb(color).map((channel) => channel / 255) as unknown as Tint
+/** The gray that looks this bright. */
+const gray = (light: number): Tint => {
+  const channel = encoded(light) / 255
+  return [channel, channel, channel]
+}
+const light = ([red, green, blue]: Tint) => luminance(red * 255, green * 255, blue * 255)
 const contrast = (one: number, other: number) => (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05)
-/** White or black, whichever stands out more from all of these. */
-const against = (grounds: readonly number[]) =>
-  Math.min(...grounds.map((ground) => contrast(1, ground))) >= Math.min(...grounds.map((ground) => contrast(0, ground)))
-    ? '#FFFFFF'
-    : '#000000'
+
+/** One channel of the artwork over the backdrop, mixed as the renderer does. */
+function blended(blend: Recipe['blend'], under: number, over: number): number {
+  if (blend === 'multiply') return under * over
+  if (blend === 'screen') return under + over - under * over
+  if (blend === 'overlay') return under <= 0.5 ? 2 * under * over : 1 - 2 * (1 - under) * (1 - over)
+  if (blend === 'soft-light') {
+    if (over <= 0.5) return under - (1 - 2 * over) * under * (1 - under)
+    const lifted = under <= 0.25 ? ((16 * under - 12) * under + 4) * under : Math.sqrt(under)
+    return under + (2 * over - 1) * (lifted - under)
+  }
+  if (blend === 'color-dodge') return under === 0 ? 0 : over >= 1 ? 1 : Math.min(1, under / (1 - over))
+  return blend === 'difference' ? Math.abs(under - over) : over
+}
+
+/** How much the artwork stands out where it lies on this color of the background. */
+function standing({ blend, styleOpacity }: Recipe, front: Tint, ground: Tint): number {
+  const seen = ground.map((under, i) => under + (blended(blend, under, front[i]!) - under) * styleOpacity)
+  return contrast(light(seen as unknown as Tint), light(ground))
+}
 
 /** What the artwork and the background are made of, where the recipe does not say it itself. */
 export interface Tones {
@@ -44,23 +68,26 @@ export interface Tones {
   picture?: number | undefined
 }
 
-/** How bright each of the background's colors is behind the artwork, none where it is not judged. */
-function groundsOf({ backdrop, color, backdropColor, backdropGradient, backdropOpacity }: Recipe, { picture }: Tones): number[] {
-  const under = of(color.background)
-  // A backdrop that is faded shows the look's color through it, mixed as the pixels are.
-  const faded = (ground: number) => {
-    const from = encoded(under)
-    return linear(from + (encoded(ground) - from) * backdropOpacity)
-  }
-  if (backdrop === 'color') return [faded(of(backdropColor))]
-  if (backdrop === 'gradient') return [faded(of(backdropGradient.from)), faded(of(backdropGradient.to))]
-  if (backdrop === 'picture' && picture !== undefined) return [faded(picture)]
+/** The background's colors behind the artwork, none where it is not judged. */
+function groundsOf({ backdrop, color, backdropColor, backdropGradient, backdropOpacity }: Recipe, { picture }: Tones): Tint[] {
+  const under = tint(color.background)
+  // A backdrop that is faded shows the look's color through it.
+  const faded = (ground: Tint) => under.map((from, i) => from + (ground[i]! - from) * backdropOpacity) as unknown as Tint
+  if (backdrop === 'color') return [faded(tint(backdropColor))]
+  if (backdrop === 'gradient') return [faded(tint(backdropGradient.from)), faded(tint(backdropGradient.to))]
+  if (backdrop === 'picture' && picture !== undefined) return [faded(gray(picture))]
   // Colors taken from the photo over the look's own color are as the look was made.
   return (backdrop === 'palette' || backdrop === 'picture') && color.mode === 'palette' ? [under] : []
 }
 
-const clear = (recipe: Recipe, front: number, tones: Tones) =>
-  groundsOf(recipe, tones).every((ground) => contrast(front, ground) >= least)
+/** What colors the artwork: the ink, or the person where the photo gives the colors. */
+const frontOf = ({ color }: Recipe, { subject }: Tones): Tint | undefined =>
+  color.mode === 'palette' ? tint(color.ink) : subject === undefined ? undefined : gray(subject)
+
+const clear = (recipe: Recipe, tones: Tones) => {
+  const front = frontOf(recipe, tones)
+  return !front || groundsOf(recipe, tones).every((ground) => standing(recipe, front, ground) >= least)
+}
 
 /** A color `share` of the way to black or white. */
 const towards = (color: string, end: number, share: number) =>
@@ -69,29 +96,37 @@ const towards = (color: string, end: number, share: number) =>
     .join('')
     .toUpperCase()}`
 
+type Change = (now: Recipe) => Recipe
+
 /**
- * Where the artwork is hard to make out against its background, the change that makes it clear.
- * The user's own picture stays and is faded; otherwise the ink changes, where the recipe chooses
- * it and one color will do, and else the background, no further than needed.
+ * Where the artwork is hard to make out against its background, says so, with the change that
+ * makes it clear when there is one. The user's own picture stays and is faded; otherwise the ink
+ * changes, where the recipe chooses it and one color will do, and else the background, no further
+ * than needed.
  */
-export function contrastFix(recipe: Recipe, tones: Tones): ((now: Recipe) => Recipe) | undefined {
-  const front = recipe.color.mode === 'palette' ? of(recipe.color.ink) : tones.subject
-  if (front === undefined || clear(recipe, front, tones)) return
+export function contrastProblem(recipe: Recipe, tones: Tones): { fix?: Change } | undefined {
+  const front = frontOf(recipe, tones)
+  if (!front || clear(recipe, tones)) return
 
   if (recipe.color.mode === 'palette' && recipe.backdrop !== 'picture') {
-    const ink = against(groundsOf(recipe, tones))
-    const inked = (now: Recipe) => ({ ...now, color: { ...now.color, ink, ...(now.color.accent && { accent: ink }) } })
-    if (clear(inked(recipe), of(ink), tones)) return inked
+    const grounds = groundsOf(recipe, tones)
+    const least = (ink: string) => Math.min(...grounds.map((ground) => standing(recipe, tint(ink), ground)))
+    const ink = least('#FFFFFF') >= least('#000000') ? '#FFFFFF' : '#000000'
+    const inked: Change = (now) => ({ ...now, color: { ...now.color, ink, ...(now.color.accent && { accent: ink }) } })
+    if (clear(inked(recipe), tones)) return { fix: inked }
   }
 
-  // Black or white, whichever the artwork stands out from.
-  const end = contrast(front, 0) >= contrast(front, 1) ? 0 : 255
-  const behind = towards('#808080', end, 1)
-  const at = (share: number) => (now: Recipe): Recipe => {
+  // Black or white, first the one the artwork stands out from as it is.
+  const ends = contrast(light(front), 0) >= contrast(light(front), 1) ? [0, 255] : [255, 0]
+  const at = (end: number, share: number): Change => (now) => {
+    const behind = towards('#808080', end, 1)
     if (now.backdrop === 'picture') {
       // Faded, the picture shows the look's color, which is black or white for that.
       const opacity = Math.round(now.backdropOpacity * (1 - share) * 100) / 100
       return { ...now, color: { ...now.color, background: behind }, backdropOpacity: opacity }
+    }
+    if (now.backdrop === 'palette') {
+      return { ...now, color: { ...now.color, background: towards(now.color.background, end, share) } }
     }
     const { from, to } = now.backdropGradient
     return {
@@ -104,6 +139,8 @@ export function contrastFix(recipe: Recipe, tones: Tones): ((now: Recipe) => Rec
     }
   }
   for (let step = 0; step <= 100; step++) {
-    if (clear(at(step / 100)(recipe), front, tones)) return at(step / 100)
+    for (const end of ends) if (clear(at(end, step / 100)(recipe), tones)) return { fix: at(end, step / 100) }
   }
+  // The blend mode or a faint style leaves nothing of it, whatever the colors.
+  return {}
 }

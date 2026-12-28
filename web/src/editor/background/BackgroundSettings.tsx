@@ -5,6 +5,7 @@ import type { SectionProps } from '../inspector/context'
 import { NumberSetting } from '../inspector/NumberSetting'
 import { SelectSetting } from '../inspector/SelectSetting'
 import { factor } from '../inspector/units'
+import type { contrastProblem } from './contrast'
 import { ContrastNotice } from './ContrastNotice'
 
 const backgrounds: readonly { value: Backdrop; label: string }[] = [
@@ -39,10 +40,10 @@ interface Props extends SectionProps {
   own: Recipe
   picture: PictureProps
   /** The change that would make the artwork stand out, where it does not. */
-  fix: ((now: Recipe) => Recipe) | undefined
+  problem: ReturnType<typeof contrastProblem>
 }
 
-export function BackgroundSettings({ recipe, own, cutout, disabled, change, commit, picture, fix }: Props) {
+export function BackgroundSettings({ recipe, own, cutout, disabled, change, commit, picture, problem }: Props) {
   const off = disabled || !cutout
   const { backdrop, backdropGradient, backdropPicture } = recipe
   const set = (part: Partial<Recipe>, transient?: boolean) => change((now) => ({ ...now, ...part }), transient)
@@ -149,7 +150,7 @@ export function BackgroundSettings({ recipe, own, cutout, disabled, change, comm
         />
       )}
       {!disabled && !cutout && <p className="text-xs text-muted-foreground">Cut out the person first.</p>}
-      {!disabled && <ContrastNotice fix={fix} change={change} />}
+      {!disabled && <ContrastNotice problem={problem} change={change} />}
     </>
   )
 }
