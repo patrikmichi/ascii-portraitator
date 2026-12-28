@@ -1,4 +1,4 @@
-import type { PostEffect } from '../../engine'
+import type { Params, PostEffect } from '../../engine'
 import { linear, luminance } from './glsl'
 
 /** Points a run is read at. A run is a stretch of them that are all light enough. */
@@ -12,11 +12,13 @@ const buckets = 32
  * no run is longer than a piece and a tile needs no more than that around it. Where a run ends is
  * read from the small copy, so that the gaps between characters and lines do not cut it short.
  */
+const sorts = ({ amount, lines }: Params) => (amount as number) > 0 && (lines as number) > 0
+
 export const pixelSort: PostEffect = {
   kind: 'post',
   id: 'pixel-sort',
   label: 'Pixel sort',
-  spills: ({ amount }) => (amount as number) > 0,
+  spills: sorts,
   params: [
     { id: 'amount', label: 'Amount', type: 'number', default: 1, min: 0, max: 1, primary: true },
     { id: 'length', label: 'Longest run', type: 'number', default: 0.11, min: 0.02, max: 0.18, primary: true },
@@ -39,7 +41,7 @@ export const pixelSort: PostEffect = {
   ],
   passes: [
     {
-      reach: ({ amount, length }) => ((amount as number) > 0 ? (length as number) : 0),
+      reach: (params) => (sorts(params) ? (params.length as number) : 0),
       reduced: true,
       shader: `${linear}${luminance}
 uniform float u_amount;

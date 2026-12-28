@@ -96,3 +96,17 @@ it('a contour at one side does not hide one at the other side', () => {
   const first = Array.from({ length: 7 }, (_, row) => glyphs[index[row * 20]!])
   expect(first).toEqual(Array(7).fill('|'))
 })
+
+describe('pixel sort', () => {
+  it('draws nothing around the subject where no line is sorted, or by no amount', () => {
+    const sort = registry.post.find((each) => each.id === 'pixel-sort')!
+    const usual = Object.fromEntries(sort.params.map((param) => [param.id, param.default]))
+    const moves = (params: object) => ({
+      spills: sort.spills!({ ...usual, ...params }),
+      reach: sort.passes[0]!.reach!({ ...usual, ...params }),
+    })
+    expect(moves({})).toEqual({ spills: true, reach: 0.11 })
+    expect(moves({ lines: 0 })).toEqual({ spills: false, reach: 0 })
+    expect(moves({ amount: 0 })).toEqual({ spills: false, reach: 0 })
+  })
+})
