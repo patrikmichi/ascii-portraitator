@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { FlipHorizontal2Icon, FlipVertical2Icon, RotateCcwSquareIcon, RotateCwSquareIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -33,8 +34,20 @@ export function FrameSettings({ image, mask, cutout, faces, turn, frame, onTurn,
   const zoom = frame ? zoomOf(frame, size) : 100
   const whole: Frame = { aspect: 'original', crop: { x: 0, y: 0, width: size.width, height: size.height } }
 
-  const toSubject = () => {
-    const fitted = fitSubject(image!, mask, aspect, frame?.crop, turn)
+  // What is shown now. The search for the subject takes a while, and what it was asked
+  // about may be gone by the time it answers.
+  const shown = useRef<readonly unknown[]>([])
+  useEffect(() => {
+    shown.current = [image, mask, turn, frame]
+    return () => {
+      shown.current = []
+    }
+  }, [image, mask, turn, frame])
+
+  const toSubject = async () => {
+    const asked = shown.current
+    const fitted = await fitSubject(image!, mask, aspect, frame?.crop, turn)
+    if (shown.current !== asked) return
     if (fitted) onChange(fitted)
     else toast.error('The subject cannot be fitted. The cutout holds none, or this shape would be larger than a crop can be.')
   }

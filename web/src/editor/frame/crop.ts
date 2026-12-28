@@ -52,11 +52,25 @@ const longest = (photo: Size) => 4 * Math.max(photo.width, photo.height)
 /** How many pixels a side is looked at to find the subject, before its edges are read to the pixel. */
 const looked = 512
 
+/** How long the search for the subject holds up the page at a time, in ms. */
+const slice = 8
+
+/** Gives the page a turn before the first piece of work, and after every `slice` of it. */
+function sharing() {
+  let since = -Infinity
+  return async () => {
+    if (performance.now() - since < slice) return
+    await new Promise((resume) => setTimeout(resume))
+    since = performance.now()
+  }
+}
+
 /**
  * What can be seen of the subject in the turned picture, read from the photo's own pixels: making
  * the turned picture of a large photo would hold up the page.
  */
-function seen(image: Bitmap, mask: Mask | undefined, turn: Turn | undefined): Seen & Size {
+async function seen(image: Bitmap, mask: Mask | undefined, turn: Turn | undefined): Promise<Seen & Size> {
+  const share = sharing()
   const turned = orientation(image, turn)
   const { width, height } = turned
   // The turn is affine, so three points give it, without an object for every pixel looked at.
@@ -82,16 +96,25 @@ function seen(image: Bitmap, mask: Mask | undefined, turn: Turn | undefined): Se
     box.bottom = Math.max(box.bottom, y + 1)
   }
   const step = Math.max(1, Math.ceil(Math.max(width, height) / looked))
-  for (let y = 0; y < height; y += step) for (let x = 0; x < width; x += step) take(x, y)
+  for (let y = 0; y < height; y += step) {
+    await share()
+    for (let x = 0; x < width; x += step) take(x, y)
+  }
   if (step > 1 && box.right > box.left) {
     // Every pixel of the strips just outside what was found, and along the far edges.
     const { left, top, right, bottom } = box
     const strip = (from: number, limit: number) => [Math.max(0, from), Math.min(limit, from + step)] as const
     for (const [from, to] of [strip(left - step + 1, width), strip(right, width)]) {
-      for (let x = from; x < to; x++) for (let y = 0; y < height; y++) take(x, y)
+      for (let x = from; x < to; x++) {
+        await share()
+        for (let y = 0; y < height; y++) take(x, y)
+      }
     }
     for (const [from, to] of [strip(top - step + 1, height), strip(bottom, height)]) {
-      for (let y = from; y < to; y++) for (let x = 0; x < width; x++) take(x, y)
+      for (let y = from; y < to; y++) {
+        await share()
+        for (let x = 0; x < width; x++) take(x, y)
+      }
     }
   }
   return { ...box, width, height }
@@ -101,8 +124,8 @@ function seen(image: Bitmap, mask: Mask | undefined, turn: Turn | undefined): Se
  * The crop around the subject in the turned picture, or nothing where the cutout holds none or the
  * renderer would refuse it.
  */
-export function fitSubject(image: Bitmap, mask: Mask | undefined, aspect: FrameAspect, now?: Rect, turn?: Turn): Frame | undefined {
-  const subject = seen(image, mask, turn)
+export async function fitSubject(image: Bitmap, mask: Mask | undefined, aspect: FrameAspect, now?: Rect, turn?: Turn): Promise<Frame | undefined> {
+  const subject = await seen(image, mask, turn)
   try {
     const crop = cropAround(subject, subject, ratioOf(aspect, subject, now))
     checkCrop(crop, subject)
