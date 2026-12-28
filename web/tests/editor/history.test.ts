@@ -197,3 +197,13 @@ it('notes the step that turns the cutout on, and says what the switch is to be o
   expect(reduce(undone, { type: 'redo' }).cutout).toEqual({ on: true })
   expect(reduce(reset, faceDetail(reset.present.recipe.faceDetail)).past).toHaveLength(1)
 })
+
+it('keeps the settings saved right after a reset that turned the cutout on, and what its undo takes back', () => {
+  const { recipe } = initialDoc
+  const reset = after({ type: 'reset', recipe, turnsCutoutOn: true })
+  const source = { kind: 'preset' as const, id: 'saved' }
+  const saved = reduce(reset, { type: 'apply', doc: { recipe, source } })
+  expect(saved.present.source).toEqual(source)
+  expect(saved.past).toHaveLength(1)
+  expect(reduce(saved, { type: 'undo' }).cutout).toEqual({ on: false })
+})

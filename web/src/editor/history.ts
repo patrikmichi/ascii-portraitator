@@ -96,7 +96,7 @@ function commit(history: History): History {
   if (!before) return history
   if (!present.turnsCutoutOn && same(before, present)) {
     // A change that came to nothing leaves the step before it as it was.
-    return { ...history, present: before.turnsCutoutOn ? before : present, before: undefined }
+    return { ...history, present: before.turnsCutoutOn ? { ...present, turnsCutoutOn: true } : present, before: undefined }
   }
   return { past: [...past, before].slice(-limit), present, future: [] }
 }
