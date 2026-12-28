@@ -146,8 +146,10 @@ async function check(job: Job, styles: readonly (string | undefined)[], mask: bo
     for (const { index, layer } of states.filter((each) => shows(each) || each === written)) {
       await checkFont(layer, index ? `layers[${index - 1}].style.params` : 'style.params')
     }
-    // Also refuses a letter that a text's font lacks.
-    await loadLettering(recipe.texts)
+    // Also refuses a letter that a text's font lacks. A text file alone leaves out the titles over
+    // the picture.
+    const inPhoto = job.format === 'text' && !job.preview
+    await loadLettering(inPhoto ? recipe.texts?.filter((each) => each.into) : recipe.texts)
   }
   return recipes
 }

@@ -997,7 +997,13 @@ export function createRenderer(registry: Registry) {
   }
 
   /** Runs `work`, and again on a new context when the graphics context is lost during it. */
-  async function draw<T>(given: Photo, input: Recipe, work: (drawing: Drawing) => T, longest?: number): Promise<T> {
+  /** `inPhoto` leaves out the texts laid over the picture, for output that has no use for them. */
+  async function draw<T>(
+    given: Photo,
+    input: Recipe,
+    work: (drawing: Drawing) => T,
+    { longest, inPhoto = false }: { longest?: number | undefined; inPhoto?: boolean } = {},
+  ): Promise<T> {
     const photo = turnedPhoto(given, longest)
     forgetPicture(photo.picture)
     const recipe = parseRecipe(input, registry)
@@ -1005,7 +1011,7 @@ export function createRenderer(registry: Registry) {
     const fonts = await Promise.all(
       layers.map(async ({ layer }) => ({ face: fontById(layer.font), font: await loadFont(fontById(layer.font)) })),
     )
-    const texts = await loadLettering(recipe.texts)
+    const texts = await loadLettering(inPhoto ? recipe.texts?.filter((text) => text.into) : recipe.texts)
     const into = texts.filter(({ text }) => text.into)
     const ready = cut.reuse(photo)
     whole.forget(photo.image)
@@ -1141,7 +1147,7 @@ export function createRenderer(registry: Registry) {
         gpu.release([], [own, ...made].flatMap((each) => Object.values(each)))
         return result
       },
-      preview ? size : undefined,
+      { longest: preview ? size : undefined },
     )
   }
 
@@ -1239,7 +1245,7 @@ export function createRenderer(registry: Registry) {
           for (let cell = 0; cell < cells.coverage.length; cell++) if (data[cell * 4 + 3]! >= 128) cells.coverage[cell] = 0
         }
         return cells
-      })
+      }, { inPhoto: true })
     },
 
     async render(photo: Photo, input: Recipe, options: RenderOptions): Promise<Rendering> {
