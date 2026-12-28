@@ -1,11 +1,13 @@
 import type { Bitmap } from './bitmap'
 import { clamp, lumaOf, type Painter, type Rgb } from './color'
+import type { Samples } from './effect'
 import { nth } from './select'
 
 const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 
 /** The range of brightness in the visible samples that is stretched to the full tone range. */
-export function toneRange({ data }: Bitmap): { lower: number; upper: number } {
+export function toneRange(samples: Samples): { lower: number; upper: number } {
+  const { data } = samples.tonesOf ?? samples
   const all = new Float64Array(data.length / 4)
   let count = 0
   for (let i = 0; i < data.length; i += 4) {

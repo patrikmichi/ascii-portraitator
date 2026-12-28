@@ -160,3 +160,33 @@ test('noise reduction evens out grain and keeps edges', async ({ page }) => {
   expect(grain).toBeLessThan(0.5)
   expect(edge).toBeGreaterThan(0.9)
 })
+
+test('exposure makes every portrait clearly lighter or darker in marks, dots and lines', async ({ page }) => {
+  const moved = await page.evaluate(async () => {
+    const { effects, engine, decode } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const found: Record<string, number> = {}
+    for (const name of ['studio-suit', 'fair', 'dark-on-dark', 'overcast']) {
+      const image = await decode(await (await fetch(`/tests/portraits/${name}.jpg`)).blob())
+      for (const id of ['ascii', 'dither', 'engraved']) {
+        const mean = async (exposure: number) => {
+          const look = effects.parseRecipe({ version: 1, style: { id }, color: { background: '#000000', ink: '#FFFFFF' }, adjust: { exposure } })
+          const { data } = (await renderer.render({ image }, look, { size: 500 })).image
+          let sum = 0
+          for (let i = 0; i < data.length; i += 4) sum += data[i]!
+          return sum / (data.length / 4)
+        }
+        const usual = await mean(0)
+        found[`${name} ${id} lighter`] = (await mean(1)) / usual - 1
+        found[`${name} ${id} darker`] = 1 - (await mean(-1)) / usual
+        // Back at its default the picture is what it was.
+        found[`${name} ${id} back`] = Math.abs((await mean(0)) - usual)
+      }
+    }
+    return found
+  })
+  for (const [name, share] of Object.entries(moved)) {
+    if (name.endsWith('back')) expect.soft(share, name).toBe(0)
+    else expect.soft(share, name).toBeGreaterThan(0.08)
+  }
+})

@@ -117,6 +117,8 @@ vec4 effect(vec2 position) {
 }`,
 }
 
+const light = (effect: AdjustEffect): AdjustEffect => ({ ...effect, light: true })
+
 /**
  * Noise first, before anything makes it stronger. Then the light of the photo, from the whole to
  * its ends, and the tone curve on what that gives. Clarity works on the tones as graded, and blur
@@ -126,15 +128,21 @@ export const adjustments: AdjustEffect[] = [
   adjustment('noise', 'Noise reduction', { value: 0, min: 0, max: 1 }, [denoise]),
   auto,
   // In stops of light, which an image holds raised to the power of 1 / 2.2.
-  adjustment('exposure', 'Exposure', { value: 0, min: -2, max: 2, primary: true }, [
-    each('u_exposure', '0.0', 'color.rgb * pow(2.0, u_exposure / 2.2)'),
-  ]),
-  adjustment('highlights', 'Highlights', { value: 0, min: -1, max: 1 }, [
-    toneCurve('u_highlights', 'smoothstep(0.4, 1.0, light)'),
-  ]),
-  adjustment('shadows', 'Shadows', { value: 0, min: -1, max: 1 }, [
-    toneCurve('u_shadows', '(1.0 - smoothstep(0.0, 0.6, light))'),
-  ]),
+  light(
+    adjustment('exposure', 'Exposure', { value: 0, min: -2, max: 2, primary: true }, [
+      each('u_exposure', '0.0', 'color.rgb * pow(2.0, u_exposure / 2.2)'),
+    ]),
+  ),
+  light(
+    adjustment('highlights', 'Highlights', { value: 0, min: -1, max: 1 }, [
+      toneCurve('u_highlights', 'smoothstep(0.4, 1.0, light)'),
+    ]),
+  ),
+  light(
+    adjustment('shadows', 'Shadows', { value: 0, min: -1, max: 1 }, [
+      toneCurve('u_shadows', '(1.0 - smoothstep(0.0, 0.6, light))'),
+    ]),
+  ),
   adjustment('brightness', 'Brightness', { value: 0, min: -1, max: 1, primary: true }, [
     each('u_brightness', '0.0', 'color.rgb + u_brightness * 0.5'),
   ]),

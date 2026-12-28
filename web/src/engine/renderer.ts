@@ -207,6 +207,8 @@ function styleCells(
   frame: Bitmap,
   /** The frame before face detail, which the detected colors are taken from. */
   colors: Bitmap,
+  /** The frame the tones are stretched over the range of, when it is not this one. */
+  tonesOf: Bitmap | undefined,
   font: LoadedFont,
   face: Font,
   limit: number,
@@ -232,7 +234,9 @@ function styleCells(
     shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
     sample: (sampleColumns, sampleRows, smooth) => {
       const { width, height, data } = averaged(store, frame, sampleColumns, sampleRows, smooth)
-      return { width, height, data: data.slice() }
+      const samples = { width, height, data: data.slice() }
+      if (!tonesOf) return samples
+      return { ...samples, tonesOf: averaged(store, tonesOf, sampleColumns, sampleRows, smooth) }
     },
   }
   const { brightness, contrast, coverage } = recipe.intensity
@@ -470,6 +474,8 @@ interface Developed {
   faces: readonly Face[] | undefined
   faceDetail: number
   frame: Bitmap
+  /** The frame without the changes of light, when there are any. */
+  tonesOf: Bitmap | undefined
 }
 
 interface Drawing {
@@ -501,6 +507,7 @@ export function createRenderer(registry: Registry) {
   let prepared: Prepared | undefined
   let uploaded: Upload | undefined
   let developed: Developed | undefined
+  let unlit: { ready: Prepared; key: string; faces: Photo['faces']; frame: Bitmap } | undefined
   let picture: { gpu: Gpu; image: Bitmap; softness: number; texture: WebGLTexture } | undefined
 
   function context(): Gpu {
@@ -537,10 +544,31 @@ export function createRenderer(registry: Registry) {
     if (last && last.faces === faces && last.faceDetail === faceDetail) return last
     const adjusted = last?.adjusted ?? adjust(current, registry, recipe, ready, mask)
     const frame = enhanceFaces(adjusted, faces ?? [], ready.crop, faceDetail)
+    const tonesOf = withoutLight(current, ready, recipe, faces, mask)
     // What was kept for the frame this one replaces would only take up room.
     if (developed && developed.frame !== frame) store.release(developed.frame)
-    developed = { ready, settings, adjusted, faces, faceDetail, frame }
+    developed = { ready, settings, adjusted, faces, faceDetail, frame, tonesOf }
     return developed
+  }
+
+  // A slider of light leaves this frame as it is, so it is kept while one is dragged.
+  function withoutLight(
+    current: Gpu,
+    ready: Prepared,
+    recipe: Recipe,
+    faces: Photo['faces'],
+    mask: WebGLTexture,
+  ): Bitmap | undefined {
+    const lights = registry.adjustments.filter((effect) => effect.light).flatMap((effect) => effect.params)
+    if (lights.every((param) => recipe.adjust[param.id] === param.default)) return
+    const usual = Object.fromEntries(lights.map((param) => [param.id, param.default]))
+    const look = { ...recipe, adjust: { ...recipe.adjust, ...usual } }
+    const key = JSON.stringify([look.adjust, look.seed, look.faceDetail])
+    if (unlit?.ready === ready && unlit.key === key && unlit.faces === faces) return unlit.frame
+    if (unlit) store.release(unlit.frame)
+    const adjusted = adjust(current, registry, look, ready, mask)
+    unlit = { ready, key, faces, frame: enhanceFaces(adjusted, faces ?? [], ready.crop, look.faceDetail) }
+    return unlit.frame
   }
 
   function pictureTexture(current: Gpu, image: Bitmap, softness: number): WebGLTexture {
@@ -569,8 +597,8 @@ export function createRenderer(registry: Registry) {
       const current = context()
       try {
         const held = upload(current, ready.photo)
-        const { adjusted, frame } = develop(current, ready, recipe, photo.faces, held.mask)
-        const cells = styleCells(style, recipe, ready.crop, frame, adjusted, font, face, current.maxTexture, kept)
+        const { adjusted, frame, tonesOf } = develop(current, ready, recipe, photo.faces, held.mask)
+        const cells = styleCells(style, recipe, ready.crop, frame, adjusted, tonesOf, font, face, current.maxTexture, kept)
         return work({ gpu: current, recipe, style, cells, frame, ready, upload: held, picture: photo.picture })
       } catch (error) {
         const lost = current.gl.isContextLost()
@@ -648,6 +676,8 @@ export function createRenderer(registry: Registry) {
       prepared = undefined
       uploaded = undefined
       developed = undefined
+      unlit = undefined
+      picture = undefined
       store.clear()
     },
   }
