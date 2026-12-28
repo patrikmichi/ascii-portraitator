@@ -42,7 +42,7 @@ import { TopBar } from './TopBar'
 import { usePhotos } from './usePhotos'
 import { fitted, stepped } from './view'
 import { meanLuminance } from './background/contrast'
-import { decodePicture } from './background/picture'
+import { decodePicture, toneOf } from './background/picture'
 import { turnedSize, upright, type Turned } from './frame/turn'
 import { useRestedTurn } from './frame/useRestedTurn'
 
@@ -142,7 +142,6 @@ export function App() {
     (cutout.run.status === 'idle' || cutout.run.status === 'running')
   // The looks that draw behind the person are offered as soon as a cutout is to be expected.
   const looks = looksFor(cutout.on || cutout.transparent)
-  const pictureTone = useMemo(() => picture && meanLuminance(picture), [picture])
   const photo = current && { ...current.photo, mask, crop: frame?.crop, turn: drawnTurn, picture }
   // What is still being made of the photo, which an export waits for.
   const pending =
@@ -583,7 +582,7 @@ export function App() {
   const cut = !pictured || pictured.seeking ? undefined : shownMask ? cutCopy(pictured.small, shownMask) : pictured.small
   // The person's brightness, from the small copy, which is where the artwork's colors come from.
   const subject = useMemo(() => cut && meanLuminance(cut.image, cut.mask?.data), [cut])
-  const tones = { subject, picture: pictureTone }
+  const tones = { subject, picture: picture && toneOf(picture) }
   // The looks are shown on the photo as it is turned.
   const small = cut && upright(cut, current ? drawnTurn : undefined)
 

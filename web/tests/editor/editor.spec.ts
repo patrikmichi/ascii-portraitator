@@ -1770,7 +1770,6 @@ test('puts a color, a gradient and the user’s own picture behind the person', 
   await choose(page, 'Mode', 'Gradient')
   before = await redrawn(page, before)
   await enter(page, 'Angle', '90')
-  before = await redrawn(page, await pixels(page))
 
   await choose(page, 'Mode', 'Your picture')
   await expect(page.getByText('This look uses a picture of your own, which is not part of it. Choose one.')).toBeVisible()

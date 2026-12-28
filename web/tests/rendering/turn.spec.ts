@@ -22,10 +22,13 @@ test('a turned photo draws as the same picture turned beforehand, on every backd
     const mirrored = { image: { width, height, data }, mask: { width, height, data: alpha } }
     const crop = { x: 40, y: 60, width: 400, height: 500 }
     const differ: string[] = []
-    for (const backdrop of ['palette', 'transparent', 'original', 'blurred'] as const) {
+    // The user's own picture is no part of the photo, and lies as it did however the photo is turned.
+    const picture = new ImageData(200, 100)
+    for (let i = 0; i < 200 * 100; i++) picture.data.set(i % 200 < 60 ? [255, 0, 0, 255] : [0, 255, 0, 255], i * 4)
+    for (const backdrop of ['palette', 'transparent', 'original', 'blurred', 'picture'] as const) {
       const look = recipe('ascii', { backdrop })
-      const turned = await renderer.render({ image, mask, crop, turn: { flipX: true } }, look, { size: 500 })
-      const made = await renderer.render({ ...mirrored, crop }, look, { size: 500 })
+      const turned = await renderer.render({ image, mask, crop, turn: { flipX: true }, picture }, look, { size: 500 })
+      const made = await renderer.render({ ...mirrored, crop, picture }, look, { size: 500 })
       if (String(turned.image.data) !== String(made.image.data)) differ.push(backdrop)
     }
     const quarter = { image, mask, turn: { rotate: 90 as const, straighten: 10 } }

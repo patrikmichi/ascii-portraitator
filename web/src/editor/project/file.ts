@@ -4,6 +4,7 @@ import { framing, maxSize, orientation, type Bitmap, type Recipe, type Rect, typ
 import { encodePicture, encodePng } from '../../export'
 import type { Mask } from '../../masking/types'
 import { aspects, bounded, masked, type Frame, type FrameAspect } from '../frame/crop'
+import { decodePicture } from '../background/picture'
 import { changing, turnedSize } from '../frame/turn'
 
 export const projectExtension = '.portraitator'
@@ -218,8 +219,12 @@ function recipeOf(input: unknown): Recipe {
   }
 }
 
-/** Opens versions 1 and 2. `photo` is the image file to open as the project's photo. */
-export async function readProject(file: Blob, decode: Decode = decodePixels): Promise<Project & { photo: Blob }> {
+/**
+ * Opens versions 1 and 2. `photo` is the image file to open as the project's photo. A background
+ * picture is decoded as one that was chosen is, unless `given` says how pictures are.
+ */
+export async function readProject(file: Blob, given?: Decode): Promise<Project & { photo: Blob }> {
+  const decode = given ?? decodePixels
   if (file.size > maxBytes) throw tooLarge()
   let fields: Fields
   try {
@@ -257,7 +262,7 @@ export async function readProject(file: Blob, decode: Decode = decodePixels): Pr
   const turn = old ? undefined : checkedTurn(fields.turn)
   const picture =
     !old && fields.picture
-      ? await decode(await withinLimit(await blobOf(fields.picture, ['image/png', 'image/jpeg'])))
+      ? await (given ?? decodePicture)(await withinLimit(await blobOf(fields.picture, ['image/png', 'image/jpeg'])))
       : undefined
   const frame = framed && bounded(framed, turnedSize(pixels, turn))
   return { name, photo, mask, cutout, frame, turn, picture, recipe: recipeOf(old ? oldRecipe(fields) : fields.recipe) }

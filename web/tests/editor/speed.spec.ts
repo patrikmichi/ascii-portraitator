@@ -281,3 +281,42 @@ test('holds the page up for no long task during a drag, a straightening, a toggl
   if (traces.length) console.log(traces.join('\n'))
   for (const [what, time] of Object.entries(times)) expect(time, what).toBeLessThan(limit)
 })
+
+test('holds the page up for no long task while a large background picture is chosen', async ({ page, browser }) => {
+  await open(page)
+  await page.getByRole('combobox', { name: 'Mode', exact: true }).click()
+  await page.getByRole('option', { name: 'Your picture' }).click()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await still(page)
+  // A photograph's worth of pixels, made in the page before anything is timed.
+  await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(4096, 4096)
+    const context = canvas.getContext('2d')!
+    for (let i = 0; i < 400; i++) {
+      context.fillStyle = `hsl(${i * 37} 60% ${20 + (i % 60)}%)`
+      context.fillRect((i * 613) % 4096, (i * 977) % 4096, 700, 500)
+    }
+    const file = new File([await canvas.convertToBlob({ type: 'image/jpeg' })], 'large.jpg', { type: 'image/jpeg' })
+    const tasks: number[] = []
+    Object.assign(window, { file, tasks })
+    new PerformanceObserver((list) => tasks.push(...list.getEntries().map((each) => each.duration))).observe({ type: 'longtask' })
+  })
+  await page.waitForTimeout(500)
+  await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
+  const before = await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  const traces = await traced(browser, page, async () => {
+    await page.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>('input[aria-label="Background picture"]')!
+      const held = new DataTransfer()
+      held.items.add((window as unknown as { file: File }).file)
+      input.files = held.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await expect.poll(() => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(before)
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  })
+  const longest = await page.evaluate(() => Math.max(0, ...(window as unknown as { tasks: number[] }).tasks))
+  console.log('longest task, ms, choosing a picture', longest)
+  if (traces.length) console.log(traces.slice(0, 8).join('\n'))
+  expect(longest).toBeLessThan(limit)
+})
