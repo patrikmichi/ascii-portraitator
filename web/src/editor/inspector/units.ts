@@ -16,5 +16,8 @@ export function unitOf(param: { id: string; min: number; max: number; integer?: 
   return plain
 }
 
+/** For factors shown as percentages of their usual 1, which fall outside what `unitOf` reads so. */
+export const factor: Unit = { suffix: '%', scale: 100 }
+
 /** For numbers that are percentages already. */
 export const percent: Unit = { suffix: '%', scale: 1 }

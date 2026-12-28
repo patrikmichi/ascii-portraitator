@@ -32,7 +32,7 @@ const section = (page: Page, name: string) => page.getByRole('tab', { name: new 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click()
 
 async function choose(page: Page, field: string, option: string) {
-  await page.getByRole('combobox', { name: field }).click()
+  await page.getByRole('combobox', { name: field, exact: true }).click()
   await page.getByRole('option', { name: option, exact: true }).click()
 }
 
@@ -481,7 +481,7 @@ test('weakens the effects with one drag of Effect strength', async ({ page }) =>
 
 test('offers a background behind the person of a transparent photo', async ({ page }) => {
   await openSample(page)
-  const mode = page.getByRole('combobox', { name: 'Mode' })
+  const mode = page.getByRole('combobox', { name: 'Mode', exact: true })
   await expect(mode).toBeDisabled()
   await expect(page.getByText('Cut out the person first.')).toBeVisible()
   const url = await page.evaluate(() => {
@@ -1134,4 +1134,50 @@ test('undoes a slider drag whole, with the value that had yet to be passed on', 
   await expect(redo).toBeEnabled()
   await redo.click()
   await expect(value).not.toHaveValue(start)
+})
+
+const setting = (page: Page, name: string) => page.getByRole('textbox', { name: `${name} value` })
+
+/** Types a setting's number and waits for the picture it draws. */
+async function enter(page: Page, name: string, value: string) {
+  const before = await pixels(page)
+  await setting(page, name).fill(value)
+  await setting(page, name).press('Enter')
+  return redrawn(page, before)
+}
+
+test('sets what lies behind the style, how the style mixes with it and how strongly it takes the photo', async ({ page }) => {
+  // The background is what lies behind the person, who has to be cut out for there to be one.
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  const blend = page.getByRole('combobox', { name: 'Blend mode' })
+  // Softness is of the blurred photo, and opacity of either photo.
+  await expect(setting(page, 'Softness')).toHaveCount(0)
+  await expect(setting(page, 'Background opacity')).toHaveCount(0)
+  await choose(page, 'Mode', 'Original photo')
+  await expect(setting(page, 'Background opacity')).toHaveValue('100')
+  await expect(setting(page, 'Softness')).toHaveCount(0)
+  await choose(page, 'Mode', 'Blurred photo')
+  await expect(setting(page, 'Softness')).toHaveValue('100')
+  await enter(page, 'Softness', '300')
+  await enter(page, 'Background opacity', '50')
+
+  await enter(page, 'Style opacity', '60')
+  let before = await pixels(page)
+  await choose(page, 'Blend mode', 'Difference')
+  await redrawn(page, before)
+  await enter(page, 'Brightness', '40')
+  await enter(page, 'Contrast', '30')
+  await enter(page, 'Coverage', '70')
+
+  await choose(page, 'Mode', 'Transparent')
+  await expect(blend).toBeDisabled()
+  before = await pixels(page)
+  await button(page, 'Reset style settings').click()
+  await redrawn(page, before)
+  await expect(setting(page, 'Style opacity')).toHaveValue('100')
+  await expect(setting(page, 'Coverage')).toHaveValue('100')
+  await expect(blend).toContainText('Normal')
+  await expect(button(page, 'Reset style settings')).toHaveCount(0)
 })

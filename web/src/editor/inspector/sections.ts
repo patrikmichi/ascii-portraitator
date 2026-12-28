@@ -7,7 +7,7 @@ export type Section = (typeof sections)[number]
 
 /** The parts of a recipe each section sets. Cutout and crop belong to the photo, not to the look. */
 const parts: Record<Section, readonly (keyof Recipe)[]> = {
-  style: ['style', 'font', 'backdrop'],
+  style: ['style', 'font', 'intensity', 'backdrop', 'backdropSoftness', 'backdropOpacity', 'blend', 'styleOpacity'],
   colors: ['color'],
   effects: ['post'],
   photo: ['adjust', 'faceDetail'],

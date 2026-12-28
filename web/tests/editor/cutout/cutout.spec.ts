@@ -50,7 +50,7 @@ async function opened(page: Page) {
 }
 
 async function choose(page: Page, field: string, option: string) {
-  await page.getByRole('combobox', { name: field }).click()
+  await page.getByRole('combobox', { name: field, exact: true }).click()
   await page.getByRole('option', { name: option, exact: true }).click()
 }
 
@@ -95,7 +95,7 @@ test('cuts out an opened photo by itself and shows the photo meanwhile', async (
   await expect(status(page)).toContainText('Cutting out the person…')
   await expect(lookName(page)).toHaveText('Poster sticker')
   await expect(looks(page)).toHaveCount(45)
-  await expect(page.getByRole('combobox', { name: 'Mode' })).toBeDisabled()
+  await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toBeDisabled()
   release()
   await expect(artwork(page)).toBeVisible()
   await expect(original(page)).toBeHidden()
@@ -145,7 +145,7 @@ test('shows the whole photo when the cutout is off, and remembers that', async (
   await section(page, 'Cutout')
   await cutOut(page).click()
   await section(page, 'Style')
-  await expect(page.getByRole('combobox', { name: 'Mode' })).toBeDisabled()
+  await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toBeDisabled()
   await expect(looks(page)).toHaveCount(41)
   await page.reload()
   await expect(lookName(page)).toHaveText('Classic ASCII')
