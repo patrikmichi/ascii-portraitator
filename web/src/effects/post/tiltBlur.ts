@@ -29,6 +29,7 @@ vec4 effect(vec2 position) {
 /** A shallow depth of field: one level band stays sharp. */
 export const tiltBlur: PostEffect = {
   kind: 'post',
+  moves: true,
   id: 'tilt-blur',
   label: 'Tilt blur',
   params: [

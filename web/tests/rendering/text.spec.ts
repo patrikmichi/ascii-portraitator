@@ -1,0 +1,99 @@
+/** A text under the effects on a transparent picture, where the mask and the letters end it. */
+import { expect, test } from '@playwright/test'
+import { open } from './support'
+
+test.beforeEach(({ page }) => open(page))
+
+const title = { content: 'IIIIIIIIIIII', font: 'bebas', size: 0.05, y: 0.07, color: '#00FF00', effects: true }
+
+/** Every post effect that moves what is in the picture and is clipped like the rest of it. */
+const moving = [
+  { id: 'wave', params: { amount: 0.03 } },
+  { id: 'fluted-glass', params: { amount: 1, width: 0.06 } },
+  { id: 'glitch', params: { amount: 0.06, density: 1 } },
+  { id: 'vhs', params: { amount: 1 } },
+  { id: 'chromatic-aberration', params: { amount: 0.02 } },
+  { id: 'lens-distortion', params: { amount: -0.6 } },
+  { id: 'pixelate', params: { block: 0.02 } },
+  { id: 'zoom-blur', params: { amount: 0.12 } },
+  { id: 'tilt-blur', params: { amount: 0.02 } },
+]
+
+for (const step of moving) {
+  test(`a thin title keeps its ink on a transparent picture under ${step.id}`, async ({ page }) => {
+    const result = await page.evaluate(
+      async ({ step, title }) => {
+        const { effects, engine, portrait, recipe, compare } = window.studio
+        const renderer = engine.createRenderer(effects.registry)
+        const drawn = async (backdrop: string, texts: object[], post: object[], tileSize = 2048) => {
+          const look = recipe('ascii', { backdrop, texts, post })
+          return (await renderer.render(portrait(), look, { size: 800, tileSize })).image
+        }
+        const opaque = await drawn('palette', [title], [step])
+        const clear = await drawn('transparent', [title], [step])
+        const bare = await drawn('transparent', [], [step])
+        const tiled = await drawn('transparent', [title], [step], 256)
+        // How much light the title adds to the backdrop, which the effect may itself have changed.
+        // Light, not its color, which video tape smears otherwise over a clear picture.
+        const ground = await drawn('palette', [], [step])
+        const light = (data: Uint8ClampedArray, at: number) => 0.2126 * data[at]! + 0.7152 * data[at + 1]! + 0.0722 * data[at + 2]!
+        const top = opaque.width * Math.round(opaque.height * 0.16)
+        let [onOpaque, onClear] = [0, 0]
+        for (let at = 0; at < top * 4; at += 4) {
+          const under = light(ground.data, at)
+          onOpaque += Math.max(0, light(opaque.data, at) - under) / 255
+          // What the title adds where the transparent picture is laid over the same backdrop.
+          const laid = (image: ImageData) => (image.data[at + 3]! / 255) * (light(image.data, at) - under)
+          onClear += Math.max(0, laid(clear) - laid(bare)) / 255
+        }
+        /** The alpha below the title, where the portrait is. */
+        const below = (image: ImageData) => image.data.filter((_, i) => i % 4 === 3 && i / 4 > image.width * image.height * 0.3)
+        const [edge, without] = [below(clear), below(bare)]
+        renderer.dispose()
+        return {
+          ink: onClear / onOpaque,
+          marks: onOpaque,
+          edge: edge.reduce((most, alpha, i) => Math.max(most, Math.abs(alpha - without[i]!)), 0),
+          tiles: compare(clear, tiled).differing,
+        }
+      },
+      { step, title },
+    )
+    expect(result.marks).toBeGreaterThan(200)
+    // Faint alpha loses a little to eight bits.
+    expect(result.ink).toBeGreaterThan(0.9)
+    expect(result.ink).toBeLessThan(1.1)
+    expect(result.edge).toBe(0)
+    expect(result.tiles).toBe(0)
+  })
+}
+
+test('only a text under a moving effect on a transparent picture costs passes', async ({ page }) => {
+  const result = await page.evaluate(async (title) => {
+    const { effects, engine, portrait, recipe } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const gl = renderer.context
+    let draws = 0
+    const draw = gl.drawArrays.bind(gl)
+    gl.drawArrays = (...given) => (draws++, draw(...given))
+    const passes = async (backdrop: string, post: string, texts: object[]) => {
+      draws = 0
+      await renderer.render(portrait(), recipe('ascii', { backdrop, texts, post: [{ id: post }] }), { size: 400 })
+      return draws
+    }
+    const hidden = [{ ...title, hidden: true }]
+    const moved = async (backdrop: string, texts: object[]) =>
+      (await passes(backdrop, 'wave', texts)) - (await passes(backdrop, 'vignette', texts))
+    const found = {
+      none: await moved('transparent', []),
+      hidden: await moved('transparent', hidden),
+      over: await moved('transparent', [{ ...title, effects: false }]),
+      opaque: await moved('palette', [title]),
+      under: await moved('transparent', [title]),
+    }
+    renderer.dispose()
+    return found
+  }, title)
+  // The letters' coverage is drawn, moved by the wave and copied to where the picture is clipped.
+  expect(result).toEqual({ none: 0, hidden: 0, over: 0, opaque: 0, under: 3 })
+})

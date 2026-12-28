@@ -18,6 +18,8 @@ export const pixelSort: PostEffect = {
   kind: 'post',
   id: 'pixel-sort',
   label: 'Pixel sort',
+  // Not `moves`: where it moves a pixel depends on the colors, and as it draws around the subject
+  // nothing clips a text under it.
   spills: sorts,
   params: [
     { id: 'amount', label: 'Amount', type: 'number', default: 1, min: 0, max: 1, primary: true },

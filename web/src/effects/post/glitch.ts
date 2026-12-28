@@ -6,6 +6,7 @@ const split = 0.25
 /** Bands of the image thrown sideways, with their colors coming apart. Placed by the seed. */
 export const glitch: PostEffect = {
   kind: 'post',
+  moves: true,
   id: 'glitch',
   label: 'Glitch',
   params: [

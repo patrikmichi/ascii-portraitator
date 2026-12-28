@@ -4,6 +4,7 @@ import { linear } from './glsl'
 /** A rush toward the face: sharp in the middle, streaked toward the edges. */
 export const zoomBlur: PostEffect = {
   kind: 'post',
+  moves: true,
   id: 'zoom-blur',
   label: 'Zoom blur',
   params: [

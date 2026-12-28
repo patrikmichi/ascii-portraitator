@@ -8,6 +8,7 @@ const slip = 0.006
 /** A worn video tape: smeared color, soft and unsteady lines and a band of bad tracking. */
 export const vhs: PostEffect = {
   kind: 'post',
+  moves: true,
   id: 'vhs',
   label: 'Video tape',
   params: [{ id: 'amount', label: 'Amount', type: 'number', default: 0.7, min: 0, max: 1, primary: true }],

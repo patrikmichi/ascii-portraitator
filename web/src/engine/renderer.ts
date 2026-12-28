@@ -102,6 +102,8 @@ interface Drawable extends Sheet {
 
 /** Everything about one rendering that does not depend on the output size. */
 interface Scene {
+  /** Set to draw, in place of the picture, how much of it the texts under the effects cover. */
+  covering?: boolean
   picture: Bitmap | undefined
   gpu: Gpu
   recipe: Recipe
@@ -547,10 +549,10 @@ function drawImage(
   const { gpu, recipe, layers, split, apart, crop, frame: developed, photo } = scene
   const { gl } = gpu
   const unit = Math.max(width, height)
-  const posts = recipe.post.slice(0, postCount).map((step) => ({
-    step,
-    effect: registry.post.find((each) => each.id === step.id)!,
-  }))
+  const effectOf = (id: string) => registry.post.find((each) => each.id === id)!
+  // The coverage of the letters is drawn by the effects that move the picture, and by no other.
+  const chain = scene.covering ? recipe.post.filter((step) => effectOf(step.id).moves) : recipe.post
+  const posts = chain.slice(0, postCount).map((step) => ({ step, effect: effectOf(step.id) }))
 
   // The copy is a rendering of its own, so it does not depend on the tiles.
   const reduced = posts.map(({ effect }, index) => {
@@ -571,7 +573,7 @@ function drawImage(
   const reachesOf = (passes: readonly Pass[], params: Params) => passes.map((pass) => pass.reach?.(params) ?? 0)
   const styled = layers.map(({ style, layer }) => reachesOf(style.passes, layer.style.params))
   const farthest = styled.reduce<number[]>((most, each) => (margin(each, unit) > margin(most, unit) ? each : most), [])
-  const steps = [farthest].concat(posts.map(({ step, effect }) => reachesOf(effect.passes, step.params)))
+  const steps = [scene.covering ? [] : farthest].concat(posts.map(({ step, effect }) => reachesOf(effect.passes, step.params)))
 
   const set = scene.texts.map((each) => setText(each, { width, height }))
   const under = set.filter(({ text }) => text.effects && !text.into)
@@ -606,7 +608,7 @@ function drawImage(
         u_open: Number(split),
         u_unmasked: Number(apart),
       }
-      let passed = from === 0 ? farthest.length : 0
+      let passed = from === 0 ? steps[0]!.length : 0
       /** Targets whose picture is still to be read. */
       const held = new Set<Target>()
       const run = (
@@ -730,7 +732,14 @@ function drawImage(
         gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0)
         return into
       }
-      let image = below ? taken(below) : lettered(drawnLayers(), under)
+      /** The letters under the effects, as much of each pixel as their opacity leaves them. */
+      const coverage = () => {
+        const letters = textTexture(gpu, under, area, true)
+        const covered = run(cropShader, { layer: { u_input: letters } }, { u_from: [0, 0] })
+        gpu.release([], [letters])
+        return covered
+      }
+      let image = below ? taken(below) : scene.covering ? coverage() : lettered(drawnLayers(), under)
       posts.slice(Math.max(0, from - 1), to - 1).forEach(({ step, effect }, i) => {
         const index = Math.max(0, from - 1) + i
         const result = effect.passes.reduce(
@@ -755,12 +764,24 @@ function drawImage(
       const finished = from < to && to === steps.length
       // Layers over one another cover more of the mask's soft edge than one of them does.
       const past = (posts.length > 0 || layers.some(({ index }) => index > 0)) && !spills && !scene.uncut
-      if (finished && recipe.backdrop === 'transparent' && past && postCount === recipe.post.length) {
-        const letters = under.length ? textTexture(gpu, under, area, true) : undefined
-        image = run(clipShader, { input: image, layer: letters && { u_source: letters } }, {})
-        if (letters) gpu.release([], [letters])
+      if (finished && !scene.covering && recipe.backdrop === 'transparent' && past && postCount === recipe.post.length) {
+        // A subject's effect leaves what lies past the mask where it was.
+        const moved = under.length > 0 && posts.some(({ step, effect }) => effect.moves && step.scope !== 'subject')
+        const carried = moved ? gpu.target(fboWidth, fboHeight) : undefined
+        if (carried) {
+          // A drawing of its own, with the room around the tile that its own passes need.
+          const into = copyInto(gpu, cropShader, carried, fboWidth, fboHeight, recipe.seed)
+          drawImage(registry, { ...scene, covering: true }, width, height, recipe.post.length, tileSize, tile, (made, part, from, [x, y]) =>
+            into(made, part, from, [x + tile.x - origin[0], y + tile.y - origin[1]]),
+          )
+          gl.enable(gl.SCISSOR_TEST)
+        }
+        const letters = !moved && under.length ? textTexture(gpu, under, area, true) : undefined
+        const layer = carried ? { u_source: carried.texture } : letters && { u_source: letters }
+        image = run(clipShader, { input: image, layer }, {})
+        gpu.release(carried ? [carried] : [], letters ? [letters] : [])
       }
-      if (finished && postCount === recipe.post.length) image = lettered(image, over)
+      if (finished && !scene.covering && postCount === recipe.post.length) image = lettered(image, over)
 
       take(image, tile, [tile.x - origin[0], tile.y - origin[1]], [planned.x, planned.y])
     }

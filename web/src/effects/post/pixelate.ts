@@ -3,6 +3,7 @@ import type { PostEffect } from '../../engine'
 /** The image in large square pixels. */
 export const pixelate: PostEffect = {
   kind: 'post',
+  moves: true,
   id: 'pixelate',
   label: 'Pixelate',
   params: [
