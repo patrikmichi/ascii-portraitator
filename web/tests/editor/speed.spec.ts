@@ -5,7 +5,7 @@
 import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import { build, preview, type PreviewServer } from 'vite'
-import { traced } from './trace'
+import { measured, onWindowsRunner, traced } from './trace'
 
 // Software WebGL draws slowly, and the gallery draws beside the preview.
 const expect = baseExpect.configure({ timeout: 60_000 })
@@ -247,19 +247,18 @@ test('holds the page up for no long task during a drag, a straightening, a toggl
   await open(page)
   await page.getByRole('tab', { name: /^Effects/ }).click()
   await still(page)
-  await page.evaluate(() => {
-    const tasks: number[] = []
-    Object.assign(window, { tasks })
-    new PerformanceObserver((list) => tasks.push(...list.getEntries().map((each) => each.duration))).observe({ type: 'longtask' })
-  })
   /** What Chrome ran, or waited for, in the long tasks of each action, to say why one failed. */
   const traces: string[] = []
+  const whole: Record<string, number> = {}
   const longest = async (action: string, what: () => Promise<unknown>) => {
-    const tasks = await traced(browser, page, what)
-    if (tasks.length) traces.push(`${action}:`, ...tasks.slice(0, 6))
-    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
-    await still(page)
-    return page.evaluate(() => Math.max(0, ...(window as unknown as { tasks: number[] }).tasks.splice(0)))
+    const settled = async () => {
+      await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+      await still(page)
+    }
+    const task = await measured(browser, page, what, { settled })
+    if (task.told.length) traces.push(`${action}:`, ...task.told.slice(0, 6))
+    whole[action] = task.whole
+    return task.longest
   }
   const times = {
     drag: await longest('drag', () => drag(page)),
@@ -271,15 +270,14 @@ test('holds the page up for no long task during a drag, a straightening, a toggl
   }
   // Switching it on counts the histogram, which is not the drag.
   await openCurves(page)
-  await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
   times.curve = await longest('curve', () => bend(page))
   await page.getByRole('tab', { name: /^Crop/ }).click()
   // The section before stays in the page for a frame, and its slider would be dragged instead.
   await expect(page.locator('#settings [role="tabpanel"]')).toHaveCount(1)
   await still(page)
-  await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
   times.straighten = await longest('straighten', () => drag(page))
   console.log('longest tasks, ms', JSON.stringify(times))
+  if (onWindowsRunner) console.log('their whole length, ms', JSON.stringify(whole))
   if (traces.length) console.log(traces.join('\n'))
   for (const [what, time] of Object.entries(times)) expect(time, what).toBeLessThan(limit)
 })
@@ -375,30 +373,48 @@ test('holds the page up for no long task while the crop is fitted to a large tur
   await angle.press('Enter')
   await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   await page.waitForTimeout(1500)
-  await page.evaluate(() => {
-    const tasks: PerformanceEntry[] = []
-    Object.assign(window, { tasks })
-    new PerformanceObserver((list) => tasks.push(...list.getEntries())).observe({ type: 'longtask' })
-  })
   const longest: Record<string, number> = {}
+  const whole: Record<string, number> = {}
   for (const [name, fit] of [['face', fits[0]!], ['subject', fits[1]!]] as const) {
     const zoom = page.getByRole('textbox', { name: 'Zoom value' })
     const before = await zoom.inputValue()
-    await page.evaluate(() => (window as unknown as { tasks: PerformanceEntry[] }).tasks.splice(0))
-    const traces = await traced(browser, page, async () => {
+    const task = await measured(browser, page, async () => {
       await fit.click()
       await expect(zoom).not.toHaveValue(before)
       await page.waitForTimeout(1500)
     })
-    if (traces.length) console.log(name, traces.slice(0, 8).join('\n'))
+    if (task.told.length) console.log(name, task.told.slice(0, 8).join('\n'))
     // The observer can tell of a task from before the trace, which only its time then shows.
-    const counted = await page.evaluate(() => {
-      const mark = performance.getEntriesByName('traced').at(-1)!.startTime
-      return (window as unknown as { tasks: PerformanceEntry[] }).tasks.map((each) => ({ ms: each.duration, at: Math.round(each.startTime - mark) }))
-    })
-    longest[name] = Math.max(0, ...counted.map((each) => each.ms))
-    if (longest[name] >= limit) console.log(name, 'long tasks, each with its ms after the trace began', JSON.stringify(counted))
+    if (task.whole >= limit) console.log(name, 'long tasks, each with its ms after the trace began', JSON.stringify(task.counted))
+    longest[name] = task.longest
+    whole[name] = task.whole
   }
   console.log('longest tasks, ms, fitting', JSON.stringify(longest))
+  if (onWindowsRunner) console.log('their whole length, ms, fitting', JSON.stringify(whole))
   expect(Math.max(...Object.values(longest))).toBeLessThan(limit)
+})
+
+// What the tests above judge by on the Windows runner, on every system.
+test('counts against the limit a task that keeps the thread busy, by the time it ran too', async ({ page, browser }) => {
+  await page.goto(address)
+  const task = await measured(
+    browser,
+    page,
+    async () => {
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            setTimeout(() => {
+              const end = performance.now() + 3 * 100
+              while (performance.now() < end);
+              done()
+            }),
+          ),
+      )
+    },
+    { byRun: true, settled: () => page.waitForTimeout(500) },
+  )
+  expect(task.longest).toBeGreaterThan(limit)
+  // And that was what it ran, not the whole of a task the trace did not hold.
+  expect(task.told.length).toBeGreaterThan(0)
 })
