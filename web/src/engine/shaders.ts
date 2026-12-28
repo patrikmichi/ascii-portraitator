@@ -15,6 +15,7 @@ export const units = {
   u_photo: 7,
   u_blurred: 8,
   u_picture: 9,
+  u_letters: 10,
 } as const
 
 // Positions are in pixels of the whole image, row 0 at the top, so a tile draws what the
@@ -46,6 +47,8 @@ uniform sampler2D u_input;
 uniform sampler2D u_source;
 uniform sampler2D u_reduced;
 uniform sampler2D u_mask;
+/** Where the texts that are part of the photo are, over the whole picture. */
+uniform sampler2D u_letters;
 uniform usampler2D u_cells;
 uniform usampler2D u_colors;
 uniform sampler2DArray u_atlas;
@@ -80,7 +83,8 @@ bool inPhoto(vec2 uv) { return all(greaterThanEqual(uv, vec2(0.0))) && all(lessT
 /** How much of the subject is at a position, 0 to 1. */
 float maskAt(vec2 position) {
   vec2 uv = photoCoordinate(position);
-  return inPhoto(uv) ? textureLod(u_mask, uv, photoLevel(u_mask)).r : 0.0;
+  float subject = inPhoto(uv) ? textureLod(u_mask, uv, photoLevel(u_mask)).r : 0.0;
+  return max(subject, textureLod(u_letters, position / u_size, 0.0).r);
 }
 /** maskAt for the alpha of a style's layer. A transparent image applies the mask to the layer itself. */
 float subjectAt(vec2 position) {

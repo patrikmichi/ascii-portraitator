@@ -11,7 +11,7 @@ import { checkCrop, fitSize, maxSize , type Turn } from './geometry'
 import { turnedPhoto } from './turn'
 import { gradientLine, pictureSize, softened } from './backdrop'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
-import { laidLast, loadLettering, paintText, setText, touches, type Lettering, type SetText } from './textPaint'
+import { laidLast, letterInto, loadLettering, overlap, paintText, setText, touches, type Lettered, type Lettering, type SetText } from './textPaint'
 import { createCellGrid, filled, type CellGrid } from './grid'
 import { backdrops, blends, groundOf, layersOf, parseRecipe, RecipeError, scopes, shows, type LayerStatus, type Recipe } from './recipe'
 import { averaged, blur, enlarged, premultiply, resample, spread } from './sample'
@@ -91,6 +91,8 @@ interface Sheet extends LayerStatus {
   style: StyleEffect
   cells: CellGrid
   frame: Bitmap
+  /** Where the texts in the photo are, over the frame. */
+  coverage?: Uint8Array | undefined
 }
 
 /** A sheet on the graphics processor. */
@@ -491,15 +493,6 @@ function textTexture(gpu: Gpu, texts: readonly SetText[], area: Tile, faded = fa
   return texture
 }
 
-/** The part of a box that lies in an area it touches. */
-function overlap(box: Tile, area: Tile): Tile {
-  const x = Math.max(box.x, area.x)
-  const y = Math.max(box.y, area.y)
-  const width = Math.min(box.x + box.width, area.x + area.width) - x
-  const height = Math.min(box.y + box.height, area.y + area.height) - y
-  return { x, y, width, height }
-}
-
 const textUniforms = ({ text }: SetText, { x, y }: Tile): Uniforms => ({
   u_at: [x, y],
   u_opacity: text.opacity,
@@ -843,6 +836,8 @@ interface Drawing {
   recipe: Recipe
   layers: readonly LayerStatus[]
   texts: readonly Lettering[]
+  /** The frame as far as the subject goes: the cut photo, with the texts in it. */
+  subject(): Bitmap
   /**
    * Makes a layer's cells from the photo. `cut` says that they are cut along the mask where
    * subject and background layers meet, so their marks may reach past it.
@@ -927,13 +922,26 @@ function createFrames(registry: Registry, store: Store) {
     return unlit.frame
   }
 
+  let lettered: (Lettered & { from: Bitmap; texts: string }) | undefined
+  /** A developed frame with the texts that are part of the photo painted on it. */
+  function letter(from: Bitmap, texts: readonly Lettering[]): Lettered {
+    const written = JSON.stringify(texts.map(({ text }) => text))
+    if (lettered?.from === from && lettered.texts === written) return lettered
+    // The cells kept for the frame this one replaces would only take up room.
+    if (lettered) store.release(lettered.frame)
+    lettered = { from, texts: written, ...letterInto(from, texts) }
+    return lettered
+  }
+
   return {
+    letter,
     reuse,
     develop,
     /** Drops the frames of a photo other than this one, which would otherwise stay. */
     forget(image: Bitmap): void {
       if (!prepared || prepared.photo.image === image) return
-      for (const frame of [developed?.frame, unlit?.frame]) if (frame) store.release(frame)
+      for (const frame of [developed?.frame, unlit?.frame, lettered?.frame]) if (frame) store.release(frame)
+      lettered = undefined
       prepared = developed = unlit = undefined
     },
   }
@@ -998,6 +1006,7 @@ export function createRenderer(registry: Registry) {
       layers.map(async ({ layer }) => ({ face: fontById(layer.font), font: await loadFont(fontById(layer.font)) })),
     )
     const texts = await loadLettering(recipe.texts)
+    const into = texts.filter(({ text }) => text.into)
     const ready = cut.reuse(photo)
     whole.forget(photo.image)
     for (let attempt = 1; ; attempt++) {
@@ -1011,7 +1020,12 @@ export function createRenderer(registry: Registry) {
           const uncut = photo.mask !== undefined && layer.area !== 'subject'
           const from = uncut ? whole : cut
           const own = uncut ? whole.reuse({ ...photo, mask: undefined, foreground: undefined }) : ready
-          const { adjusted, frame, tonesOf } = from.develop(current, own, recipe, photo.faces, held.mask)
+          const developed = from.develop(current, own, recipe, photo.faces, held.mask)
+          const { adjusted } = developed
+          const inked = into.length ? from.letter(developed.frame, into) : undefined
+          const frame = inked?.frame ?? developed.frame
+          // The tones are stretched over the photo, so that a text does not change its look.
+          const tonesOf = developed.tonesOf ?? (inked && developed.frame)
           const style = registry.styles.find((each) => each.id === layer.style.id)!
           const view = { ...recipe, style: layer.style, font: layer.font, intensity: layer.intensity, color: layer.color }
           const { face, font } = fonts[index]!
@@ -1024,9 +1038,13 @@ export function createRenderer(registry: Registry) {
             const { columns, rows } = style.grid(layer.style.params, own.crop.height / own.crop.width, current.maxTexture)
             cells = createCellGrid(columns, rows)
           }
-          return { ...status, style, cells, frame }
+          return { ...status, style, cells, frame, coverage: inked?.coverage }
         }
-        return work({ gpu: current, recipe, layers, sheet, ready, upload: held, picture: photo.picture, texts })
+        const subject = () => {
+          if (!into.length) return ready.frame
+          return cut.letter(cut.develop(current, ready, recipe, photo.faces, held.mask).frame, into).frame
+        }
+        return work({ gpu: current, recipe, layers, sheet, subject, ready, upload: held, picture: photo.picture, texts })
       } catch (error) {
         const lost = current.gl.isContextLost()
         // What a failed rendering made is freed with its context.
@@ -1089,6 +1107,10 @@ export function createRenderer(registry: Registry) {
         }
         const { u_mask: _, ...backdrop } = own
         const textures: Textures = { u_mask: upload.mask, ...backdrop }
+        if (bottom.coverage) {
+          const { width, height } = bottom.frame
+          textures.u_letters = own.u_letters = gpu.texture('R8', width, height, bottom.coverage, { filter: gpu.gl.LINEAR })
+        }
         if (recipe.backdrop === 'original') {
           textures.u_photo = upload.original ??= photoTexture(gpu, ready.photo.image)
         }
@@ -1180,12 +1202,12 @@ export function createRenderer(registry: Registry) {
      * layer has none where the subject is.
      */
     cells(photo: Photo, recipe: Recipe, layer = 0, { cut: cutLater = false } = {}): Promise<CellGrid> {
-      return draw(photo, recipe, ({ layers, sheet, ready }) => {
+      return draw(photo, recipe, ({ layers, sheet, subject, ready }) => {
         const found = layers[layer]
         if (!found) throw new Error(`The recipe has no layer ${layer}.`)
         const { cells } = sheet(found, cutLater)
         if (!cutLater && ready.photo.mask && found.layer.area === 'background') {
-          const { data } = resample(ready.frame, cells.columns, cells.rows)
+          const { data } = resample(subject(), cells.columns, cells.rows)
           for (let cell = 0; cell < cells.coverage.length; cell++) if (data[cell * 4 + 3]! >= 128) cells.coverage[cell] = 0
         }
         return cells

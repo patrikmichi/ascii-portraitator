@@ -183,3 +183,87 @@ test('a letter the font lacks refuses the drawing by the first words of the text
   })
   expect(message).toBe('text "Nine lives of a cat 漢": the Bebas Neue (capitals) font cannot draw "漢"')
 })
+
+/** White letters across the head and past it. */
+const written = { content: 'WWWWWWWWWW', size: 0.16, y: 0.12, color: '#FFFFFF', into: true }
+/** Solid cells of the photo's own colors. */
+const cells = { style: { id: 'tone', params: { mark: 'block', columns: 64 } }, color: { mode: 'photo', background: '#000000' } }
+
+test('a text in the photo is drawn by the styles, also past the subject, and nothing changes away from it', async ({ page }) => {
+  const result = await page.evaluate(
+    async ({ written, cells }) => {
+      const { engine, registry, recipe, compare, portrait } = window.harness
+      const renderer = engine.createRenderer(registry)
+      const photo = portrait()
+      const draw = async (changes: object) => (await renderer.render(photo, recipe({ ...cells, ...changes }), { size: 700 })).image
+      /** Pixels in the top fifth, where the portrait has no subject, that are opaque and white. */
+      const lit = ({ data, width }: ImageData) => {
+        let found = 0
+        for (let i = 0; i < width * 140 * 4; i += 4) if (data[i]! > 200 && data[i + 1]! > 200 && data[i + 3]! > 200) found++
+        return found
+      }
+      const counts: number[] = []
+      for (const backdrop of ['color', 'transparent']) {
+        for (const texts of [[], [written]]) counts.push(lit(await draw({ backdrop, texts })))
+      }
+      const plain = await draw({})
+      const low = await draw({ texts: [written] })
+      const half = plain.width * Math.floor(plain.height / 2) * 4
+      const rest = ({ data }: ImageData) => ({ width: plain.width, height: plain.height - Math.floor(plain.height / 2), data: data.subarray(half) })
+      return { counts, below: compare(rest(plain), rest(low)).differing }
+    },
+    { written, cells },
+  )
+  const [color, colorWritten, clear, clearWritten] = result.counts
+  expect(colorWritten! - color!).toBeGreaterThan(2000)
+  expect(clearWritten! - clear!).toBeGreaterThan(2000)
+  expect(result.below).toBe(0)
+})
+
+test('background layers leave the letters of a text in the photo to the subject', async ({ page }) => {
+  const result = await page.evaluate(async (written) => {
+    const { engine, registry, recipe, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const solid = (color: string) => ({
+      style: { id: 'tone', params: { mark: 'block', columns: 64 } },
+      color: { background: color, ink: color },
+    })
+    const look = (texts: object[]) => recipe({ ...solid('#FF0000'), layers: [{ ...solid('#0000FF'), area: 'background' }], texts })
+    const found: { red: number; empty: number }[] = []
+    for (const texts of [[], [written]]) {
+      const { data, width } = (await renderer.render(portrait(), look(texts), { size: 700 })).image
+      let red = 0
+      for (let i = 0; i < width * 140 * 4; i += 4) if (data[i]! > 200 && data[i + 2]! < 50) red++
+      const grid = await renderer.cells(portrait(), look(texts), 1)
+      let empty = 0
+      for (let cell = 0; cell < grid.columns * 12; cell++) if (!grid.coverage[cell]) empty++
+      found.push({ red, empty })
+    }
+    return found
+  }, written)
+  expect(result[1]!.red - result[0]!.red).toBeGreaterThan(2000)
+  expect(result[1]!.empty - result[0]!.empty).toBeGreaterThan(10)
+})
+
+test('a text in the photo is drawn alike in tiles and in one piece, over face detail and with every blend', async ({ page }) => {
+  const result = await page.evaluate(
+    async ({ written, cells }) => {
+      const { engine, registry, recipe, compare, portrait } = window.harness
+      const renderer = engine.createRenderer(registry)
+      const face = { box: { x: 180, y: 180, width: 240, height: 280 }, eyes: [{ x: 250, y: 278 }, { x: 354, y: 278 }], mouth: { x: 300, y: 398 }, score: 1 }
+      const photo = { ...portrait(), faces: [face as never] }
+      const plain = { ...cells, faceDetail: 1, adjust: { lift: 0.2 } }
+      const bare = (await renderer.render(photo, recipe(plain), { size: 1400 })).image
+      const results: number[][] = []
+      for (const blend of engine.blends) {
+        const look = recipe({ ...plain, texts: [{ ...written, y: 0.5, blend, color: '#40C0FF', opacity: 0.9, rotation: -15 }] })
+        const whole = (await renderer.render(photo, look, { size: 1400, tileSize: 2048 })).image
+        const tiled = (await renderer.render(photo, look, { size: 1400, tileSize: 256 })).image
+        results.push([compare(whole, tiled).differing, compare(whole, bare).differing > 1000 ? 1 : 0])
+      }
+      return results
+    },
+    { written, cells },
+  )
+  expect(result).toEqual(Array(7).fill([0, 1]))
+})

@@ -1,6 +1,7 @@
 /** The texts of a picture as pixels, rasterized from their outlines a tile at a time. */
 import type { Font } from 'opentype.js'
-import { RecipeError, type Text } from './recipe'
+import type { Bitmap } from './bitmap'
+import { RecipeError, type Blend, type Text } from './recipe'
 import { textFontById, loadTextFont } from './textFont'
 import { layoutText, missingLetters, textName, type PictureSize } from './textLayout'
 import type { Tile } from './tiles'
@@ -103,4 +104,74 @@ export function paintText(context: OffscreenCanvasRenderingContext2D, set: SetTe
       context.drawImage(squares, left - area.x, top - area.y)
     }
   }
+}
+
+/** The part of a box that lies in an area it touches. */
+export function overlap(box: Tile, area: Tile): Tile {
+  const x = Math.max(box.x, area.x)
+  const y = Math.max(box.y, area.y)
+  const width = Math.min(box.x + box.width, area.x + area.width) - x
+  const height = Math.min(box.y + box.height, area.y + area.height) - y
+  return { x, y, width, height }
+}
+
+/** One channel of each blend mode, from 0 to 1, as the CSS compositing specification has it. */
+const blended: Record<Blend, (under: number, over: number) => number> = {
+  normal: (_, over) => over,
+  multiply: (under, over) => under * over,
+  screen: (under, over) => under + over - under * over,
+  overlay: (under, over) => (under <= 0.5 ? 2 * under * over : 1 - 2 * (1 - under) * (1 - over)),
+  'soft-light': (under, over) => {
+    if (over <= 0.5) return under - (1 - 2 * over) * under * (1 - under)
+    const lifted = under <= 0.25 ? ((16 * under - 12) * under + 4) * under : Math.sqrt(under)
+    return under + (2 * over - 1) * (lifted - under)
+  },
+  'color-dodge': (under, over) => (under === 0 ? 0 : over >= 1 ? 1 : Math.min(1, under / (1 - over))),
+  difference: (under, over) => Math.abs(under - over),
+}
+
+export interface Lettered {
+  /** The photo's frame with the texts on it. */
+  frame: Bitmap
+  /** How much of each pixel of the frame the texts cover, which counts as subject. */
+  coverage: Uint8Array
+}
+
+/**
+ * Paints texts that are part of the photo onto a frame of its crop, straight alpha. Pixels that
+ * no letter reaches stay exactly as they were.
+ */
+export function letterInto(frame: Bitmap, texts: readonly Lettering[]): Lettered {
+  const data = new Uint8ClampedArray(frame.data)
+  const coverage = new Uint8Array(frame.width * frame.height)
+  const whole = { x: 0, y: 0, width: frame.width, height: frame.height }
+  for (const each of texts) {
+    const set = setText(each, frame)
+    if (!touches(set, whole)) continue
+    const part = overlap(set.bounds, whole)
+    const context = new OffscreenCanvas(part.width, part.height).getContext('2d', { willReadFrequently: true })!
+    paintText(context, set, part)
+    const letters = context.getImageData(0, 0, part.width, part.height).data
+    const { opacity, blend } = each.text
+    const mix = blended[blend]
+    for (let y = 0; y < part.height; y++) {
+      for (let x = 0; x < part.width; x++) {
+        const from = (y * part.width + x) * 4
+        const added = (letters[from + 3]! / 255) * opacity
+        if (!added) continue
+        const at = (part.y + y) * frame.width + part.x + x
+        const under = data[at * 4 + 3]! / 255
+        const alpha = added + under * (1 - added)
+        for (let c = 0; c < 3; c++) {
+          const below = data[at * 4 + c]! / 255
+          const over = letters[from + c]! / 255
+          const color = over + (mix(below, over) - over) * under
+          data[at * 4 + c] = ((color * added + below * under * (1 - added)) / alpha) * 255
+        }
+        data[at * 4 + 3] = alpha * 255
+        coverage[at] = (added + (coverage[at]! / 255) * (1 - added)) * 255
+      }
+    }
+  }
+  return { frame: { width: frame.width, height: frame.height, data }, coverage }
 }
