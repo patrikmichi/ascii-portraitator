@@ -1050,3 +1050,22 @@ test('slides a switch and opens what it reveals by transform, opacity and color 
   expect(await moved(effect)).toEqual([])
   await expect(row.getByRole('slider')).toHaveCount(0)
 })
+
+test('opens the looks in crop mode without cutting the picture at the edge of the stage', async ({ page }) => {
+  await openSample(page)
+  await page.getByRole('button', { name: 'Hide looks' }).click()
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop' }).click()
+  const crop = page.getByTestId('crop')
+  const clips = () => crop.evaluate((element) => getComputedStyle(element).overflowX)
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+  await expect(page.getByTestId('picture')).toBeHidden()
+  // Read in the turn of the click, while the picture is still where the wider stage had it.
+  const during = await page.getByRole('button', { name: 'Show looks' }).evaluate((button: HTMLElement) => {
+    button.click()
+    const stage = document.querySelector('[data-testid="crop"]')!
+    return { overflow: getComputedStyle(stage).overflowX, moving: document.getAnimations().length }
+  })
+  expect(during.moving).toBeGreaterThan(0)
+  expect(during.overflow).toBe('visible')
+  await expect.poll(clips).toBe('hidden')
+})

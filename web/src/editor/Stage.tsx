@@ -383,7 +383,8 @@ export const Stage = memo(function Stage(props: Props) {
             <div
               data-testid="picture"
               data-slide="move"
-              className="absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px]"
+              // The crop has the photo itself to show, and the artwork would lie behind it.
+              className={`absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px] ${covered ? 'invisible' : ''}`}
               style={laid}
             >
               <div className="absolute inset-0" style={sides && { clipPath: sides.artwork }}>
