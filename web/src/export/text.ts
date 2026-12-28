@@ -41,6 +41,8 @@ export function textLayer(layers: readonly LayerStatus[], chosen?: number): Laye
   throw new Error(layers.length === 1 ? `This ${only!.layer.style.id} look has no text form.` : 'No drawn layer has a text form.')
 }
 
+export const textNotice = 'Texts laid over the picture are not part of text output.'
+
 export async function renderText(renderer: Renderer, photo: Photo, recipe: Recipe, layer?: number): Promise<string> {
   const { index, layer: found } = textLayer(layersOf(renderer.parse(recipe), photo), layer)
   return toText(await renderer.cells(photo, recipe, index), found.style.id as TextStyle)

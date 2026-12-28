@@ -68,3 +68,8 @@ for (const [matte, left] of [
     expect(report.refused).toContain('no text form')
   })
 }
+
+test('a letter that the font of a text lacks refuses the job before the photo is read', async ({ page }) => {
+  const report = await run(page, { recipe: { version: 1, ...ascii, texts: [{ content: 'Nine lives 漢', font: 'bebas' }] } }, 'none')
+  expect(report.refused).toContain('"Nine lives 漢"')
+})

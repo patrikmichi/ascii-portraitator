@@ -24,6 +24,9 @@ import {
   type Scope,
   softened,
   type Gradient,
+  layoutText,
+  letterInto,
+  loadLettering,
 } from '../engine'
 import { isTextStyle, layerName, type TextStyle } from './text'
 
@@ -99,6 +102,8 @@ export interface SvgMarks {
 
 /** The bottom layer, the backdrop and what lies on them. */
 export interface SvgInput extends SvgMarks {
+  /** Laid over everything, from the bottom up. */
+  texts?: readonly SvgText[]
   /** A color or gradient over the background color. */
   fill?: { paint: string | Gradient; opacity: number }
   picture?: { href: string; size: { width: number; height: number }; opacity: number }
@@ -234,7 +239,33 @@ function marksOf(input: SvgMarks, width: number, height: number, suffix: string,
   }
 }
 
-/** The layers as SVG, each mark a text element in the embedded font. */
+/** A text laid over the picture, as the outlines of its letters about its centre. */
+export interface SvgText {
+  content: string
+  x: number
+  y: number
+  rotation: number
+  path: string
+  color: string
+  /** `width` in pixels, outwards from the letters. */
+  outline?: { width: number; color: string }
+  opacity: number
+  blend: Blend
+}
+
+const attribute = (text: string) => escape(text).replace(/"/g, '&quot;').replace(/\n/g, '&#10;')
+
+/** The outline lies under the letters, so that it takes nothing from them. */
+function textGroup({ content, x, y, rotation, path, color, outline, opacity, blend }: SvgText): string {
+  const fade = `${opacity < 1 ? ` opacity="${round(opacity)}"` : ''}${blend !== 'normal' ? ` style="mix-blend-mode:${blend}"` : ''}`
+  const edged = outline
+    ? ` stroke="${outline.color}" stroke-width="${round(2 * outline.width)}" stroke-linejoin="round" paint-order="stroke"`
+    : ''
+  const placed = `translate(${round(x)} ${round(y)})${rotation ? ` rotate(${round(rotation)})` : ''}`
+  return `<g transform="${placed}" role="img" aria-label="${attribute(content)}"${fade}><path d="${path}" fill="${color}"${edged}/></g>`
+}
+
+/** The layers as SVG, each mark a text element in the embedded font, and the texts over them. */
 export function buildSvg(input: SvgInput): string {
   const { width, height, background, photo, mask, outside, fill, upper = [] } = input
   const covers = photo?.opacity !== undefined && photo.opacity < 1 ? ` opacity="${round(photo.opacity)}"` : ''
@@ -300,7 +331,7 @@ ${photo?.blur ? `<filter id="blur" color-interpolation-filters="sRGB"><feGaussia
 ${layers.map((each) => each.clips).join('')}
 ${mask ? masking('subject', mask) : ''}
 ${outside ? masking('rest', outside) : ''}
-${body.filter(Boolean).join('\n')}
+${[...body, ...(input.texts ?? []).map(textGroup)].filter(Boolean).join('\n')}
 </svg>
 `
 }
@@ -482,7 +513,34 @@ export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { 
     ...(states.some((each) => each.omitted === 'no cutout') ? ['Without a cutout, background layers are left out.'] : []),
   ]
   const transparent = backdrop === 'transparent'
+  const lettering = await loadLettering(look.texts)
   const subject = transparent || apart ? subjectMask(photo, crop, native.width, native.height) : undefined
+  // Letters in the photo count as subject, as they do in the picture.
+  const into = lettering.filter(({ text }) => text.into)
+  if (subject && into.length) {
+    const blank = { width: native.width, height: native.height, data: new Uint8ClampedArray(native.width * native.height * 4) }
+    letterInto(blank, into).coverage.forEach((covered, i) => {
+      if (covered > subject.data[i * 4]!) subject.data.fill(covered, i * 4, i * 4 + 3)
+    })
+  }
+  // Those under the effects first, as the picture stacks them.
+  const over = lettering.filter(({ text }) => !text.into)
+  const texts = [...over.filter(({ text }) => text.effects), ...over.filter(({ text }) => !text.effects)].map(
+    ({ text, font }): SvgText => {
+      const { box, path, outline } = layoutText(text, { width, height }, font)
+      return {
+        content: text.content,
+        x: box.x,
+        y: box.y,
+        rotation: text.rotation,
+        path,
+        color: text.color,
+        ...(text.outline && { outline: { width: outline, color: text.outline.color } }),
+        opacity: text.opacity,
+        blend: text.blend,
+      }
+    },
+  )
   return {
     svg: buildSvg({
       ...bottom,
@@ -492,6 +550,7 @@ export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { 
       upper,
       width,
       height,
+      ...(texts.length && { texts }),
       ...(!transparent && { background: groundOf(look) }),
       ...(behind && { photo: behind }),
       ...(fill && { fill }),
