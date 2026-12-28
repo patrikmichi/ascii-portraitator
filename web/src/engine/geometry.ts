@@ -63,3 +63,84 @@ export function fitSize(crop: { width: number; height: number }, longest: number
     height: Math.max(1, Math.round(crop.height * scale)),
   }
 }
+
+export interface Point {
+  x: number
+  y: number
+}
+
+/**
+ * How a photo is set upright before it is cropped: quarter turns clockwise, then mirrored left to
+ * right or top to bottom, then straightened by -45 to 45 degrees, clockwise.
+ */
+export interface Turn {
+  rotate?: 0 | 90 | 180 | 270
+  flipX?: boolean
+  flipY?: boolean
+  straighten?: number
+}
+
+/** The picture a turn gives, which crops, Fit to subject and the crop limits work in. */
+export interface Orientation {
+  width: number
+  height: number
+  /** Pixels of the turned picture to one of the photo: straightening enlarges. */
+  scale: number
+  toTurned(point: Point): Point
+  toPhoto(point: Point): Point
+}
+
+/** The turn that shows what `turn` shows, rotated clockwise by `by` more. */
+export function turnedBy({ rotate = 0, flipX = false, flipY = false, straighten }: Turn, by: 90 | 180 | 270): Turn {
+  // A quarter turn after a mirror is the mirror across the other axis after the quarter turn.
+  const swapped = by !== 180
+  return {
+    rotate: ((rotate + by) % 360) as Turn['rotate'],
+    flipX: swapped ? flipY : flipX,
+    flipY: swapped ? flipX : flipY,
+    straighten,
+  }
+}
+
+/**
+ * Where a photo's points go when it is turned. A straightened picture is enlarged about its
+ * middle just enough to have no empty corner, so it keeps its size and every crop inside it is
+ * inside the photo.
+ */
+export function orientation(photo: { width: number; height: number }, turn: Turn = {}): Orientation {
+  const { rotate = 0, flipX = false, flipY = false, straighten = 0 } = turn
+  if (![0, 90, 180, 270].includes(rotate)) throw new Error('turn.rotate: must be 0, 90, 180 or 270.')
+  if (!(Math.abs(straighten) <= 45)) throw new Error('turn.straighten: must be a number from -45 to 45.')
+  const quarter = rotate === 90 || rotate === 270
+  const width = quarter ? photo.height : photo.width
+  const height = quarter ? photo.width : photo.height
+  const radians = (rotate * Math.PI) / 180
+  const cos = Math.round(Math.cos(radians))
+  const sin = Math.round(Math.sin(radians))
+  const angle = (straighten * Math.PI) / 180
+  const c = Math.cos(angle)
+  const s = Math.sin(angle)
+  const scale = c + Math.abs(s) * Math.max(width / height, height / width)
+  const across = flipX ? -1 : 1
+  const down = flipY ? -1 : 1
+  return {
+    width,
+    height,
+    scale,
+    // Both work from the middle of the picture they start from.
+    toTurned({ x, y }) {
+      const dx = x - photo.width / 2
+      const dy = y - photo.height / 2
+      const u = across * (dx * cos - dy * sin)
+      const v = down * (dx * sin + dy * cos)
+      return { x: width / 2 + scale * (u * c - v * s), y: height / 2 + scale * (u * s + v * c) }
+    },
+    toPhoto({ x, y }) {
+      const dx = (x - width / 2) / scale
+      const dy = (y - height / 2) / scale
+      const u = across * (dx * c + dy * s)
+      const v = down * (dy * c - dx * s)
+      return { x: photo.width / 2 + u * cos + v * sin, y: photo.height / 2 + v * cos - u * sin }
+    },
+  }
+}

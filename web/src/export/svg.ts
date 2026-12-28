@@ -11,6 +11,7 @@ import {
   type Photo,
   type Recipe,
   type Renderer,
+  turnedPhoto,
 } from '../engine'
 import { isTextStyle, type TextStyle } from './text'
 
@@ -235,7 +236,8 @@ export interface Svg {
   notice?: string
 }
 
-export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { size }: { size: number }): Promise<Svg> {
+export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { size }: { size: number }): Promise<Svg> {
+  const photo = turnedPhoto(given)
   const look = renderer.parse(recipe)
   const { id: style, params } = look.style
   if (!isTextStyle(style, params)) throw new Error(`This ${style} look has no SVG form.`)

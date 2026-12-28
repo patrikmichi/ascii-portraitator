@@ -48,3 +48,16 @@ describe('export sizes', () => {
     expect(exportSize('2k', photo)).toEqual({ width: 1500, height: 2000 })
   })
 })
+
+describe('the size of an export of a turned photo', () => {
+  const image = { width: 6000, height: 4000, data: new Uint8ClampedArray(0) }
+
+  it('is that of the turned picture, or of the crop in it', () => {
+    expect(exportSize('original', { image, turn: { rotate: 90 } })).toEqual({ width: 4000, height: 6000 })
+    expect(exportSize('2k', { image, turn: { rotate: 270 } })).toEqual({ width: 1333, height: 2000 })
+    expect(exportSize('original', { image, turn: { rotate: 90 }, crop: { x: 0, y: 0, width: 300, height: 500 } })).toEqual({
+      width: 300,
+      height: 500,
+    })
+  })
+})

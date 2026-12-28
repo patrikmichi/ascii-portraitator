@@ -7,7 +7,8 @@ import { createCellCache } from './cellCache'
 import { createPainter, detectSwatches, rgb, type Rgb } from './color'
 import type { CellContext, Param, Params, Pass, Registry, StyleEffect } from './effect'
 import { drawAtlas, fontById, loadFont, type Font, type LoadedFont } from './font'
-import { checkCrop, fitSize, maxSize } from './geometry'
+import { checkCrop, fitSize, maxSize , type Turn } from './geometry'
+import { turnedPhoto } from './turn'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
 import type { CellGrid } from './grid'
 import { backdrops, blends, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
@@ -27,6 +28,11 @@ export interface Photo {
   mask?: Mask
   /** The part of the photo to draw, the whole photo by default. */
   crop?: Rect
+  /**
+   * Sets the photo upright before anything else. The mask and faces stay in the image's pixels
+   * and are turned with it; the crop is in the turned picture.
+   */
+  turn?: Turn
   /** Faces in the image's pixels, whose features `faceDetail` brings out. */
   faces?: readonly Face[]
 }
@@ -493,7 +499,8 @@ export function createRenderer(registry: Registry) {
   }
 
   /** Runs `work`, and again on a new context when the graphics context is lost during it. */
-  async function draw<T>(photo: Photo, input: Recipe, work: (drawing: Drawing) => T): Promise<T> {
+  async function draw<T>(given: Photo, input: Recipe, work: (drawing: Drawing) => T): Promise<T> {
+    const photo = turnedPhoto(given)
     const recipe = parseRecipe(input, registry)
     const style = registry.styles.find((each) => each.id === recipe.style.id)!
     const face = fontById(recipe.font)

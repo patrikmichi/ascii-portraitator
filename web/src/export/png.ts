@@ -1,4 +1,4 @@
-import { fitSize, maxSize, type Bitmap, type Photo, type Recipe, type Renderer } from '../engine'
+import { fitSize, maxSize, orientation, type Bitmap, type Photo, type Recipe, type Renderer } from '../engine'
 
 const crcTable = Uint32Array.from({ length: 256 }, (_, n) => {
   let value = n
@@ -61,7 +61,8 @@ export async function encodePng({ width, height, data }: Bitmap): Promise<Blob> 
 export type PngSize = '2k' | '4k' | 'original'
 
 /** Longest edge of an export. The original size is that of the crop, up to the largest an image can be. */
-export function longestEdge(size: PngSize, { image, crop = { x: 0, y: 0, ...image } }: Photo): number {
+export function longestEdge(size: PngSize, photo: Photo): number {
+  const crop = photo.crop ?? orientation(photo.image, photo.turn)
   if (size === '2k') return 2000
   if (size === '4k') return 4096
   return Math.min(maxSize, Math.round(Math.max(crop.width, crop.height)))
@@ -86,6 +87,6 @@ export async function renderPng(
 
 /** The size in pixels of an export, before it is drawn. */
 export function exportSize(size: PngSize, photo: Photo): { width: number; height: number } {
-  const crop = photo.crop ?? photo.image
+  const crop = photo.crop ?? orientation(photo.image, photo.turn)
   return fitSize(crop, longestEdge(size, photo))
 }
