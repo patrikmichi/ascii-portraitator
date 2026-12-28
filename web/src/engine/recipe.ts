@@ -81,7 +81,10 @@ export interface Text {
   blend: Blend
   /** Made part of the photo, so that the styles draw it, instead of laid over the picture. */
   into: boolean
-  /** Whether the post effects apply to a text that is laid over the picture. */
+  /**
+   * Whether the post effects apply to a text that is laid over the picture. A text in the photo is
+   * part of the picture, so they always apply to it and this is true.
+   */
   effects: boolean
   hidden?: boolean
 }
@@ -382,7 +385,7 @@ function text(value: unknown, place: string): Text {
     opacity: measure('opacity', 1, 0, 1),
     blend: choice(or(given.blend, 'normal'), `${field}.blend`, blends),
     into: flag(or(given.into, false), `${field}.into`),
-    effects: flag(or(given.effects, false), `${field}.effects`),
+    effects: flag(or(given.effects, false), `${field}.effects`) || given.into === true,
     ...(flag(or(given.hidden, false), `${field}.hidden`) && { hidden: true }),
   }
 }

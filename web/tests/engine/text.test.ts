@@ -36,6 +36,12 @@ async function fontOf(id: TextFontId, weight: TextWeight = 400) {
 const picture = { width: 800, height: 1000 }
 
 describe('texts in a recipe', () => {
+  it('say of a text in the photo that the effects apply to it, as they always do', () => {
+    expect(textOf({ into: true, effects: false })).toMatchObject({ into: true, effects: true })
+    expect(textOf({ into: true }).effects).toBe(true)
+    expect(textOf({}).effects).toBe(false)
+  })
+
   it('are filled in, and left out when there is none', () => {
     expect(parseRecipe({ ...base, texts: [] }, registry)).not.toHaveProperty('texts')
     expect(textOf()).toEqual({
