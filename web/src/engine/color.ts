@@ -1,5 +1,6 @@
 import type { Bitmap } from './bitmap'
 import { resample } from './sample'
+import { shifted, type Intensity } from './tone'
 
 export type Rgb = readonly [number, number, number]
 
@@ -112,6 +113,8 @@ export interface Colors {
 }
 
 export interface Painter {
+  /** How strongly the style takes the picture; as it comes when missing. */
+  intensity?: Intensity
   /** Whether marks are lighter than the background, so that bright parts of the photo get more of them. */
   lightInk: boolean
   /** Whether marks take the photo's colors, and not those of the recipe's palette. */
@@ -124,12 +127,13 @@ export interface Painter {
   paint(cell: Rgb, coverage: number, strength: number, tint?: number): Rgb
 }
 
-export function createPainter(colors: Colors, swatches: readonly Rgb[]): Painter {
+export function createPainter(colors: Colors, swatches: readonly Rgb[], intensity?: Intensity): Painter {
   const background = rgb(colors.background)
   const ink = rgb(colors.ink)
   const accent = colors.accent === undefined ? undefined : rgb(colors.accent)
   if (colors.mode === 'palette') {
     return {
+      intensity,
       lightInk: luma(ink) > luma(background),
       photo: false,
       paint: (_cell, _coverage, strength) => {
@@ -138,11 +142,17 @@ export function createPainter(colors: Colors, swatches: readonly Rgb[]): Painter
       },
     }
   }
+  const shifts = intensity && (intensity.brightness !== 0 || intensity.contrast !== 0)
   return {
+    intensity,
     lightInk: luma(background) < 0.5,
     photo: true,
     paint: (cell, coverage, _strength, tint = 0) => {
-      const color = closestSwatch(cell, swatches)
+      // After the swatch is picked, which a shifted cell may well not change.
+      const picked = closestSwatch(cell, swatches)
+      const color = shifts
+        ? (picked.map((channel) => Math.round(shifted(channel / 255, intensity) * 255)) as [number, number, number])
+        : picked
       const toned = tint ? blend(color, tint > 0 ? [255, 255, 255] : [0, 0, 0], Math.abs(tint)) : color
       return blend(background, toned, coverage)
     },

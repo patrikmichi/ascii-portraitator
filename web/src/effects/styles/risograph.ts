@@ -82,12 +82,13 @@ vec4 effect(vec2 position) {
     vec2 at = position - slip[drum];
     float here = maskAt(at);
     if (here == 0.0) continue;
-    alpha = max(alpha, subjectAt(at));
+    alpha = max(alpha, drawnAt(at));
     float amount = fieldAt(at, 1)[drum] * here;
     float grain = noise(position / speck + float(drum) * 137.0) * 0.75 + 0.25 * noise(position / (speck * 7.0));
     float speckled = smoothstep(grain - 0.12, grain + 0.12, amount * 1.1 - 0.05);
     float laid = mix(amount, speckled, u_grain) * (1.0 - 0.18 * u_grain * noise(position / (speck * 24.0) + float(drum) * 31.0));
-    color *= mix(vec3(1.0), cellColor(ivec2(drum, 0), 2), laid * 0.94);
+    // A drum reads the picture off its place, so it lays ink for the marks kept there.
+    color *= mix(vec3(1.0), cellColor(ivec2(drum, 0), 2), laid * 0.94 * keptAt(at));
   }
   return vec4(color, alpha);
 }`,

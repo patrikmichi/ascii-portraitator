@@ -25,7 +25,7 @@ uniform float u_weight;
 uniform float u_tint;
 
 vec4 effect(vec2 position) {
-  float alpha = subjectAt(position);
+  float alpha = drawnAt(position);
   if (alpha == 0.0) return vec4(0.0);
   float height = smoothToneAt(position) * u_levels;
   vec2 slope = vec2(

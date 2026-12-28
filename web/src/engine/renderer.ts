@@ -1,4 +1,5 @@
 import type { Mask } from '../masking/types'
+import { leaveOut } from './coverage'
 import { enhanceFaces } from '../portrait/detail'
 import type { Face } from '../portrait/types'
 import type { Bitmap, Rect } from './bitmap'
@@ -207,7 +208,7 @@ function styleCells(
     columns,
     rows,
     seed: recipe.seed,
-    painter: createPainter(recipe.color, detected),
+    painter: createPainter(recipe.color, detected, recipe.intensity),
     // By the shape of the crop, so that the characters are the same at every size.
     shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
     sample: (sampleColumns, sampleRows, smooth) => {
@@ -215,7 +216,8 @@ function styleCells(
       return { width, height, data: data.slice() }
     },
   }
-  return cellsOf(style, context, frame, [face.id, recipe.color, detected])
+  const { brightness, contrast, coverage } = recipe.intensity
+  return leaveOut(cellsOf(style, context, frame, [face.id, recipe.color, brightness, contrast, detected]), coverage)
 }
 
 /** The grid as textures, with an atlas when the cells hold characters. */
@@ -226,7 +228,8 @@ function cellTextures(gpu: Gpu, cells: CellGrid, aspect: number, face: Font): Te
   for (let i = 0; i < count; i++) {
     index[i * 4] = cells.index[i]! & 255
     index[i * 4 + 1] = cells.index[i]! >> 8
-    index[i * 4 + 2] = cells.coverage[i]!
+    index[i * 4 + 2] = (cells.whole ?? cells.coverage)[i]!
+    index[i * 4 + 3] = cells.kept?.[i] ?? 0
   }
   const colors = new Uint8Array(count * planes * 4)
   for (let i = 0; i < count * planes; i++) {
@@ -333,6 +336,7 @@ function drawImage(
     const place = {
       ...placement(origin, width, height, crop, photo),
       u_backdrop: backdrops.indexOf(recipe.backdrop),
+      u_coverage: recipe.intensity.coverage,
     }
     let passed = 0
     const run = (shader: string, textures: { input?: Target; source?: Target; reduced?: WebGLTexture }, uniforms: Uniforms) => {

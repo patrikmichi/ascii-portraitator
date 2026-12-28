@@ -97,7 +97,9 @@ export const circlePacking: StyleEffect = style({
     const sheet = plate(context)
     const { columns, rows } = sheet
     const circles = pack(sheet, context.seed, fine * 1.7)
-    const colors: Rgb[] = circles.map(({ x, y, radius }) => {
+    // How much of the subject each disc covers, in cells.
+    const covered = new Float64Array(circles.length)
+    const colors: Rgb[] = circles.map(({ x, y, radius }, id) => {
       const sum = [0, 0, 0]
       let total = 0
       for (let row = Math.max(0, Math.floor(y - radius)); row < Math.min(rows, y + radius); row++) {
@@ -106,6 +108,7 @@ export const circlePacking: StyleEffect = style({
           if (dx * dx + dy * dy > radius * radius && Math.hypot(dx, dy) > radius) continue
           for (let c = 0; c < 3; c++) sum[c]! += sheet.color[(row * columns + col) * 3 + c]!
           total++
+          covered[id]! += sheet.cover[row * columns + col]! / 255
         }
       }
       const middle = Math.min(rows - 1, Math.floor(y)) * columns + Math.min(columns - 1, Math.floor(x))
@@ -139,6 +142,15 @@ export const circlePacking: StyleEffect = style({
       const r = Math.round(radius * 16)
       setCell(grid, cell, 0, 255, colors[id]!, [cx! >> 8, cx! & 255, cy! >> 8], [cy! & 255, r! >> 8, r! & 255])
     }
+    // A circle is one mark, as strong as the cell under its middle. A middle just outside the
+    // subject has the tone of the cells around.
+    const strength = Float64Array.from(circles, ({ x, y }, id) => {
+      // A disc beside the subject shows nothing of itself.
+      if (!covered[id]) return NaN
+      const middle = Math.min(rows - 1, Math.floor(y)) * columns + Math.min(columns - 1, Math.floor(x))
+      return Number.isNaN(sheet.strength[middle]!) ? sheet.tone[middle]! : sheet.strength[middle]!
+    })
+    grid.marks = { of: own, strength, weight: covered }
     return grid
   },
   shader: `
@@ -154,7 +166,7 @@ vec4 effect(vec2 position) {
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       ivec2 cell = home + ivec2(dx, dy);
-      if (!inGrid(cell) || cellCoverage(cell) == 0.0) continue;
+      if (!inGrid(cell) || !drawn(cell)) continue;
       ivec3 a = ivec3(cellColor(cell, 1) * 255.0 + 0.5);
       ivec3 b = ivec3(cellColor(cell, 2) * 255.0 + 0.5);
       vec2 middle = (vec2(cell) + (vec2(a.r * 256 + a.g, a.b * 256 + b.r) - 32768.0) / 16.0) * unit;

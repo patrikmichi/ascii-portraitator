@@ -1,6 +1,6 @@
 import { rgb, type Rgb } from './color'
 import type { StyleEffect } from './effect'
-import { createCellGrid, setCell } from './grid'
+import { createCellGrid, noMarks, setCell } from './grid'
 import { eachTone } from './tone'
 
 const ramp = ' .,:;-+=*%#@'
@@ -40,10 +40,12 @@ export const toneStyle: StyleEffect = {
     const tinted = (color: Rgb) =>
       color.map((channel, i) => Math.round((channel * tint[i]!) / 255)) as [number, number, number]
     const samples = sample(columns, rows, !glyphs.length)
+    const marked = noMarks(columns * rows)
     eachTone(
       samples,
       painter,
       ({ cell, color, alpha, coverage, strength, noise }) => {
+        marked[cell] = strength
         if (glyphs.length) {
           const index = Math.min(glyphs.length - 1, Math.floor(strength * (glyphs.length - 1) + noise))
           const paint = painter.paint(color, coverage, (0.66 + 0.34 * strength) * coverage, 0.14)
@@ -54,6 +56,7 @@ export const toneStyle: StyleEffect = {
       },
       params.invert as boolean,
     )
+    grid.marks = { strength: marked }
     return grid
   },
   passes: [
@@ -63,7 +66,7 @@ uniform float u_mark;
 vec4 effect(vec2 position) {
   vec2 at = position * vec2(u_grid) / u_size;
   ivec2 cell = min(ivec2(at), u_grid - 1);
-  if (cellCoverage(cell) == 0.0) return vec4(0.0);
+  if (!drawn(cell)) return vec4(0.0);
   float ink = u_mark == 0.0 ? glyph(cellIndex(cell), at - vec2(cell)) : 1.0;
   return vec4(cellColor(cell, 0), ink);
 }`,

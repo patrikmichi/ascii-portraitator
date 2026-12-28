@@ -13,6 +13,9 @@ export const toyBricks: StyleEffect = style({
   cells: ({ columns, rows, seed, painter, params, sample }) => {
     const grid = createCellGrid(columns, rows)
     let before: { cell: number; color: string; long: number } | undefined
+    // Each brick is a mark, as strong as its studs are on average.
+    const of = new Int32Array(columns * rows).fill(-1)
+    const bricks: { sum: number; studs: number }[] = []
     eachTone(
       sample(columns, rows, true),
       painter,
@@ -22,10 +25,16 @@ export const toyBricks: StyleEffect = style({
           column > 0 && before?.cell === cell - 1 && before.color === String(paint) && before.long < 4 && hash(seed, column, row) < 0.75
         if (joins) grid.index[cell - 1]! |= 2
         setCell(grid, cell, joins ? 1 : 0, alpha, paint)
+        if (!joins) bricks.push({ sum: 0, studs: 0 })
+        const brick = bricks.at(-1)!
+        brick.sum += strength
+        brick.studs++
+        of[cell] = bricks.length - 1
         before = { cell, color: String(paint), long: joins ? before!.long + 1 : 1 }
       },
       params.invert === true,
     )
+    grid.marks = { of, strength: Float64Array.from(bricks, ({ sum, studs }) => sum / studs) }
     return grid
   },
   // Seams around each brick, and round studs that cast a shadow to the lower right.
@@ -41,7 +50,7 @@ float castOn(vec2 point) {
 }
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
-  if (cellCoverage(cell) == 0.0) return vec4(0.0);
+  if (!drawn(cell)) return vec4(0.0);
   vec2 size = cellSize();
   vec2 q = position - vec2(cell) * size;
   uint joined = cellIndex(cell);

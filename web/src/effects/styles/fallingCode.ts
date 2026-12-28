@@ -1,5 +1,5 @@
-import { createCellGrid, eachTone, hash, setCell, type StyleEffect } from '../../engine'
-import { columnsParam, invertParam, level, ratioParam, style } from './common'
+import { createCellGrid, eachTone, noMarks, hash, setCell, type StyleEffect } from '../../engine'
+import { columnsParam, invertParam, level, ratioParam, isBlank, style } from './common'
 import { textGrid } from './textGrid'
 
 const symbols = ' 0123456789ZXKVTYHЖИЯЛФЭ:.=*+-<>¦|╎'
@@ -17,6 +17,8 @@ export const fallingCode: StyleEffect = style({
   cells: ({ columns, rows, seed, painter, params, sample }) => {
     const glyphs = [...symbols]
     const grid = createCellGrid(columns, rows, glyphs, 2)
+    const marked = noMarks(columns * rows)
+    const unseen = noMarks(columns * rows)
     eachTone(
       sample(columns, rows),
       painter,
@@ -30,9 +32,12 @@ export const fallingCode: StyleEffect = style({
         const index = 1 + Math.floor(hash(seed, column, row) * (glyphs.length - 1))
         const paint = painter.paint(color, coverage, Math.min(1, lit), head ? 0.6 : (bright - 1) * 0.6)
         setCell(grid, cell, index, alpha, paint, [level(head ? 1 : bright * 0.6), 0, 0])
+        const among = isBlank(painter, paint) ? unseen : marked
+        among[cell] = strength
       },
       params.invert === true,
     )
+    grid.marks = { strength: marked, unseen }
     return grid
   },
   // A blurred copy of each symbol, from a coarse level of the atlas, glows around it.
@@ -40,7 +45,7 @@ export const fallingCode: StyleEffect = style({
 uniform float u_glow;
 vec4 effect(vec2 position) {
   ivec2 cell = cellAt(position);
-  if (cellCoverage(cell) == 0.0) return vec4(0.0);
+  if (!drawn(cell)) return vec4(0.0);
   vec2 q = position / cellSize() - vec2(cell);
   uint index = cellIndex(cell);
   float ink = crispGlyph(index, q);

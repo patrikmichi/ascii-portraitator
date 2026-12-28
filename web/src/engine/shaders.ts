@@ -34,6 +34,8 @@ uniform vec2 u_photoSize;
 uniform ivec2 u_grid;
 /** The recipe's backdrop: 0 palette, 1 transparent, 2 original, 3 blurred. */
 uniform float u_backdrop;
+/** The recipe's intensity.coverage. */
+uniform float u_coverage;
 
 uniform sampler2D u_input;
 uniform sampler2D u_source;
@@ -85,7 +87,16 @@ uint cellIndex(ivec2 cell) {
   uvec4 value = texelFetch(u_cells, cell, 0);
   return value.r + value.g * 256u;
 }
+// How much of a cell the subject covers, whether or not coverage keeps its mark.
 float cellCoverage(ivec2 cell) { return float(texelFetch(u_cells, cell, 0).b) / 255.0; }
+// 0 for a cell in no mark, 1 for one that coverage left out, 2 for one it kept.
+uint cellKept(ivec2 cell) { return texelFetch(u_cells, cell, 0).a; }
+// Whether a style that draws whole marks over cells should draw none here. With everything
+// marked it also draws where no cell is in a mark, up to the edge of the subject.
+bool leftOut(ivec2 cell) { return u_coverage < 1.0 && cellKept(cell) != 2u; }
+// Whether to draw the mark of a cell. What shapes a mark reads cellCoverage, so that a mark
+// beside one left out keeps its shape.
+bool drawn(ivec2 cell) { return cellCoverage(cell) > 0.0 && !leftOut(cell); }
 vec3 cellColor(ivec2 cell, int plane) {
   return vec3(texelFetch(u_colors, cell + ivec2(0, plane * u_grid.y), 0).rgb) / 255.0;
 }

@@ -24,10 +24,10 @@ uniform float u_twist;
 vec4 effect(vec2 position) {
   vec2 size = cellSize();
   ivec2 home = cellAt(position);
-  vec4 layer = cellCoverage(home) == 0.0 ? vec4(0.0) : vec4(cellColor(home, 0) * 0.34, 1.0);
+  vec4 layer = !drawn(home) ? vec4(0.0) : vec4(cellColor(home, 0) * 0.34, 1.0);
   for (int dy = 1; dy >= -1; dy--) {
     ivec2 cell = home + ivec2(0, dy);
-    if (!inGrid(cell) || cellCoverage(cell) == 0.0) continue;
+    if (!inGrid(cell) || !drawn(cell)) continue;
     vec2 q = (position - vec2(cell) * size) / size.x;
     float tall = size.y / size.x;
     for (int side = -1; side <= 1; side += 2) {
