@@ -50,7 +50,7 @@ function ratioOf(aspect: FrameAspect, photo: Size, crop: Size = photo): number {
 const longest = (photo: Size) => 4 * Math.max(photo.width, photo.height)
 
 /** How many pixels a side is looked at to find the subject, before its edges are read to the pixel. */
-const looked = 1024
+const looked = 512
 
 /**
  * What can be seen of the subject in the turned picture, read from the photo's own pixels: making
@@ -59,10 +59,14 @@ const looked = 1024
 function seen(image: Bitmap, mask: Mask | undefined, turn: Turn | undefined): Seen & Size {
   const turned = orientation(image, turn)
   const { width, height } = turned
+  // The turn is affine, so three points give it, without an object for every pixel looked at.
+  const origin = turned.toPhoto({ x: 0.5, y: 0.5 })
+  const right = turned.toPhoto({ x: 1.5, y: 0.5 })
+  const down = turned.toPhoto({ x: 0.5, y: 1.5 })
+  const [xx, xy, yx, yy] = [right.x - origin.x, right.y - origin.y, down.x - origin.x, down.y - origin.y]
   const shows = (x: number, y: number) => {
-    const from = turned.toPhoto({ x: x + 0.5, y: y + 0.5 })
-    const column = Math.min(image.width - 1, Math.max(0, Math.floor(from.x)))
-    const row = Math.min(image.height - 1, Math.max(0, Math.floor(from.y)))
+    const column = Math.min(image.width - 1, Math.max(0, Math.floor(origin.x + x * xx + y * yx)))
+    const row = Math.min(image.height - 1, Math.max(0, Math.floor(origin.y + x * xy + y * yy)))
     const at = row * image.width + column
     return (image.data[at * 4 + 3]! * (mask ? mask.data[at]! : 255)) / 255 >= 24
   }

@@ -321,7 +321,7 @@ test('holds the page up for no long task while a large background picture is cho
   expect(longest).toBeLessThan(limit)
 })
 
-test('holds the page up for no long task while the crop is fitted to a large turned photo', async ({ page }) => {
+test('holds the page up for no long task while the crop is fitted to a large turned photo', async ({ page, browser }) => {
   await open(page)
   // The sample, enlarged to a photograph's size.
   await page.evaluate(async () => {
@@ -355,9 +355,12 @@ test('holds the page up for no long task while the crop is fitted to a large tur
     const zoom = page.getByRole('textbox', { name: 'Zoom value' })
     const before = await zoom.inputValue()
     await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
-    await fit.click()
-    await expect(zoom).not.toHaveValue(before)
-    await page.waitForTimeout(1500)
+    const traces = await traced(browser, page, async () => {
+      await fit.click()
+      await expect(zoom).not.toHaveValue(before)
+      await page.waitForTimeout(1500)
+    })
+    if (traces.length) console.log(name, traces.slice(0, 8).join('\n'))
     longest[name] = await page.evaluate(() => Math.max(0, ...(window as unknown as { tasks: number[] }).tasks))
   }
   console.log('longest tasks, ms, fitting', JSON.stringify(longest))
