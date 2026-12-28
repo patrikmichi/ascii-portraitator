@@ -19,6 +19,8 @@ export interface Project {
   frame: Frame | undefined
   /** How the photo is set upright, which the crop is in. Absent while it is not turned. */
   turn?: Turn | undefined
+  /** The user's own background picture. */
+  picture?: Bitmap | undefined
   recipe: Recipe
 }
 
@@ -43,29 +45,30 @@ const grey = ({ width, height, data }: Mask): Bitmap => {
   return { width, height, data: pixels }
 }
 
-export async function writeProject(image: Bitmap, { name, mask, cutout, frame, turn, recipe }: Project): Promise<Blob> {
-  const file = async (photo: Blob) =>
+export async function writeProject(image: Bitmap, { name, mask, cutout, frame, turn, picture, recipe }: Project): Promise<Blob> {
+  const file = async (encode: (pixels: Bitmap) => Promise<Blob>) =>
     new Blob(
       [
         JSON.stringify({
           format,
           version: 2,
           name,
-          photo: await dataUrl(photo),
+          photo: await dataUrl(await encode(image)),
           mask: mask ? await dataUrl(await encodePng(grey(mask))) : null,
           cutout,
           frame: frame ?? null,
           turn: turn ?? null,
+          picture: picture ? await dataUrl(await encode(picture)) : null,
           recipe,
         }),
       ],
       { type: 'application/json' },
     )
-  const exact = await file(await encodePng(image))
+  const exact = await file(encodePng)
   if (exact.size <= maxBytes) return exact
-  // A very large photo takes less room as JPG, which only an opaque one can be.
-  const opaque = image.data.every((value, i) => i % 4 !== 3 || value === 255)
-  const smaller = opaque ? await file(await encodePicture(image, 'jpg')) : exact
+  // A very large photo or picture takes less room as JPG, which only an opaque one can be.
+  const opaque = ({ data }: Bitmap) => data.every((value, i) => i % 4 !== 3 || value === 255)
+  const smaller = await file((pixels) => (opaque(pixels) ? encodePicture(pixels, 'jpg') : encodePng(pixels)))
   if (smaller.size > maxBytes) throw tooLarge()
   return smaller
 }
@@ -252,6 +255,10 @@ export async function readProject(file: Blob, decode: Decode = decodePixels): Pr
     framed = checkedFrame(fields.frame)
   }
   const turn = old ? undefined : checkedTurn(fields.turn)
+  const picture =
+    !old && fields.picture
+      ? await decode(await withinLimit(await blobOf(fields.picture, ['image/png', 'image/jpeg'])))
+      : undefined
   const frame = framed && bounded(framed, turnedSize(pixels, turn))
-  return { name, photo, mask, cutout, frame, turn, recipe: recipeOf(old ? oldRecipe(fields) : fields.recipe) }
+  return { name, photo, mask, cutout, frame, turn, picture, recipe: recipeOf(old ? oldRecipe(fields) : fields.recipe) }
 }

@@ -229,3 +229,14 @@ it('takes a straightening drag in one step, and gives it back with a crop that i
   expect(cancelled.present.turn).toBeUndefined()
   expect(cancelled.past).toHaveLength(0)
 })
+
+it('takes a background picture as a step, keeps it through looks and the next photo, and drops it at a reset', () => {
+  const picture = {} as ImageData
+  const chosen = after({ type: 'picture', picture })
+  expect(chosen.present.picture).toBe(picture)
+  expect(reduce(chosen, { type: 'undo' }).present.picture).toBeUndefined()
+  const applied = reduce(chosen, { type: 'apply', doc: openedDoc('Pasted settings', initialDoc.recipe) })
+  expect(applied.present.picture).toBe(picture)
+  expect(reduce(chosen, { type: 'photo' }).present.picture).toBe(picture)
+  expect(reduce(chosen, { type: 'reset', recipe: initialDoc.recipe }).present.picture).toBeUndefined()
+})

@@ -70,6 +70,13 @@ describe('projects', () => {
     await expect(readProject(file(damaged), decode)).rejects.toThrow('damaged')
   })
 
+  it('keep the background picture', async () => {
+    const own = picture(30, 20, (x, y) => [x, y, 200, 255])
+    const saved = { name: 'me.jpg', mask: undefined, cutout: false, frame: undefined, picture: own, recipe }
+    const opened = await readProject(await writeProject(image, saved), decode)
+    expect(opened.picture!.data).toEqual(own.data)
+  })
+
   it('open with a crop too large to draw brought within what the renderer takes', async () => {
     const frame = { aspect: 'free' as const, crop: { x: -100_000, y: 0, width: 200_000, height: 25_000 } }
     const saved = { name: 'me.jpg', mask: undefined, cutout: false, frame, recipe }

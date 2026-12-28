@@ -1738,3 +1738,83 @@ test('brushes the person where the pointer is on a turned photo', async ({ page 
   expect((erased.top + erased.bottom) / 2).toBeLessThan(0.78)
   expect(erased.right - erased.left).toBeGreaterThan(2 * (erased.bottom - erased.top))
 })
+
+/** A picture of one color, as a file to choose. */
+const pictureFile = async (page: Page, color: string) => ({
+  name: 'backdrop.png',
+  mimeType: 'image/png',
+  buffer: Buffer.from(
+    await page.evaluate(async (fill) => {
+      const canvas = new OffscreenCanvas(64, 48)
+      const context = canvas.getContext('2d')!
+      context.fillStyle = fill
+      context.fillRect(0, 0, 64, 48)
+      return [...new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())]
+    }, color),
+  ),
+})
+
+test('puts a color, a gradient and the user’s own picture behind the person', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  let before = await pixels(page)
+  await choose(page, 'Mode', 'Color')
+  await button(page, 'Background color: #000000').click()
+  await page.getByRole('dialog', { name: 'Background color' }).getByRole('textbox').fill('#204080')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  before = await redrawn(page, before)
+  await choose(page, 'Mode', 'Gradient')
+  before = await redrawn(page, before)
+  await enter(page, 'Angle', '90')
+  before = await redrawn(page, await pixels(page))
+
+  await choose(page, 'Mode', 'Your picture')
+  await expect(page.getByText('This look uses a picture of your own, which is not part of it. Choose one.')).toBeVisible()
+  before = await pixels(page)
+  const chooser = page.waitForEvent('filechooser')
+  await page.locator('#settings').getByRole('button', { name: 'Choose picture' }).click()
+  await (await chooser).setFiles(await pictureFile(page, '#336699'))
+  before = await redrawn(page, before)
+  await enter(page, 'Background opacity', '40')
+  await redrawn(page, before)
+  await button(page, 'Remove').click()
+  await expect(page.locator('#settings').getByRole('button', { name: 'Choose picture' })).toBeVisible()
+  await undo(page).click()
+  await expect(button(page, 'Change picture')).toBeVisible()
+})
+
+test('says so when the artwork is lost in its background, and puts that right at a press', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  const notice = page.getByText('The artwork is hard to see against this background.')
+  await expect(notice).toHaveCount(0)
+  await choose(page, 'Mode', 'Color')
+  await expect(notice).toHaveCount(0)
+  await button(page, 'Background color: #000000').click()
+  await page.getByRole('dialog', { name: 'Background color' }).getByRole('textbox').fill('#FFFFFF')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(notice).toBeVisible()
+  const lost = await pixels(page)
+  await button(page, 'Raise contrast').click()
+  await expect(notice).toHaveCount(0)
+  await redrawn(page, lost)
+})
+
+test('asks for a picture when a shared look uses one, and says in the dialog that the link has none', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await choose(page, 'Mode', 'Your picture')
+  await button(page, 'Share').click()
+  await expect(page.getByRole('dialog')).toContainText('Your background picture is not in it')
+  await page.keyboard.press('Escape')
+  const asked = page.getByText('This look uses a background picture of your own.')
+  await expect(asked).toBeVisible()
+  const chooser = page.waitForEvent('filechooser')
+  await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Choose picture' }).click()
+  await (await chooser).setFiles(await pictureFile(page, '#884422'))
+  await expect(asked).toHaveCount(0)
+})

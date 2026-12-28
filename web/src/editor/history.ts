@@ -23,6 +23,8 @@ export interface Doc {
   frame?: Frame | undefined
   /** How the open photo is set upright before it is cropped. */
   turn?: Turn | undefined
+  /** The user's own background picture, which no recipe holds. */
+  picture?: ImageData | undefined
   /** The step to these settings switched the cutout on, which its undo takes back. */
   turnsCutoutOn?: boolean | undefined
 }
@@ -54,6 +56,7 @@ export type Action =
   | { type: 'frame'; frame: Frame | undefined; transient?: boolean | undefined }
   /** The photo turned or straightened, with the crop that goes with it. */
   | { type: 'turn'; turn: Turn | undefined; frame: Frame | undefined; transient?: boolean | undefined }
+  | { type: 'picture'; picture: ImageData | undefined }
   /** Another photo: what was brushed, turned and framed belonged to the one before. A project brings its own settings. */
   | { type: 'photo'; doc?: Doc | undefined }
   | { type: 'commit' }
@@ -67,10 +70,11 @@ export type Action =
 
 const limit = 200
 
-export const openedDoc = (name: string, recipe: Recipe, frame?: Frame, turn?: Turn): Doc => ({
+export const openedDoc = (name: string, recipe: Recipe, frame?: Frame, turn?: Turn, picture?: ImageData): Doc => ({
   recipe,
   frame,
   turn,
+  picture,
   source: { kind: 'opened', id: '', opened: { name, recipe } },
 })
 
@@ -81,6 +85,7 @@ export const committed = (history: History): Doc => history.before ?? history.pr
 
 const same = (one: Doc, other: Doc) =>
   one.strokes === other.strokes &&
+  one.picture === other.picture &&
   JSON.stringify([one.recipe, one.frame, one.turn]) === JSON.stringify([other.recipe, other.frame, other.turn])
 
 /** Without what was made for one photo or mask, in every step, and without the steps that are then no steps. */
@@ -180,8 +185,8 @@ export function reduce(history: History, action: Action): History {
       return action.transient ? next : commit(next)
     }
     case 'apply': {
-      const { strokes, frame, turn } = history.present
-      return commit(change(commit(history), { ...action.doc, strokes, frame, turn }))
+      const { strokes, frame, turn, picture } = history.present
+      return commit(change(commit(history), { ...action.doc, strokes, frame, turn, picture }))
     }
     case 'stroke': {
       const done = commit(history)
@@ -201,10 +206,15 @@ export function reduce(history: History, action: Action): History {
       const next = change(history, place(history.present, action))
       return action.transient ? next : commit(next)
     }
-    case 'photo':
-      return action.doc
-        ? start(action.doc)
-        : forget(commit(history), (doc) => ({ ...doc, strokes: undefined, frame: undefined, turn: undefined }))
+    case 'picture': {
+      const done = commit(history)
+      return commit(change(done, { ...done.present, picture: action.picture }))
+    }
+    case 'photo': {
+      if (action.doc) return start(action.doc)
+      // The background picture is the user's own, and stays for the next photo.
+      return forget(commit(history), (doc) => ({ ...doc, strokes: undefined, frame: undefined, turn: undefined }))
+    }
     case 'commit':
     case 'cropped':
       return commit(history)

@@ -4,6 +4,9 @@ import { RadioGroup, RadioGroupSwatch } from '@/components/ui/radio-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useMedia } from '@/lib/media'
+import type { PictureProps } from '../background/BackgroundSettings'
+import { contrastFix, type Tones } from '../background/contrast'
+import { ContrastNotice } from '../background/ContrastNotice'
 import { styleGroups } from '../../effects'
 import type { Recipe } from '../../engine'
 import { styleById, swatches, swatchOf, withStyle, withSwatch } from '../catalog'
@@ -45,6 +48,8 @@ interface Props extends SectionProps {
   faces: number | undefined
   /** Why the style's settings cannot be drawn. */
   styleError: string | undefined
+  picture: PictureProps
+  tones: Tones
   cutoutSettings: ReactNode
   cropSettings: ReactNode
   /** Puts the whole photo back. Absent while nothing is cropped. */
@@ -96,7 +101,7 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
 })
 
 export const Inspector = memo(function Inspector(props: Props) {
-  const { section, onSection, name, own, strength, onStrength, faces, styleError, cutoutSettings, cropSettings, onUncrop, onResetCutout, ...shared } = props
+  const { section, onSection, name, own, strength, onStrength, faces, styleError, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, ...shared } = props
   const { recipe, disabled, change, commit } = shared
 
   // An explanation of why nothing is drawn has to be in sight.
@@ -104,8 +109,9 @@ export const Inspector = memo(function Inspector(props: Props) {
     if (styleError) onSection('style')
   }, [styleError, onSection])
 
+  const fix = contrastFix(recipe, tones)
   const body: Record<Section, ReactNode> = {
-    style: <StyleSection {...shared} own={own} error={styleError} />,
+    style: <StyleSection {...shared} own={own} error={styleError} picture={picture} fix={fix} />,
     colors: (
       <>
         <Group>
@@ -128,6 +134,7 @@ export const Inspector = memo(function Inspector(props: Props) {
         </Group>
         <Group title="Custom colors">
           <ColorSection {...shared} />
+          {!disabled && <ContrastNotice fix={fix} change={change} />}
         </Group>
         <Group title="Color filter">
           <ColorFilter {...shared} />
