@@ -542,3 +542,27 @@ test('draws for the screen what it draws for a file, without reading a small cop
   })
   expect(result).toEqual({ differing: 0, reads: 0 })
 })
+
+test('fails a drawing for the screen that went wrong, however soon after a good one of its shape', async ({ page }) => {
+  const outcome = await page.evaluate(async () => {
+    const { engine, registry, recipe, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const look = recipe({ style: { id: 'soft' } })
+    const photo = portrait()
+    ;(await renderer.renderBitmap(photo, look, { size: 300 })).close()
+    const draw = WebGL2RenderingContext.prototype.drawArrays
+    WebGL2RenderingContext.prototype.drawArrays = function (...args) {
+      this.enable(0)
+      draw.apply(this, args)
+    }
+    try {
+      await renderer.renderBitmap(photo, look, { size: 300 })
+      return 'drawn'
+    } catch (error) {
+      return String(error)
+    } finally {
+      WebGL2RenderingContext.prototype.drawArrays = draw
+    }
+  })
+  expect(outcome).toContain('WebGL error')
+})

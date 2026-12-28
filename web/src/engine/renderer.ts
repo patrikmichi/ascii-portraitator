@@ -127,7 +127,7 @@ function placement(
 }
 
 /** Runs the adjustments over the frame. Each one gets and leaves the frame's alpha. */
-function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, photo }: Prepared, mask: WebGLTexture, quick: boolean): Bitmap {
+function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, photo }: Prepared, mask: WebGLTexture): Bitmap {
   if (!registry.adjustments.some((effect) => effect.passes.length)) return frame
   const { gl } = gpu
   const { width, height } = frame
@@ -165,7 +165,7 @@ function adjust(gpu: Gpu, registry: Registry, recipe: Recipe, { crop, frame, pho
   const data = new Uint8ClampedArray(frame.data.length)
   gl.bindFramebuffer(gl.FRAMEBUFFER, targets.find((each) => each.texture === current)!.framebuffer)
   gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(data))
-  gpu.check('the adjustments', quick ? `adjust ${width}×${height}` : undefined)
+  gpu.check('the adjustments')
   gpu.release(targets, [source])
   return { width, height, data }
 }
@@ -352,8 +352,6 @@ function drawImage(
   tileSize: number,
   region: Rect,
   take: Take,
-  /** Names a drawing made over and over, whose errors are asked for once. */
-  shape?: string,
 ): void {
   const { gpu, recipe, style, cells, crop, frame, photo } = scene
   const { gl } = gpu
@@ -370,7 +368,7 @@ function drawImage(
     const copy = gpu.target(small.width, small.height, gl.LINEAR)
     const whole = { x: 0, y: 0, ...small }
     const take = copyInto(gpu, copy, small.width, small.height, recipe.seed)
-    drawImage(registry, scene, small.width, small.height, index, reducedSize, whole, take, shape && `${shape} reduced ${index}`)
+    drawImage(registry, scene, small.width, small.height, index, reducedSize, whole, take)
     return copy
   })
 
@@ -469,10 +467,6 @@ function drawImage(
 
     take(image, tile, [tile.x - origin[0], tile.y - origin[1]], [planned.x, planned.y])
   }
-  // Once all tiles are drawn: an error stays recorded until it is asked for, and a shape that was
-  // asked about after its first tile would be trusted for the others.
-  gpu.check(`a picture of ${width}×${height}px`, shape)
-
   gl.disable(gl.SCISSOR_TEST)
   gpu.release([...targets, ...reduced.filter((each) => each !== undefined)], [])
 }
@@ -545,12 +539,12 @@ export function createRenderer(registry: Registry) {
 
   // Reading the adjusted frame back and bringing out the faces is slow, and a change of style,
   // color or effect needs neither.
-  function develop(current: Gpu, ready: Prepared, recipe: Recipe, faces: Photo['faces'], mask: WebGLTexture, quick: boolean): Developed {
+  function develop(current: Gpu, ready: Prepared, recipe: Recipe, faces: Photo['faces'], mask: WebGLTexture): Developed {
     const { faceDetail } = recipe
     const settings = JSON.stringify([recipe.adjust, recipe.seed])
     const last = developed?.ready === ready && developed.settings === settings ? developed : undefined
     if (last && last.faces === faces && last.faceDetail === faceDetail) return last
-    const adjusted = last?.adjusted ?? adjust(current, registry, recipe, ready, mask, quick)
+    const adjusted = last?.adjusted ?? adjust(current, registry, recipe, ready, mask)
     const frame = enhanceFaces(adjusted, faces ?? [], ready.crop, faceDetail)
     // What was kept for the frame this one replaces would only take up room.
     if (developed && developed.frame !== frame) store.release(developed.frame)
@@ -559,7 +553,7 @@ export function createRenderer(registry: Registry) {
   }
 
   /** Runs `work`, and again on a new context when the graphics context is lost during it. */
-  async function draw<T>(photo: Photo, input: Recipe, work: (drawing: Drawing) => T, quick = false): Promise<T> {
+  async function draw<T>(photo: Photo, input: Recipe, work: (drawing: Drawing) => T): Promise<T> {
     const recipe = parseRecipe(input, registry)
     const style = registry.styles.find((each) => each.id === recipe.style.id)!
     const face = fontById(recipe.font)
@@ -569,7 +563,7 @@ export function createRenderer(registry: Registry) {
       const current = context()
       try {
         const held = upload(current, ready.photo)
-        const { adjusted, frame } = develop(current, ready, recipe, photo.faces, held.mask, quick)
+        const { adjusted, frame } = develop(current, ready, recipe, photo.faces, held.mask)
         const cells = styleCells(style, recipe, ready.crop, frame, adjusted, font, face, current.maxTexture, kept)
         return work({ gpu: current, recipe, style, cells, frame, ready, upload: held })
       } catch (error) {
@@ -586,7 +580,6 @@ export function createRenderer(registry: Registry) {
     photo: Photo,
     input: Recipe,
     { size, tileSize = 1024, region }: RenderOptions,
-    quick: boolean,
     output: (scene: Scene, region: Rect, run: (take: Take) => void) => T,
   ): Promise<T> {
     const largest = region ? 8 * maxSize : maxSize
@@ -627,17 +620,15 @@ export function createRenderer(registry: Registry) {
           photo: ready.photo.image,
           textures,
         }
-        const shape = quick
-          ? [style.id, width, height, region?.width, region?.height, recipe.backdrop, ...recipe.post.map((step) => step.id)].join(' ')
-          : undefined
         const part = region ?? { x: 0, y: 0, width, height }
-        const result = output(scene, part, (take) =>
-          drawImage(registry, scene, width, height, recipe.post.length, tileSize, part, take, shape),
-        )
+        const result = output(scene, part, (take) => {
+          drawImage(registry, scene, width, height, recipe.post.length, tileSize, part, take)
+          // Once all tiles are drawn: an error stays recorded until it is asked for.
+          gpu.check(`a picture of ${width}×${height}px`)
+        })
         gpu.release([], Object.values(own))
         return result
       },
-      quick,
     )
   }
 
@@ -656,7 +647,7 @@ export function createRenderer(registry: Registry) {
     },
 
     async render(photo: Photo, input: Recipe, options: RenderOptions): Promise<Rendering> {
-      return paint(photo, input, options, false, (scene, region, run) => {
+      return paint(photo, input, options, (scene, region, run) => {
         const image = new ImageData(region.width, region.height)
         run(readInto(scene.gpu, image))
         return { image, cells: scene.cells }
@@ -664,11 +655,10 @@ export function createRenderer(registry: Registry) {
     },
 
     /**
-     * The same picture for the screen, which is never read back: it stays on the GPU, and errors
-     * are asked for only when something of a new shape is drawn.
+     * The same picture for the screen, which is never read back: it stays on the GPU.
      */
     async renderBitmap(photo: Photo, input: Recipe, options: RenderOptions): Promise<ImageBitmap> {
-      return paint(photo, input, options, true, ({ gpu, recipe }, region, run) => {
+      return paint(photo, input, options, ({ gpu, recipe }, region, run) => {
         began = performance.now()
         run(showOn(gpu, region, recipe.seed))
         return (gpu.gl.canvas as OffscreenCanvas).transferToImageBitmap()
