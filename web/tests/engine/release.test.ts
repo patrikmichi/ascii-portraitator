@@ -1,9 +1,13 @@
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { expect, it, vi } from 'vitest'
-import { createRegistry, createRenderer, parseRecipe, toneStyle } from '../../src/engine'
+import { createRegistry, createRenderer, parseRecipe, toneStyle, type Bitmap } from '../../src/engine'
 import type * as Stores from '../../src/engine/store'
 import { portrait } from '../fixtures/portrait'
 
 const stores = vi.hoisted(() => [] as Stores.Store[])
+/** The textures that are made and not yet released, each with its width and height. */
+const textures = vi.hoisted(() => new Set<{ size: string }>())
 
 vi.mock('../../src/engine/store', async (original) => {
   const { createStore } = await original<typeof Stores>()
@@ -19,17 +23,23 @@ vi.mock('../../src/engine/store', async (original) => {
 vi.mock('../../src/engine/gpu', () => ({
   createGpu: () => ({
     // What is read back from an adjustment is an opaque white frame.
-    gl: {
-      isContextLost: () => false,
-      bindFramebuffer: () => {},
-      readPixels: (...args: unknown[]) => (args[6] as Uint8Array).fill(255),
-    },
+    gl: new Proxy(
+      {
+        isContextLost: () => false,
+        readPixels: (...args: unknown[]) => (args[6] as Uint8Array).fill(255),
+      } as Record<string | symbol, unknown>,
+      { get: (gl, name) => gl[name] ?? (() => {}) },
+    ),
     maxTexture: 8192,
-    texture: () => ({}),
+    texture: (_: string, width: number, height: number) => {
+      const texture = { size: `${width}×${height}` }
+      textures.add(texture)
+      return texture
+    },
     target: () => ({ texture: {}, framebuffer: {} }),
     draw: () => {},
     check: () => {},
-    release: () => {},
+    release: (_: unknown[], released: ({ size: string } | undefined)[]) => released.forEach((each) => textures.delete(each!)),
   }),
 }))
 vi.mock('../../src/engine/font', async (original) => ({
@@ -65,6 +75,35 @@ it('keeps nothing of a photo lit for another one', async () => {
   await renderer.cells(portrait(120, 150), look({ exposure: 1 }))
   await renderer.cells(portrait(120, 150), look({}))
   expect(stores.at(-1)!.bytes).toBe(one)
+})
+
+setFlagsFromString('--expose-gc')
+const collect = runInNewContext('gc') as () => void
+
+it.each(['removed', 'left behind with its photo'])('lets go of a background picture that is %s', async (how) => {
+  vi.stubGlobal('ImageData', class {
+    constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {}
+  })
+  const registry = createRegistry([toneStyle])
+  const recipe = parseRecipe(
+    { version: 1, style: { id: 'tone', params: { mark: 'block' } }, backdrop: 'picture' },
+    registry,
+  )
+  const renderer = createRenderer(registry)
+  const photo = portrait(120, 150)
+  let picture: Bitmap | undefined = { width: 7, height: 5, data: new Uint8ClampedArray(7 * 5 * 4) }
+  const held = new WeakRef(picture)
+  const uploaded = () => [...textures].filter(({ size }) => size === '7×5').length
+  textures.clear()
+  await renderer.render({ ...photo, picture }, recipe, { size: 150 })
+  expect(uploaded()).toBe(1)
+  picture = undefined
+  await renderer.render(how === 'removed' ? photo : portrait(120, 150), recipe, { size: 150 })
+  expect(uploaded()).toBe(0)
+  await new Promise((done) => setTimeout(done))
+  collect()
+  expect(held.deref()).toBeUndefined()
+  vi.unstubAllGlobals()
 })
 
 it('computes no cells anew when only the layers over one another change', async () => {

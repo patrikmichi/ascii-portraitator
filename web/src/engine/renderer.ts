@@ -523,6 +523,13 @@ export function createRenderer(registry: Registry) {
     return gpu
   }
 
+  // A background picture can be large, so it is let go of when the photo comes without it.
+  function forgetPicture(image: Bitmap | undefined) {
+    if (!picture || picture.image === image) return
+    if (picture.gpu === gpu) gpu.release([], [picture.texture])
+    picture = undefined
+  }
+
   // Preparing the frame is the slow part, and most changes keep the photo and crop.
   function reuse(photo: Photo): Prepared {
     const last = prepared?.photo
@@ -531,7 +538,9 @@ export function createRenderer(registry: Registry) {
       last.image === photo.image &&
       last.mask === photo.mask &&
       JSON.stringify(last.crop) === JSON.stringify(photo.crop)
-    prepared = same ? prepared! : prepare({ ...photo, crop: photo.crop && { ...photo.crop } })
+    // The background picture is no part of the portrait, which is kept while the photo is.
+    const { picture: _, ...portrait } = photo
+    prepared = same ? prepared! : prepare({ ...portrait, ...(photo.crop && { crop: { ...photo.crop } }) })
     // What was kept of the photo before would otherwise stay until a light setting is used again.
     if (unlit && unlit.ready !== prepared) {
       store.release(unlit.frame)
@@ -604,6 +613,7 @@ export function createRenderer(registry: Registry) {
   /** Runs `work`, and again on a new context when the graphics context is lost during it. */
   async function draw<T>(given: Photo, input: Recipe, work: (drawing: Drawing) => T): Promise<T> {
     const photo = turnedPhoto(given)
+    forgetPicture(photo.picture)
     const recipe = parseRecipe(input, registry)
     const style = registry.styles.find((each) => each.id === recipe.style.id)!
     const face = fontById(recipe.font)
