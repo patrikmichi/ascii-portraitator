@@ -42,9 +42,10 @@ function Form({ image, opening, onClose, onAdded }: Props) {
 
   const inputSize = Number(size)
   const valid = file && Number.isInteger(inputSize) && inputSize >= 32 && inputSize <= 2048
-  const settings = () => {
+  // The file is a parameter: React's compiler reads what a function reads of a value during rendering.
+  const settings = (chosen: File) => {
     const { mean, std } = normalizations[normalization]
-    return { label: file!.name.replace(/\.onnx$/i, ''), inputSize, mean, std }
+    return { label: chosen.name.replace(/\.onnx$/i, ''), inputSize, mean, std }
   }
 
   /** Forgets a test once what it tested has changed. */
@@ -67,17 +68,17 @@ function Form({ image, opening, onClose, onAdded }: Props) {
     }
   }
 
-  const test = () =>
+  const test = (chosen: File) =>
     attempt('testing', async (signal) => {
       const trial = modelProvider(
         'trial',
         'Trial',
         async () => true,
         async () => ({
-          ...settings(),
+          ...settings(chosen),
           key: `trial:${crypto.randomUUID()}`,
           backends: await anyBackend(),
-          bytes: () => file!.arrayBuffer(),
+          bytes: () => chosen.arrayBuffer(),
         }),
       )
       await trial.mask(image, signal)
@@ -87,9 +88,9 @@ function Form({ image, opening, onClose, onAdded }: Props) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (state !== 'tested') return
+    if (state !== 'tested' || !file) return
     void attempt('adding', async (signal) => {
-      const { id } = await addUserModel(file!, settings(), signal)
+      const { id } = await addUserModel(file, settings(file), signal)
       onAdded(`user:${id}`)
     })
   }
@@ -157,7 +158,7 @@ function Form({ image, opening, onClose, onAdded }: Props) {
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button variant="outline" disabled={!valid || state === 'testing' || state === 'adding'} onClick={test}>
+        <Button variant="outline" disabled={!valid || state === 'testing' || state === 'adding'} onClick={() => file && test(file)}>
           {state === 'testing' ? 'Testing…' : 'Test on this photo'}
         </Button>
         <Button type="submit" disabled={state !== 'tested'}>

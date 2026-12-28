@@ -274,9 +274,10 @@ export function App() {
   )
 
   const saveProject = async () => {
-    const { image } = current!.photo
-    const project = snapshot(current!.name, cutout, strokes, frame, settled.recipe)
-    download(await writeProject(image, project), `${baseName(current!.name)}${projectExtension}`)
+    if (!current) return
+    const { image } = current.photo
+    const project = snapshot(current.name, cutout, strokes, frame, settled.recipe)
+    download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
 
   const openProjectFile = useCallback(() => projectInput.current?.click(), [])

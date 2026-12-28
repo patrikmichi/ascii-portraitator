@@ -5,6 +5,7 @@ import { loadRecent, storeRecent } from '../presets'
 import { withRecent } from './color'
 import { ColorPicker } from './ColorPicker'
 import { Field } from './Field'
+import { useDragged } from './useDragged'
 
 /** The colors of the look in use, which every picker offers. */
 export const LookColors = createContext<readonly string[]>([])
@@ -23,6 +24,7 @@ export function ColorSetting({ label, value, initial, disabled, onChange, onComm
   const row = useRef<HTMLDivElement>(null)
   const opened = useRef(value)
   const [recent, setRecent] = useState<string[]>([])
+  const dragged = useDragged(value, (next: string) => onChange(next, true), onCommit)
 
   return (
     <Field
@@ -37,22 +39,29 @@ export function ColorSetting({ label, value, initial, disabled, onChange, onComm
               opened.current = value
               return setRecent(loadRecent())
             }
-            onCommit()
-            if (value !== opened.current) storeRecent(withRecent(loadRecent(), value))
+            dragged.commit()
+            if (dragged.value !== opened.current) storeRecent(withRecent(loadRecent(), dragged.value))
           }}
         >
           <PopoverTrigger
             disabled={disabled}
             render={
-              <Button variant="ghost" className="h-8 gap-2 bg-muted pr-2.5 pl-1.5 font-mono text-xs font-normal text-foreground pointer-coarse:h-11" aria-label={`${label}: ${value}`} />
+              <Button variant="ghost" className="h-8 gap-2 bg-muted pr-2.5 pl-1.5 font-mono text-xs font-normal text-foreground pointer-coarse:h-11" aria-label={`${label}: ${dragged.value}`} />
             }
           >
-            <span aria-hidden="true" className="size-5 shrink-0 rounded-full border border-foreground/20" style={{ background: value }} />
-            <span className="tabular-nums">{value}</span>
+            <span aria-hidden="true" className="size-5 shrink-0 rounded-full border border-foreground/20" style={{ background: dragged.value }} />
+            <span className="tabular-nums">{dragged.value}</span>
           </PopoverTrigger>
           {/* Beside the whole row, so that neither the name nor the value is covered. */}
           <PopoverContent anchor={row} side="left" align="center" sideOffset={12} collisionPadding={8} className="max-h-(--available-height) w-60 overflow-y-auto p-3" aria-label={label}>
-            <ColorPicker label={label} value={value} look={look} recent={recent} onChange={onChange} onCommit={onCommit} />
+            <ColorPicker
+              label={label}
+              value={dragged.value}
+              look={look}
+              recent={recent}
+              onChange={(next, transient) => (transient ? dragged.change(next) : onChange(next))}
+              onCommit={dragged.commit}
+            />
           </PopoverContent>
         </Popover>
       }

@@ -995,3 +995,21 @@ test('shows where a dragged file would drop', async ({ page }) => {
   await drag('dragleave')
   await expect(page.getByText('Drop to open')).toHaveCount(0)
 })
+
+test('keeps a slider drag as one step, with the number following the thumb', async ({ page }) => {
+  await openSample(page)
+  const value = page.getByRole('textbox', { name: 'Detail value' })
+  const start = await value.inputValue()
+  const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const y = track.y + track.height / 2
+  await page.mouse.move(track.x + track.width * 0.3, y)
+  await page.mouse.down()
+  await page.mouse.move(track.x + track.width * 0.9, y, { steps: 10 })
+  const dragged = await value.inputValue()
+  await page.mouse.up()
+  expect(dragged).not.toBe(start)
+  await expect(value).toHaveValue(dragged)
+  await undo(page).click()
+  await expect(value).toHaveValue(start)
+  await expect(undo(page)).toBeDisabled()
+})
