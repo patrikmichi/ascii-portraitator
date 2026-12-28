@@ -1887,3 +1887,49 @@ test('brings the settings of an effect that was switched on into sight, and only
   expect(await scrolled()).toBe(still)
   expect(await row()).toBe(at)
 })
+
+for (const width of [1440, 900, 390]) {
+  test(`has no serious accessibility problem in the photo, crop and background controls at ${width}px, in both themes`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+    await openSample(page)
+    await section(page, 'Style')
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((dark) => document.documentElement.classList.toggle('dark', dark), theme === 'dark')
+      await section(page, 'Photo')
+      expect(await seriousProblems(page), `photo, ${theme}`).toEqual([])
+      await section(page, 'Crop')
+      expect(await seriousProblems(page), `crop, ${theme}`).toEqual([])
+      await section(page, 'Style')
+      for (const mode of ['Gradient', 'Your picture']) {
+        await choose(page, 'Mode', mode)
+        await expect(page.getByRole('listbox')).toHaveCount(0)
+        expect(await seriousProblems(page), `${mode}, ${theme}`).toEqual([])
+      }
+    }
+  })
+}
+
+test('chooses the background and turns the photo by keyboard alone', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  const mode = page.getByRole('combobox', { name: 'Mode', exact: true })
+  await mode.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('option', { name: 'Gradient', exact: true })).toBeVisible()
+  await page.keyboard.type('Gradient')
+  await page.keyboard.press('Enter')
+  await expect(mode).toContainText('Gradient')
+  const radial = page.getByRole('button', { name: 'Radial' }).or(page.getByRole('radio', { name: 'Radial' }))
+  await page.getByRole('button', { name: 'Linear' }).or(page.getByRole('radio', { name: 'Linear' })).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(radial).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('textbox', { name: 'Angle value' })).toHaveCount(0)
+
+  await section(page, 'Crop')
+  await button(page, 'Rotate right').focus()
+  const before = await pixels(page)
+  await page.keyboard.press('Enter')
+  await redrawn(page, before)
+})
