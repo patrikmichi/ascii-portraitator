@@ -82,6 +82,17 @@ it('warns without offering a change where the style is too faint to be helped', 
   expect(contrastProblem(faint, {})).toEqual({})
 })
 
+it('judges a gradient all the way across, not at its two ends alone', () => {
+  // Mid gray shows on black and on white, and is lost between them.
+  const mid = recipe({
+    color: { mode: 'palette', background: '#000000', ink: '#808080' },
+    backdrop: 'gradient',
+    backdropGradient: { from: '#000000', to: '#FFFFFF' },
+  })
+  const next = fixed(mid)
+  expect(next.backdropGradient.from).not.toBe(next.backdropGradient.to)
+})
+
 it('averages what shows of a picture alone', () => {
   const data = Uint8ClampedArray.from([255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 0])
   expect(meanLuminance({ data })).toBeCloseTo(0.5)

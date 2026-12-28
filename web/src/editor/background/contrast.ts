@@ -68,13 +68,21 @@ export interface Tones {
   picture?: number | undefined
 }
 
+/** The steps a gradient is looked at in. */
+const stops = 20
+
 /** The background's colors behind the artwork, none where it is not judged. */
 function groundsOf({ backdrop, color, backdropColor, backdropGradient, backdropOpacity }: Recipe, { picture }: Tones): Tint[] {
   const under = tint(color.background)
+  const mixed = (from: Tint, to: Tint, share: number) => from.map((each, i) => each + (to[i]! - each) * share) as unknown as Tint
   // A backdrop that is faded shows the look's color through it.
-  const faded = (ground: Tint) => under.map((from, i) => from + (ground[i]! - from) * backdropOpacity) as unknown as Tint
+  const faded = (ground: Tint) => mixed(under, ground, backdropOpacity)
   if (backdrop === 'color') return [faded(tint(backdropColor))]
-  if (backdrop === 'gradient') return [faded(tint(backdropGradient.from)), faded(tint(backdropGradient.to))]
+  if (backdrop === 'gradient') {
+    // Two colors that both stand out can have one between them that does not.
+    const [from, to] = [tint(backdropGradient.from), tint(backdropGradient.to)]
+    return Array.from({ length: stops + 1 }, (_, i) => faded(mixed(from, to, i / stops)))
+  }
   if (backdrop === 'picture' && picture !== undefined) return [faded(gray(picture))]
   // Colors taken from the photo over the look's own color are as the look was made.
   return (backdrop === 'palette' || backdrop === 'picture') && color.mode === 'palette' ? [under] : []
