@@ -184,7 +184,11 @@ export function App() {
     [openFile, openProject, restore],
   )
 
+  /** Counts what was asked of the background picture: only a decode of the latest still counts. */
+  const picked = useRef(0)
   useEffect(() => {
+    // A picture still on its way was meant for the photo before.
+    picked.current++
     dispatch({ type: 'photo', doc: arrived(arriving, image) })
     setBrush(undefined)
     setView(fitted)
@@ -377,14 +381,20 @@ export function App() {
 
   const pictureInput = useRef<HTMLInputElement>(null)
   const choosePicture = useCallback(() => pictureInput.current?.click(), [])
-  const removePicture = useCallback(() => dispatch({ type: 'picture', picture: undefined }), [])
+  const removePicture = useCallback(() => {
+    picked.current++
+    dispatch({ type: 'picture', picture: undefined })
+  }, [])
   const takePicture = async (file: File) => {
+    const mine = ++picked.current
     try {
       const pixels = await decodePicture(file)
+      if (mine !== picked.current) return
       act()
       showPicture(pixels)
       dispatch({ type: 'picture', picture: pictureOf(pixels) })
     } catch (error) {
+      if (mine !== picked.current) return
       console.warn('The background picture could not be opened', error)
       toast.error('This picture could not be opened. Choose a PNG, JPEG or WebP.')
     }

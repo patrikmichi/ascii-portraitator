@@ -1974,3 +1974,47 @@ test('keeps the pixels of one background picture, however many were tried, and b
   for (let step = 0; step < 8; step++) await undo(page).click()
   await expect.poll(() => pixels(page)).toBe(first)
 })
+
+test('lets only the latest choice of a background picture count', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await choose(page, 'Mode', 'Your picture')
+  await choosePictureOf(page, 64, '#ff0000')
+  const red = await pixels(page)
+  // A large picture that takes long to decode, then at once something else.
+  await page.evaluate(async () => {
+    const file = async (edge: number, color: string) => {
+      const canvas = new OffscreenCanvas(edge, edge)
+      const context = canvas.getContext('2d')!
+      context.fillStyle = color
+      context.fillRect(0, 0, edge, edge)
+      return new File([await canvas.convertToBlob()], `${edge}.png`, { type: 'image/png' })
+    }
+    Object.assign(window, { large: await file(4096, '#00ff00'), small: await file(64, '#0000ff') })
+  })
+  const give = (name: 'large' | 'small') =>
+    page.evaluate((name) => {
+      const held = new DataTransfer()
+      held.items.add((window as unknown as Record<string, File>)[name]!)
+      const input = document.querySelector<HTMLInputElement>('input[aria-label="Background picture"]')!
+      input.files = held.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    }, name)
+
+  await give('large')
+  await give('small')
+  const blue = await redrawn(page, red)
+  await page.waitForTimeout(3000)
+  expect(await pixels(page)).toBe(blue)
+
+  await give('large')
+  await button(page, 'Remove').click()
+  await page.waitForTimeout(3000)
+  await expect(page.locator('#settings').getByRole('button', { name: 'Choose picture' })).toBeVisible()
+
+  // Another photo gives up the picture that was on its way for the one before.
+  await give('large')
+  await page.getByLabel('Photo file').setInputFiles(portrait)
+  await page.waitForTimeout(4000)
+  await expect(page.locator('#settings').getByRole('button', { name: 'Choose picture' })).toBeVisible()
+})
