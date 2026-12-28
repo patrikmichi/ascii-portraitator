@@ -44,12 +44,14 @@ async function draw({ id, channel, photo, recipe, options: { edge, ...options } 
     )
     // The renderer replaces a context that was lost while it drew.
     watch(channel, renderer)
+    // The preview is timed by what it kept the graphics processor for, which also holds back the next one.
+    const ms = channel === 'preview' ? await renderer.finished() : undefined
     if (edge) {
       const small = shrink(picture, edge)
       picture.close()
       picture = small
     }
-    reply({ type: 'drawn', id, picture }, [picture])
+    reply({ type: 'drawn', id, picture, ...(ms !== undefined && { ms }) }, [picture])
   } catch (error) {
     // A rendering that failed discards its context, which is no loss of its own.
     unwatch(channel)

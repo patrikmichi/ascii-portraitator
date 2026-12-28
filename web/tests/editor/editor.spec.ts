@@ -1139,3 +1139,68 @@ test('undoes a slider drag whole, with the value that had yet to be passed on', 
   await redo.click()
   await expect(value).not.toHaveValue(start)
 })
+
+/** A graphics processor that takes 150ms over every frame of the preview. */
+const slowProcessor = `
+const wait = WebGL2RenderingContext.prototype.clientWaitSync
+const since = new WeakMap()
+WebGL2RenderingContext.prototype.clientWaitSync = function (sync, ...rest) {
+  if (!since.has(sync)) since.set(sync, performance.now())
+  return performance.now() - since.get(sync) < 150 ? this.TIMEOUT_EXPIRED : wait.call(this, sync, ...rest)
+}`
+
+test('draws smaller while a slider is dragged on a slow graphics processor, and in full after', async ({ page }) => {
+  await inDrawingWorker(page, slowProcessor)
+  await openSample(page)
+  const width = () => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width)
+  const box = () => artwork(page).boundingBox()
+  const full = await width()
+  const laid = await box()
+  const before = await pixels(page)
+  const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const y = track.y + track.height / 2
+  let x = track.x + track.width * 0.3
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await expect
+    .poll(async () => {
+      await page.mouse.move((x += 2), y)
+      return width()
+    })
+    .toBeLessThan(full)
+  // Only sharpness differs: the picture stays where it was.
+  expect(await box()).toEqual(laid)
+  // Held still, the drag rests, and the picture is drawn in full.
+  await expect.poll(width).toBe(full)
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await expect
+    .poll(async () => {
+      await page.mouse.move((x += 2), y)
+      return width()
+    })
+    .toBeLessThan(full)
+  await page.mouse.up()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  expect(await width()).toBe(full)
+  await redrawn(page, before)
+})
+
+test('draws in full while dragged when the artwork is compared with the photo', async ({ page }) => {
+  await inDrawingWorker(page, slowProcessor)
+  await openSample(page)
+  const width = () => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width)
+  await button(page, 'Compare').click()
+  const full = await width()
+  const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const y = track.y + track.height / 2
+  await page.mouse.move(track.x + track.width * 0.3, y)
+  await page.mouse.down()
+  const seen = new Set<number>()
+  for (let step = 1; step <= 40; step++) {
+    await page.mouse.move(track.x + track.width * (0.3 + step / 100), y)
+    await page.waitForTimeout(25)
+    seen.add(await width())
+  }
+  await page.mouse.up()
+  expect([...seen]).toEqual([full])
+})

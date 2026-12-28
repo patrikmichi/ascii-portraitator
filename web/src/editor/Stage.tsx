@@ -7,6 +7,7 @@ import { BrushBar, type Brush } from './cutout/BrushBar'
 import { BrushLayer } from './cutout/BrushLayer'
 import { CompareDivider } from './CompareDivider'
 import type { Frame } from './frame/crop'
+import { dragging as controlDragged, onDragsEnd } from './inspector/useDragged'
 import { SampleBar } from './SampleBar'
 import { CropBar } from './frame/CropBar'
 import { CropStage } from './frame/CropStage'
@@ -128,6 +129,9 @@ export const Stage = memo(function Stage(props: Props) {
   /** What the sharp part on screen was drawn from. */
   const [sharp, setSharp] = useState<PreviewJob>()
   const preview = useRef<ReturnType<typeof createPreview>>(undefined)
+  /** Compared with the photo or zoomed into, the artwork is looked at pixel by pixel. */
+  const exact = useRef(false)
+  exact.current = comparing || view.zoom !== undefined
 
   useEffect(() => {
     if (!supported) return
@@ -157,9 +161,12 @@ export const Stage = memo(function Stage(props: Props) {
         asked.current = undefined
         setProblem('lost')
       },
+      mayShrink: () => controlDragged() && !exact.current,
     })
     preview.current = created
+    const off = onDragsEnd(created.settle)
     return () => {
+      off()
       asked.current = undefined
       created.dispose()
     }

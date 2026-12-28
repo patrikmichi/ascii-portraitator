@@ -77,8 +77,8 @@ export function createGpu() {
     return created
   }
 
-  function target(width: number, height: number): Target {
-    const image = texture('RGBA8', width, height, null)
+  function target(width: number, height: number, filter: number = gl.NEAREST): Target {
+    const image = texture('RGBA8', width, height, null, { filter })
     const framebuffer = gl.createFramebuffer()
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, image, 0)

@@ -515,3 +515,30 @@ test('fails a drawing for the screen that went wrong in any of its tiles', async
   })
   expect(outcome).toContain('WebGL error')
 })
+
+test('draws for the screen what it draws for a file, without reading a small copy of it back', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { engine, registry, recipe, portrait, compare } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const look = recipe({ post: [{ id: 'haze', params: { amount: 0.7 } }] })
+    // One photo, whose adjusted frame the second drawing takes over: that reading is for the cells.
+    const photo = portrait()
+    const { image } = await renderer.render(photo, look, { size: 900, tileSize: 256 })
+    const read = WebGL2RenderingContext.prototype.readPixels as (...args: unknown[]) => void
+    let reads = 0
+    WebGL2RenderingContext.prototype.readPixels = function (this: WebGL2RenderingContext, ...args: unknown[]) {
+      reads++
+      read.apply(this, args)
+    }
+    const bitmap = await renderer.renderBitmap(photo, look, { size: 900, tileSize: 256 })
+    WebGL2RenderingContext.prototype.readPixels = read as WebGL2RenderingContext['readPixels']
+    const drawn = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })!
+    const written = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })!
+    drawn.drawImage(bitmap, 0, 0)
+    // Through a canvas as well, which rounds colors under alpha its own way.
+    written.drawImage(await createImageBitmap(image), 0, 0)
+    const differing = compare(written.getImageData(0, 0, image.width, image.height), drawn.getImageData(0, 0, image.width, image.height)).differing
+    return { differing, reads }
+  })
+  expect(result).toEqual({ differing: 0, reads: 0 })
+})

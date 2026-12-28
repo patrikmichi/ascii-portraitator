@@ -30,13 +30,15 @@ export type Message =
 
 export type Reply =
   | { type: 'ready'; supported: boolean }
-  | { type: 'drawn'; id: number; picture: ImageBitmap }
+  | { type: 'drawn'; id: number; picture: ImageBitmap; ms?: number }
   | { type: 'failed'; id: number; message: string; field?: string }
   | { type: 'lost'; channel: Channel }
 
 interface Waiting {
   resolve(picture: ImageBitmap): void
   reject(error: Error): void
+  /** Told how long the graphics processor took over a picture, where that was measured. */
+  timed?: ((ms: number) => void) | undefined
 }
 
 /** Told when a channel's context is lost between two renderings. */
@@ -67,7 +69,10 @@ function start() {
     if (data.type === 'lost') return void losses[data.channel].dispatchEvent(new Event('webglcontextlost'))
     const asked = waiting.get(data.id)
     waiting.delete(data.id)
-    if (data.type === 'drawn') return asked?.resolve(data.picture)
+    if (data.type === 'drawn') {
+      if (data.ms !== undefined) asked?.timed?.(data.ms)
+      return asked?.resolve(data.picture)
+    }
     asked?.reject(data.field === undefined ? new Error(data.message) : new RecipeError(data.field, data.message))
   }
   // A worker that never started is not tried again; one that stopped later is replaced.
@@ -92,7 +97,7 @@ function start() {
   return {
     ready,
     post,
-    draw(channel: Channel, photo: Photo, recipe: Recipe, options: DrawOptions): Promise<ImageBitmap> {
+    draw(channel: Channel, photo: Photo, recipe: Recipe, options: DrawOptions, timed?: (ms: number) => void): Promise<ImageBitmap> {
       const now: number[] = []
       const sent: SentPhoto = {
         image: send(photo.image, now)!,
@@ -107,7 +112,7 @@ function start() {
       }
       const id = ++count
       return new Promise((resolve, reject) => {
-        waiting.set(id, { resolve, reject })
+        waiting.set(id, { resolve, reject, timed })
         post({ type: 'draw', id, channel, photo: sent, recipe, options })
       })
     },
@@ -117,7 +122,8 @@ function start() {
 export interface Drawer {
   /** Where the loss of the graphics context between two renderings is told. */
   readonly context: { canvas: EventTarget }
-  draw(photo: Photo, recipe: Recipe, options: DrawOptions): Promise<Picture>
+  /** `timed` is told what the drawing took, only where it can be measured. */
+  draw(photo: Photo, recipe: Recipe, options: DrawOptions, timed?: (ms: number) => void): Promise<Picture>
   dispose(): void
 }
 
@@ -128,10 +134,10 @@ export function createDrawer(channel: Channel): Drawer {
     get context() {
       return unavailable ? inPage().context : { canvas: losses[channel] }
     },
-    async draw(photo, recipe, { edge, ...options }) {
+    async draw(photo, recipe, { edge, ...options }, timed) {
       if (!unavailable) {
         const worker = (running ??= start())
-        if (await worker.ready) return worker.draw(channel, photo, recipe, { ...options, ...(edge && { edge }) })
+        if (await worker.ready) return worker.draw(channel, photo, recipe, { ...options, ...(edge && { edge }) }, timed)
       }
       const { image } = await inPage().render(photo, recipe, options)
       return edge ? shrink(image, edge) : image

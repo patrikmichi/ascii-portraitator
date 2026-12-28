@@ -13,7 +13,7 @@ import type { CellGrid } from './grid'
 import { backdrops, blends, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
 import { averaged, blur, premultiply, resample } from './sample'
 import { zoneCoverage } from './shapeMatch'
-import { alphaShader, clipShader, composeShader, mixShader, presentShader, scopeShader } from './shaders'
+import { alphaShader, clipShader, composeShader, mixShader, premultiplyShader, presentShader, scopeShader } from './shaders'
 import { createStore, type Store } from './store'
 import { margin, planTiles } from './tiles'
 
@@ -331,6 +331,17 @@ function showOn(gpu: Gpu, output: { width: number; height: number }, seed: numbe
   }
 }
 
+/**
+ * Puts the tiles into a premultiplied texture, which leaves the pixels on the GPU: reading them
+ * back would wait for everything drawn before.
+ */
+function copyInto(gpu: Gpu, into: Target, width: number, height: number, seed: number): Take {
+  return (image, tile, from, [x, y]) => {
+    gpu.gl.scissor(x, y, tile.width, tile.height)
+    gpu.draw(premultiplyShader, into, [width, height], { u_input: image.texture }, { u_from: [from[0] - x, from[1] - y] }, { seed, grid: [1, 1] })
+  }
+}
+
 /** Draws the style, the backdrop and the first `postCount` post effects, tile by tile. */
 function drawImage(
   registry: Registry,
@@ -356,10 +367,11 @@ function drawImage(
   const reduced = posts.map(({ effect }, index) => {
     if (!effect.passes.some((pass) => pass.reduced)) return undefined
     const small = fitSize({ width, height }, Math.min(reducedSize, unit))
-    const image = new ImageData(small.width, small.height)
+    const copy = gpu.target(small.width, small.height, gl.LINEAR)
     const whole = { x: 0, y: 0, ...small }
-    drawImage(registry, scene, small.width, small.height, index, reducedSize, whole, readInto(gpu, image), shape && `${shape} reduced ${index}`)
-    return gpu.texture('RGBA8', small.width, small.height, bytes(premultiply(image).data), { filter: gl.LINEAR })
+    const take = copyInto(gpu, copy, small.width, small.height, recipe.seed)
+    drawImage(registry, scene, small.width, small.height, index, reducedSize, whole, take, shape && `${shape} reduced ${index}`)
+    return copy
   })
 
   // Reaches add up along the whole chain: what a pass reads, the passes before it must have
@@ -417,13 +429,13 @@ function drawImage(
       )
       return into
     }
-    const chain = (passes: readonly Pass[], schema: readonly Param[], params: Params, source?: Target, small?: WebGLTexture) =>
+    const chain = (passes: readonly Pass[], schema: readonly Param[], params: Params, source?: Target, small?: Target) =>
       passes.reduce<Target | undefined>(
         (input, pass) => {
           passed++
           return run(
             pass.shader,
-            { input, source, reduced: small },
+            { input, source, reduced: small?.texture },
             { ...paramUniforms(schema, params), ...pass.uniforms?.({ params, frame }) },
           )
         },
@@ -462,7 +474,7 @@ function drawImage(
   gpu.check(`a picture of ${width}×${height}px`, shape)
 
   gl.disable(gl.SCISSOR_TEST)
-  gpu.release(targets, reduced)
+  gpu.release([...targets, ...reduced.filter((each) => each !== undefined)], [])
 }
 
 /** The frame as adjusted, and with face detail, and what they were made from. */
@@ -503,6 +515,8 @@ export function createRenderer(registry: Registry) {
   let prepared: Prepared | undefined
   let uploaded: Upload | undefined
   let developed: Developed | undefined
+  /** When the last picture for the screen began to be drawn. */
+  let began = 0
 
   function context(): Gpu {
     if (!gpu || gpu.gl.isContextLost()) gpu = createGpu()
@@ -655,9 +669,25 @@ export function createRenderer(registry: Registry) {
      */
     async renderBitmap(photo: Photo, input: Recipe, options: RenderOptions): Promise<ImageBitmap> {
       return paint(photo, input, options, true, ({ gpu, recipe }, region, run) => {
+        began = performance.now()
         run(showOn(gpu, region, recipe.seed))
         return (gpu.gl.canvas as OffscreenCanvas).transferToImageBitmap()
       })
+    },
+
+    /**
+     * How long the graphics processor took over the last picture for the screen, in ms, told once
+     * it has finished, without keeping this thread while it has not.
+     */
+    async finished(): Promise<number> {
+      const gl = gpu?.gl
+      if (gl) {
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!
+        gl.flush()
+        while (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) await new Promise((resolve) => setTimeout(resolve, 2))
+        gl.deleteSync(sync)
+      }
+      return performance.now() - began
     },
 
     dispose(): void {

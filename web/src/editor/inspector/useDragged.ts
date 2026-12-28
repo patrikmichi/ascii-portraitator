@@ -10,6 +10,16 @@ const drags = new Set<() => void>()
  */
 export const settleDrags = () => drags.forEach((settle) => settle())
 
+export const dragging = () => drags.size > 0
+
+const ends = new Set<() => void>()
+
+/** Tells when the last drag under way is over, after what it held has been passed on. */
+export function onDragsEnd(listener: () => void): () => void {
+  ends.add(listener)
+  return () => void ends.delete(listener)
+}
+
 /**
  * A value as a control has it while it is dragged: shown at once, and passed on once a frame at
  * most. `commit` passes on what is left and ends the drag.
@@ -21,6 +31,7 @@ export function useDragged<T>(value: T, onChange: (value: T) => void, onCommit: 
     drags.delete(settle)
     passed.flush()
     setHeld(undefined)
+    if (!drags.size) ends.forEach((listener) => listener())
   })
   // A control that goes in the middle of a drag still hands over where it was.
   useEffect(() => settle, [settle])

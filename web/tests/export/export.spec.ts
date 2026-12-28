@@ -226,3 +226,22 @@ for (const [size, photoHeight] of [
     expect(result.size).toEqual(size === '4k' ? [3277, 4096] : [6554, 8192])
   })
 }
+
+test('lays the same cells whatever the size a style is drawn at', async ({ page }) => {
+  const differing = await page.evaluate(async () => {
+    const { effects, engine, portrait, recipe } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const photo = portrait()
+    const found: string[] = []
+    for (const { id } of effects.registry.styles) {
+      // The sizes of a moving preview, down to its smallest.
+      const [full, ...smaller] = await Promise.all(
+        [1400, 1050, 700, 525, 350].map(async (size) => (await renderer.render(photo, recipe(id), { size })).cells),
+      )
+      const grid = (cells: typeof full) => JSON.stringify([cells!.columns, cells!.rows, [...cells!.index], [...cells!.coverage]])
+      if (smaller.some((cells) => grid(cells) !== grid(full))) found.push(id)
+    }
+    return found
+  })
+  expect(differing).toEqual([])
+})
