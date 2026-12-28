@@ -1932,8 +1932,11 @@ test('chooses the background and turns the photo by keyboard alone', async ({ pa
   const mode = page.getByRole('combobox', { name: 'Mode', exact: true })
   await mode.focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('option', { name: 'Gradient', exact: true })).toBeVisible()
+  // The list takes the focus a frame after it opens; keys that come sooner go to the field.
+  const option = (name: string) => page.getByRole('option', { name, exact: true })
+  await expect(option('Look color')).toBeFocused()
   await page.keyboard.type('Gradient')
+  await expect(option('Gradient')).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(mode).toContainText('Gradient')
   const radial = page.getByRole('button', { name: 'Radial' }).or(page.getByRole('radio', { name: 'Radial' }))
