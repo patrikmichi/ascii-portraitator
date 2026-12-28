@@ -1204,3 +1204,16 @@ test('draws in full while dragged when the artwork is compared with the photo', 
   await page.mouse.up()
   expect([...seen]).toEqual([full])
 })
+
+test('closes a color picker at once when undo hides its setting', async ({ page }) => {
+  await openSample(page)
+  await section(page, 'Colors')
+  await page.getByRole('switch', { name: 'Accent color' }).click()
+  await page.getByRole('button', { name: /^Accent: / }).click()
+  const picker = page.getByRole('dialog', { name: 'Accent' })
+  await expect(picker).toBeVisible()
+  await page.keyboard.press('Control+z')
+  // Not waited for: the setting is still fading, and its picker must be gone already.
+  expect(await picker.count()).toBe(0)
+  await expect(page.getByRole('switch', { name: 'Accent color' })).not.toBeChecked()
+})
