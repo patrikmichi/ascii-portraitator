@@ -348,22 +348,28 @@ test('holds the page up for no long task while the crop is fitted to a large tur
   await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   await page.waitForTimeout(1500)
   await page.evaluate(() => {
-    const tasks: number[] = []
+    const tasks: PerformanceEntry[] = []
     Object.assign(window, { tasks })
-    new PerformanceObserver((list) => tasks.push(...list.getEntries().map((each) => each.duration))).observe({ type: 'longtask' })
+    new PerformanceObserver((list) => tasks.push(...list.getEntries())).observe({ type: 'longtask' })
   })
   const longest: Record<string, number> = {}
   for (const [name, fit] of [['face', fits[0]!], ['subject', fits[1]!]] as const) {
     const zoom = page.getByRole('textbox', { name: 'Zoom value' })
     const before = await zoom.inputValue()
-    await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
+    await page.evaluate(() => (window as unknown as { tasks: PerformanceEntry[] }).tasks.splice(0))
     const traces = await traced(browser, page, async () => {
       await fit.click()
       await expect(zoom).not.toHaveValue(before)
       await page.waitForTimeout(1500)
     })
     if (traces.length) console.log(name, traces.slice(0, 8).join('\n'))
-    longest[name] = await page.evaluate(() => Math.max(0, ...(window as unknown as { tasks: number[] }).tasks))
+    // The observer can tell of a task from before the trace, which only its time then shows.
+    const counted = await page.evaluate(() => {
+      const mark = performance.getEntriesByName('traced').at(-1)!.startTime
+      return (window as unknown as { tasks: PerformanceEntry[] }).tasks.map((each) => ({ ms: each.duration, at: Math.round(each.startTime - mark) }))
+    })
+    longest[name] = Math.max(0, ...counted.map((each) => each.ms))
+    if (longest[name] >= limit) console.log(name, 'long tasks, each with its ms after the trace began', JSON.stringify(counted))
   }
   console.log('longest tasks, ms, fitting', JSON.stringify(longest))
   expect(Math.max(...Object.values(longest))).toBeLessThan(limit)
