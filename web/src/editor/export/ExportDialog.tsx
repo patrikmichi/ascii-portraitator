@@ -18,6 +18,8 @@ export interface ExportDialogProps {
   open: boolean
   /** The photo as the preview draws it, with its mask and crop. */
   photo: Photo | undefined
+  /** Which opening of a photo it is, what was asked about one going when another takes its place. */
+  opening: symbol | undefined
   /** Whether faces or a cutout are still to come, without which a file would not hold what is shown next. */
   pending: boolean
   name: string | undefined
@@ -32,7 +34,7 @@ const sizes = [
   { value: 'original', label: 'Original' },
 ]
 
-function Form({ photo, pending, name, recipe, announce, onClose }: Required<Omit<ExportDialogProps, 'open' | 'photo' | 'name'>> & { photo: Photo; name: string }) {
+function Form({ photo, pending, name, recipe, announce, onClose }: Required<Omit<ExportDialogProps, 'open' | 'photo' | 'name' | 'opening'>> & { photo: Photo; name: string }) {
   const [chosen, setFormat] = useState<Format>('png')
   const [size, setSize] = useState<PngSize>('4k')
   const [transparent, setTransparent] = useState(recipe.backdrop === 'transparent')
@@ -168,11 +170,14 @@ function Form({ photo, pending, name, recipe, announce, onClose }: Required<Omit
   )
 }
 
-export function ExportDialog({ open, photo, name, onClose, ...form }: ExportDialogProps) {
+export function ExportDialog({ open, photo, opening, name, onClose, ...form }: ExportDialogProps) {
+  // A photo opened from under the dialog gets a form of its own, which gives up what the last one was making.
+  const [shown, setShown] = useState({ opening, turn: 0 })
+  if (shown.opening !== opening) setShown({ opening, turn: shown.turn + 1 })
   return (
     <Dialog open={open && photo !== undefined} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
-        {photo && name !== undefined && <Form {...form} photo={photo} name={name} onClose={onClose} />}
+        {photo && name !== undefined && <Form key={shown.turn} {...form} photo={photo} name={name} onClose={onClose} />}
       </DialogContent>
     </Dialog>
   )

@@ -414,3 +414,28 @@ test('does not wait for a cutout that failed', async ({ page }) => {
   await button(page, 'Download').click()
   await expect.poll(() => files.length).toBe(1)
 })
+
+test('gives up an export that waits for its photo when another photo takes its place', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(
+    (url) => url.pathname.includes('blaze-face') && !url.searchParams.has('url'),
+    async (route) => {
+      await held
+      await route.continue()
+    },
+  )
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'off'))
+  const names: string[] = []
+  page.on('download', (download) => names.push(download.suggestedFilename()))
+  await page.goto('/')
+  await openFile(page)
+  await exporting(page)
+  // A paste or a drop opens a photo from under the dialog.
+  await page.getByLabel('Photo file').setInputFiles(otherSize)
+  await expect(button(page, 'Download')).toBeEnabled()
+  release()
+  await button(page, 'Download').click()
+  await expect.poll(() => names.length).toBeGreaterThan(0)
+  expect(names).toEqual([expect.stringMatching(/^studio-suit-/)])
+})

@@ -4,7 +4,7 @@ import type { Photo } from '../../engine'
 const painted = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)))
 
 /**
- * Gives the photo once nothing more is to come of it: the newest one, after what its arrival
+ * Gives the photo once nothing more is to come of it: as it is then, after what its arrival
  * changes has been taken up. Rejects when `signal` is aborted first.
  */
 export function useSettled(photo: Photo, pending: boolean) {

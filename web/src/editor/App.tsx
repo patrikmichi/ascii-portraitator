@@ -679,6 +679,7 @@ export function App() {
       <ExportDialog
         open={exporting}
         photo={photo}
+        opening={current?.opening}
         pending={pending}
         name={current?.name}
         recipe={present.recipe}
