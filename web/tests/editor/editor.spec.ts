@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
@@ -1628,4 +1629,112 @@ test('sets the light, texture and grain of the photo, each live and back again b
   await enter(page, 'Exposure', '1')
   await button(page, 'Reset photo settings').click()
   await expect(setting(page, 'Exposure')).toHaveValue(/^0(\.0+)?$/)
+})
+
+/** The artwork's size in pixels. */
+const shape = (page: Page) => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)
+
+test('turns and mirrors the photo, each one step to undo, and gives it back by the reset', async ({ page }) => {
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await section(page, 'Crop')
+  const before = await pixels(page)
+  const ratio = await shape(page)
+  await button(page, 'Flip horizontally').click()
+  const flipped = await redrawn(page, before)
+  await button(page, 'Rotate right').click()
+  await redrawn(page, flipped)
+  await expect.poll(() => shape(page)).toBeCloseTo(1 / ratio, 1)
+  await undo(page).click()
+  await expect.poll(() => pixels(page)).toBe(flipped)
+  await button(page, 'Reset crop settings').click()
+  await expect.poll(() => pixels(page)).toBe(before)
+})
+
+test('tilts the picture while the angle is dragged, and draws it where the drag rests', async ({ page }) => {
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await section(page, 'Crop')
+  const before = await pixels(page)
+  const tilted = () => artwork(page).evaluate((canvas) => getComputedStyle(canvas.parentElement!.parentElement!).transform)
+  const thumb = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const y = thumb.y + thumb.height / 2
+  await page.mouse.move(thumb.x + thumb.width / 2, y)
+  await page.mouse.down()
+  await page.mouse.move(thumb.x + thumb.width * 0.7, y, { steps: 4 })
+  await expect.poll(tilted).not.toBe('none')
+  expect(await pixels(page)).toBe(before)
+  // Held still, the drag rests, and the angle is drawn.
+  await expect.poll(tilted).toBe('none')
+  await redrawn(page, before)
+  await page.mouse.up()
+  await expect(setting(page, 'Straighten')).not.toHaveValue('0.0')
+  await undo(page).click()
+  await expect.poll(() => pixels(page)).toBe(before)
+})
+
+test('straightens and turns while cropping, which Cancel gives up', async ({ page }) => {
+  await openSample(page)
+  const before = await pixels(page)
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop' }).click()
+  await setting(page, 'Straighten').fill('20')
+  await setting(page, 'Straighten').press('Enter')
+  await button(page, 'Rotate right').click()
+  const photo = page.getByTestId('crop').locator('canvas')
+  await expect.poll(() => photo.evaluate((canvas) => getComputedStyle(canvas).transform)).not.toBe('none')
+  await button(page, 'Cancel').click()
+  await expect.poll(() => pixels(page)).toBe(before)
+})
+
+test('brushes the person where the pointer is on a turned photo', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await section(page, 'Crop')
+  const before = await pixels(page)
+  await button(page, 'Rotate right').click()
+  await redrawn(page, before)
+  await section(page, 'Cutout')
+  await button(page, 'Refine edges').click()
+  /** The mask as a project keeps it, in the photo's own pixels. */
+  const saved = async () => {
+    await button(page, 'Main menu').click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('menuitem', { name: 'Save project' }).click()
+    return JSON.parse(await readFile(await (await download).path(), 'utf8')) as { mask: string; turn: object }
+  }
+  const was = await saved()
+  expect(was.turn).toEqual({ rotate: 90 })
+  const area = (await page.getByTestId('brush').boundingBox())!
+  const shown = await pixels(page)
+  // Down the middle of the left half.
+  await page.mouse.move(area.x + area.width * 0.3, area.y + area.height * 0.3)
+  await page.mouse.down()
+  await page.mouse.move(area.x + area.width * 0.3, area.y + area.height * 0.7, { steps: 8 })
+  await page.mouse.up()
+  await redrawn(page, shown)
+  const now = await saved()
+  const erased = await page.evaluate(
+    async ([one, other]) => {
+      const read = async (url: string) => {
+        const image = await createImageBitmap(await (await fetch(url)).blob())
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!
+        context.drawImage(image, 0, 0)
+        return context.getImageData(0, 0, image.width, image.height)
+      }
+      const [before, after] = [await read(one!), await read(other!)]
+      let [left, top, right, bottom] = [1, 1, 0, 0]
+      for (let i = 0; i < after.data.length; i += 4) {
+        if (before.data[i]! - after.data[i]! < 128) continue
+        const [x, y] = [((i / 4) % after.width) / after.width, Math.floor(i / 4 / after.width) / after.height]
+        ;[left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x), Math.max(bottom, y)]
+      }
+      return { left, top, right, bottom }
+    },
+    [was.mask, now.mask],
+  )
+  // Turned right, a line down the left of the picture lies across the lower part of the photo.
+  expect((erased.top + erased.bottom) / 2).toBeGreaterThan(0.62)
+  expect((erased.top + erased.bottom) / 2).toBeLessThan(0.78)
+  expect(erased.right - erased.left).toBeGreaterThan(2 * (erased.bottom - erased.top))
 })

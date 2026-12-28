@@ -1,4 +1,4 @@
-import type { PostStep, Recipe } from '../engine'
+import type { PostStep, Recipe, Turn } from '../engine'
 import { registry } from '../effects'
 import type { Stroke } from './cutout/mask'
 import type { Frame } from './frame/crop'
@@ -21,6 +21,8 @@ export interface Doc {
   strokes?: readonly Stroke[] | undefined
   /** The part of the open photo to draw, all of it when absent. */
   frame?: Frame | undefined
+  /** How the open photo is set upright before it is cropped. */
+  turn?: Turn | undefined
   /** The step to these settings switched the cutout on, which its undo takes back. */
   turnsCutoutOn?: boolean | undefined
 }
@@ -50,7 +52,9 @@ export type Action =
   /** The look as made: no strength of the effects, nothing brushed and nothing framed. */
   | { type: 'reset'; recipe: Recipe; turnsCutoutOn?: boolean | undefined }
   | { type: 'frame'; frame: Frame | undefined; transient?: boolean | undefined }
-  /** Another photo: what was brushed and framed belonged to the one before. A project brings its own settings. */
+  /** The photo turned or straightened, with the crop that goes with it. */
+  | { type: 'turn'; turn: Turn | undefined; frame: Frame | undefined; transient?: boolean | undefined }
+  /** Another photo: what was brushed, turned and framed belonged to the one before. A project brings its own settings. */
   | { type: 'photo'; doc?: Doc | undefined }
   | { type: 'commit' }
   /** Starts setting the crop. Every other change but `frame` keeps it first, as a step of its own. */
@@ -63,9 +67,10 @@ export type Action =
 
 const limit = 200
 
-export const openedDoc = (name: string, recipe: Recipe, frame?: Frame): Doc => ({
+export const openedDoc = (name: string, recipe: Recipe, frame?: Frame, turn?: Turn): Doc => ({
   recipe,
   frame,
+  turn,
   source: { kind: 'opened', id: '', opened: { name, recipe } },
 })
 
@@ -76,7 +81,7 @@ export const committed = (history: History): Doc => history.before ?? history.pr
 
 const same = (one: Doc, other: Doc) =>
   one.strokes === other.strokes &&
-  JSON.stringify([one.recipe, one.frame]) === JSON.stringify([other.recipe, other.frame])
+  JSON.stringify([one.recipe, one.frame, one.turn]) === JSON.stringify([other.recipe, other.frame, other.turn])
 
 /** Without what was made for one photo or mask, in every step, and without the steps that are then no steps. */
 function forget(history: History, bare: (doc: Doc) => Doc): History {
@@ -147,11 +152,17 @@ function edited(doc: Doc, recipe: Recipe): Doc {
   return { ...doc, recipe, strength: sameEffects ? doc.strength : undefined }
 }
 
+const place = (doc: Doc, action: Extract<Action, { type: 'frame' | 'turn' }>): Doc => ({
+  ...doc,
+  frame: action.frame,
+  ...(action.type === 'turn' && { turn: action.turn }),
+})
+
 export function reduce(history: History, action: Action): History {
   // A new mask arrives by itself, and ends nothing the user is doing.
   if (action.type === 'unbrush') return forget(history, (doc) => ({ ...doc, strokes: undefined }))
   if (history.cropping) {
-    if (action.type === 'frame') return change(history, { ...history.present, frame: action.frame })
+    if (action.type === 'frame' || action.type === 'turn') return change(history, place(history.present, action))
     // Cropping is ended by its own buttons, not by a slider that lets go.
     if (action.type === 'commit' || action.type === 'crop') return history
     if (action.type === 'cancel') return reduce({ ...history, cropping: undefined }, action)
@@ -169,8 +180,8 @@ export function reduce(history: History, action: Action): History {
       return action.transient ? next : commit(next)
     }
     case 'apply': {
-      const { strokes, frame } = history.present
-      return commit(change(commit(history), { ...action.doc, strokes, frame }))
+      const { strokes, frame, turn } = history.present
+      return commit(change(commit(history), { ...action.doc, strokes, frame, turn }))
     }
     case 'stroke': {
       const done = commit(history)
@@ -185,14 +196,15 @@ export function reduce(history: History, action: Action): History {
       const done = commit(history)
       return step(done, { recipe: action.recipe, source: done.present.source }, action.turnsCutoutOn)
     }
-    case 'frame': {
-      const next = change(history, { ...history.present, frame: action.frame })
+    case 'frame':
+    case 'turn': {
+      const next = change(history, place(history.present, action))
       return action.transient ? next : commit(next)
     }
     case 'photo':
       return action.doc
         ? start(action.doc)
-        : forget(commit(history), (doc) => ({ ...doc, strokes: undefined, frame: undefined }))
+        : forget(commit(history), (doc) => ({ ...doc, strokes: undefined, frame: undefined, turn: undefined }))
     case 'commit':
     case 'cropped':
       return commit(history)

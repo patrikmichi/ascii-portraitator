@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import type { Turn } from '../../engine'
 import { moved, resized, type Frame, type Handle } from './crop'
+import { matrix, turnedSize } from './turn'
 
 interface Props {
   image: ImageData
+  turn: Turn | undefined
+  /** In the turned picture. */
   frame: Frame
   /** The stage's size. */
   box: { width: number; height: number }
@@ -31,7 +35,7 @@ const arrows: Record<string, readonly [number, number]> = {
 }
 
 /** Photo pixels to stage pixels, with the photo and a frame that reaches past it both in sight. */
-function fit({ crop }: Frame, image: ImageData, box: Props['box']) {
+function fit({ crop }: Frame, image: { width: number; height: number }, box: Props['box']) {
   const left = Math.min(0, crop.x)
   const top = Math.min(0, crop.y)
   const width = Math.max(image.width, crop.x + crop.width) - left
@@ -40,8 +44,10 @@ function fit({ crop }: Frame, image: ImageData, box: Props['box']) {
   return { scale, x: (box.width - width * scale) / 2 - left * scale, y: (box.height - height * scale) / 2 - top * scale }
 }
 
-/** The whole photo with the crop on it, dragged by its inside, its corners and, when free, its edges. */
-export function CropStage({ image, frame, box, onChange }: Props) {
+/** The whole photo, turned, with the crop on it, dragged by its inside, its corners and, when free, its edges. */
+export function CropStage({ image: pixels, turn, frame, box, onChange }: Props) {
+  const image = turnedSize(pixels, turn)
+  const [a, b, c, d, e, f] = matrix(pixels, turn)
   const photo = useRef<HTMLCanvasElement>(null)
   const [drag, setDrag] = useState<{ x: number; y: number; from: Frame; handle?: Handle; layout: ReturnType<typeof fit> }>()
   // The photo stays put while the frame is dragged past it.
@@ -49,10 +55,10 @@ export function CropStage({ image, frame, box, onChange }: Props) {
 
   useEffect(() => {
     const target = photo.current!
-    target.width = image.width
-    target.height = image.height
-    target.getContext('2d')!.putImageData(image, 0, 0)
-  }, [image])
+    target.width = pixels.width
+    target.height = pixels.height
+    target.getContext('2d')!.putImageData(pixels, 0, 0)
+  }, [pixels])
 
   const change = (from: Frame, handle: Handle | undefined, dx: number, dy: number, keep = false) =>
     onChange(handle ? resized(from, image, handle, dx, dy, keep) : moved(from, image, dx, dy))
@@ -82,13 +88,19 @@ export function CropStage({ image, frame, box, onChange }: Props) {
     <div className="absolute inset-0 overflow-hidden" data-testid="crop" data-unclip>
       {/* The photo and its frame move as one when the panels beside the stage do. */}
       <div className="absolute inset-0" data-slide="move">
-        <canvas
-          ref={photo}
-          data-slide-by
-          aria-hidden="true"
-          className="absolute"
-          style={{ left: x, top: y, width: image.width * scale, height: image.height * scale }}
-        />
+        {/* The photo is turned by CSS, so that an angle being dragged is seen at once. */}
+        <div data-slide-by className="absolute overflow-hidden" style={{ left: x, top: y, width: image.width * scale, height: image.height * scale }}>
+          <canvas
+            ref={photo}
+            aria-hidden="true"
+            className="absolute top-0 left-0 max-w-none origin-top-left"
+            style={{
+              width: pixels.width,
+              height: pixels.height,
+              transform: `matrix(${a * scale}, ${b * scale}, ${c * scale}, ${d * scale}, ${e * scale}, ${f * scale})`,
+            }}
+          />
+        </div>
         {/* What is left out is dimmed on the photo alone, so that nothing spills while the stage moves. */}
         <div aria-hidden="true" className="pointer-events-none absolute overflow-hidden" style={{ left: x, top: y, width: image.width * scale, height: image.height * scale }}>
           <div

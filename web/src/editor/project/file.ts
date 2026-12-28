@@ -1,9 +1,10 @@
 /** Project files: a photo with its cutout, crop and look, to go on with later. */
 import { parseRecipe } from '../../effects'
-import { framing, maxSize, type Bitmap, type Recipe, type Rect } from '../../engine'
+import { framing, maxSize, orientation, type Bitmap, type Recipe, type Rect, type Turn } from '../../engine'
 import { encodePicture, encodePng } from '../../export'
 import type { Mask } from '../../masking/types'
 import { aspects, bounded, masked, type Frame, type FrameAspect } from '../frame/crop'
+import { changing, turnedSize } from '../frame/turn'
 
 export const projectExtension = '.portraitator'
 
@@ -16,6 +17,8 @@ export interface Project {
   /** Whether the person is cut out, which a mask that is still being made does not show. */
   cutout: boolean
   frame: Frame | undefined
+  /** How the photo is set upright, which the crop is in. Absent while it is not turned. */
+  turn?: Turn | undefined
   recipe: Recipe
 }
 
@@ -40,7 +43,7 @@ const grey = ({ width, height, data }: Mask): Bitmap => {
   return { width, height, data: pixels }
 }
 
-export async function writeProject(image: Bitmap, { name, mask, cutout, frame, recipe }: Project): Promise<Blob> {
+export async function writeProject(image: Bitmap, { name, mask, cutout, frame, turn, recipe }: Project): Promise<Blob> {
   const file = async (photo: Blob) =>
     new Blob(
       [
@@ -52,6 +55,7 @@ export async function writeProject(image: Bitmap, { name, mask, cutout, frame, r
           mask: mask ? await dataUrl(await encodePng(grey(mask))) : null,
           cutout,
           frame: frame ?? null,
+          turn: turn ?? null,
           recipe,
         }),
       ],
@@ -127,6 +131,20 @@ function checkedFrame(value: unknown): Frame | undefined {
     throw invalid()
   }
   return { aspect: aspect as FrameAspect, crop: { x, y, width, height } as Rect }
+}
+
+function checkedTurn(value: unknown): Turn | undefined {
+  if (value === null || value === undefined) return
+  const { rotate, flipX, flipY, straighten } = value as Fields
+  const turn = { rotate, flipX, flipY, straighten } as Turn
+  try {
+    orientation({ width: 1, height: 1 }, turn)
+  } catch {
+    throw invalid()
+  }
+  if (![flipX, flipY].every((flip) => flip === undefined || typeof flip === 'boolean')) throw invalid()
+  if (straighten !== undefined && typeof straighten !== 'number') throw invalid()
+  return changing(turn)
 }
 
 /** The square around the subject that version 1 framed, or around the whole photo without one. */
@@ -233,6 +251,7 @@ export async function readProject(file: Blob, decode: Decode = decodePixels): Pr
   } else {
     framed = checkedFrame(fields.frame)
   }
-  const frame = framed && bounded(framed, pixels)
-  return { name, photo, mask, cutout, frame, recipe: recipeOf(old ? oldRecipe(fields) : fields.recipe) }
+  const turn = old ? undefined : checkedTurn(fields.turn)
+  const frame = framed && bounded(framed, turnedSize(pixels, turn))
+  return { name, photo, mask, cutout, frame, turn, recipe: recipeOf(old ? oldRecipe(fields) : fields.recipe) }
 }

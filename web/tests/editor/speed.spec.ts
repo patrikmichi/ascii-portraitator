@@ -243,7 +243,7 @@ test('moves panels, switches, revealed settings and menus by transform, opacity 
   }
 })
 
-test('holds the page up for no long task during a drag, a toggle and opening the looks', async ({ page, browser }) => {
+test('holds the page up for no long task during a drag, a straightening, a toggle and opening the looks', async ({ page, browser }) => {
   await open(page)
   await page.getByRole('tab', { name: /^Effects/ }).click()
   await still(page)
@@ -267,11 +267,16 @@ test('holds the page up for no long task during a drag, a toggle and opening the
     hide: await longest('hide', () => page.getByRole('button', { name: 'Hide looks' }).click()),
     show: await longest('show', () => page.getByRole('button', { name: 'Show looks' }).click()),
     curve: 0,
+    straighten: 0,
   }
   // Switching it on counts the histogram, which is not the drag.
   await openCurves(page)
   await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
   times.curve = await longest('curve', () => bend(page))
+  await page.getByRole('tab', { name: /^Crop/ }).click()
+  await still(page)
+  await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
+  times.straighten = await longest('straighten', () => drag(page))
   console.log('longest tasks, ms', JSON.stringify(times))
   if (traces.length) console.log(traces.join('\n'))
   for (const [what, time] of Object.entries(times)) expect(time, what).toBeLessThan(limit)

@@ -41,8 +41,10 @@ import { Stage } from './Stage'
 import { TopBar } from './TopBar'
 import { usePhotos } from './usePhotos'
 import { fitted, stepped } from './view'
+import { turnedSize, upright, type Turned } from './frame/turn'
+import { useRestedTurn } from './frame/useRestedTurn'
 
-const whole = ({ width, height }: ImageData) => ({ x: 0, y: 0, width, height })
+const whole = ({ width, height }: { width: number; height: number }) => ({ x: 0, y: 0, width, height })
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 
@@ -106,7 +108,11 @@ export function App() {
   const opened = useRef(image)
   useEffect(() => void (opened.current = image), [image])
   const act = useCallback(() => setActedOn(opened.current), [])
-  const { strokes, frame } = present
+  const { strokes, frame, turn } = present
+  // An angle being dragged tilts the picture, and is drawn once it rests.
+  const drawnTurn = useRestedTurn(turn)
+  /** The turned picture's size, which the crop is in. */
+  const size = image && turnedSize(image, turn)
   const change = useCallback(
     (update: (recipe: Recipe) => Recipe, transient?: boolean) => {
       act()
@@ -134,7 +140,7 @@ export function App() {
     (cutout.run.status === 'idle' || cutout.run.status === 'running')
   // The looks that draw behind the person are offered as soon as a cutout is to be expected.
   const looks = looksFor(cutout.on || cutout.transparent)
-  const photo = current && { ...current.photo, mask, crop: frame?.crop }
+  const photo = current && { ...current.photo, mask, crop: frame?.crop, turn: drawnTurn }
   // What is still being made of the photo, which an export waits for.
   const pending =
     current !== undefined &&
@@ -160,8 +166,8 @@ export function App() {
   const arriving = useRef<Arrival>(undefined)
   const { setOn } = cutout
   const restore = useCallback(
-    ({ recipe, frame, cutout }: Project, image: ImageData) => {
-      arriving.current = { image, doc: openedDoc('Saved project', recipe, frame) }
+    ({ recipe, frame, turn, cutout }: Project, image: ImageData) => {
+      arriving.current = { image, doc: openedDoc('Saved project', recipe, frame, turn) }
       setOn(cutout)
     },
     [setOn],
@@ -299,7 +305,7 @@ export function App() {
   const saveProject = async () => {
     if (!current) return
     const { image } = current.photo
-    const project = snapshot(current.name, cutout, strokes, frame, settled.recipe)
+    const project = snapshot(current.name, cutout, strokes, frame, settled.recipe, turn)
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
 
@@ -368,12 +374,23 @@ export function App() {
     (next: Frame | undefined, transient?: boolean) => {
       act()
       // While the crop is set on the stage, the whole photo is a choice of shape like the others.
-      const taken = next ?? (cropping && image ? { aspect: 'original' as const, crop: whole(image) } : undefined)
+      const taken = next ?? (cropping && size ? { aspect: 'original' as const, crop: whole(size) } : undefined)
       dispatch({ type: 'frame', frame: taken, transient })
     },
-    [act, cropping, image],
+    [act, cropping, size],
   )
-  const uncrop = useCallback(() => reframe(undefined), [reframe])
+  const reorient = useCallback(
+    (next: Turned, transient?: boolean) => {
+      act()
+      dispatch({ type: 'turn', ...next, transient })
+    },
+    [act],
+  )
+  /** The whole photo, as it came. */
+  const uncrop = useCallback(
+    () => reorient({ turn: undefined, frame: cropping && image ? { aspect: 'original', crop: whole(image) } : undefined }),
+    [reorient, cropping, image],
+  )
   const startCrop = useCallback(() => {
     dispatch({ type: 'crop' })
     setBrush(undefined)
@@ -382,8 +399,8 @@ export function App() {
   }, [])
   const cancelCrop = useCallback(() => dispatch({ type: 'cancel' }), [])
   const draft = useMemo<Frame | undefined>(
-    () => (cropping && image ? (frame ?? { aspect: 'free', crop: whole(image) }) : undefined),
-    [cropping, frame, image],
+    () => (cropping && size ? (frame ?? { aspect: 'free', crop: whole(size) }) : undefined),
+    [cropping, frame, size],
   )
   const compare = useCallback(
     (on: boolean) => {
@@ -533,7 +550,9 @@ export function App() {
   // not what is brushed over it, which would draw them all again at every stroke.
   const pictured = current ?? sample
   const shownMask = current ? (result?.empty ? undefined : result?.mask) : cutout.on ? sample?.ready : undefined
-  const small = !pictured || pictured.seeking ? undefined : shownMask ? cutCopy(pictured.small, shownMask) : pictured.small
+  const cut = !pictured || pictured.seeking ? undefined : shownMask ? cutCopy(pictured.small, shownMask) : pictured.small
+  // The looks are shown on the photo as it is turned.
+  const small = cut && upright(cut, current ? drawnTurn : undefined)
 
   return (
     <TooltipProvider delay={500}>
@@ -645,6 +664,7 @@ export function App() {
               onExport={openExport}
               comparing={comparing}
               holding={holding}
+              turn={turn}
               cropping={draft}
               onCrop={reframe}
               onCropDone={finishCrop}
@@ -668,7 +688,7 @@ export function App() {
                 styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
                 change={change}
                 commit={commit}
-                onUncrop={frame && uncrop}
+                onUncrop={frame || turn ? uncrop : undefined}
                 onResetCutout={off || strokes?.length ? resetCutout : undefined}
                 cutoutSettings={
                   <CutoutSettings
@@ -689,8 +709,10 @@ export function App() {
                     mask={mask}
                     cutout={hasCutout}
                     faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
+                    turn={turn}
                     frame={draft ?? frame}
                     onChange={reframe}
+                    onTurn={reorient}
                     onCommit={commit}
                   />
                 }
