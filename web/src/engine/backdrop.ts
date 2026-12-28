@@ -1,5 +1,5 @@
 /** Where the backdrops of its own lie in an image, for the renderer and the SVG alike. */
-import { fitSize } from './geometry'
+import { fitSize, maxSize } from './geometry'
 import type { Bitmap } from './bitmap'
 import type { Photo } from './renderer'
 import type { Recipe } from './recipe'
@@ -43,12 +43,12 @@ const softest = 0.1
 
 /**
  * A blurred copy of a picture, premultiplied, blurred by `softness` times `softest`. The more it
- * is blurred, the smaller the copy can be.
+ * is blurred, the smaller the copy can be, and at most `limit` pixels long.
  */
-export function softened(picture: Bitmap, softness: number): Bitmap {
+export function softened(picture: Bitmap, softness: number, limit = maxSize): Bitmap {
   const sigma = softest * softness
   // Small enough that the blur stays a few pixels of the copy, which keeps it fast.
-  const longest = Math.min(Math.max(picture.width, picture.height), 2048, Math.max(24, Math.round(2.4 / sigma)))
+  const longest = Math.min(Math.max(picture.width, picture.height), limit, Math.max(24, Math.round(2.4 / sigma)))
   const { width, height } = fitSize(picture, longest)
   // Three box blurs of radius r come close to a Gaussian whose variance is r(r + 1).
   const radius = Math.sqrt(0.25 + (sigma * longest) ** 2) - 0.5

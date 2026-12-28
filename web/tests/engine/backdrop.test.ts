@@ -26,6 +26,14 @@ describe('a softened picture', () => {
     for (let i = 1; i < edges.length; i++) expect(edges[i], `step ${i}: ${edges}`).toBeLessThan(edges[i - 1]!)
   })
 
+  it('keeps the size of a large picture while the blur is about a pixel, and no more than it needs', () => {
+    const picture = stripes(4000)
+    expect(softened(picture, 0.001).width).toBe(4000)
+    expect(softened(picture, 0.005).width).toBe(4000)
+    expect(softened(picture, 0.5).width).toBe(48)
+    expect(softened(picture, 0.001, 2048).width).toBe(2048)
+  })
+
   it('is nearly the picture itself at the least softness', () => {
     const picture = stripes(100)
     const { data } = softened(picture, 0.001)

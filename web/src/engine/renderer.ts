@@ -589,7 +589,7 @@ export function createRenderer(registry: Registry) {
     if (picture?.gpu === current) current.release([], [picture.texture])
     let texture: WebGLTexture
     if (softness) {
-      const small = softened(image, softness)
+      const small = softened(image, softness, current.maxTexture)
       texture = current.texture('RGBA8', small.width, small.height, bytes(small.data), {
         filter: current.gl.LINEAR,
         mipmaps: true,
