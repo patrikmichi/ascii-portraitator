@@ -140,6 +140,14 @@ it('fails what a stopped worker owed, and starts another for the next', async ()
   expect(Fake.made).toHaveLength(2)
 })
 
+it('sends how a photo is turned and its background picture along with it', async () => {
+  const { draw } = await drawing()
+  const { worker } = await draw({ image: image(), picture: image(), turn: { straighten: 3 } })
+  const asked = worker.posted.find((each) => each.type === 'draw') as Extract<Message, { type: 'draw' }>
+  expect(asked.photo.turn).toEqual({ straighten: 3 })
+  expect(worker.posted.filter((each) => each.type === 'put').map((each) => (each as { key: number }).key)).toContain(asked.photo.picture)
+})
+
 it('asks for no count that was given up while the worker was starting, and counts again after', async () => {
   vi.resetModules()
   Fake.made = []

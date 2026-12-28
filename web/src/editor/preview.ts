@@ -104,7 +104,7 @@ export function createPreview(events: PreviewEvents) {
       const picture = await renderer.draw(
         job.photo,
         job.recipe,
-        { size, ...(job.region && { region: job.region }) },
+        { size, preview: true, ...(job.region && { region: job.region }) },
         job.region ? undefined : (ms) => scale.note(ms, size / job.size),
       )
       events.drawn(picture, job)

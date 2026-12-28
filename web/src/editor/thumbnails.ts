@@ -41,7 +41,7 @@ function pump() {
     if (job) {
       let thumbnail: Thumbnail
       try {
-        const picture = await drawer.draw(job.photo, job.recipe, { size: drawnEdge, edge: keptEdge() })
+        const picture = await drawer.draw(job.photo, job.recipe, { size: drawnEdge, edge: keptEdge(), preview: true })
         thumbnail = picture as ImageBitmap
       } catch (error) {
         console.warn(`The thumbnail ${job.slot} could not be drawn`, error)

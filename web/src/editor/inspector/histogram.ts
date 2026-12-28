@@ -23,7 +23,7 @@ export function useHistogram(recipe: Recipe, effect: string): Uint32Array | unde
   const photo = useContext(HistogramPhoto)
   const [counts, setCounts] = useState<Uint32Array>()
   const counted = JSON.stringify(before(recipe, effect))
-  const { image, mask, faces, crop } = photo ?? {}
+  const { image, mask, faces, crop, turn, picture } = photo ?? {}
   // The worker would otherwise keep the photo and a renderer for a graph that is gone.
   useEffect(() => () => drawer.dispose(), [])
   useEffect(() => {
@@ -32,7 +32,10 @@ export function useHistogram(recipe: Recipe, effect: string): Uint32Array | unde
     // Once the settings it is of have come to rest.
     const timer = setTimeout(() => {
       drawer
-        .count({ image, mask, faces, crop } as EditorPhoto, JSON.parse(counted) as Recipe, { size: countedEdge })
+        .count({ image, mask, faces, crop, turn, picture } as EditorPhoto, JSON.parse(counted) as Recipe, {
+          size: countedEdge,
+          preview: true,
+        })
         .then((next) => !dropped && setCounts(next))
         .catch((error) => console.warn('The histogram could not be counted', error))
     }, 150)
@@ -40,6 +43,6 @@ export function useHistogram(recipe: Recipe, effect: string): Uint32Array | unde
       dropped = true
       clearTimeout(timer)
     }
-  }, [image, mask, faces, crop, counted])
+  }, [image, mask, faces, crop, turn, picture, counted])
   return counts
 }

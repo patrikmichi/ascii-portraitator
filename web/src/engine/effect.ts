@@ -58,6 +58,18 @@ interface Definition {
  */
 export interface AdjustEffect extends Definition {
   kind: 'adjust'
+  /**
+   * A change of the photo's light that the styles must show. Their tones are stretched over the
+   * range of the photo without it, or the stretch would take it back.
+   */
+  light?: boolean
+  /**
+   * In place of passes: GLSL that changes `color.rgb`, with the numeric params as uniforms. It may
+   * take a color past white or below black. Those of adjustments that follow one another run in
+   * one pass, which clamps after the last, so a later one can bring back what an earlier one
+   * pushed out.
+   */
+  tone?: string
 }
 
 export interface CellContext {
@@ -75,7 +87,12 @@ export interface CellContext {
    * Averages the adjusted photo over a grid of any size, for example several samples per
    * cell. `antialias` also blends neighboring tones.
    */
-  sample(columns: number, rows: number, antialias?: boolean): Bitmap
+  sample(columns: number, rows: number, antialias?: boolean): Samples
+}
+
+export interface Samples extends Bitmap {
+  /** The same samples of the photo without its changes of light, whose range the tones are stretched over. */
+  tonesOf?: Bitmap
 }
 
 /** Draws the photo as a grid of cells. Its passes read the grid and draw the layer over the backdrop. */

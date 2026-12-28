@@ -19,7 +19,9 @@ export interface SentPhoto {
   image: number
   mask?: number | undefined
   faces?: number | undefined
+  picture?: number | undefined
   crop?: Photo['crop']
+  turn?: Photo['turn']
 }
 
 export type Message =
@@ -153,7 +155,9 @@ function start() {
         image: send(photo.image, now)!,
         mask: send(photo.mask, now),
         faces: send(photo.faces, now),
+        picture: send(photo.picture, now),
         crop: photo.crop,
+        turn: photo.turn,
       }
       const before = held[channel]
       held[channel] = now

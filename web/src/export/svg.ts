@@ -11,6 +11,13 @@ import {
   type Photo,
   type Recipe,
   type Renderer,
+  turnedPhoto,
+  cutout,
+  gradientLine,
+  missingPicture,
+  pictureSize,
+  softened,
+  type Gradient,
 } from '../engine'
 import { isTextStyle, type TextStyle } from './text'
 
@@ -65,6 +72,9 @@ function shape(
 }
 
 export interface SvgInput {
+  /** A color or gradient over the background color. */
+  fill?: { paint: string | Gradient; opacity: number }
+  picture?: { href: string; size: { width: number; height: number }; opacity: number }
   cells: CellGrid
   style: TextStyle
   /** `gap` of the block styles, `dot` of braille and the looks of the character styles. */
@@ -93,9 +103,30 @@ export interface SvgInput {
   mask?: string
 }
 
+/** A color or a gradient over the background color. */
+function filled({ paint, opacity }: NonNullable<SvgInput['fill']>, width: number, height: number): string {
+  const rect = (color: string) =>
+    `<rect width="${width}" height="${height}" fill="${color}"${opacity < 1 ? ` opacity="${round(opacity)}"` : ''}/>`
+  if (typeof paint === 'string') return rect(paint)
+  const [x1, y1, x2, y2] = gradientLine(paint, width, height).map(round)
+  const stops = `<stop offset="0" stop-color="${paint.from}"/><stop offset="1" stop-color="${paint.to}"/>`
+  const units = 'id="backdrop" gradientUnits="userSpaceOnUse"'
+  const gradient =
+    paint.shape === 'radial'
+      ? `<radialGradient ${units} cx="${x1}" cy="${y1}" r="${round(Math.hypot(width, height) / 2)}">${stops}</radialGradient>`
+      : `<linearGradient ${units} x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient>`
+  return gradient + rect('url(#backdrop)')
+}
+
+/** The user's picture, centered. */
+function placed({ href, size, opacity }: NonNullable<SvgInput['picture']>, width: number, height: number): string {
+  const box = `x="${round((width - size.width) / 2)}" y="${round((height - size.height) / 2)}" width="${round(size.width)}" height="${round(size.height)}"`
+  return `<image href="${href}" ${box} preserveAspectRatio="none"${opacity < 1 ? ` opacity="${round(opacity)}"` : ''}/>`
+}
+
 /** The cell grid as SVG, each mark a text element in the embedded font. */
 export function buildSvg(input: SvgInput): string {
-  const { cells, style, params, width, height, tones, face = font, fontData, background, photo, mask } = input
+  const { cells, style, params, width, height, tones, face = font, fontData, background, photo, mask, fill } = input
   const { opacity = 1, blend = 'normal' } = input
   // A group is drawn as one layer before it is faded or mixed, as the renderer's is.
   const layer = `${opacity < 1 ? ` opacity="${round(opacity)}"` : ''}${blend !== 'normal' ? ` style="mix-blend-mode:${blend}"` : ''}`
@@ -166,8 +197,10 @@ export function buildSvg(input: SvgInput): string {
 <desc>${postNotice}</desc>
 <style>@font-face{font-family:'${face.family}';font-weight:700;src:url(data:font/${type};base64,${fontData}) format('${format}')}text{font-family:'${face.family}';font-weight:700;white-space:pre;text-rendering:geometricPrecision}</style>
 ${background ? `<rect width="${width}" height="${height}" fill="${background}"/>` : ''}
+${fill ? filled(fill, width, height) : ''}
 ${glow ? `<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${round(cellWidth * 0.11)}"/></filter>` : ''}
 ${photo?.blur ? `<filter id="blur" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${round(photo.blur)}"/></filter>` : ''}
+${input.picture ? placed(input.picture, width, height) : ''}
 ${photo ? image(photo.href, photo.bleed, `${photo.blur ? ' filter="url(#blur)"' : ''}${covers}`) : ''}
 ${clips.join('')}
 ${mask ? `<mask id="subject" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}">${image(mask)}</mask>` : ''}
@@ -215,11 +248,18 @@ function extended({ width, height, data }: Bitmap, by: number): Bitmap {
   return out
 }
 
+function unpremultiplied({ width, height, data }: Bitmap): Bitmap {
+  const out = new Uint8ClampedArray(data)
+  for (let i = 0; i < out.length; i += 4) {
+    const alpha = out[i + 3]!
+    for (let c = 0; c < 3; c++) out[i + c] = alpha ? (out[i + c]! * 255) / alpha : 0
+  }
+  return { width, height, data: out }
+}
+
 /** Where the subject is in the crop, white on black. */
-function subjectMask({ image, mask }: Photo, crop: NonNullable<Photo['crop']>, width: number, height: number): Bitmap {
-  const data = new Uint8ClampedArray(image.data)
-  if (mask) for (let i = 0; i < mask.data.length; i++) data[i * 4 + 3] = (data[i * 4 + 3]! * mask.data[i]!) / 255
-  const scaled = resample({ width: image.width, height: image.height, data }, width, height, crop)
+function subjectMask(photo: Photo, crop: NonNullable<Photo['crop']>, width: number, height: number): Bitmap {
+  const scaled = resample(cutout(photo), width, height, crop)
   for (let i = 0; i < scaled.data.length; i += 4) {
     scaled.data.fill(scaled.data[i + 3]!, i, i + 3)
     scaled.data[i + 3] = 255
@@ -235,7 +275,8 @@ export interface Svg {
   notice?: string
 }
 
-export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { size }: { size: number }): Promise<Svg> {
+export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { size }: { size: number }): Promise<Svg> {
+  const photo = turnedPhoto(given)
   const look = renderer.parse(recipe)
   const { id: style, params } = look.style
   if (!isTextStyle(style, params)) throw new Error(`This ${style} look has no SVG form.`)
@@ -267,7 +308,31 @@ export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { 
   }
   if (behind) behind.opacity = backdropOpacity
 
+  const { backdropColor, backdropGradient, backdropPicture } = look
+  let fill: SvgInput['fill']
+  if (backdrop === 'color') fill = { paint: backdropColor, opacity: backdropOpacity }
+  if (backdrop === 'gradient') fill = { paint: backdropGradient, opacity: backdropOpacity }
+  let picture: SvgInput['picture']
+  const missing = missingPicture(photo, look)
+  if (backdrop === 'picture' && photo.picture) {
+    const { fit, softness } = backdropPicture
+    const longest = Math.max(photo.picture.width, photo.picture.height)
+    const small = fitSize(photo.picture, Math.min(embedded, longest))
+    const copy = softness
+      ? unpremultiplied(softened(photo.picture, softness))
+      : resample(photo.picture, small.width, small.height)
+    picture = {
+      href: await dataUrl(copy),
+      size: pictureSize(photo.picture, fit, width, height),
+      opacity: backdropOpacity,
+    }
+  }
+
   const omitted = look.post.map((step) => step.id)
+  const notices = [
+    ...(omitted.length ? [postNotice] : []),
+    ...(missing ? ['The background picture was not given, so the look color is behind the portrait.'] : []),
+  ]
   return {
     svg: buildSvg({
       cells,
@@ -280,12 +345,14 @@ export async function toSvg(renderer: Renderer, photo: Photo, recipe: Recipe, { 
       fontData: base64(new Uint8Array(await response.arrayBuffer())),
       ...(backdrop !== 'transparent' && { background: look.color.background }),
       ...(behind && { photo: behind }),
+      ...(fill && { fill }),
+      ...(picture && { picture }),
       opacity: styleOpacity,
       // A transparent image has nothing to mix with.
       ...(backdrop !== 'transparent' && { blend }),
       ...(backdrop === 'transparent' && { mask: await dataUrl(subjectMask(photo, crop, native.width, native.height)) }),
     }),
     omitted,
-    ...(omitted.length && { notice: postNotice }),
+    ...(notices.length && { notice: notices.join(' ') }),
   }
 }
