@@ -32,15 +32,15 @@ export interface Cutting {
 
 /**
  * A request to the program that drives the page. The browser says no more than that one failed,
- * so the error says which it was. None is sent again: each input can be read only once, and a
- * result that did arrive would be refused.
+ * also when it arrived and the answer was lost, so the error says which it was and no more. None
+ * is sent again: each input can be read only once, and each result written once.
  */
 export async function request(what: string, url: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(url, init)
   } catch (error) {
     const { port } = new URL(url)
-    throw new Error(`cannot ${what}: the page did not reach this program on port ${port} (${(error as Error).message})`)
+    throw new Error(`the request to ${what} on port ${port} of this program failed (${(error as Error).message})`)
   }
 }
 

@@ -329,8 +329,9 @@ func (h *Host) startBrowser(ctx context.Context) error {
 			return nil
 		}
 		failure := startFailure(cmd, attempt, err)
-		// One that does not answer was waited for long enough.
-		if errors.Is(failure, ErrNoChrome) || attempt == startAttempts || errors.Is(err, chromedp.ErrStartTimeout) {
+		// Only one that ran and exited is worth another start. One that is still
+		// running and does not answer was waited for long enough.
+		if cmd == nil || cmd.Process == nil || attempt == startAttempts || errors.Is(err, chromedp.ErrStartTimeout) {
 			return failure
 		}
 		select {
@@ -344,20 +345,36 @@ func (h *Host) startBrowser(ctx context.Context) error {
 // launch runs one Chrome and keeps it when it is ready. The command tells how a
 // Chrome that is not kept ended.
 func (h *Host) launch(ctx context.Context) (cmd *exec.Cmd, err error) {
-	options := append(slices.Clip(h.options), chromedp.ModifyCmdFunc(func(started *exec.Cmd) {
-		cmd = started
-		endWithParent(started)
-	}))
+	output := &head{}
+	options := append(slices.Clip(h.options),
+		chromedp.ModifyCmdFunc(func(started *exec.Cmd) {
+			cmd = started
+			endWithParent(started)
+		}),
+		chromedp.CombinedOutput(output),
+	)
 	// The allocator does not follow ctx, because Chrome outlives the job.
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), options...)
-	browser, cancelBrowser := chromedp.NewContext(allocCtx)
+	ready := make(chan struct{})
+	var exited atomic.Bool
+	// The browser's options are applied once the process has started.
+	browser, cancelBrowser := chromedp.NewContext(allocCtx, chromedp.WithBrowserOption(func(*chromedp.Browser) {
+		go watchExit(cmd.Process, ready, func() {
+			exited.Store(true)
+			cancelAlloc()
+		})
+	}))
 	stop := context.AfterFunc(ctx, cancelAlloc)
 	err = chromedp.Do(browser)
+	close(ready)
 	stop()
-	if err != nil || ctx.Err() != nil {
+	if err != nil || ctx.Err() != nil || exited.Load() {
 		cancelBrowser()
 		// This waits for the process.
 		cancelAlloc()
+		if exited.Load() {
+			err = fmt.Errorf("it exited and left its pipe open, after printing:\n%s", output)
+		}
 		return cmd, err
 	}
 	h.browser = browser
@@ -377,14 +394,13 @@ func startFailure(cmd *exec.Cmd, attempts int, err error) error {
 	switch {
 	case cmd == nil:
 		return fmt.Errorf("%w: %w", ErrChromeStart, err)
-	case cmd.Process == nil && (errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist)):
+	case cmd.Process == nil && missing(cmd.Path):
 		return fmt.Errorf("%w: %w", ErrNoChrome, err)
+	case cmd.Process == nil:
+		return fmt.Errorf("%w: %s could not be run: %w", ErrChromeStart, cmd.Path, err)
 	}
-	ended := "it could not be run"
-	if cmd.ProcessState != nil {
-		ended = cmd.ProcessState.String()
-	}
-	return fmt.Errorf("%w: %s, tried %d times, ended with %s: %w", ErrChromeStart, cmd.Path, attempts, ended, err)
+	// The cancels have waited for the process, so its state is there.
+	return fmt.Errorf("%w: %s, tried %d times, ended with %s: %w", ErrChromeStart, cmd.Path, attempts, cmd.ProcessState, err)
 }
 
 // openTab loads the page through a link that lets the tab use the local API. The

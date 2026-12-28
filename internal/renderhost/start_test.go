@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chromedp/chromedp"
 )
 
 // The test binary stands in for Chrome when it is started as one. standInKind
@@ -22,8 +25,13 @@ const (
 )
 
 // standIn fails to start, hangs, or answers enough of the protocol on the pipe
-// to be taken for a browser.
+// to be taken for a browser. An "orphan" fails and leaves a helper that holds its
+// pipes, and "orphan-once" does so the first time only.
 func standIn(kind string) {
+	if kind == "helper" {
+		time.Sleep(20 * time.Second)
+		os.Exit(0)
+	}
 	file, err := os.OpenFile(os.Getenv(standInStarts), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		os.Exit(1)
@@ -34,7 +42,17 @@ func standIn(kind string) {
 	case kind == "hang":
 		time.Sleep(time.Minute)
 		os.Exit(1)
-	case kind == "fail" || starts(os.Getenv(standInStarts)) == 1:
+	case strings.HasPrefix(kind, "orphan") && (kind == "orphan" || starts(os.Getenv(standInStarts)) == 1):
+		helper := exec.Command(os.Args[0], "--helper")
+		helper.Env = append(os.Environ(), standInKind+"=helper")
+		helper.Stdout = os.Stdout
+		helper.ExtraFiles = []*os.File{os.NewFile(3, "commands"), os.NewFile(4, "answers")}
+		if helper.Start() != nil {
+			os.Exit(1)
+		}
+		fmt.Println("the stand-in gives up")
+		os.Exit(7)
+	case kind == "fail" || (kind == "once" && starts(os.Getenv(standInStarts)) == 1):
 		fmt.Println("the stand-in gives up")
 		os.Exit(7)
 	}
@@ -126,6 +144,60 @@ func TestChromeThatAlwaysExitsIsReported(t *testing.T) {
 	}
 	if n := started(); n != startAttempts {
 		t.Errorf("started %d times, want %d", n, startAttempts)
+	}
+}
+
+// A helper that lives on holds the pipe open, so only the process tells that it
+// is gone.
+func TestChromeThatExitsAndLeavesItsPipeOpenIsStartedAgain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in hands on the pipe by its file descriptors")
+	}
+	for kind, want := range map[string]int{"orphan-once": 2, "orphan": startAttempts} {
+		host, started := withStandIn(t, kind)
+		host.options = append(host.options, chromedp.StartTimeout(15*time.Second))
+		begun := time.Now()
+		err := host.startBrowser(t.Context())
+		if took := time.Since(begun); took > 12*time.Second {
+			t.Errorf("%s: took %v, so the exit was waited out", kind, took)
+		}
+		if n := started(); n != want {
+			t.Errorf("%s: started %d times, want %d", kind, n, want)
+		}
+		if kind == "orphan-once" {
+			if err != nil {
+				t.Errorf("%s: %v", kind, err)
+			}
+			continue
+		}
+		if !errors.Is(err, ErrChromeStart) || !strings.Contains(err.Error(), "exit status 7") || !strings.Contains(err.Error(), "the stand-in gives up") {
+			t.Errorf("%s: error = %v", kind, err)
+		}
+	}
+}
+
+func TestChromeThatDoesNotAnswerIsStartedOnce(t *testing.T) {
+	host, started := withStandIn(t, "hang")
+	host.options = append(host.options, chromedp.StartTimeout(time.Second))
+	err := host.startBrowser(t.Context())
+	if !errors.Is(err, ErrChromeStart) || !errors.Is(err, chromedp.ErrStartTimeout) || started() != 1 {
+		t.Errorf("error = %v after %d starts, want a timeout after one", err, started())
+	}
+}
+
+// The system says of a missing interpreter what it says of a missing program.
+func TestChromeThatCannotBeRunIsThere(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no interpreter lines")
+	}
+	program := filepath.Join(t.TempDir(), "chrome")
+	if err := os.WriteFile(program, []byte("#!/no/such/interpreter\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PORTRAITATOR_CHROME", program)
+	err := newHost(t).startBrowser(t.Context())
+	if !errors.Is(err, ErrChromeStart) || errors.Is(err, ErrNoChrome) || !strings.Contains(err.Error(), program) {
+		t.Fatalf("error = %v, want %v", err, ErrChromeStart)
 	}
 }
 
