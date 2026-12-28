@@ -241,7 +241,7 @@ test('drops a mask still being read once its photo has been left, even for the s
       Object.assign(window, { release: send })
     } as typeof post
   })
-  const model = page.getByRole('combobox', { name: 'Model' })
+  const model = page.getByRole('combobox', { name: 'Cutout model' })
   const chosen = await model.textContent()
   // The same size as the first sample, so that it is a mask that fits it.
   await page.getByLabel('Mask file').setInputFiles(portrait)
@@ -413,6 +413,8 @@ test('does not wait for a cutout that failed', async ({ page }) => {
   await button(page, 'Export').click()
   await button(page, 'Download').click()
   await expect.poll(() => files.length).toBe(1)
+  // Read before the test ends, which would call the download off.
+  await Promise.all(files)
 })
 
 test('gives up an export that waits for its photo when another photo takes its place', async ({ page }) => {
