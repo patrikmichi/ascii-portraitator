@@ -6,6 +6,7 @@ import {
   fontById,
   fonts,
   layersOf,
+  type Layer,
   loadFont,
   palettes,
   RecipeError,
@@ -107,11 +108,11 @@ function stylesOf(job: Job): readonly (string | undefined)[] {
 }
 
 /** The renderer finds a character its font lacks only when it draws. */
-async function checkFont({ font, style }: Recipe): Promise<void> {
+async function checkFont({ font, style }: Layer, field: string): Promise<void> {
   const characters = registry.styles.find((each) => each.id === style.id)!.characters?.(style.params) ?? ''
   const loaded = await loadFont(fontById(font))
   const missing = [...characters].find((character) => !loaded.has(character.codePointAt(0)!))
-  if (missing !== undefined) throw new RecipeError('style.params', `the font has no character ${JSON.stringify(missing)}`)
+  if (missing !== undefined) throw new RecipeError(field, `the font has no character ${JSON.stringify(missing)}`)
 }
 
 /** Every recipe of a job, after all that can be told without the photo has been checked. */
@@ -130,7 +131,9 @@ async function check(job: Job, styles: readonly (string | undefined)[]): Promise
       const id = textless[0]?.layer.style.id ?? recipe.style.id
       throw new Error(`The ${id} style has no ${job.format === 'svg' ? 'SVG' : 'text'} form.`)
     }
-    await checkFont(recipe)
+    for (const { index, layer } of drawn) {
+      await checkFont(layer, index ? `layers[${index - 1}].style.params` : 'style.params')
+    }
   }
   return recipes
 }

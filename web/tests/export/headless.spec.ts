@@ -1,0 +1,48 @@
+import { expect, test, type Page } from '@playwright/test'
+import { open } from '../rendering/support'
+
+test.beforeEach(({ page }) => open(page))
+
+/**
+ * Runs a job on the page the binary drives, with a photo whose left half is `left` opaque.
+ * A photo of `none` cannot be read, so that a job which is not refused at once fails.
+ */
+function run(page: Page, changes: object, left: number | 'none' = 1) {
+  return page.evaluate(
+    async ([changes, left]) => {
+      await import('/src/headless/main.ts' as string)
+      let photo = 'data:,'
+      if (left !== 'none') {
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 64
+        const context = canvas.getContext('2d')!
+        context.fillStyle = '#888'
+        context.fillRect(32, 0, 32, 64)
+        context.globalAlpha = left
+        context.fillRect(0, 0, 32, 64)
+        photo = canvas.toDataURL()
+      }
+      const real = window.fetch
+      window.fetch = (url, init) => (String(url).startsWith('result:') ? Promise.resolve(new Response()) : real(url, init))
+      try {
+        const job = { photo, result: 'result:', size: 200, format: 'png', ...(changes as object) }
+        const report = await window.portraitator.run(job as never)
+        return { refused: report.refused, outputs: report.outputs.map(({ format }) => format) }
+      } finally {
+        window.fetch = real
+      }
+    },
+    [changes, left] as const,
+  )
+}
+
+const ascii = { style: { id: 'ascii' } }
+const dither = { style: { id: 'dither' } }
+const recipe = (bottom: object, ...layers: object[]) => ({ version: 1, ...bottom, layers })
+
+test('a character that the font of an upper layer lacks refuses the job before the photo is read', async ({ page }) => {
+  const upper = { style: { id: 'ascii', params: { custom: ' 漢' } } }
+  const report = await run(page, { recipe: recipe(ascii, upper) }, 'none')
+  expect(report.refused).toContain('漢')
+  expect(report.refused).toContain('layers[0].style.params')
+})

@@ -524,7 +524,12 @@ func TestRefusedJobsAreNotPaidFor(t *testing.T) {
 	dir := cutoutWorkspace(t)
 	proxy, asked := falProxy(t)
 	env := append(proxy, "FAL_KEY=id-42:never-shown")
+	upper := `{"version": 1, "style": {"id": "ascii"}, "layers": [{"style": {"id": "ascii", "params": {"custom": " 漢"}}}]}`
+	if err := os.WriteFile(filepath.Join(dir, "upper.json"), []byte(upper), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][]string{
+		{"--recipe", "upper.json"},
 		{"--grid", "--columns", "400"},
 		{"--grid", "--set", "voxel.nothing=1"},
 		{"--grid", "--grid-styles", "ascii,dither,voxel,pixel,half-block,crayon"},
