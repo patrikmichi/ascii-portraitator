@@ -188,7 +188,9 @@ export const Inspector = memo(function Inspector(props: Props) {
           const photoReset = each === 'crop' ? onUncrop : each === 'cutout' ? onResetCutout : undefined
           const reset = photoReset ?? sectionReset(each, recipe, own)
           return (
-            <TabsContent key={each} value={each} className="flex min-w-0 flex-col">
+            // The section before is kept for a frame, inert, and would share the room. Tailwind's
+            // `inert:` would hide this one too under anything inert.
+            <TabsContent key={each} value={each} className="flex min-w-0 flex-col [&[inert]]:hidden">
               <SectionHeader
                 section={each}
                 modified={reset !== undefined}

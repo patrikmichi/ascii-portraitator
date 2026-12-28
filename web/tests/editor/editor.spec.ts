@@ -2042,3 +2042,47 @@ test('turns the pictures of the looks with the photo', async ({ page }) => {
   await button(page, 'Rotate right').click()
   await expect.poll(wide).toBe(false)
 })
+
+for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+  test(`shows one section of the settings at its full width in every frame of a switch, at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await openSample(page)
+    // A section that was scrolled down starts at its top when it is shown again.
+    await section(page, 'Photo')
+    const viewport = page.locator('#settings [role="tabpanel"] [data-slot="scroll-area-viewport"]')
+    await viewport.evaluate((element) => (element.scrollTop = element.scrollHeight))
+    await section(page, 'Style')
+    for (const name of ['Colors', 'Effects', 'Photo', 'Cutout', 'Crop', 'Style']) {
+      const frames = await page.getByRole('tab', { name: new RegExp(`^${name}`) }).evaluate(async (tab) => {
+        const seen: { widths: number[]; focused: boolean }[] = []
+        const look = () =>
+          seen.push({
+            widths: [...document.querySelectorAll('#settings [role="tabpanel"]')]
+              .map((panel) => panel.getBoundingClientRect().width)
+              .filter((width) => width > 0),
+            focused: document.activeElement === tab,
+          })
+        ;(tab as HTMLElement).focus()
+        ;(tab as HTMLElement).click()
+        for (let frame = 0; frame < 12; frame++) {
+          await new Promise(requestAnimationFrame)
+          look()
+        }
+        return seen
+      })
+      const full = frames.at(-1)!.widths[0]!
+      for (const [frame, { widths, focused }] of frames.entries()) {
+        expect(widths, `${name}, frame ${frame}`).toEqual([full])
+        expect(focused, `${name}, frame ${frame}`).toBe(true)
+      }
+      expect(await viewport.evaluate((element) => element.scrollTop), name).toBe(0)
+    }
+  })
+}
+
+test('keeps the settings in sight while the page around them takes no input', async ({ page }) => {
+  await openSample(page)
+  // As a dialog does to everything behind it.
+  await page.evaluate(() => ((document.querySelector('#settings')!.parentElement as HTMLElement).inert = true))
+  await expect(page.locator('#settings [role="tabpanel"]')).toBeVisible()
+})
