@@ -58,3 +58,33 @@ test('the SVG masks subject layers once when a layer of the whole photo is under
   })
   expect(masked).toBe(1)
 })
+
+for (const [backdrop, settings] of [
+  ['Look color', { backdrop: 'palette' }],
+  ['gradient at half opacity', { backdrop: 'gradient', backdropOpacity: 0.5 }],
+] as const) {
+  test(`with the ground kept, the next layer replaces a hidden bottom layer over a ${backdrop}`, async ({ page }) => {
+    const result = await page.evaluate(async (settings) => {
+      const { rasterized } = await import('/tests/export/layers.ts' as string)
+      const { effects, engine, output, portrait, recipe, compare } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const color = (background: string, ink: string) => ({ background, ink })
+      const lower = { style: { id: 'ascii', params: { columns: 40 } }, color: color('#102040', '#FFD84D') }
+      const upper = { style: { id: 'braille', params: { columns: 30 } }, color: color('#000000', '#FF6F91') }
+      const { style, color: own } = lower
+      const before = recipe('ascii', { ...settings, hidden: true, color: color('#23155B', '#FFFFFF'), layers: [lower, upper] })
+      const after = recipe('ascii', { ...settings, params: style.params, color: own, ground: '#23155B', layers: [upper] })
+      const drawn = []
+      for (const look of [before, after]) {
+        const { image } = await renderer.render(photo, look, { size: 600 })
+        const { svg } = await output.toSvg(renderer, photo, look, { size: 600 })
+        drawn.push({ image, svg: (await rasterized(svg, image.width, image.height)) as ImageData })
+      }
+      renderer.dispose()
+      const [a, b] = drawn
+      return [compare(a!.image, b!.image).differing, compare(a!.svg, b!.svg).differing]
+    }, settings)
+    expect(result).toEqual([0, 0])
+  })
+}

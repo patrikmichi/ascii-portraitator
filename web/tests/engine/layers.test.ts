@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { shareLink, readLink } from '../../src/editor/project/share'
 import { parseRecipe as parseShipped } from '../../src/effects'
+import { buildRecipe } from '../../src/headless/recipe'
 import { createCellGrid, createRegistry, filled, layersOf, maxLayers, parseRecipe, RecipeError, spread } from '../../src/engine'
 import { testEffects } from '../fixtures/effects'
 
@@ -17,6 +18,30 @@ function rejected(changes: object): RecipeError {
   }
   throw new Error('the recipe was accepted')
 }
+
+describe('the ground under the backdrops', () => {
+  const color = { background: '#102040' }
+
+  it('is kept only when it is not the background of the bottom layer', () => {
+    expect(parseRecipe({ ...base, color, ground: '#ff0000' }, registry).ground).toBe('#FF0000')
+    for (const ground of [undefined, '#102040']) {
+      expect(parseRecipe({ ...base, color, ground }, registry)).toEqual(parseRecipe({ ...base, color }, registry))
+      expect(parseRecipe({ ...base, color, ground }, registry)).not.toHaveProperty('ground')
+    }
+  })
+
+  it('is checked like the other colors', () => {
+    expect(() => parseRecipe({ ...base, ground: 'sand' }, registry)).toThrow(RecipeError)
+  })
+
+  it('gives way to a background that a job sets', () => {
+    const recipe = { version: 1, style: { id: 'ascii' }, color: { background: '#102040' }, ground: '#FF0000' }
+    expect(buildRecipe({ recipe }, undefined, 1000).ground).toBe('#FF0000')
+    expect(buildRecipe({ recipe, ink: '#FFFFFF' }, undefined, 1000).ground).toBe('#FF0000')
+    expect(buildRecipe({ recipe, background: '#00FF00' }, undefined, 1000)).not.toHaveProperty('ground')
+    expect(buildRecipe({ recipe, preset: 'white-on-purple' }, undefined, 1000)).not.toHaveProperty('ground')
+  })
+})
 
 describe('layers of a recipe', () => {
   it('leave a recipe without them as it was, whether left out or given at their defaults', () => {

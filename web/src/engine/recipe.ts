@@ -57,6 +57,11 @@ export interface Recipe {
   /** How strongly the style takes the picture. */
   intensity: Intensity
   color: Colors & { count: number }
+  /**
+   * The color under every backdrop: the look color backdrop itself, and what shows through the
+   * others. Left out when it is `color.background`, which the bottom layer's marks are made for.
+   */
+  ground?: string
   backdrop: Backdrop
   /** How blurred the blurred backdrop is, 1 being the usual. */
   backdropSoftness: number
@@ -316,6 +321,9 @@ export interface LayerStatus {
 }
 
 /** Every layer of a recipe from the bottom up, and whether it is drawn with this photo. */
+/** The color under the backdrops. */
+export const groundOf = ({ ground, color }: Recipe): string => ground ?? color.background
+
 /** Whether a layer shows in the picture: it is drawn, and not at opacity 0. */
 export const shows = ({ omitted, layer }: LayerStatus): boolean => !omitted && layer.opacity > 0
 
@@ -339,6 +347,7 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
     'style',
     'intensity',
     'color',
+    'ground',
     'backdrop',
     'backdropSoftness',
     'backdropOpacity',
@@ -356,6 +365,8 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
   ])
   if (recipe.version !== 1) throw new RecipeError('version', 'must be 1')
   const own = style(recipe.style, 'style', registry)
+  const painted = colors(recipe.color)
+  const ground = recipe.ground === undefined ? painted.background : color(recipe.ground, 'ground')
   return {
     version: 1,
     adjust: params(
@@ -367,7 +378,8 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
     font: font(recipe.font, 'font'),
     style: own,
     intensity: intensity(recipe.intensity),
-    color: colors(recipe.color),
+    color: painted,
+    ...(ground !== painted.background && { ground }),
     backdrop: choice(or(recipe.backdrop, 'palette'), 'backdrop', backdrops),
     backdropSoftness: number(or(recipe.backdropSoftness, 1), 'backdropSoftness', 0.25, 4),
     backdropOpacity: number(or(recipe.backdropOpacity, 1), 'backdropOpacity', 0, 1),

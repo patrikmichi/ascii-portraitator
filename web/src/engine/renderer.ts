@@ -12,7 +12,7 @@ import { turnedPhoto } from './turn'
 import { gradientLine, pictureSize, softened } from './backdrop'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
 import { createCellGrid, filled, type CellGrid } from './grid'
-import { backdrops, blends, layersOf, parseRecipe, RecipeError, scopes, shows, type LayerStatus, type Recipe } from './recipe'
+import { backdrops, blends, groundOf, layersOf, parseRecipe, RecipeError, scopes, shows, type LayerStatus, type Recipe } from './recipe'
 import { averaged, blur, enlarged, premultiply, resample, spread } from './sample'
 import { zoneCoverage } from './shapeMatch'
 import { alphaShader, clipShader, composeShader, mixShader, overShader, premultiplyShader, cropShader, presentShader, scopeShader } from './shaders'
@@ -597,9 +597,13 @@ function drawImage(
           )
         }, undefined)
       }
-      /** The backdrop with the bottom layer on it, if that is among `sheets`, and the others over it. */
+      /**
+       * The backdrop with the lowest of `sheets` on it and the others over that. The lowest is
+       * composed with the backdrop as the recipe's own style is, so that the layer above a hidden
+       * one rounds as it would at the bottom.
+       */
       const stack = (sheets: readonly Drawable[]) => {
-        const own = sheets[0]?.index === 0 ? sheets[0] : undefined
+        const [own, ...above] = sheets
         const { blend = 'normal', opacity = 1 } = own?.layer ?? {}
         const { backdropOpacity } = recipe
         const mixed = blend !== 'normal' || backdropOpacity !== 1 || opacity !== 1
@@ -607,12 +611,12 @@ function drawImage(
           mixed ? mixShader : composeShader,
           { input: own && marks(own), layer: own?.textures },
           {
-            u_background: rgb(recipe.color.background).map((channel) => channel / 255),
+            u_background: rgb(groundOf(recipe)).map((channel) => channel / 255),
             ...ownBackdrop(recipe, scene.picture, width, height),
             ...(mixed && { u_blend: blends.indexOf(blend), u_backdropOpacity: backdropOpacity, u_styleOpacity: opacity }),
           },
         )
-        for (const sheet of own ? sheets.slice(1) : sheets) {
+        for (const sheet of above) {
           held.add(image)
           const over = run(
             overShader,
