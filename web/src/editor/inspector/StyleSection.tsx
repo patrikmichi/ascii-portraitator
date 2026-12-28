@@ -32,7 +32,7 @@ export function StyleSection({ recipe, own, cutout, disabled, change, commit, er
       disabled={disabled}
       error={param.type === 'text' ? error : undefined}
       onCommit={commit}
-      onChange={(value, transient) => set(param.id, value, transient)}
+      onChange={set}
     />
   )
   return (

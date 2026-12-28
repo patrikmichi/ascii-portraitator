@@ -49,6 +49,47 @@ interface Props extends SectionProps {
   onUncrop: (() => void) | undefined
 }
 
+interface HeaderProps {
+  section: Section
+  /** Whether the section's settings differ from the look's. */
+  modified: boolean
+  style: Recipe['style']['id']
+  own: Recipe
+  disabled: boolean
+  change: SectionProps['change']
+  onUncrop: (() => void) | undefined
+}
+
+/** A section's name and what goes for all of it, which the drag of one of its settings leaves as it is. */
+const SectionHeader = memo(function SectionHeader({ section, modified, style, own, disabled, change, onUncrop }: HeaderProps) {
+  return (
+    <div className="flex h-12 shrink-0 items-center gap-1 border-b pr-3 pl-4 short:h-10">
+      <h3 className="text-[0.9375rem] font-semibold">{sectionName[section]}</h3>
+      {modified && (
+        <IconButton
+          label={`Reset ${sectionName[section].toLowerCase()} settings`}
+          hint="Back to the look's settings"
+          size="icon-xs"
+          disabled={disabled}
+          onClick={() => (section === 'crop' ? onUncrop!() : change((now) => sectionReset(section, now, own)?.(now) ?? now))}
+        >
+          <RotateCcwIcon />
+        </IconButton>
+      )}
+      {section === 'style' && (
+        <SearchSelect
+          label="Style"
+          value={style}
+          groups={styles}
+          disabled={disabled}
+          className="ml-auto max-w-40"
+          onChange={(id) => change((now) => withStyle(now, id))}
+        />
+      )}
+    </div>
+  )
+})
+
 export const Inspector = memo(function Inspector(props: Props) {
   const { section, onSection, name, own, strength, onStrength, faces, styleError, cutoutSettings, cropSettings, onUncrop, ...shared } = props
   const { recipe, disabled, change, commit } = shared
@@ -135,30 +176,15 @@ export const Inspector = memo(function Inspector(props: Props) {
           const reset = each === 'crop' ? onUncrop : sectionReset(each, recipe, own)
           return (
             <TabsContent key={each} value={each} className="flex min-w-0 flex-col">
-              <div className="flex h-12 shrink-0 items-center gap-1 border-b pr-3 pl-4 short:h-10">
-                <h3 className="text-[0.9375rem] font-semibold">{sectionName[each]}</h3>
-                {reset && (
-                  <IconButton
-                    label={`Reset ${sectionName[each].toLowerCase()} settings`}
-                    hint="Back to the look's settings"
-                    size="icon-xs"
-                    disabled={disabled}
-                    onClick={() => (typeof reset === 'function' && each !== 'crop' ? change(reset as (now: Recipe) => Recipe) : onUncrop!())}
-                  >
-                    <RotateCcwIcon />
-                  </IconButton>
-                )}
-                {each === 'style' && (
-                  <SearchSelect
-                    label="Style"
-                    value={recipe.style.id}
-                    groups={styles}
-                    disabled={disabled}
-                    className="ml-auto max-w-40"
-                    onChange={(id) => change((now) => withStyle(now, id))}
-                  />
-                )}
-              </div>
+              <SectionHeader
+                section={each}
+                modified={reset !== undefined}
+                style={recipe.style.id}
+                own={own}
+                disabled={disabled}
+                change={change}
+                onUncrop={onUncrop}
+              />
               <ScrollArea className="min-h-0 flex-1">{body[each]}</ScrollArea>
             </TabsContent>
           )

@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { memo, useRef } from 'react'
 import { Input } from '@/components/ui/input'
 import type { Param, ParamValue } from '../../engine'
 import { stepOf } from '../catalog'
@@ -13,19 +13,21 @@ interface Props {
   value: ParamValue
   disabled?: boolean | undefined
   error?: string | undefined
-  onChange(value: ParamValue, transient?: boolean): void
+  /** One handler for all rows, so that a change of one setting leaves the others be. */
+  onChange(id: string, value: ParamValue, transient?: boolean): void
   onCommit(): void
 }
 
 /** Text typed in one go is one change. */
 function TextSetting({ param, value, disabled, error, onChange, onCommit }: Props & { param: { maxLength: number } }) {
   const focused = useRef(false)
+  const change = (next: string, transient?: boolean) => onChange(param.id, next, transient)
   return (
     <Field
       label={param.label}
       disabled={disabled}
       error={error}
-      onReset={value === param.default ? undefined : () => onChange(param.default)}
+      onReset={value === param.default ? undefined : () => change(param.default as string)}
     >
       {(ids) => (
         <Input
@@ -36,7 +38,7 @@ function TextSetting({ param, value, disabled, error, onChange, onCommit }: Prop
           spellCheck={false}
           disabled={disabled}
           value={value as string}
-          onChange={(event) => onChange(event.target.value, focused.current)}
+          onChange={(event) => change(event.target.value, focused.current)}
           onFocus={() => (focused.current = true)}
           onBlur={() => {
             focused.current = false
@@ -50,8 +52,9 @@ function TextSetting({ param, value, disabled, error, onChange, onCommit }: Prop
 }
 
 /** The control of one setting of an effect, chosen by the schema's type. */
-export function ParamSetting(props: Props) {
-  const { param, value, disabled, onChange, onCommit } = props
+export const ParamSetting = memo(function ParamSetting(props: Props) {
+  const { param, value, disabled, onCommit } = props
+  const onChange = (next: ParamValue, transient?: boolean) => props.onChange(param.id, next, transient)
   const common = { label: param.label, disabled, onCommit }
   switch (param.type) {
     case 'number':
@@ -77,4 +80,4 @@ export function ParamSetting(props: Props) {
     case 'text':
       return <TextSetting {...props} param={param} />
   }
-}
+})

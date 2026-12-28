@@ -1,9 +1,9 @@
 import { useCallback, useSyncExternalStore } from 'react'
-import { createRenderer, type Recipe } from '../engine'
-import { registry } from '../effects'
+import type { Recipe } from '../engine'
 import type { EditorPhoto } from './photo'
+import { createDrawer } from './render'
 
-export type Thumbnail = ImageData | 'failed' | undefined
+export type Thumbnail = ImageBitmap | 'failed' | undefined
 
 interface Job {
   photo: EditorPhoto
@@ -17,18 +17,7 @@ const drawnEdge = 640
 /** The shorter edge of a thumbnail, close to a card's in device pixels, which leaves little to scale. */
 const keptEdge = () => Math.round(168 * devicePixelRatio)
 
-function shrink(image: ImageData): ImageData {
-  const scale = Math.min(1, keptEdge() / Math.min(image.width, image.height))
-  const source = new OffscreenCanvas(image.width, image.height)
-  source.getContext('2d')!.putImageData(image, 0, 0)
-  const context = new OffscreenCanvas(Math.round(image.width * scale), Math.round(image.height * scale)).getContext('2d')!
-  context.imageSmoothingQuality = 'high'
-  context.drawImage(source, 0, 0, context.canvas.width, context.canvas.height)
-  return context.getImageData(0, 0, context.canvas.width, context.canvas.height)
-}
-
-/** A renderer of their own, so that thumbnails do not undo what the preview's keeps between changes. */
-let renderer: ReturnType<typeof createRenderer> | undefined
+const drawer = createDrawer('thumbnail')
 const drawn = new WeakMap<EditorPhoto, Map<string, Thumbnail>>()
 const queue: Job[] = []
 let busy = false
@@ -52,8 +41,8 @@ function pump() {
     if (job) {
       let thumbnail: Thumbnail
       try {
-        renderer ??= createRenderer(registry)
-        thumbnail = shrink((await renderer.render(job.photo, job.recipe, { size: drawnEdge })).image)
+        const picture = await drawer.draw(job.photo, job.recipe, { size: drawnEdge, edge: keptEdge() })
+        thumbnail = picture as ImageBitmap
       } catch (error) {
         console.warn(`The thumbnail ${job.slot} could not be drawn`, error)
         thumbnail = 'failed'

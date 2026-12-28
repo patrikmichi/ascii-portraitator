@@ -200,7 +200,7 @@ export function CutoutSettings({ cutout, added, local, image, opening, refining,
             <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
             <Button
               onClick={() => {
-                cutout.send(asking!.provider)
+                if (asking) cutout.send(asking.provider)
                 setAsking(undefined)
               }}
             >

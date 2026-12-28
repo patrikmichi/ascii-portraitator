@@ -13,7 +13,7 @@ import type { CellGrid } from './grid'
 import { backdrops, blends, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
 import { averaged, blur, premultiply, resample } from './sample'
 import { zoneCoverage } from './shapeMatch'
-import { alphaShader, clipShader, composeShader, mixShader, scopeShader } from './shaders'
+import { alphaShader, clipShader, composeShader, mixShader, premultiplyShader, presentShader, scopeShader } from './shaders'
 import { createStore, type Store } from './store'
 import { margin, planTiles } from './tiles'
 
@@ -291,6 +291,57 @@ interface Upload {
   original?: WebGLTexture
 }
 
+/** Takes a finished tile from the framebuffer it is in, `from` the pixel given to `to` its place in the output. */
+type Take = (image: Target, tile: Rect, from: readonly [number, number], to: readonly [number, number]) => void
+
+/** Reads the tiles back into pixels. */
+function readInto(gpu: Gpu, out: ImageData): Take {
+  const { gl } = gpu
+  return (image, { width, height }, from, [x, y]) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, image.framebuffer)
+    gl.pixelStorei(gl.PACK_ROW_LENGTH, out.width)
+    gl.pixelStorei(gl.PACK_SKIP_PIXELS, x)
+    gl.pixelStorei(gl.PACK_SKIP_ROWS, y)
+    gl.readPixels(from[0], from[1], width, height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(out.data))
+    gl.pixelStorei(gl.PACK_ROW_LENGTH, 0)
+    gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0)
+    gl.pixelStorei(gl.PACK_SKIP_ROWS, 0)
+  }
+}
+
+/** Draws the tiles to the context's canvas, of the output's size, which leaves the pixels on the GPU. */
+function showOn(gpu: Gpu, output: { width: number; height: number }, seed: number): Take {
+  const { gl } = gpu
+  const { width, height } = output
+  gl.canvas.width = width
+  gl.canvas.height = height
+  if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) {
+    throw new Error(`A canvas of ${width}×${height}px cannot be drawn.`)
+  }
+  return (image, tile, from, [x, y]) => {
+    gl.scissor(x, height - y - tile.height, tile.width, tile.height)
+    gpu.draw(
+      presentShader,
+      undefined,
+      [width, height],
+      { u_input: image.texture },
+      { u_from: [from[0] - x, height - y + from[1]] },
+      { seed, grid: [1, 1] },
+    )
+  }
+}
+
+/**
+ * Puts the tiles into a premultiplied texture, which leaves the pixels on the GPU: reading them
+ * back would wait for everything drawn before.
+ */
+function copyInto(gpu: Gpu, into: Target, width: number, height: number, seed: number): Take {
+  return (image, tile, from, [x, y]) => {
+    gpu.gl.scissor(x, y, tile.width, tile.height)
+    gpu.draw(premultiplyShader, into, [width, height], { u_input: image.texture }, { u_from: [from[0] - x, from[1] - y] }, { seed, grid: [1, 1] })
+  }
+}
+
 /** Draws the style, the backdrop and the first `postCount` post effects, tile by tile. */
 function drawImage(
   registry: Registry,
@@ -299,8 +350,9 @@ function drawImage(
   height: number,
   postCount: number,
   tileSize: number,
-  region: Rect = { x: 0, y: 0, width, height },
-): ImageData {
+  region: Rect,
+  take: Take,
+): void {
   const { gpu, recipe, style, cells, crop, frame, photo } = scene
   const { gl } = gpu
   const unit = Math.max(width, height)
@@ -313,8 +365,11 @@ function drawImage(
   const reduced = posts.map(({ effect }, index) => {
     if (!effect.passes.some((pass) => pass.reduced)) return undefined
     const small = fitSize({ width, height }, Math.min(reducedSize, unit))
-    const image = drawImage(registry, scene, small.width, small.height, index, reducedSize)
-    return gpu.texture('RGBA8', small.width, small.height, bytes(premultiply(image).data), { filter: gl.LINEAR })
+    const copy = gpu.target(small.width, small.height, gl.LINEAR)
+    const whole = { x: 0, y: 0, ...small }
+    const take = copyInto(gpu, copy, small.width, small.height, recipe.seed)
+    drawImage(registry, scene, small.width, small.height, index, reducedSize, whole, take)
+    return copy
   })
 
   // Reaches add up along the whole chain: what a pass reads, the passes before it must have
@@ -334,7 +389,6 @@ function drawImage(
   const fboWidth = Math.min(side + 2 * around, width)
   const fboHeight = Math.min(side + 2 * around, height)
   const targets = [gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight)]
-  const out = new ImageData(region.width, region.height)
 
   gl.enable(gl.SCISSOR_TEST)
   for (const planned of planTiles(region.width, region.height, side)) {
@@ -373,13 +427,13 @@ function drawImage(
       )
       return into
     }
-    const chain = (passes: readonly Pass[], schema: readonly Param[], params: Params, source?: Target, small?: WebGLTexture) =>
+    const chain = (passes: readonly Pass[], schema: readonly Param[], params: Params, source?: Target, small?: Target) =>
       passes.reduce<Target | undefined>(
         (input, pass) => {
           passed++
           return run(
             pass.shader,
-            { input, source, reduced: small },
+            { input, source, reduced: small?.texture },
             { ...paramUniforms(schema, params), ...pass.uniforms?.({ params, frame }) },
           )
         },
@@ -411,20 +465,10 @@ function drawImage(
       image = run(clipShader, { input: image }, {})
     }
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, image.framebuffer)
-    gl.pixelStorei(gl.PACK_ROW_LENGTH, region.width)
-    gl.pixelStorei(gl.PACK_SKIP_PIXELS, planned.x)
-    gl.pixelStorei(gl.PACK_SKIP_ROWS, planned.y)
-    gl.readPixels(tile.x - origin[0], tile.y - origin[1], tile.width, tile.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(out.data))
-    gl.pixelStorei(gl.PACK_ROW_LENGTH, 0)
-    gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0)
-    gl.pixelStorei(gl.PACK_SKIP_ROWS, 0)
-    gpu.check(`tile ${tile.x},${tile.y} of ${width}×${height}px`)
+    take(image, tile, [tile.x - origin[0], tile.y - origin[1]], [planned.x, planned.y])
   }
-
   gl.disable(gl.SCISSOR_TEST)
-  gpu.release(targets, reduced)
-  return out
+  gpu.release([...targets, ...reduced.filter((each) => each !== undefined)], [])
 }
 
 /** The frame as adjusted, and with face detail, and what they were made from. */
@@ -465,6 +509,8 @@ export function createRenderer(registry: Registry) {
   let prepared: Prepared | undefined
   let uploaded: Upload | undefined
   let developed: Developed | undefined
+  /** When the last picture for the screen began to be drawn. */
+  let began = 0
 
   function context(): Gpu {
     if (!gpu || gpu.gl.isContextLost()) gpu = createGpu()
@@ -530,29 +576,23 @@ export function createRenderer(registry: Registry) {
     }
   }
 
-  return {
-    /** The current context, replaced after a loss. */
-    get context(): WebGL2RenderingContext {
-      return context().gl
-    },
-
-    /** The recipe with every setting filled in, as a rendering reads it. */
-    parse: (input: Recipe): Recipe => parseRecipe(input, registry),
-
-    /** The cell grid alone, for text output. */
-    cells(photo: Photo, recipe: Recipe): Promise<CellGrid> {
-      return draw(photo, recipe, ({ cells }) => cells)
-    },
-
-    async render(photo: Photo, input: Recipe, { size, tileSize = 1024, region }: RenderOptions): Promise<Rendering> {
-      const largest = region ? 8 * maxSize : maxSize
-      if (!Number.isInteger(size) || size < 1 || size > largest) {
-        throw new Error(`The size must be a whole number from 1 to ${largest}.`)
-      }
-      if (!Number.isInteger(tileSize) || tileSize < 1) {
-        throw new Error('The tile size must be a positive whole number.')
-      }
-      return draw(photo, input, ({ gpu, recipe, style, cells, frame, ready, upload }) => {
+  async function paint<T>(
+    photo: Photo,
+    input: Recipe,
+    { size, tileSize = 1024, region }: RenderOptions,
+    output: (scene: Scene, region: Rect, run: (take: Take) => void) => T,
+  ): Promise<T> {
+    const largest = region ? 8 * maxSize : maxSize
+    if (!Number.isInteger(size) || size < 1 || size > largest) {
+      throw new Error(`The size must be a whole number from 1 to ${largest}.`)
+    }
+    if (!Number.isInteger(tileSize) || tileSize < 1) {
+      throw new Error('The tile size must be a positive whole number.')
+    }
+    return draw(
+      photo,
+      input,
+      ({ gpu, recipe, style, cells, frame, ready, upload }) => {
         const { width, height } = fitSize(ready.crop, size)
         if (region) checkRegion(region, width, height)
         const own: Textures = cellTextures(gpu, cells, height / width, fontById(recipe.font))
@@ -580,10 +620,64 @@ export function createRenderer(registry: Registry) {
           photo: ready.photo.image,
           textures,
         }
-        const image = drawImage(registry, scene, width, height, recipe.post.length, tileSize, region)
+        const part = region ?? { x: 0, y: 0, width, height }
+        const result = output(scene, part, (take) => {
+          drawImage(registry, scene, width, height, recipe.post.length, tileSize, part, take)
+          // Once all tiles are drawn: an error stays recorded until it is asked for.
+          gpu.check(`a picture of ${width}×${height}px`)
+        })
         gpu.release([], Object.values(own))
-        return { image, cells }
+        return result
+      },
+    )
+  }
+
+  return {
+    /** The current context, replaced after a loss. */
+    get context(): WebGL2RenderingContext {
+      return context().gl
+    },
+
+    /** The recipe with every setting filled in, as a rendering reads it. */
+    parse: (input: Recipe): Recipe => parseRecipe(input, registry),
+
+    /** The cell grid alone, for text output. */
+    cells(photo: Photo, recipe: Recipe): Promise<CellGrid> {
+      return draw(photo, recipe, ({ cells }) => cells)
+    },
+
+    async render(photo: Photo, input: Recipe, options: RenderOptions): Promise<Rendering> {
+      return paint(photo, input, options, (scene, region, run) => {
+        const image = new ImageData(region.width, region.height)
+        run(readInto(scene.gpu, image))
+        return { image, cells: scene.cells }
       })
+    },
+
+    /**
+     * The same picture for the screen, which is never read back: it stays on the GPU.
+     */
+    async renderBitmap(photo: Photo, input: Recipe, options: RenderOptions): Promise<ImageBitmap> {
+      return paint(photo, input, options, ({ gpu, recipe }, region, run) => {
+        began = performance.now()
+        run(showOn(gpu, region, recipe.seed))
+        return (gpu.gl.canvas as OffscreenCanvas).transferToImageBitmap()
+      })
+    },
+
+    /**
+     * How long the graphics processor took over the last picture for the screen, in ms, told once
+     * it has finished, without keeping this thread while it has not.
+     */
+    async finished(): Promise<number> {
+      const gl = gpu?.gl
+      if (gl) {
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!
+        gl.flush()
+        while (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) await new Promise((resolve) => setTimeout(resolve, 2))
+        gl.deleteSync(sync)
+      }
+      return performance.now() - began
     },
 
     dispose(): void {

@@ -493,3 +493,76 @@ test('a region of an image is that part of the whole image', async ({ page }) =>
   })
   expect(differing).toBe(0)
 })
+
+test('fails a drawing for the screen that went wrong in any of its tiles', async ({ page }) => {
+  const outcome = await page.evaluate(async () => {
+    const { engine, registry, recipe, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const draw = WebGL2RenderingContext.prototype.drawArrays
+    let draws = 0
+    // A call that WebGL refuses, some tiles into the picture.
+    WebGL2RenderingContext.prototype.drawArrays = function (...args) {
+      if (++draws === 20) this.enable(0)
+      draw.apply(this, args)
+    }
+    const look = recipe({ style: { id: 'soft' } })
+    try {
+      await renderer.renderBitmap(portrait(), look, { size: 900, tileSize: 128 })
+      return `drawn with ${draws} draws`
+    } catch (error) {
+      return String(error)
+    }
+  })
+  expect(outcome).toContain('WebGL error')
+})
+
+test('draws for the screen what it draws for a file, without reading a small copy of it back', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { engine, registry, recipe, portrait, compare } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const look = recipe({ post: [{ id: 'haze', params: { amount: 0.7 } }] })
+    // One photo, whose adjusted frame the second drawing takes over: that reading is for the cells.
+    const photo = portrait()
+    const { image } = await renderer.render(photo, look, { size: 900, tileSize: 256 })
+    const read = WebGL2RenderingContext.prototype.readPixels as (...args: unknown[]) => void
+    let reads = 0
+    WebGL2RenderingContext.prototype.readPixels = function (this: WebGL2RenderingContext, ...args: unknown[]) {
+      reads++
+      read.apply(this, args)
+    }
+    const bitmap = await renderer.renderBitmap(photo, look, { size: 900, tileSize: 256 })
+    WebGL2RenderingContext.prototype.readPixels = read as WebGL2RenderingContext['readPixels']
+    const drawn = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })!
+    const written = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })!
+    drawn.drawImage(bitmap, 0, 0)
+    // Through a canvas as well, which rounds colors under alpha its own way.
+    written.drawImage(await createImageBitmap(image), 0, 0)
+    const differing = compare(written.getImageData(0, 0, image.width, image.height), drawn.getImageData(0, 0, image.width, image.height)).differing
+    return { differing, reads }
+  })
+  expect(result).toEqual({ differing: 0, reads: 0 })
+})
+
+test('fails a drawing for the screen that went wrong, however soon after a good one of its shape', async ({ page }) => {
+  const outcome = await page.evaluate(async () => {
+    const { engine, registry, recipe, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const look = recipe({ style: { id: 'soft' } })
+    const photo = portrait()
+    ;(await renderer.renderBitmap(photo, look, { size: 300 })).close()
+    const draw = WebGL2RenderingContext.prototype.drawArrays
+    WebGL2RenderingContext.prototype.drawArrays = function (...args) {
+      this.enable(0)
+      draw.apply(this, args)
+    }
+    try {
+      await renderer.renderBitmap(photo, look, { size: 300 })
+      return 'drawn'
+    } catch (error) {
+      return String(error)
+    } finally {
+      WebGL2RenderingContext.prototype.drawArrays = draw
+    }
+  })
+  expect(outcome).toContain('WebGL error')
+})
