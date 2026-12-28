@@ -1,92 +1,169 @@
-import { memo, useState, type ReactNode } from 'react'
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
+import { RotateCcwIcon } from 'lucide-react'
+import { memo, useEffect, type ReactNode } from 'react'
+import { RadioGroup, RadioGroupSwatch } from '@/components/ui/radio-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useMedia } from '@/lib/media'
-import { adjustSummary, colorSummary, effectsSummary, styleById } from '../catalog'
+import { styleGroups } from '../../effects'
+import type { Recipe } from '../../engine'
+import { styleById, swatches, swatchOf, withStyle, withSwatch } from '../catalog'
+import { IconButton } from '../IconButton'
+import { stackedScreen } from '../layout'
 import { AdjustSection } from './AdjustSection'
 import { ColorSection } from './ColorSection'
+import { LookColors } from './ColorSetting'
 import type { SectionProps } from './context'
 import { EffectsSection } from './EffectsSection'
+import { Field } from './Field'
+import { Group } from './Group'
+import { NumberSetting } from './NumberSetting'
+import { Rail, sectionName } from './Rail'
+import { SearchSelect } from './SearchSelect'
+import { sectionReset, sections, type Section } from './sections'
 import { StyleSection } from './StyleSection'
+import { percent } from './units'
+
+const lookColors = 'conic-gradient(#e66, #ed6, #6c8, #59d, #a6d, #e66)'
+
+const styles = styleGroups.map((group) => ({
+  label: group.label,
+  items: group.styles.map((id) => ({ value: id, label: styleById(id).label })),
+}))
 
 interface Props extends SectionProps {
+  section: Section
+  onSection(section: Section): void
+  /** The name of the look the settings started from. */
+  name: string
+  /** That look as made. */
+  own: Recipe
+  /** How strong the effects are, in percent. */
+  strength: number
+  onStrength(value: number, transient?: boolean): void
   faces: number | undefined
   /** Why the style's settings cannot be drawn. */
   styleError: string | undefined
+  cutoutSettings: ReactNode
+  cropSettings: ReactNode
+  /** Puts the whole photo back. Absent while nothing is cropped. */
+  onUncrop: (() => void) | undefined
 }
 
-interface Section {
-  id: string
-  title: string
-  /** The name in the small-screen section bar. */
-  short: string
-  summary: string
-  content: ReactNode
-}
+export const Inspector = memo(function Inspector(props: Props) {
+  const { section, onSection, name, own, strength, onStrength, faces, styleError, cutoutSettings, cropSettings, onUncrop, ...shared } = props
+  const { recipe, disabled, change, commit } = shared
 
-export const Inspector = memo(function Inspector({ faces, styleError, ...props }: Props) {
-  const { recipe } = props
-  const narrow = useMedia('(width < 43.75rem)')
-  const [open, setOpen] = useState<unknown[]>(['style'])
-  const [tab, setTab] = useState('style')
+  // An explanation of why nothing is drawn has to be in sight.
+  useEffect(() => {
+    if (styleError) onSection('style')
+  }, [styleError, onSection])
 
-  const sections: Section[] = [
-    {
-      id: 'style',
-      title: 'Style',
-      short: 'Style',
-      summary: styleById(recipe.style.id).label,
-      content: <StyleSection {...props} error={styleError} />,
-    },
-    { id: 'color', title: 'Color', short: 'Color', summary: colorSummary(recipe), content: <ColorSection {...props} /> },
-    { id: 'effects', title: 'Effects', short: 'Effects', summary: effectsSummary(recipe), content: <EffectsSection {...props} /> },
-    {
-      id: 'adjust',
-      title: 'Photo adjustments',
-      short: 'Adjust',
-      summary: adjustSummary(recipe),
-      content: <AdjustSection {...props} faces={faces} />,
-    },
-  ]
-
-  if (narrow) {
-    return (
-      <Tabs value={tab} onValueChange={(value) => setTab(value as string)} className="h-full min-h-0 gap-0">
-        <TabsList variant="line" className="w-full shrink-0 border-b px-2">
-          {sections.map((section) => (
-            <TabsTrigger key={section.id} value={section.id}>
-              {section.short}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        {sections.map((section) => (
-          <TabsContent key={section.id} value={section.id} className="min-h-0 overflow-x-hidden overflow-y-auto p-4">
-            {section.content}
-          </TabsContent>
-        ))}
-      </Tabs>
-    )
+  const body: Record<Section, ReactNode> = {
+    style: <StyleSection {...shared} own={own} error={styleError} />,
+    colors: (
+      <>
+        <Group>
+          <Field label="Swatches" disabled={disabled}>
+            {(ids) => (
+              <RadioGroup
+                aria-labelledby={ids.label}
+                className="flex w-full justify-between gap-1 pt-1"
+                disabled={disabled}
+                value={swatchOf(recipe, own)}
+                onValueChange={(id) => change((now) => withSwatch(now, own, id as string))}
+              >
+                <RadioGroupSwatch value="look" label="Look colors" color={lookColors} className="size-8" />
+                {swatches.map(({ id, label, color }) => (
+                  <RadioGroupSwatch key={id} value={id} label={label} color={color} className="size-8" />
+                ))}
+              </RadioGroup>
+            )}
+          </Field>
+        </Group>
+        <Group title="Custom colors">
+          <ColorSection {...shared} />
+        </Group>
+      </>
+    ),
+    effects: (
+      <>
+        {recipe.post.length > 0 && (
+          <Group>
+            <NumberSetting
+              label="Effect strength"
+              unit={percent}
+              value={strength}
+              initial={100}
+              min={0}
+              max={150}
+              step={1}
+              integer
+              disabled={disabled}
+              onChange={onStrength}
+              onCommit={commit}
+            />
+          </Group>
+        )}
+        <div className="px-4 py-1">
+          <EffectsSection {...shared} />
+        </div>
+      </>
+    ),
+    photo: (
+      <Group>
+        <AdjustSection {...shared} faces={faces} />
+      </Group>
+    ),
+    cutout: <Group>{cutoutSettings}</Group>,
+    crop: <Group>{cropSettings}</Group>,
   }
 
+  const stacked = useMedia(stackedScreen)
+  const { background, ink, accent } = recipe.color
   return (
-    <ScrollArea className="h-full">
-      <Accordion multiple value={open} onValueChange={setOpen} className="px-4">
-        {sections.map((section) => (
-          <AccordionItem key={section.id} value={section.id}>
-            <AccordionTrigger className="min-h-13">
-              <span className="flex min-w-0 items-baseline gap-2">
-                <span className="shrink-0">{section.title}</span>
-                <span className="truncate text-xs font-normal text-muted-foreground">
-                  <span aria-hidden="true">· </span>
-                  {section.summary}
-                </span>
-              </span>
-            </AccordionTrigger>
-            <AccordionContent>{section.content}</AccordionContent>
-          </AccordionItem>
-        ))}
-      </Accordion>
-    </ScrollArea>
+    <LookColors value={accent ? [background, ink, accent] : [background, ink]}>
+      <Tabs
+        value={section}
+        onValueChange={(next) => onSection(next as Section)}
+        // The rail turns into a row where the panels are stacked, and the arrow keys with it.
+        orientation={stacked ? 'horizontal' : 'vertical'}
+        className={`h-full ${stacked ? 'flex-col' : 'flex-row'}`}
+      >
+        <h2 className="sr-only">{name}</h2>
+        <Rail effects={recipe.post.length} />
+        {sections.map((each) => {
+          const reset = each === 'crop' ? onUncrop : sectionReset(each, recipe, own)
+          return (
+            <TabsContent key={each} value={each} className="flex min-w-0 flex-col">
+              <div className="flex h-12 shrink-0 items-center gap-1 border-b pr-3 pl-4 short:h-10">
+                <h3 className="text-[0.9375rem] font-semibold">{sectionName[each]}</h3>
+                {reset && (
+                  <IconButton
+                    label={`Reset ${sectionName[each].toLowerCase()} settings`}
+                    hint="Back to the look's settings"
+                    size="icon-xs"
+                    disabled={disabled}
+                    onClick={() => (typeof reset === 'function' && each !== 'crop' ? change(reset as (now: Recipe) => Recipe) : onUncrop!())}
+                  >
+                    <RotateCcwIcon />
+                  </IconButton>
+                )}
+                {each === 'style' && (
+                  <SearchSelect
+                    label="Style"
+                    value={recipe.style.id}
+                    groups={styles}
+                    disabled={disabled}
+                    className="ml-auto max-w-40"
+                    onChange={(id) => change((now) => withStyle(now, id))}
+                  />
+                )}
+              </div>
+              <ScrollArea className="min-h-0 flex-1">{body[each]}</ScrollArea>
+            </TabsContent>
+          )
+        })}
+      </Tabs>
+    </LookColors>
   )
 })

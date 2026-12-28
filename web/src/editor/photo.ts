@@ -1,4 +1,5 @@
 import { fitSize, maxSize, type Photo } from '../engine'
+import type { Mask } from '../masking/types'
 import { hasTransparency } from '../masking/mask'
 import { detectFaces } from '../portrait'
 
@@ -12,6 +13,10 @@ export interface LoadedPhoto {
   small: EditorPhoto
   /** Whether the subject is cut out, by a mask or by the photo's own transparency. */
   cutout: boolean
+  /** The built-in model's mask of the photo, where the app ships it. */
+  ready?: Mask | undefined
+  /** The mask a project was saved with. */
+  saved?: Mask | undefined
   /** Whether faces are still being looked for. */
   seeking: boolean
 }

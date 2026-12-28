@@ -38,3 +38,63 @@ export function storePresets(presets: readonly Preset[]): boolean {
     return false
   }
 }
+
+const favoritesKey = 'portraitator-favorites'
+
+/** The ids of the starred looks. */
+export function loadFavorites(): string[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(favoritesKey) ?? '[]')
+    return Array.isArray(stored) ? stored.filter((id) => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function storeFavorites(ids: readonly string[]): boolean {
+  try {
+    localStorage.setItem(favoritesKey, JSON.stringify(ids))
+    return true
+  } catch {
+    return false
+  }
+}
+
+const collapsedKey = 'portraitator-looks'
+
+/** Whether the looks were left collapsed. */
+export function loadCollapsed(): boolean {
+  try {
+    return localStorage.getItem(collapsedKey) === 'collapsed'
+  } catch {
+    return false
+  }
+}
+
+export function storeCollapsed(collapsed: boolean): void {
+  try {
+    localStorage.setItem(collapsedKey, collapsed ? 'collapsed' : 'open')
+  } catch (error) {
+    console.warn('The browser could not keep the choice', error)
+  }
+}
+
+const recentKey = 'portraitator-colors'
+
+/** The colors last chosen in a picker, newest first. */
+export function loadRecent(): string[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(recentKey) ?? '[]')
+    return Array.isArray(kept) ? kept.filter((each) => typeof each === 'string' && /^#[0-9A-F]{6}$/.test(each)) : []
+  } catch {
+    return []
+  }
+}
+
+export function storeRecent(colors: readonly string[]): void {
+  try {
+    localStorage.setItem(recentKey, JSON.stringify(colors))
+  } catch (error) {
+    console.warn('The browser could not keep the color', error)
+  }
+}

@@ -1,5 +1,5 @@
 /** The photo of a job: its subject cut out, its faces found and the part to draw chosen. */
-import { framing, type Aspect, type Bitmap, type Mask, type Photo, type Rect } from '../engine'
+import { framing, subjectCrop, type Aspect, type Mask, type Photo } from '../engine'
 import {
   falProvider,
   hasTransparency,
@@ -12,6 +12,8 @@ import {
 import { decodeImage } from '../masking/decode'
 import { detectFaces } from '../portrait'
 import { resolveColor, type PaletteFile } from './recipe'
+
+export { subjectCrop }
 
 export interface Cutting {
   /** URL of a mask that replaces every other way of cutting out. */
@@ -52,30 +54,6 @@ function screenColor(key: string, aliases?: Record<string, string>): [number, nu
     throw new Refusal((error as Error).message)
   }
   return [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
-}
-
-/**
- * The crop around everything visible at a ratio, which `padding` widens by that share of each
- * side. The bounds are fitted to the ratio themselves, so a long subject stays close to its size.
- */
-export function subjectCrop({ data, width, height }: Bitmap, aspect: Aspect, padding = 0.045): Rect {
-  let [left, top, right, bottom] = [width, height, 0, 0]
-  for (let i = 0; i < width * height; i++) {
-    if (data[i * 4 + 3]! < 24) continue
-    const x = i % width
-    const y = Math.floor(i / width)
-    left = Math.min(left, x)
-    top = Math.min(top, y)
-    right = Math.max(right, x + 1)
-    bottom = Math.max(bottom, y + 1)
-  }
-  if (right <= left || bottom <= top) throw new Error('Foreground mask is empty.')
-  const [across, down] = String(aspect).split(':').map(Number)
-  const ratio = aspect === 'original' ? width / height : across! / (down ?? 1)
-  const inner = Math.max(right - left, (bottom - top) * ratio)
-  const w = inner + 2 * Math.round((inner * padding) / (1 - 2 * padding))
-  const h = w / ratio
-  return { x: (left + right - w) / 2, y: (top + bottom - h) / 2, width: w, height: h }
 }
 
 async function modelNamed({ model = 'modnet', falOutput = 'cutout' }: Cutting): Promise<MaskProvider> {

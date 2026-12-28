@@ -33,13 +33,13 @@ function EffectRow({ effect, recipe, cutout, disabled, change, commit }: Section
     }, transient)
 
   return (
-    <li className="border-b last:border-b-0">
-      <label className="flex min-h-(--control) cursor-pointer items-center justify-between gap-3 py-1">
-        <span className="text-xs font-medium">{effect.label}</span>
+    <li>
+      <label className="group flex h-10 cursor-pointer items-center justify-between gap-3 pointer-coarse:h-11">
+        <span className={`text-xs font-medium ${step ? 'text-foreground' : 'text-muted-foreground group-hover:text-foreground'}`}>{effect.label}</span>
         <Switch aria-label={effect.label} checked={step !== undefined} disabled={disabled} onCheckedChange={toggle} />
       </label>
       {step && (
-        <div className="mt-1 mb-3 flex flex-col gap-4 border-l-2 pl-3">
+        <div className="mb-4 flex flex-col gap-4 pt-1 pl-3">
           {effect.scoped !== false && (cutout || step.scope !== 'all') && (
             <SelectSetting
               label={`Apply ${effect.label.toLowerCase()} to`}

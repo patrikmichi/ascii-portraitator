@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
-import { initialDoc } from '../../src/editor/catalog'
-import { committed, reduce, start, type Action, type History } from '../../src/editor/history'
+import { initialDoc, lookDoc } from '../../src/editor/catalog'
+import { committed, openedDoc, reduce, start, type Action, type History } from '../../src/editor/history'
+import { looks } from '../../src/looks'
 
 const after = (...actions: Action[]): History => actions.reduce(reduce, start(initialDoc))
 
@@ -29,6 +30,38 @@ it('adds no step when a drag ends where it began, or a choice changes nothing', 
   expect(after({ type: 'apply', doc: initialDoc }).past).toHaveLength(0)
 })
 
+const framed = (width: number): Action => ({
+  type: 'frame',
+  frame: { aspect: 'free', crop: { x: 0, y: 0, width, height: 100 } },
+  transient: true,
+})
+
+it('keeps the crop as a step of its own before any other change made while it is set', () => {
+  const history = after({ type: 'crop' }, framed(50), faceDetail(0.6))
+  expect(history.cropping).toBeFalsy()
+  expect(history.past).toHaveLength(2)
+  const given = reduce(history, { type: 'cancel' })
+  expect(given.present.frame?.crop.width).toBe(50)
+  const undone = reduce(given, { type: 'undo' })
+  expect(undone.present.recipe.faceDetail).toBe(initialDoc.recipe.faceDetail)
+  expect(undone.present.frame?.crop.width).toBe(50)
+})
+
+it('does not end cropping when a slider lets go, and gives the crop up on cancel', () => {
+  const history = after({ type: 'crop' }, framed(50), { type: 'commit' }, framed(40))
+  expect(history.cropping).toBe(true)
+  const given = reduce(history, { type: 'cancel' })
+  expect(given.present.frame).toBeUndefined()
+  expect(given.past).toHaveLength(0)
+  expect(reduce(history, { type: 'cropped' }).past).toHaveLength(1)
+})
+
+it('goes back to what an earlier opened look resets to when a later one is undone', () => {
+  const look = (faceDetail: number) => openedDoc('Shared look', { ...initialDoc.recipe, faceDetail })
+  const history = after({ type: 'apply', doc: look(0.1) }, { type: 'apply', doc: look(0.2) }, { type: 'undo' })
+  expect(history.present.source.opened?.recipe.faceDetail).toBe(0.1)
+})
+
 it('keeps a change still being made when undoing', () => {
   const history = after(faceDetail(0.6), faceDetail(0.9, true), { type: 'undo' })
   expect(history.present.recipe.faceDetail).toBe(0.6)
@@ -39,4 +72,91 @@ it('drops what was undone once something else changes', () => {
   const history = after(faceDetail(0.6), { type: 'undo' }, faceDetail(0.7))
   expect(history.future).toHaveLength(0)
   expect(history.past).toHaveLength(1)
+})
+
+const phosphor = start(lookDoc(looks.find((look) => look.id === 'a-phosphor')!))
+const mains = (history: History) => history.present.recipe.post.map(({ params }) => params.strength ?? params.intensity)
+
+it('scales the main setting of every effect from nothing to half again', () => {
+  expect(mains(phosphor)).toEqual([0.45, 0.4])
+  const none = reduce(phosphor, { type: 'strength', value: 0 })
+  expect(mains(none)).toEqual([0, 0])
+  const more = reduce(none, { type: 'strength', value: 150 })
+  expect(mains(more)).toEqual([0.675, 0.6])
+  expect(mains(reduce(more, { type: 'strength', value: 100 }))).toEqual([0.45, 0.4])
+  expect(mains(reduce(more, { type: 'undo' }))).toEqual([0, 0])
+})
+
+it('makes one step of a drag of the strength and starts over after a change by hand', () => {
+  const dragged = [80, 60, 50].reduce(
+    (history, value) => reduce(history, { type: 'strength', value, transient: true }),
+    phosphor,
+  )
+  const dropped = reduce(dragged, { type: 'commit' })
+  expect(dropped.past).toHaveLength(1)
+  expect(dropped.present.strength?.value).toBe(50)
+
+  const kept = reduce(dropped, { type: 'edit', update: (recipe) => ({ ...recipe, faceDetail: 0.9 }) })
+  expect(kept.present.strength?.value).toBe(50)
+  const changed = reduce(kept, {
+    type: 'edit',
+    update: (recipe) => ({ ...recipe, post: recipe.post.slice(1) }),
+  })
+  expect(changed.present.strength).toBeUndefined()
+})
+
+const stroke = { erase: true, radius: 2, points: [1, 1] }
+const frame = { aspect: '1:1' as const, crop: { x: 0, y: 0, width: 4, height: 4 } }
+
+it('undoes brush strokes and framing, and keeps them when a look is applied', () => {
+  const brushed = reduce(phosphor, { type: 'stroke', stroke })
+  const framed = [frame, { ...frame, crop: { ...frame.crop, x: 1 } }].reduce(
+    (history, next) => reduce(history, { type: 'frame', frame: next, transient: true }),
+    brushed,
+  )
+  const dropped = reduce(framed, { type: 'commit' })
+  expect(dropped.past).toHaveLength(2)
+  const applied = reduce(dropped, { type: 'apply', doc: lookDoc(looks[1]!) })
+  expect(applied.present.strokes).toEqual([stroke])
+  expect(applied.present.frame?.crop.x).toBe(1)
+  expect(reduce(dropped, { type: 'undo' }).present.frame).toBeUndefined()
+})
+
+it('forgets what belonged to the photo before, without leaving steps that change nothing', () => {
+  const changed = reduce(phosphor, { type: 'edit', update: (recipe) => ({ ...recipe, faceDetail: 0.9 }) })
+  const worked = reduce(reduce(changed, { type: 'stroke', stroke }), { type: 'frame', frame })
+  const next = reduce(worked, { type: 'photo' })
+  expect([next.present.strokes, next.present.frame]).toEqual([undefined, undefined])
+  expect(next.past).toHaveLength(1)
+  expect(reduce(next, { type: 'undo' }).present.recipe).toBe(phosphor.present.recipe)
+})
+
+it('never paints old strokes over a mask that replaced the one they were made on', () => {
+  const brushed: Action = { type: 'stroke', stroke: { erase: true, radius: 4, points: [1, 1] } }
+  const replaced = after(faceDetail(0.8), brushed, faceDetail(0.7), { type: 'unbrush' })
+  const docs = [...replaced.past, replaced.present]
+  expect(docs.map((doc) => doc.strokes)).toEqual(docs.map(() => undefined))
+  expect(docs.map((doc) => doc.recipe.faceDetail)).toEqual([initialDoc.recipe.faceDetail, 0.8, 0.7])
+})
+
+it('gives up a change that is still being made, and nothing that was made', () => {
+  const made = after(faceDetail(0.8))
+  const trying = reduce(reduce(made, faceDetail(0.7, true)), faceDetail(0.6, true))
+  expect(reduce(trying, { type: 'cancel' })).toMatchObject({ present: { recipe: { faceDetail: 0.8 } }, before: undefined })
+  expect(reduce(made, { type: 'cancel' })).toBe(made)
+})
+
+it('forgets the brush for a new mask without ending a crop or a drag under way', () => {
+  const brushed: Action = { type: 'stroke', stroke: { erase: true, size: 4, points: [[0, 0]] } as never }
+  const cropping = after(brushed, { type: 'crop' }, framed(50), { type: 'unbrush' })
+  expect(cropping.cropping).toBe(true)
+  expect(cropping.present.strokes).toBeUndefined()
+  const given = reduce(cropping, { type: 'cancel' })
+  expect(given.present.frame).toBeUndefined()
+  expect(given.present.strokes).toBeUndefined()
+  expect(given.past).toHaveLength(0)
+
+  const dragging = after(brushed, faceDetail(0.6, true), { type: 'unbrush' }, faceDetail(0.7, true), { type: 'commit' })
+  expect(dragging.past).toHaveLength(1)
+  expect(reduce(dragging, { type: 'undo' }).present.strokes).toBeUndefined()
 })

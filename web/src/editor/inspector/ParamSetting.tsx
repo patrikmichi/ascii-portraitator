@@ -58,6 +58,7 @@ export function ParamSetting(props: Props) {
       return (
         <NumberSetting
           {...common}
+          id={param.id}
           value={value as number}
           initial={param.default}
           min={param.min}

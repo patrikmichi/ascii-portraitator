@@ -1,4 +1,4 @@
-import { createRenderer, RecipeError, type Recipe } from '../engine'
+import { createRenderer, RecipeError, type Recipe, type Rect } from '../engine'
 import { registry } from '../effects'
 import type { EditorPhoto } from './photo'
 
@@ -7,6 +7,8 @@ export interface PreviewJob {
   recipe: Recipe
   /** Longest edge to draw. */
   size: number
+  /** The part to draw of an image of that size, all of it when absent. */
+  region?: Rect
 }
 
 export interface PreviewEvents {
@@ -31,7 +33,9 @@ export function supportsWebGl2(): boolean {
 export function createPreview(events: PreviewEvents) {
   let renderer = createRenderer(registry)
   let next: PreviewJob | undefined
-  /** The newest request, drawn or not, which is what a recovery draws. */
+  /** The newest request for a part, drawn once the whole picture is. */
+  let part: PreviewJob | undefined
+  /** The newest request for the whole, drawn or not, which is what a recovery draws. */
   let latest: PreviewJob | undefined
   let frame = 0
   let drawing = false
@@ -68,24 +72,30 @@ export function createPreview(events: PreviewEvents) {
 
   const run = async () => {
     frame = 0
-    const job = next
+    const job = next ?? part
     if (!job || gaveUp) return
-    next = undefined
+    if (job === next) next = undefined
+    else part = undefined
     drawing = true
     try {
       watch()
-      const { image } = await renderer.render(job.photo, job.recipe, { size: job.size })
+      const { image } = await renderer.render(job.photo, job.recipe, {
+        size: job.size,
+        ...(job.region && { region: job.region }),
+      })
       events.drawn(image, job)
       // The renderer replaces a context that was lost while it drew.
       watch()
     } catch (error) {
       // A rendering that failed discards its context, which is no loss of its own.
       unwatch()
+      // The whole picture still stands where only the sharp part of it could not be drawn.
+      if (job.region) return console.warn('The part in sight could not be drawn sharp', error)
       if (!(error instanceof RecipeError)) lose()
       if (!gaveUp) events.failed(error instanceof Error ? error : new Error(String(error)))
     } finally {
       drawing = false
-      if (next) schedule()
+      if (next || part) schedule()
       else events.busy(false)
     }
   }
@@ -95,7 +105,12 @@ export function createPreview(events: PreviewEvents) {
   }
 
   function request(job: PreviewJob) {
-    next = latest = job
+    if (job.region) part = job
+    else {
+      next = latest = job
+      // A part of what was asked for before is of no use now.
+      part = undefined
+    }
     if (gaveUp) return
     events.busy(true)
     schedule()
@@ -114,7 +129,7 @@ export function createPreview(events: PreviewEvents) {
     dispose() {
       cancelAnimationFrame(frame)
       frame = 0
-      next = undefined
+      next = part = undefined
       unwatch()
       renderer.dispose()
     },

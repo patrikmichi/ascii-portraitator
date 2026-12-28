@@ -48,3 +48,18 @@ describe('export sizes', () => {
     expect(exportSize('2k', photo)).toEqual({ width: 1500, height: 2000 })
   })
 })
+
+it('takes the original size of an uncropped photo from an image whose size is not its own field', () => {
+  // Like ImageData, which a spread copies without its width and height.
+  class Held {
+    get width() {
+      return 640
+    }
+    get height() {
+      return 480
+    }
+  }
+  const image = new Held() as ImageData
+  expect(longestEdge('original', { image })).toBe(640)
+  expect(exportSize('original', { image })).toEqual({ width: 640, height: 480 })
+})

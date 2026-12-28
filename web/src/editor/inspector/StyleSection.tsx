@@ -1,17 +1,29 @@
-import { ChevronRightIcon } from 'lucide-react'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { fonts, type FontId, type Param } from '../../engine'
+import { fonts, type Backdrop, type FontId, type Param, type Recipe } from '../../engine'
 import { styleById } from '../catalog'
 import type { SectionProps } from './context'
+import { Group } from './Group'
+import { NumberSetting } from './NumberSetting'
 import { ParamSetting } from './ParamSetting'
 import { SelectSetting } from './SelectSetting'
 
-const shown = 5
+const backgrounds: readonly { value: Backdrop; label: string }[] = [
+  { value: 'palette', label: 'Look color' },
+  { value: 'transparent', label: 'Transparent' },
+  { value: 'blurred', label: 'Blurred photo' },
+  { value: 'original', label: 'Original photo' },
+]
 
-export function StyleSection({ recipe, disabled, change, commit, error }: SectionProps & { error: string | undefined }) {
+interface Props extends SectionProps {
+  /** The look as made. */
+  own: Recipe
+  error: string | undefined
+}
+
+export function StyleSection({ recipe, own, cutout, disabled, change, commit, error }: Props) {
   const style = styleById(recipe.style.id)
-  const primary = style.params.filter((param) => param.primary).slice(0, shown)
-  const more = style.params.filter((param) => !primary.includes(param))
+  const columns = style.params.find((param) => param.id === 'columns') as { default: number; min: number; max: number }
+  const set = (id: string, value: string | number | boolean, transient?: boolean) =>
+    change((now) => ({ ...now, style: { id: now.style.id, params: { ...now.style.params, [id]: value } } }), transient)
   const setting = (param: Param) => (
     <ParamSetting
       key={`${style.id}.${param.id}`}
@@ -20,33 +32,47 @@ export function StyleSection({ recipe, disabled, change, commit, error }: Sectio
       disabled={disabled}
       error={param.type === 'text' ? error : undefined}
       onCommit={commit}
-      onChange={(value, transient) =>
-        change((now) => ({ ...now, style: { id: now.style.id, params: { ...now.style.params, [param.id]: value } } }), transient)
-      }
+      onChange={(value, transient) => set(param.id, value, transient)}
     />
   )
   return (
-    <div className="flex flex-col gap-4">
-      {primary.map(setting)}
-      {style.characters && (
+    <>
+      <Group title="Background">
         <SelectSetting
-          label="Font"
-          value={recipe.font}
-          initial={fonts[0].id}
-          options={fonts.map(({ id, label }) => ({ value: id, label }))}
-          disabled={disabled}
-          onChange={(font) => change((now) => ({ ...now, font: font as FontId }))}
+          label="Mode"
+          value={recipe.backdrop}
+          options={backgrounds}
+          disabled={disabled || !cutout}
+          onChange={(backdrop) => change((now) => ({ ...now, backdrop: backdrop as Backdrop }))}
         />
-      )}
-      {more.length > 0 && (
-        <Collapsible className="flex flex-col gap-4">
-          <CollapsibleTrigger className="group/more flex min-h-(--control) items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
-            <ChevronRightIcon className="size-4 transition-transform group-aria-expanded/more:rotate-90" />
-            More settings
-          </CollapsibleTrigger>
-          <CollapsibleContent className="flex flex-col gap-4">{more.map(setting)}</CollapsibleContent>
-        </Collapsible>
-      )}
-    </div>
+        {!disabled && !cutout && <p className="text-xs text-muted-foreground">Cut out the person first.</p>}
+      </Group>
+      <Group>
+        <NumberSetting
+          label="Detail"
+          value={recipe.style.params.columns as number}
+          initial={own.style.id === style.id ? (own.style.params.columns as number) : columns.default}
+          min={columns.min}
+          max={columns.max}
+          step={1}
+          integer
+          disabled={disabled}
+          onChange={(value, transient) => set('columns', value, transient)}
+          onCommit={commit}
+        />
+        {/* The column count is the Detail setting above. */}
+        {style.params.filter((param) => param.id !== 'columns').map(setting)}
+        {style.characters && (
+          <SelectSetting
+            label="Font"
+            value={recipe.font}
+            initial={fonts[0].id}
+            options={fonts.map(({ id, label }) => ({ value: id, label }))}
+            disabled={disabled}
+            onChange={(font) => change((now) => ({ ...now, font: font as FontId }))}
+          />
+        )}
+      </Group>
+    </>
   )
 }

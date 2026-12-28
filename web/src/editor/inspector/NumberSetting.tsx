@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
 import { formatNumber } from '../catalog'
 import { Field } from './Field'
+import { unitOf, type Unit } from './units'
 
 interface Props {
   label: string
@@ -12,6 +13,10 @@ interface Props {
   max: number
   step: number
   integer?: boolean | undefined
+  /** The setting's id, from which its unit is read. */
+  id?: string | undefined
+  /** The unit where the id and the range do not tell it. */
+  unit?: Unit | undefined
   disabled?: boolean | undefined
   onChange(value: number, transient?: boolean): void
   onCommit(): void
@@ -23,15 +28,21 @@ export function NumberSetting(props: Props) {
   const [draft, setDraft] = useState<string>()
   const [error, setError] = useState<string>()
 
+  // The typed value and the messages are in the unit shown; the slider keeps the setting's own.
+  const { suffix, scale } = props.unit ?? unitOf({ id: props.id ?? '', min, max, integer })
+  const read = (own: number) => formatNumber(own * scale, step * scale)
+  const shown = draft ?? read(value)
+
   const discard = () => {
     setDraft(undefined)
     setError(undefined)
   }
   const enter = () => {
     if (draft === undefined) return
-    const typed = Number(draft.trim().replace(',', '.'))
+    const entered = Number(draft.trim().replace(',', '.'))
+    const typed = entered / scale
     if (!draft.trim() || !(typed >= min && typed <= max) || (integer && !Number.isInteger(typed))) {
-      setError(`Enter a ${integer ? 'whole number' : 'number'} from ${min} to ${max}.`)
+      setError(`Enter a ${integer ? 'whole number' : 'number'} from ${read(min)} to ${read(max)}.`)
       return
     }
     discard()
@@ -52,21 +63,25 @@ export function NumberSetting(props: Props) {
             }
       }
       value={
-        <Input
-          type="text"
-          inputMode="decimal"
-          aria-label={`${label} value`}
-          aria-invalid={error !== undefined}
-          className="h-7 w-16 px-2 text-right tabular-nums pointer-coarse:h-9"
-          disabled={disabled}
-          value={draft ?? formatNumber(value, step)}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={enter}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') enter()
-            if (event.key === 'Escape') discard()
-          }}
-        />
+        <span className="flex items-center font-mono text-xs tabular-nums">
+          <Input
+            type="text"
+            inputMode="decimal"
+            aria-label={`${label} value`}
+            aria-invalid={error !== undefined}
+            className="box-content h-6 rounded-sm border-transparent bg-transparent px-1 py-0 text-right font-mono text-xs hover:border-input focus-visible:border-input aria-invalid:border-destructive md:text-xs dark:bg-transparent pointer-coarse:h-9"
+            style={{ width: `${Math.max(shown.length, 2)}ch` }}
+            disabled={disabled}
+            value={shown}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={enter}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') enter()
+              if (event.key === 'Escape') discard()
+            }}
+          />
+          {suffix && <span className="text-muted-foreground">{suffix}</span>}
+        </span>
       }
     >
       <Slider

@@ -1,5 +1,13 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 import { cn } from "cn"
+import { useCallback, useRef } from "react"
+import { createTooltipGuard } from "@/lib/tooltipGuard"
+
+const guard = createTooltipGuard()
+if (typeof document !== "undefined") {
+  document.addEventListener("scroll", guard.scrolled, { capture: true, passive: true })
+  document.addEventListener("pointermove", (event) => guard.moved(event.clientX, event.clientY), { capture: true, passive: true })
+}
 
 function TooltipProvider({
   delay = 0,
@@ -14,8 +22,22 @@ function TooltipProvider({
   )
 }
 
-function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
-  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
+function Tooltip({ onOpenChange, ...props }: TooltipPrimitive.Root.Props) {
+  const actions = useRef<TooltipPrimitive.Root.Actions>(null)
+  const close = useCallback(() => actions.current?.close(), [])
+  return (
+    <TooltipPrimitive.Root
+      data-slot="tooltip"
+      actionsRef={actions}
+      onOpenChange={(open, details) => {
+        if (open && !guard.allows(details.reason)) details.cancel()
+        onOpenChange?.(open, details)
+        if (open && !details.isCanceled) guard.opened(close)
+        else guard.closed(close)
+      }}
+      {...props}
+    />
+  )
 }
 
 function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props) {

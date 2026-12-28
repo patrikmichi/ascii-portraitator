@@ -45,6 +45,47 @@ export function framing(cutout: Bitmap, aspect: Aspect, keep = false, padding?: 
   return { x: square.x + (square.size - w) / 2, y: square.y + (square.size - h) / 2, width: w, height: h }
 }
 
+/**
+ * The crop around everything visible at a ratio, which `padding` widens by that share of each
+ * side. The bounds are fitted to the ratio themselves, so a long subject stays close to its size.
+ * Where an edge of the photo cuts through the subject, the crop stays against it and never
+ * reaches past, so that nothing is drawn along the cut. Where two opposite edges do, the crop
+ * is no longer than the photo between them.
+ */
+export function subjectCrop({ data, width, height }: Bitmap, aspect: Aspect, padding = 0.045): Rect {
+  let [left, top, right, bottom] = [width, height, 0, 0]
+  let hidden = false
+  for (let i = 0; i < width * height; i++) {
+    if (data[i * 4 + 3]! < 24) {
+      hidden = true
+      continue
+    }
+    const x = i % width
+    const y = Math.floor(i / width)
+    left = Math.min(left, x)
+    top = Math.min(top, y)
+    right = Math.max(right, x + 1)
+    bottom = Math.max(bottom, y + 1)
+  }
+  if (right <= left || bottom <= top) throw new Error('Foreground mask is empty.')
+  const [across, down] = String(aspect).split(':').map(Number)
+  const ratio = aspect === 'original' ? width / height : typeof aspect === 'number' ? aspect : across! / down!
+  const inner = Math.max(right - left, (bottom - top) * ratio)
+  let w = inner + 2 * Math.round((inner * padding) / (1 - 2 * padding))
+  let h = w / ratio
+  // A photo with nothing hidden is no cutout, and its edges cut through nobody.
+  const cut = { left: hidden && left === 0, top: hidden && top === 0, right: hidden && right === width, bottom: hidden && bottom === height }
+  if (cut.left && cut.right && w > width) [w, h] = [width, width / ratio]
+  if (cut.top && cut.bottom && h > height) [w, h] = [height * ratio, height]
+  let x = (left + right - w) / 2
+  let y = (top + bottom - h) / 2
+  if (cut.left) x = Math.max(x, 0)
+  if (cut.right) x = Math.min(x, width - w)
+  if (cut.top) y = Math.max(y, 0)
+  if (cut.bottom) y = Math.min(y, height - h)
+  return { x, y, width: w, height: h }
+}
+
 export function checkCrop(crop: Rect, photo: { width: number; height: number }): void {
   if (
     ![crop.x, crop.y, crop.width, crop.height].every(Number.isFinite) ||

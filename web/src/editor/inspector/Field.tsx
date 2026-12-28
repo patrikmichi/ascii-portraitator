@@ -1,8 +1,10 @@
 import { RotateCcwIcon } from 'lucide-react'
-import { useId, type ReactNode } from 'react'
+import { useId, type ReactNode, type Ref } from 'react'
 import { IconButton } from '../IconButton'
 
 interface Props {
+  /** The whole setting, for what opens beside it. */
+  ref?: Ref<HTMLDivElement> | undefined
   label: string
   /** Present when the value differs from its default. */
   onReset?: (() => void) | undefined
@@ -15,14 +17,14 @@ interface Props {
 }
 
 /** A setting: its name, a way back to the default, and its control. */
-export function Field({ label, onReset, disabled, error, value, children }: Props) {
+export function Field({ ref, label, onReset, disabled, error, value, children }: Props) {
   const id = useId()
   const labelId = `${id}label`
   const errorId = error ? `${id}error` : undefined
   return (
-    <div className="flex flex-col gap-1.5">
+    <div ref={ref} className="flex flex-col gap-0.5">
       <div className="flex min-h-7 items-center gap-1">
-        <span id={labelId} className="min-w-0 text-xs font-medium">
+        <span id={labelId} className="min-w-0 text-xs text-muted-foreground">
           {label}
         </span>
         {onReset && (
