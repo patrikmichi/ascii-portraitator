@@ -127,6 +127,17 @@ export interface Drawer {
   dispose(): void
 }
 
+/** The worker, started when first asked for. None where the browser will not have one. */
+function workerOf(): ReturnType<typeof start> | undefined {
+  if (unavailable) return
+  try {
+    return (running ??= start())
+  } catch (error) {
+    console.warn('The drawing worker could not be started', error)
+    unavailable = true
+  }
+}
+
 export function createDrawer(channel: Channel): Drawer {
   let local: ReturnType<typeof createRenderer> | undefined
   const inPage = () => (local ??= createRenderer(registry))
@@ -135,10 +146,8 @@ export function createDrawer(channel: Channel): Drawer {
       return unavailable ? inPage().context : { canvas: losses[channel] }
     },
     async draw(photo, recipe, { edge, ...options }, timed) {
-      if (!unavailable) {
-        const worker = (running ??= start())
-        if (await worker.ready) return worker.draw(channel, photo, recipe, { ...options, ...(edge && { edge }) }, timed)
-      }
+      const worker = workerOf()
+      if (worker && (await worker.ready)) return worker.draw(channel, photo, recipe, { ...options, ...(edge && { edge }) }, timed)
       const { image } = await inPage().render(photo, recipe, options)
       return edge ? shrink(image, edge) : image
     },

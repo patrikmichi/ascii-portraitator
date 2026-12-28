@@ -77,6 +77,24 @@ it('draws in the page where the worker cannot', async () => {
   await expect(picture).resolves.toBe('in the page')
 })
 
+it('draws in the page where no worker can be started', async () => {
+  vi.resetModules()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.stubGlobal(
+    'Worker',
+    class {
+      constructor() {
+        throw new Error('SecurityError')
+      }
+    },
+  )
+  const { createDrawer } = await import('../../src/editor/render')
+  for (const channel of ['preview', 'thumbnail'] as const) {
+    await expect(createDrawer(channel).draw({ image: image() }, {} as Recipe, { size: 1 })).resolves.toBe('in the page')
+  }
+  vi.restoreAllMocks()
+})
+
 it('fails what a stopped worker owed, and starts another for the next', async () => {
   const { draw } = await drawing()
   const { picture, worker } = await draw({ image: image() })
