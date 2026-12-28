@@ -49,8 +49,8 @@ export const laidLast = ({ into, effects }: Text): boolean => !into && !effects
 
 export function setText({ text, font }: Lettering, picture: PictureSize): SetText {
   const { box, path, outline } = layoutText(text, picture, font)
-  // Letters reach past their lines by less than an em in these fonts.
-  const reach = text.size * Math.min(picture.width, picture.height) + outline
+  // The box holds the letters; the outline and the soft edge of both reach past it.
+  const reach = outline + 2
   const across = box.corners.map(([x]) => x)
   const down = box.corners.map(([, y]) => y)
   const x = Math.floor(Math.min(...across) - reach)

@@ -131,6 +131,20 @@ describe('the layout of a text', () => {
     expect(large.height).toBeCloseTo(4 * small.height, 6)
   })
 
+  it('holds every letter in the box, also where the pen runs backward', async () => {
+    const font = await fontOf('caveat')
+    const content = `${"'".repeat(50)}Hello`
+    for (const align of ['left', 'center', 'right'] as const) {
+      const text = textOf({ content, font: 'caveat', weight: 400, letterSpacing: -0.2, align })
+      const { box, path } = layoutText(text, picture, font)
+      const points = path.match(/-?[\d.]+/g)!.map(Number)
+      const across = points.filter((_, i) => i % 2 === 0).map(Math.abs)
+      const down = points.filter((_, i) => i % 2 === 1).map(Math.abs)
+      expect(Math.max(...across)).toBeLessThanOrEqual(box.width / 2 + 0.01)
+      expect(Math.max(...down)).toBeLessThanOrEqual(box.height / 2 + 0.01)
+    }
+  })
+
   it('turns the corners clockwise about the centre', async () => {
     const straight = (await laid()).box
     const turned = (await laid({ rotation: 90 })).box

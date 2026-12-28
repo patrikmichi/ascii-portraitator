@@ -334,3 +334,25 @@ test('texts that leave no mark keep no picture for the screen', async ({ page })
   }, title)
   expect(held).toBe(0)
 })
+
+test('letters are all drawn where the pen runs backward', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { engine, registry, recipe, portrait } = window.harness
+    const renderer = engine.createRenderer(registry)
+    const content = `${"'".repeat(50)}Hello`
+    const text = { content, font: 'caveat', weight: 400, size: 0.08, letterSpacing: -0.2, y: 0.1, color: '#00FF00' } as const
+    const look = recipe({ texts: [text] })
+    const { image } = await renderer.render(portrait(), look, { size: 1400 })
+    const { box, path } = engine.layoutText(look.texts![0]!, image, await engine.loadTextFont('caveat', 400))
+    const across = path.match(/-?[\d.]+/g)!.map(Number).filter((_, i) => i % 2 === 0)
+    let [left, right] = [image.width, 0]
+    for (let at = 0; at < image.data.length; at += 4) {
+      if (image.data[at + 1]! < 200 || image.data[at]! > 60 || image.data[at + 2]! > 60) continue
+      const x = (at / 4) % image.width
+      ;[left, right] = [Math.min(left, x), Math.max(right, x + 1)]
+    }
+    return { left: left - (box.x + Math.min(...across)), right: right - (box.x + Math.max(...across)) }
+  })
+  expect(Math.abs(result.left)).toBeLessThan(4)
+  expect(Math.abs(result.right)).toBeLessThan(4)
+})

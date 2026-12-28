@@ -7,7 +7,7 @@ export interface PictureSize {
   height: number
 }
 
-/** The box of a text in picture pixels: its lines, without what letters or outlines reach past them. */
+/** The box of a text in picture pixels: its lines and all its letters, without their outlines. */
 export interface TextBox {
   /** The centre, which the box turns about. */
   x: number
@@ -89,13 +89,26 @@ export function layoutText(text: Text, picture: PictureSize, font: Font): TextLa
   // The letters sit in the middle of their line, as CSS sets them.
   const baseline = (lineHeight - (font.ascender - font.descender) * scale) / 2 + font.ascender * scale
   const share = { left: 0, center: 0.5, right: 1 }[text.align]
-  const path = lines
-    .flatMap((line, i) => {
-      const left = -width / 2 + (width - line.width) * share
-      const y = -height / 2 + i * lineHeight + baseline
-      return line.set.map(({ glyph, x }) => pathData(glyph.getPath(left + x, y, size).commands))
-    })
-    .join('')
+  const letters = lines.flatMap((line, i) => {
+    const left = -width / 2 + (width - line.width) * share
+    const y = -height / 2 + i * lineHeight + baseline
+    return line.set.map(({ glyph, x }) => glyph.getPath(left + x, y, size).commands)
+  })
+  const path = letters.map(pathData).join('')
+  // Letters reach past their lines, far where the pen runs backward. The box grows about its
+  // centre, which stays where the text is placed. A curve lies within its control points.
+  let across = width / 2
+  let down = height / 2
+  for (const command of letters.flat()) {
+    if (command.type === 'Z') continue
+    const points = [[command.x, command.y]]
+    if (command.type === 'Q' || command.type === 'C') points.push([command.x1, command.y1])
+    if (command.type === 'C') points.push([command.x2, command.y2])
+    for (const [px, py] of points) {
+      across = Math.max(across, Math.abs(px!))
+      down = Math.max(down, Math.abs(py!))
+    }
+  }
 
   const x = text.x * picture.width
   const y = text.y * picture.height
@@ -106,13 +119,13 @@ export function layoutText(text: Text, picture: PictureSize, font: Font): TextLa
     [1, -1],
     [1, 1],
     [-1, 1],
-  ].map(([across, down]) => {
-    const [dx, dy] = [(across! * width) / 2, (down! * height) / 2]
+  ].map(([right, below]) => {
+    const [dx, dy] = [right! * across, below! * down]
     return [x + dx * cos - dy * sin, y + dx * sin + dy * cos] as const
   })
 
   return {
-    box: { x, y, width, height, rotation: text.rotation, corners },
+    box: { x, y, width: 2 * across, height: 2 * down, rotation: text.rotation, corners },
     path,
     outline: text.outline ? text.outline.width * size : 0,
   }
