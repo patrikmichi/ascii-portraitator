@@ -1174,7 +1174,8 @@ export function createRenderer(registry: Registry) {
     const recipe = parseRecipe(input, registry)
     const texts = recipe.texts?.filter(leavesMark) ?? []
     const last = texts.filter(laidLast)
-    if (!last.length || options.region) {
+    // A picture no texture can hold is drawn in tiles, and none of it is kept.
+    if (!last.length || options.region || options.size > context().maxTexture) {
       forgetBelow()
       return shown(photo, recipe, options)
     }

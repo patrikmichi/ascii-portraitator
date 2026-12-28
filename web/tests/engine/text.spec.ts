@@ -356,3 +356,31 @@ test('letters are all drawn where the pen runs backward', async ({ page }) => {
   expect(Math.abs(result.left)).toBeLessThan(4)
   expect(Math.abs(result.right)).toBeLessThan(4)
 })
+
+test('a picture for the screen larger than a texture is drawn in tiles, with a text over it', async ({ page }) => {
+  const result = await page.evaluate(async (title) => {
+    const { engine, registry, recipe, compare, portrait } = window.harness
+    const gl = WebGL2RenderingContext.prototype
+    const [parameter, texture] = [gl.getParameter, gl.texImage2D]
+    let largest = 0
+    gl.getParameter = function (name: number) {
+      return name === this.MAX_TEXTURE_SIZE ? 1024 : parameter.call(this, name)
+    }
+    gl.texImage2D = function (this: WebGL2RenderingContext, ...given: unknown[]) {
+      largest = Math.max(largest, given[3] as number, given[4] as number)
+      return (texture as (...all: unknown[]) => void).apply(this, given)
+    } as typeof texture
+    try {
+      const renderer = engine.createRenderer(registry)
+      const look = recipe({ texts: [title] })
+      const shown = await renderer.renderBitmap(portrait(), look, { size: 1500 })
+      const context = new OffscreenCanvas(shown.width, shown.height).getContext('2d')!
+      context.drawImage(shown, 0, 0)
+      const { image } = await renderer.render(portrait(), look, { size: 1500 })
+      return { fits: largest <= 1024, differing: compare(context.getImageData(0, 0, shown.width, shown.height), image).average }
+    } finally {
+      ;[gl.getParameter, gl.texImage2D] = [parameter, texture]
+    }
+  }, title)
+  expect(result).toEqual({ fits: true, differing: 0 })
+})
