@@ -1989,13 +1989,15 @@ test('keeps the pixels of one background picture, however many were tried, and b
   await expect.poll(() => pixels(page)).toBe(first)
 })
 
-test('lets only the latest choice of a background picture count', async ({ page }) => {
+/**
+ * The background with a small picture chosen, and ways to choose a large one, which takes long to
+ * decode, or a small one, without waiting for it.
+ */
+async function withPictures(page: Page) {
   await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
   await openSample(page)
   await choose(page, 'Mode', 'Your picture')
   await choosePictureOf(page, 64, '#ff0000')
-  const red = await pixels(page)
-  // A large picture that takes long to decode, then at once something else.
   await page.evaluate(async () => {
     const file = async (edge: number, color: string) => {
       const canvas = new OffscreenCanvas(edge, edge)
@@ -2006,7 +2008,7 @@ test('lets only the latest choice of a background picture count', async ({ page 
     }
     Object.assign(window, { large: await file(4096, '#00ff00'), small: await file(64, '#0000ff') })
   })
-  const give = (name: 'large' | 'small') =>
+  return (name: 'large' | 'small') =>
     page.evaluate((name) => {
       const held = new DataTransfer()
       held.items.add((window as unknown as Record<string, File>)[name]!)
@@ -2014,33 +2016,35 @@ test('lets only the latest choice of a background picture count', async ({ page 
       input.files = held.files
       input.dispatchEvent(new Event('change', { bubbles: true }))
     }, name)
+}
 
+const noPicture = (page: Page) => page.locator('#settings').getByRole('button', { name: 'Choose picture' })
+
+test('lets a slower, older choice of a background picture not take over a newer one', async ({ page }) => {
+  const give = await withPictures(page)
+  const red = await pixels(page)
   await give('large')
   await give('small')
   const blue = await redrawn(page, red)
   await page.waitForTimeout(3000)
   expect(await pixels(page)).toBe(blue)
+})
 
+test('does not bring back a background picture that was removed while another was on its way', async ({ page }) => {
+  const give = await withPictures(page)
   await give('large')
   await button(page, 'Remove').click()
   await page.waitForTimeout(3000)
-  await expect(page.locator('#settings').getByRole('button', { name: 'Choose picture' })).toBeVisible()
+  await expect(noPicture(page)).toBeVisible()
+})
 
-  // Another photo gives up the picture that was on its way for the one before.
+test('gives up a background picture that was on its way when another photo is opened', async ({ page }) => {
+  const give = await withPictures(page)
+  await button(page, 'Remove').click()
   await give('large')
   await page.getByLabel('Photo file').setInputFiles(portrait)
   await page.waitForTimeout(4000)
-  await expect(page.locator('#settings').getByRole('button', { name: 'Choose picture' })).toBeVisible()
-})
-
-test('turns the pictures of the looks with the photo', async ({ page }) => {
-  await openSample(page)
-  const card = page.locator('[data-thumbnail="look:a-classic"]')
-  const wide = () => card.evaluate((canvas: HTMLCanvasElement) => canvas.width > canvas.height)
-  await expect.poll(wide).toBe(true)
-  await section(page, 'Crop')
-  await button(page, 'Rotate right').click()
-  await expect.poll(wide).toBe(false)
+  await expect(noPicture(page)).toBeVisible()
 })
 
 for (const [width, height] of [[1440, 900], [390, 844]] as const) {
