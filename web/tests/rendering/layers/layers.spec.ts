@@ -1,6 +1,6 @@
 /** Pictures of several layers, compared with stored ones. */
 import { expect, test } from '@playwright/test'
-import { matches, open } from '../support'
+import { matches, open, save } from '../support'
 
 test.beforeEach(({ page }) => open(page))
 
@@ -27,13 +27,15 @@ const pictures = {
 
 for (const [name, look] of Object.entries(pictures)) {
   test(`draws the ${name} pair as stored`, async ({ page }) => {
-    const picture = await page.evaluate(async ({ style, changes }) => {
-      const { engine, effects, portrait, recipe, png } = window.studio
+    const drawn = await page.evaluate(async ({ style, changes }) => {
+      const { engine, effects, portrait, recipe, cellColors, png } = window.studio
       const renderer = engine.createRenderer(effects.registry)
-      const { image } = await renderer.render(portrait(), recipe(style, changes), { size: 600 })
-      return png(image)
+      const { image, cells } = await renderer.render(portrait(), recipe(style, changes), { size: 600 })
+      return { cells: await png(cellColors(image, cells.columns, cells.rows)), full: await png(image) }
     }, look)
-    await matches(page, references, name, picture, { mean: 1.5, outliers: { limit: 16, share: 0.02 } })
+    save(`new/${name}.png`, drawn.full)
+    // Averages over the cells are compared: macOS rasterizes glyphs a little heavier.
+    await matches(page, references, name, drawn.cells, { mean: 4, outliers: { limit: 16, share: 0.01 } }, `new-cells/${name}.png`)
   })
 }
 

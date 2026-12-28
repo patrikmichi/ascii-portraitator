@@ -320,13 +320,13 @@ export interface LayerStatus {
   omitted?: 'hidden' | 'no cutout'
 }
 
-/** Every layer of a recipe from the bottom up, and whether it is drawn with this photo. */
 /** The color under the backdrops. */
 export const groundOf = ({ ground, color }: Recipe): string => ground ?? color.background
 
 /** Whether a layer shows in the picture: it is drawn, and not at opacity 0. */
 export const shows = ({ omitted, layer }: LayerStatus): boolean => !omitted && layer.opacity > 0
 
+/** Every layer of a recipe from the bottom up, and whether it is drawn with this photo. */
 export function layersOf(recipe: Recipe, { mask }: { mask?: unknown }): LayerStatus[] {
   const { name, style, font, intensity, color, area = 'subject', styleOpacity, blend, hidden = false } = recipe
   const own = { ...(name !== undefined && { name }), style, font, intensity, color, area, opacity: styleOpacity, blend, hidden }
