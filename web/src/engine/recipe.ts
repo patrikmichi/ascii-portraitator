@@ -4,12 +4,12 @@ import type { Param, Params, ParamValue, Registry } from './effect'
 import { fonts, type FontId } from './font'
 import { usualIntensity, type Intensity } from './tone'
 
-export type Backdrop = 'palette' | 'transparent' | 'original' | 'blurred'
+export type Backdrop = 'palette' | 'transparent' | 'original' | 'blurred' | 'color' | 'gradient' | 'picture'
 export type Scope = 'all' | 'subject' | 'background'
 export type Blend = 'normal' | 'multiply' | 'screen' | 'overlay' | 'soft-light' | 'color-dodge' | 'difference'
 
 export const colorModes: readonly ColorMode[] = ['palette', 'photo', 'photo-palette']
-export const backdrops: readonly Backdrop[] = ['palette', 'transparent', 'original', 'blurred']
+export const backdrops: readonly Backdrop[] = ['palette', 'transparent', 'original', 'blurred', 'color', 'gradient', 'picture']
 export const scopes: readonly Scope[] = ['all', 'subject', 'background']
 export const blends: readonly Blend[] = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'color-dodge', 'difference']
 
@@ -33,8 +33,14 @@ export interface Recipe {
   backdrop: Backdrop
   /** How blurred the blurred backdrop is, 1 being the usual. */
   backdropSoftness: number
-  /** How much of a photo backdrop covers the background color, 0 to 1. */
+  /** How much of a backdrop other than the look's color covers it, 0 to 1. */
   backdropOpacity: number
+  /** The color of the `color` backdrop. */
+  backdropColor: string
+  /** `angle` in degrees as in CSS, which a radial gradient does without. */
+  backdropGradient: { from: string; to: string; angle: number; shape: 'linear' | 'radial' }
+  /** How the `picture` backdrop lays the picture passed with the photo. */
+  backdropPicture: { fit: 'cover' | 'contain'; softness: number }
   /** How much of the style covers the backdrop, 0 to 1. */
   styleOpacity: number
   /** How the style mixes with the backdrop. A transparent image has none to mix with. */
@@ -159,6 +165,24 @@ function colors(value: unknown): Recipe['color'] {
   }
 }
 
+function gradient(value: unknown): Recipe['backdropGradient'] {
+  const given = object(value, 'backdropGradient', ['from', 'to', 'angle', 'shape'])
+  return {
+    from: color(or(given.from, '#000000'), 'backdropGradient.from'),
+    to: color(or(given.to, '#FFFFFF'), 'backdropGradient.to'),
+    angle: number(or(given.angle, 180), 'backdropGradient.angle', 0, 360),
+    shape: choice(or(given.shape, 'linear'), 'backdropGradient.shape', ['linear', 'radial']),
+  }
+}
+
+function picture(value: unknown): Recipe['backdropPicture'] {
+  const given = object(value, 'backdropPicture', ['fit', 'softness'])
+  return {
+    fit: choice(or(given.fit, 'cover'), 'backdropPicture.fit', ['cover', 'contain']),
+    softness: number(or(given.softness, 0), 'backdropPicture.softness', 0, 1),
+  }
+}
+
 function intensity(value: unknown): Intensity {
   const given = object(value, 'intensity', ['brightness', 'contrast', 'coverage'])
   return {
@@ -198,6 +222,9 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
     'backdrop',
     'backdropSoftness',
     'backdropOpacity',
+    'backdropColor',
+    'backdropGradient',
+    'backdropPicture',
     'styleOpacity',
     'blend',
     'post',
@@ -226,6 +253,9 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
     backdrop: choice(or(recipe.backdrop, 'palette'), 'backdrop', backdrops),
     backdropSoftness: number(or(recipe.backdropSoftness, 1), 'backdropSoftness', 0.25, 4),
     backdropOpacity: number(or(recipe.backdropOpacity, 1), 'backdropOpacity', 0, 1),
+    backdropColor: color(or(recipe.backdropColor, '#000000'), 'backdropColor'),
+    backdropGradient: gradient(recipe.backdropGradient),
+    backdropPicture: picture(recipe.backdropPicture),
     styleOpacity: number(or(recipe.styleOpacity, 1), 'styleOpacity', 0, 1),
     blend: choice(or(recipe.blend, 'normal'), 'blend', blends),
     post: postSteps(recipe.post, registry),

@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect as baseExpect, test, type Page } from '@playwright/test'
+import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 
 // Software WebGL draws slowly, and the gallery draws beside the preview.
@@ -32,7 +32,7 @@ const section = (page: Page, name: string) => page.getByRole('tab', { name: new 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click()
 
 async function choose(page: Page, field: string, option: string) {
-  await page.getByRole('combobox', { name: field }).click()
+  await page.getByRole('combobox', { name: field, exact: true }).click()
   await page.getByRole('option', { name: option, exact: true }).click()
 }
 
@@ -47,6 +47,7 @@ async function openSample(page: Page) {
   await page.goto('/')
   await expect(artwork(page)).toBeVisible()
   await expect(page.locator('[data-thumbnail="look:a-classic"]')).toBeAttached()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   await button(page, 'Close').click()
 }
 
@@ -93,6 +94,9 @@ test('opens a photo and shows a chosen look without a render button', async ({ p
   await page.getByLabel('Photo file').setInputFiles(portrait)
   await expect(artwork(page)).toBeVisible()
   await expect(stage(page, 'grey-studio.jpg')).toBeVisible()
+  // The faces are found by now, which the previews wait for and which draw the picture again.
+  await expect(page.locator('[data-thumbnail="look:a-classic"]')).toBeAttached()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   const first = await pixels(page)
   await card(page, 'Braille on white').click()
   await expect(lookName(page)).toHaveText('Braille on white')
@@ -216,7 +220,7 @@ test('zooms from the top bar and the keyboard, and draws what is in sight sharp'
 test('reaches the projects, the look and the shortcuts from the main menu', async ({ page }) => {
   await openSample(page)
   await button(page, 'Main menu').click()
-  for (const name of ['Open project', 'Save project', 'Import look', 'Copy look', 'Keyboard shortcuts']) {
+  for (const name of ['Open project', 'Save project', 'Import look', 'Copy settings', 'Paste settings', 'Reset everything', 'Keyboard shortcuts']) {
     await expect(page.getByRole('menuitem', { name })).toBeVisible()
   }
   await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click()
@@ -481,7 +485,7 @@ test('weakens the effects with one drag of Effect strength', async ({ page }) =>
 
 test('offers a background behind the person of a transparent photo', async ({ page }) => {
   await openSample(page)
-  const mode = page.getByRole('combobox', { name: 'Mode' })
+  const mode = page.getByRole('combobox', { name: 'Mode', exact: true })
   await expect(mode).toBeDisabled()
   await expect(page.getByText('Cut out the person first.')).toBeVisible()
   const url = await page.evaluate(() => {
@@ -531,20 +535,37 @@ test('says when the browser cannot draw the preview', async ({ page }) => {
   await expect(page.getByText("This browser can't draw the preview.")).toBeVisible()
 })
 
-test('draws again after a lost context, and offers a reload after a second loss', async ({ page }) => {
-  await page.addInitScript(() => {
-    const contexts: WebGL2RenderingContext[] = []
-    Object.assign(window, { contexts })
-    const original = OffscreenCanvas.prototype.getContext
-    OffscreenCanvas.prototype.getContext = function (this: OffscreenCanvas, type: string, ...rest: unknown[]) {
-      const context = original.call(this, type as '2d', ...(rest as []))
-      if (type === 'webgl2' && context) contexts.push(context as unknown as WebGL2RenderingContext)
-      return context
-    } as typeof original
+/** Puts `script` in front of the worker that draws, which scripts of the page do not reach. */
+const inDrawingWorker = (page: Page, script: string) =>
+  page.route(/render\.worker/, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: `${script}\n${await response.text()}` })
   })
+
+const keepContexts = `
+  self.contexts = []
+  const original = OffscreenCanvas.prototype.getContext
+  OffscreenCanvas.prototype.getContext = function (type, ...rest) {
+    const context = original.call(this, type, ...rest)
+    if (type === 'webgl2' && context) self.contexts.push(context)
+    return context
+  }`
+
+test('draws in the page where a worker cannot have WebGL2', async ({ page }) => {
+  await inDrawingWorker(page, "OffscreenCanvas.prototype.getContext = ((original) => function (type, ...rest) { return type === 'webgl2' ? null : original.call(this, type, ...rest) })(OffscreenCanvas.prototype.getContext)")
+  await openSample(page)
+  const before = await pixels(page)
+  await detail(page).fill('60')
+  await detail(page).press('Enter')
+  await redrawn(page, before)
+  await expect(page.locator('[data-thumbnail="look:a-classic"]')).toBeAttached()
+})
+
+test('draws again after a lost context, and offers a reload after a second loss', async ({ page }) => {
+  await inDrawingWorker(page, keepContexts)
   const lose = () =>
-    page.evaluate(() => {
-      const { contexts } = window as unknown as { contexts: WebGL2RenderingContext[] }
+    page.workers().find((worker) => worker.url().includes('render.worker'))!.evaluate(() => {
+      const { contexts } = self as unknown as { contexts: WebGL2RenderingContext[] }
       for (const gl of contexts) if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')!.loseContext()
     })
   const draws = async (value: string) => {
@@ -720,11 +741,13 @@ test('draws no artwork while the crop is set, and one when it is done', async ({
   const renders = () => page.evaluate(() => (window as Window & { renders?: number }).renders)
   await page.evaluate(() => {
     const counted = Object.assign(window as Window & { renders?: number }, { renders: 0 })
-    const put = CanvasRenderingContext2D.prototype.putImageData
-    CanvasRenderingContext2D.prototype.putImageData = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
-      if (this.canvas.dataset.testid === 'artwork') counted.renders!++
-      Reflect.apply(put, this, args)
-    } as typeof put
+    for (const way of ['putImageData', 'drawImage'] as const) {
+      const show = CanvasRenderingContext2D.prototype[way] as (...args: unknown[]) => void
+      CanvasRenderingContext2D.prototype[way] = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+        if (this.canvas.dataset.testid === 'artwork') counted.renders!++
+        show.apply(this, args)
+      }
+    }
   })
   await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop' }).click()
   const at = (await button(page, 'Resize from the bottom right').boundingBox())!
@@ -865,15 +888,17 @@ test('shows a failed stage for a photo whose style settings cannot be drawn', as
 
 test('replaces a failed rendering with why the next one was refused', async ({ page }) => {
   // One graphics error, at the first rendering.
-  await page.addInitScript(() => {
+  await inDrawingWorker(
+    page,
+    `
     const original = WebGL2RenderingContext.prototype.getError
     let failed = false
-    WebGL2RenderingContext.prototype.getError = function (this: WebGL2RenderingContext) {
+    WebGL2RenderingContext.prototype.getError = function () {
       if (failed) return original.call(this)
       failed = true
       return this.INVALID_OPERATION
-    }
-  })
+    }`,
+  )
   // Without its faces arriving, nothing but a change of settings draws the photo again.
   await page.route(
     (url) => url.pathname.includes('blaze-face') && !url.searchParams.has('url'),
@@ -925,16 +950,21 @@ test('refuses a color that is none', async ({ page }) => {
 })
 
 test('tries a failed rendering again', async ({ page }) => {
-  await page.addInitScript(() => {
+  await inDrawingWorker(
+    page,
+    `
     const original = WebGL2RenderingContext.prototype.getError
-    WebGL2RenderingContext.prototype.getError = function (this: WebGL2RenderingContext) {
-      return (window as { broken?: boolean }).broken ? this.INVALID_OPERATION : original.call(this)
-    }
-  })
-  const broken = (value: boolean) => page.evaluate((value) => Object.assign(window, { broken: value }), value)
+    WebGL2RenderingContext.prototype.getError = function () {
+      return self.broken ? this.INVALID_OPERATION : original.call(this)
+    }`,
+  )
+  const broken = (value: boolean) =>
+    page.workers().find((worker) => worker.url().includes('render.worker'))!.evaluate((value) => Object.assign(self, { broken: value }), value)
   await openSample(page)
   const before = await pixels(page)
   await broken(true)
+  // Errors of a drawing already made are asked for at most once a second.
+  await page.waitForTimeout(1100)
   await detail(page).fill('60')
   await detail(page).press('Enter')
   const again = page.getByRole('button', { name: 'Try again' })
@@ -971,4 +1001,588 @@ test('shows where a dragged file would drop', async ({ page }) => {
   await expect(page.getByText('Drop to open')).toBeVisible()
   await drag('dragleave')
   await expect(page.getByText('Drop to open')).toHaveCount(0)
+})
+
+test('keeps a slider drag as one step, with the number following the thumb', async ({ page }) => {
+  await openSample(page)
+  const value = page.getByRole('textbox', { name: 'Detail value' })
+  const start = await value.inputValue()
+  const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const y = track.y + track.height / 2
+  await page.mouse.move(track.x + track.width * 0.3, y)
+  await page.mouse.down()
+  await page.mouse.move(track.x + track.width * 0.9, y, { steps: 10 })
+  const dragged = await value.inputValue()
+  await page.mouse.up()
+  expect(dragged).not.toBe(start)
+  await expect(value).toHaveValue(dragged)
+  await undo(page).click()
+  await expect(value).toHaveValue(start)
+  await expect(undo(page)).toBeDisabled()
+})
+
+/** Clicks and reads what moves in the same turn, before any of it is over: the animated properties. */
+const moved = (control: Locator) =>
+  control.evaluate((element: HTMLElement) => {
+    element.click()
+    const timing = ['offset', 'computedOffset', 'easing', 'composite']
+    const animated = document.getAnimations().flatMap((each) => (each.effect as KeyframeEffect).getKeyframes().flatMap(Object.keys))
+    return [...new Set(animated)].filter((property) => !timing.includes(property)).sort()
+  })
+
+test('slides a switch and opens what it reveals by transform, opacity and color alone', async ({ page }) => {
+  await openSample(page)
+  await page.getByRole('tab', { name: /^Effects/ }).click()
+  const effect = page.getByRole('switch', { name: 'Duotone' })
+  const row = page.getByRole('listitem').filter({ has: effect })
+  const composited = ['backgroundColor', 'color', 'opacity', 'scale', 'transform', 'transformOrigin', 'translate', 'borderColor']
+
+  for (let time = 0; time < 2; time++) {
+    // From rest: nothing moves of what came before.
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+    const properties = await moved(effect)
+    expect(properties).toEqual(expect.arrayContaining(['translate', 'transform', 'opacity']))
+    expect(properties.filter((each) => !composited.includes(each) && !each.endsWith('Color'))).toEqual([])
+  }
+  // Closed again, what was revealed is gone once it has faded.
+  await expect(row.getByRole('slider')).toHaveCount(0)
+
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  expect(await moved(effect)).toEqual([])
+  await expect(row.getByRole('slider').first()).toBeVisible()
+  expect(await moved(effect)).toEqual([])
+  await expect(row.getByRole('slider')).toHaveCount(0)
+})
+
+test('opens the looks in crop mode without cutting the picture at the edge of the stage', async ({ page }) => {
+  await openSample(page)
+  await page.getByRole('button', { name: 'Hide looks' }).click()
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop' }).click()
+  const crop = page.getByTestId('crop')
+  const clips = () => crop.evaluate((element) => getComputedStyle(element).overflowX)
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+  await expect(page.getByTestId('picture')).toBeHidden()
+  // Read in the turn of the click, while the picture is still where the wider stage had it.
+  const during = await page.getByRole('button', { name: 'Show looks' }).evaluate((button: HTMLElement) => {
+    button.click()
+    const stage = document.querySelector('[data-testid="crop"]')!
+    return { overflow: getComputedStyle(stage).overflowX, moving: document.getAnimations().length }
+  })
+  expect(during.moving).toBeGreaterThan(0)
+  expect(during.overflow).toBe('visible')
+  await expect.poll(clips).toBe('hidden')
+})
+
+interface TraceEvent {
+  cat: string
+  id?: string
+  id2?: { local: string }
+  args: { data?: { displayName?: string; compositeFailed?: number } }
+}
+
+test('leaves the looks slide to the compositor, which a busy page does not stop', async ({ page, browser }) => {
+  await openSample(page)
+  const still = () => expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+  await still()
+  await browser.startTracing(page, { categories: ['blink.animations'] })
+  await page.getByRole('button', { name: 'Hide looks' }).click()
+  await still()
+  const trace = JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: TraceEvent[] }
+
+  // An animation begins under a name, which is empty for one made by script, and is then reported
+  // on under its number, which the next one may take over.
+  const named = new Map<string, string>()
+  let slides = 0
+  const refused: number[] = []
+  for (const { cat, id, id2, args } of trace.traceEvents) {
+    if (!cat.includes('blink.animations') || !args.data) continue
+    const number = id2?.local ?? id!
+    const { displayName, compositeFailed } = args.data
+    if (displayName !== undefined) {
+      named.set(number, displayName)
+      if (displayName === '') slides++
+    } else if (compositeFailed && named.get(number) === '') refused.push(compositeFailed)
+  }
+  expect(slides).toBeGreaterThan(3)
+  expect(refused).toEqual([])
+})
+
+/** Moves a slider that is held and presses undo before the next frame. */
+async function undoneWithinTheFrame(page: Page) {
+  const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const y = track.y + track.height / 2
+  await page.mouse.move(track.x + track.width * 0.3, y)
+  await page.mouse.down()
+  await page.mouse.move(track.x + track.width * 0.4, y)
+  await expect(undo(page)).toBeEnabled()
+  await page.evaluate(
+    ({ x, y }) => {
+      document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y, buttons: 1, pointerId: 1 }))
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }))
+    },
+    { x: track.x + track.width * 0.9, y },
+  )
+}
+
+test('undoes a slider drag whole, with the value that had yet to be passed on', async ({ page }) => {
+  await openSample(page)
+  const value = page.getByRole('textbox', { name: 'Detail value' })
+  const start = await value.inputValue()
+  await undoneWithinTheFrame(page)
+  await expect(value).toHaveValue(start)
+  await page.mouse.up()
+  // Neither what waited nor the letting go puts the drag back, and redo still has it.
+  await expect(value).toHaveValue(start)
+  const redo = page.getByRole('button', { name: 'Redo' })
+  await expect(redo).toBeEnabled()
+  await redo.click()
+  await expect(value).not.toHaveValue(start)
+})
+
+const setting = (page: Page, name: string) => page.getByRole('textbox', { name: `${name} value` })
+
+/** Types a setting's number and waits for the picture it draws. */
+async function enter(page: Page, name: string, value: string) {
+  const before = await pixels(page)
+  await setting(page, name).fill(value)
+  await setting(page, name).press('Enter')
+  return redrawn(page, before)
+}
+
+test('sets what lies behind the style, how the style mixes with it and how strongly it takes the photo', async ({ page }) => {
+  // The background is what lies behind the person, who has to be cut out for there to be one.
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  const blend = page.getByRole('combobox', { name: 'Blend mode' })
+  // Softness is of the blurred photo, and opacity of either photo.
+  await expect(setting(page, 'Softness')).toHaveCount(0)
+  await expect(setting(page, 'Background opacity')).toHaveCount(0)
+  await choose(page, 'Mode', 'Original photo')
+  await expect(setting(page, 'Background opacity')).toHaveValue('100')
+  await expect(setting(page, 'Softness')).toHaveCount(0)
+  await choose(page, 'Mode', 'Blurred photo')
+  await expect(setting(page, 'Softness')).toHaveValue('100')
+  await enter(page, 'Softness', '300')
+  await enter(page, 'Background opacity', '50')
+
+  await enter(page, 'Style opacity', '60')
+  let before = await pixels(page)
+  await choose(page, 'Blend mode', 'Difference')
+  await redrawn(page, before)
+  await enter(page, 'Brightness', '40')
+  await enter(page, 'Contrast', '30')
+  await enter(page, 'Coverage', '70')
+
+  await choose(page, 'Mode', 'Transparent')
+  await expect(blend).toBeDisabled()
+  before = await pixels(page)
+  await button(page, 'Reset style settings').click()
+  await redrawn(page, before)
+  await expect(setting(page, 'Style opacity')).toHaveValue('100')
+  await expect(setting(page, 'Coverage')).toHaveValue('100')
+  await expect(blend).toContainText('Normal')
+  await expect(button(page, 'Reset style settings')).toHaveCount(0)
+})
+
+test('fills a slider that goes both ways from its zero, not from the start of the track', async ({ page }) => {
+  await openSample(page)
+  const control = page.locator('[data-slot="slider"]', { has: page.getByRole('slider', { name: 'Brightness' }) })
+  /** Where the filled part starts and ends, as shares of the track. */
+  const filled = () =>
+    control.evaluate((element) => {
+      const track = element.querySelector('[data-slot="slider-track"]')!.getBoundingClientRect()
+      const range = element.querySelector('[data-slot="slider-range"]')!.getBoundingClientRect()
+      return [range.left, range.right].map((at) => Math.round(((at - track.left) / track.width) * 100) / 100)
+    })
+  await expect.poll(filled).toEqual([0.5, 0.5])
+  await setting(page, 'Brightness').fill('50')
+  await setting(page, 'Brightness').press('Enter')
+  await expect.poll(filled).toEqual([0.5, 0.75])
+  await setting(page, 'Brightness').fill('-50')
+  await setting(page, 'Brightness').press('Enter')
+  await expect.poll(filled).toEqual([0.25, 0.5])
+})
+
+test('grades the picture by a named color filter and by its settings, among the colors', async ({ page }) => {
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await section(page, 'Colors')
+  const chip = (name: string) => page.getByRole('group', { name: 'Color filter presets' }).getByRole('button', { name, exact: true })
+  await expect(chip('None')).toHaveAttribute('aria-pressed', 'true')
+  await expect(setting(page, 'Saturation')).toHaveValue('100')
+  await expect(setting(page, 'Hue')).toHaveValue('0')
+  await expect(setting(page, 'Hue').locator('..')).toContainText('°')
+  const plain = await pixels(page)
+  await chip('Sepia').click()
+  await redrawn(page, plain)
+  await expect(chip('Sepia')).toHaveAttribute('aria-pressed', 'true')
+  await expect(setting(page, 'Grayscale')).toHaveValue('100')
+  await enter(page, 'Tint strength', '20')
+  await expect(chip('Sepia')).toHaveAttribute('aria-pressed', 'false')
+  await expect(chip('None')).toHaveAttribute('aria-pressed', 'false')
+  await chip('None').click()
+  await expect.poll(() => pixels(page)).toBe(plain)
+  await section(page, 'Effects')
+  await expect(page.getByRole('switch', { name: 'Color filter' })).toHaveCount(0)
+})
+
+test('bends the tones along curves, by pointer and keyboard, a channel at a time', async ({ page }) => {
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await section(page, 'Effects')
+  await page.getByRole('switch', { name: 'Curves' }).click()
+  const graph = page.getByTestId('curve-graph')
+  const point = (name: string) => graph.getByRole('button', { name: new RegExp(`^${name}`) })
+  await expect(graph.getByRole('button')).toHaveCount(2)
+  // The histogram of the picture, which the worker counts.
+  await expect(page.getByTestId('histogram')).toHaveAttribute('d', /L/)
+  const plain = await pixels(page)
+
+  let box = (await graph.boundingBox())!
+  const at = (x: number, y: number) => [box.x + (x / 255) * box.width, box.y + (1 - y / 255) * box.height] as const
+  await page.mouse.move(...at(64, 64))
+  await page.mouse.down()
+  await page.mouse.move(...at(64, 160), { steps: 5 })
+  await page.mouse.up()
+  await redrawn(page, plain)
+  await expect(graph.getByRole('button')).toHaveCount(3)
+  await expect(setting(page, 'Input')).toHaveValue('64')
+  await expect(setting(page, 'Output')).toHaveValue('160')
+
+  await point('Point 2').press('ArrowUp')
+  await point('Point 2').press('Shift+ArrowRight')
+  await expect(setting(page, 'Input')).toHaveValue('74')
+  await expect(setting(page, 'Output')).toHaveValue('161')
+  await enter(page, 'Output', '200')
+  await expect(point('Point 2')).toHaveAccessibleName('Point 2, input 74, output 200')
+
+  await page.getByRole('button', { name: 'Red', exact: true }).click()
+  await expect(graph.getByRole('button')).toHaveCount(2)
+  await page.getByRole('button', { name: 'RGB', exact: true }).click()
+  await point('Point 2').press('Delete')
+  await expect(graph.getByRole('button')).toHaveCount(2)
+  await expect.poll(() => pixels(page)).toBe(plain)
+
+  // Dragged out of the graph, a point is gone. The panel has scrolled to what was typed in.
+  box = (await graph.boundingBox())!
+  await page.mouse.click(...at(128, 200))
+  await expect(graph.getByRole('button')).toHaveCount(3)
+  await page.mouse.move(...at(128, 200))
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y - 60, { steps: 5 })
+  await page.mouse.up()
+  await expect(graph.getByRole('button')).toHaveCount(2)
+
+  const chip = (name: string) => page.getByRole('group', { name: 'Curve presets' }).getByRole('button', { name, exact: true })
+  await chip('Negative').click()
+  await redrawn(page, plain)
+  await expect(chip('Negative')).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Reset RGB curve' }).click()
+  await expect.poll(() => pixels(page)).toBe(plain)
+  // A preset is one step back.
+  await page.keyboard.press('Control+z')
+  await redrawn(page, plain)
+  await expect(chip('Negative')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('gives everything back at once, as one undo step', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  const plain = await pixels(page)
+  await section(page, 'Effects')
+  await page.getByRole('switch', { name: 'Posterize' }).click()
+  await redrawn(page, plain)
+  await section(page, 'Cutout')
+  const cutOut = page.getByRole('switch', { name: 'Cut out person' })
+  const reset = button(page, 'Reset cutout settings')
+  await expect(reset).toHaveCount(0)
+  await cutOut.click()
+  await reset.click()
+  await expect(cutOut).toBeChecked()
+  await expect(reset).toHaveCount(0)
+  await cutOut.click()
+  const changed = await pixels(page)
+  await button(page, 'Main menu').click()
+  await page.getByRole('menuitem', { name: 'Reset everything' }).click()
+  await expect(cutOut).toBeChecked()
+  await expect.poll(() => pixels(page)).toBe(plain)
+  await undo(page).click()
+  await section(page, 'Effects')
+  await expect(page.getByRole('switch', { name: 'Posterize' })).toBeChecked()
+  expect(changed).not.toBe(plain)
+})
+
+test('copies the settings and pastes them back, or takes them in the import dialog', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await openSample(page)
+  const menu = async (name: string) => {
+    await button(page, 'Main menu').click()
+    await page.getByRole('menuitem', { name }).click()
+  }
+  const plain = await pixels(page)
+  await section(page, 'Effects')
+  const posterize = page.getByRole('switch', { name: 'Posterize' })
+  await posterize.click()
+  await redrawn(page, plain)
+  await menu('Copy settings')
+  await expect(page.getByText('Settings copied', { exact: true })).toBeVisible()
+  await posterize.click()
+  await expect.poll(() => pixels(page)).toBe(plain)
+  await menu('Paste settings')
+  await expect(posterize).toBeChecked()
+  await page.evaluate(() => navigator.clipboard.writeText('a shopping list'))
+  await menu('Paste settings')
+  await expect(page.getByRole('dialog', { name: 'Import a look' })).toBeVisible()
+})
+
+test.describe('by touch', () => {
+  test.use({ hasTouch: true })
+
+  test('drags a point of a curve with a finger, which does not scroll the panel', async ({ page }) => {
+    await openSample(page)
+    await section(page, 'Effects')
+    await page.getByRole('switch', { name: 'Curves' }).click()
+    const graph = page.getByTestId('curve-graph')
+    await expect(page.getByTestId('histogram')).toBeAttached()
+    await graph.scrollIntoViewIfNeeded()
+    const plain = await pixels(page)
+    const box = (await graph.boundingBox())!
+    const at = (x: number, y: number) => ({ x: box.x + (x / 255) * box.width, y: box.y + (1 - y / 255) * box.height })
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', point?: { x: number; y: number }) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] })
+
+    await touch('touchStart', at(128, 128))
+    for (let step = 1; step <= 8; step++) await touch('touchMove', at(128, 128 + step * 8))
+    await touch('touchEnd')
+    await redrawn(page, plain)
+    await expect(setting(page, 'Input')).toHaveValue('128')
+    await expect(setting(page, 'Output')).toHaveValue('192')
+    expect((await graph.boundingBox())!.y).toBe(box.y)
+
+    // A finger takes a point from further off than a mouse does.
+    await touch('touchStart', { x: at(128, 192).x + 18, y: at(128, 192).y })
+    await touch('touchMove', at(128, 64))
+    await touch('touchEnd')
+    await expect(setting(page, 'Output')).toHaveValue('64')
+    await expect(graph.getByRole('button')).toHaveCount(3)
+    await undo(page).click()
+    await undo(page).click()
+    await expect.poll(() => pixels(page)).toBe(plain)
+  })
+})
+
+test('turns the cutout back off when what turned it on is undone', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await section(page, 'Cutout')
+  const cutOut = page.getByRole('switch', { name: 'Cut out person' })
+  const everything = async () => {
+    await button(page, 'Main menu').click()
+    await page.getByRole('menuitem', { name: 'Reset everything' }).click()
+  }
+  for (const reset of [everything, () => button(page, 'Reset cutout settings').click()]) {
+    await cutOut.click()
+    await expect(cutOut).not.toBeChecked()
+    await reset()
+    await expect(cutOut).toBeChecked()
+    await undo(page).click()
+    await expect(cutOut).not.toBeChecked()
+    await redo(page).click()
+    await expect(cutOut).toBeChecked()
+  }
+})
+
+test('ends the hold of a curve point when a change is undone under it', async ({ page }) => {
+  await openSample(page)
+  await section(page, 'Effects')
+  await page.getByRole('switch', { name: 'Curves' }).click()
+  const graph = page.getByTestId('curve-graph')
+  await expect(page.getByTestId('histogram')).toBeAttached()
+  await graph.scrollIntoViewIfNeeded()
+  const plain = await pixels(page)
+  const box = (await graph.boundingBox())!
+  const at = (x: number, y: number) => [box.x + (x / 255) * box.width, box.y + (1 - y / 255) * box.height] as const
+  for (const held of [false, true]) {
+    // Undone after the point has been moved, and while one that was there is only held.
+    if (held) await page.mouse.click(...at(128, 128))
+    await page.mouse.move(...at(128, 128))
+    await page.mouse.down()
+    if (!held) await page.mouse.move(...at(128, 200), { steps: 4 })
+    await page.keyboard.press('Control+z')
+    await expect(graph.getByRole('button', { name: /^Point/ })).toHaveCount(2)
+    await page.mouse.move(...at(128, 60), { steps: 4 })
+    await page.mouse.up()
+    await expect(graph.getByRole('button', { name: /^Point/ })).toHaveCount(2)
+    await expect.poll(() => pixels(page)).toBe(plain)
+  }
+})
+
+test('offers the import dialog where the page cannot read the clipboard', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator.clipboard, 'readText', { value: undefined }))
+  await openSample(page)
+  await button(page, 'Main menu').click()
+  await page.getByRole('menuitem', { name: 'Paste settings' }).click()
+  await expect(page.getByRole('dialog', { name: 'Import a look' })).toBeVisible()
+})
+
+test('lets the drawing worker go of the histogram once the curves are out of sight', async ({ page }) => {
+  await page.addInitScript(() => {
+    const released: string[] = []
+    Object.assign(window, { released })
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: { type?: string; channel?: string }, options?: StructuredSerializeOptions) {
+      if (message.type === 'dispose') released.push(message.channel!)
+      post.call(this, message, options)
+    } as typeof post
+  })
+  await openSample(page)
+  const released = () =>
+    page.evaluate(() => (window as unknown as { released: string[] }).released.filter((channel) => channel === 'histogram').length)
+  await section(page, 'Effects')
+  await page.getByRole('switch', { name: 'Curves' }).click()
+  await expect(page.getByTestId('histogram')).toBeAttached()
+  const before = await released()
+  await section(page, 'Style')
+  await expect.poll(released).toBeGreaterThan(before)
+  // And counts again when they are back.
+  await section(page, 'Effects')
+  await expect(page.getByTestId('histogram')).toBeAttached()
+})
+
+test('adds a point to a curve from the keyboard, where there is most room for one', async ({ page }) => {
+  await openSample(page)
+  await section(page, 'Effects')
+  await page.getByRole('switch', { name: 'Curves' }).click()
+  const points = page.getByTestId('curve-graph').getByRole('button', { name: /^Point/ })
+  const add = page.getByRole('button', { name: 'Add point to RGB curve' })
+  await add.focus()
+  await page.keyboard.press('Enter')
+  await expect(points).toHaveCount(3)
+  await expect(points.nth(1)).toBeFocused()
+  await expect(points.nth(1)).toHaveAccessibleName('Point 2, input 128, output 128')
+  const plain = await pixels(page)
+  await page.keyboard.press('Shift+ArrowUp')
+  await redrawn(page, plain)
+  for (let added = 3; added < 8; added++) await add.click()
+  await expect(points).toHaveCount(8)
+  await expect(add).toBeDisabled()
+})
+
+/** A graphics processor that takes 150ms over every frame of the preview. */
+const slowProcessor = `
+const wait = WebGL2RenderingContext.prototype.clientWaitSync
+const since = new WeakMap()
+WebGL2RenderingContext.prototype.clientWaitSync = function (sync, ...rest) {
+  if (!since.has(sync)) since.set(sync, performance.now())
+  return performance.now() - since.get(sync) < 150 ? this.TIMEOUT_EXPIRED : wait.call(this, sync, ...rest)
+}`
+
+test('draws smaller while a slider is dragged on a slow graphics processor, and in full after', async ({ page }) => {
+  await inDrawingWorker(page, slowProcessor)
+  await openSample(page)
+  const width = () => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width)
+  const box = () => artwork(page).boundingBox()
+  const full = await width()
+  const before = await pixels(page)
+  const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const y = track.y + track.height / 2
+  let x = track.x + track.width * 0.3
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await expect
+    .poll(async () => {
+      await page.mouse.move((x += 2), y)
+      return width()
+    })
+    .toBeLessThan(full)
+  const small = await box()
+  // Held still, the drag rests, and the picture is drawn in full.
+  await expect.poll(width).toBe(full)
+  // Only sharpness differs: the small picture lay just where the full one does.
+  expect(await box()).toEqual(small)
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await expect
+    .poll(async () => {
+      await page.mouse.move((x += 2), y)
+      return width()
+    })
+    .toBeLessThan(full)
+  await page.mouse.up()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  expect(await width()).toBe(full)
+  await redrawn(page, before)
+})
+
+test('draws in full while dragged when the artwork is compared with the photo', async ({ page }) => {
+  await inDrawingWorker(page, slowProcessor)
+  await openSample(page)
+  const width = () => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width)
+  await button(page, 'Compare').click()
+  const full = await width()
+  const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const y = track.y + track.height / 2
+  await page.mouse.move(track.x + track.width * 0.3, y)
+  await page.mouse.down()
+  const seen = new Set<number>()
+  for (let step = 1; step <= 40; step++) {
+    await page.mouse.move(track.x + track.width * (0.3 + step / 100), y)
+    await page.waitForTimeout(25)
+    seen.add(await width())
+  }
+  await page.mouse.up()
+  expect([...seen]).toEqual([full])
+})
+
+test('closes a color picker at once when undo hides its setting', async ({ page }) => {
+  await openSample(page)
+  await section(page, 'Colors')
+  await page.getByRole('switch', { name: 'Accent color' }).click()
+  await page.getByRole('button', { name: /^Accent: / }).click()
+  const picker = page.getByRole('dialog', { name: 'Accent' })
+  await expect(picker).toBeVisible()
+  await page.keyboard.press('Control+z')
+  // Not waited for: the setting is still fading, and its picker must be gone already.
+  expect(await picker.count()).toBe(0)
+  await expect(page.getByRole('switch', { name: 'Accent color' })).not.toBeChecked()
+})
+
+test('sets the photo behind the style while it is drawn, also with the cutout switched off', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await choose(page, 'Mode', 'Blurred photo')
+  await section(page, 'Cutout')
+  await page.getByRole('switch', { name: 'Cut out person' }).click()
+  await section(page, 'Style')
+  const before = await pixels(page)
+  await expect(setting(page, 'Softness')).toBeEnabled()
+  await enter(page, 'Background opacity', '30')
+  expect(await pixels(page)).not.toBe(before)
+})
+
+test('leaves the crop open when what is pasted holds no settings, and keeps it when they do', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await openSample(page)
+  const menu = async (name: string) => {
+    await button(page, 'Main menu').click()
+    await page.getByRole('menuitem', { name }).click()
+  }
+  await menu('Copy settings')
+  const settings = await page.evaluate(() => navigator.clipboard.readText())
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop' }).click()
+  const crop = page.getByTestId('crop')
+  await expect(crop).toBeVisible()
+  await page.evaluate(() => navigator.clipboard.writeText('a shopping list'))
+  await menu('Paste settings')
+  const dialog = page.getByRole('dialog', { name: 'Import a look' })
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(crop).toBeVisible()
+  await page.evaluate((text) => navigator.clipboard.writeText(text), settings)
+  await menu('Paste settings')
+  await expect(crop).toHaveCount(0)
 })

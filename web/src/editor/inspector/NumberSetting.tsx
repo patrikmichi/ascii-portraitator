@@ -4,6 +4,7 @@ import { Slider } from '@/components/ui/slider'
 import { formatNumber } from '../catalog'
 import { Field } from './Field'
 import { unitOf, type Unit } from './units'
+import { useDragged } from './useDragged'
 
 interface Props {
   label: string
@@ -27,11 +28,12 @@ export function NumberSetting(props: Props) {
   const { label, value, initial, min, max, step, integer, disabled, onChange, onCommit } = props
   const [draft, setDraft] = useState<string>()
   const [error, setError] = useState<string>()
+  const dragged = useDragged(value, (next: number) => onChange(next, true), onCommit)
 
   // The typed value and the messages are in the unit shown; the slider keeps the setting's own.
   const { suffix, scale } = props.unit ?? unitOf({ id: props.id ?? '', min, max, integer })
   const read = (own: number) => formatNumber(own * scale, step * scale)
-  const shown = draft ?? read(value)
+  const shown = draft ?? read(dragged.value)
 
   const discard = () => {
     setDraft(undefined)
@@ -91,12 +93,12 @@ export function NumberSetting(props: Props) {
         step={step}
         largeStep={step * 10}
         disabled={disabled}
-        value={value}
+        value={dragged.value}
         onValueChange={(next) => {
           discard()
-          onChange(next as number, true)
+          dragged.change(next as number)
         }}
-        onValueCommitted={onCommit}
+        onValueCommitted={dragged.commit}
       />
     </Field>
   )
