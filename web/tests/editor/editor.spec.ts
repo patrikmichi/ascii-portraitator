@@ -1205,6 +1205,33 @@ test('fills a slider that goes both ways from its zero, not from the start of th
   await expect.poll(filled).toEqual([0.25, 0.5])
 })
 
+test('fills gamma and saturation from the value that changes nothing', async ({ page }) => {
+  await openSample(page)
+  await section(page, 'Photo')
+  // As typed: a factor of 1, which Saturation shows as a percentage.
+  for (const [name, neutral] of [['Gamma', 1], ['Saturation', 100]] as const) {
+    const control = page.locator('[data-slot="slider"]', { has: page.getByRole('slider', { name }) })
+    const filled = () => control.locator('[data-slot="slider-range"]').evaluate((range) => range.getBoundingClientRect().width)
+    await setting(page, name).fill(String(neutral))
+    await setting(page, name).press('Enter')
+    await expect.poll(filled, name).toBe(0)
+  }
+  // Below it, the fill runs back from there.
+  const slider = page.getByRole('slider', { name: 'Saturation' })
+  await slider.focus()
+  await slider.press('Home')
+  const control = page.locator('[data-slot="slider"]', { has: slider })
+  await expect
+    .poll(() =>
+      control.evaluate((element) => {
+        const track = element.querySelector('[data-slot="slider-track"]')!.getBoundingClientRect()
+        const range = element.querySelector('[data-slot="slider-range"]')!.getBoundingClientRect()
+        return [range.left, range.right].map((at) => Math.round(((at - track.left) / track.width) * 100) / 100)
+      }),
+    )
+    .toEqual([0, 0.5])
+})
+
 test('grades the picture by a named color filter and by its settings, among the colors', async ({ page }) => {
   await openSample(page)
   await card(page, 'Classic ASCII').click()
