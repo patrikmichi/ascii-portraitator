@@ -115,16 +115,19 @@ async function checkFont({ font, style }: Layer, field: string): Promise<void> {
   if (missing !== undefined) throw new RecipeError(field, `the font has no character ${JSON.stringify(missing)}`)
 }
 
-/** Every recipe of a job, after all that can be told without the photo has been checked. */
-async function check(job: Job, styles: readonly (string | undefined)[]): Promise<Recipe[]> {
+/** Whether the job's photo will have a mask, as far as that can be told before it is read. */
+const hasMask = ({ mask, matte }: Job): boolean | undefined =>
+  mask ? true : matte === 'keep' || matte === 'alpha' ? false : undefined
+
+/** Every recipe of a job, after all that can be told of it has been checked. */
+async function check(job: Job, styles: readonly (string | undefined)[], mask: boolean): Promise<Recipe[]> {
   const recipes = styles.map((style) => {
     // A setting of another picture's style is that picture's alone.
     const sets = job.sets?.filter(({ effect }) => effect === style || !styles.includes(effect))
     return buildRecipe({ ...job, sets }, style, job.size)
   })
   for (const recipe of recipes) {
-    // What a cutout would leave out is not known yet.
-    const drawn = layersOf(recipe, { mask: true }).filter((each) => !each.omitted)
+    const drawn = layersOf(recipe, { mask }).filter((each) => !each.omitted)
     const textless = drawn.filter(({ layer }) => !isTextStyle(layer.style.id, layer.style.params))
     // SVG holds every layer, text one of them.
     if (job.format === 'svg' ? textless.length : job.format !== 'png' && textless.length === drawn.length) {
@@ -155,7 +158,8 @@ async function run(job: Job): Promise<Report> {
   const styles = stylesOf(job)
   let recipes: Recipe[]
   try {
-    recipes = await check(job, styles)
+    // A cutout that may or may not be made is taken as made, which draws the most.
+    recipes = await check(job, styles, hasMask(job) ?? true)
   } catch (error) {
     return report([], undefined, (error as Error).message)
   }
@@ -163,6 +167,12 @@ async function run(job: Job): Promise<Report> {
   let photo: Photo
   try {
     photo = await preparePhoto(job.photo, job)
+    // A photo that turned out transparent is not cut out, so its background layers are not drawn.
+    if (!photo.mask && hasMask(job) === undefined) {
+      recipes = await check(job, styles, false).catch((error: Error) => {
+        throw new Refusal(error.message)
+      })
+    }
   } catch (error) {
     if (error instanceof Refusal) return report([], undefined, error.message)
     throw error

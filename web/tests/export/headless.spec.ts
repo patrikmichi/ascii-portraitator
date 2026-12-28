@@ -46,3 +46,19 @@ test('a character that the font of an upper layer lacks refuses the job before t
   expect(report.refused).toContain('漢')
   expect(report.refused).toContain('layers[0].style.params')
 })
+
+test('without a cutout, a background layer without an SVG form does not refuse the SVG', async ({ page }) => {
+  const report = await run(page, { recipe: recipe(ascii, { ...dither, area: 'background' }), format: 'svg', matte: 'keep' })
+  expect(report).toEqual({ outputs: ['svg'] })
+})
+
+for (const [matte, left] of [
+  ['keep', 1],
+  ['auto', 0],
+] as const) {
+  test(`without a cutout, a text job that only a background layer could fill is refused, matte ${matte}`, async ({ page }) => {
+    const report = await run(page, { recipe: recipe(dither, { ...ascii, area: 'background' }), format: 'text', matte }, left)
+    expect(report.outputs).toEqual([])
+    expect(report.refused).toContain('no text form')
+  })
+}
