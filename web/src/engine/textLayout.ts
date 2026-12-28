@@ -117,3 +117,6 @@ export function layoutText(text: Text, picture: PictureSize, font: Font): TextLa
     outline: text.outline ? text.outline.width * size : 0,
   }
 }
+
+/** Where a text lies on a picture, for picking, moving and turning it without drawing. */
+export const textBox = (text: Text, picture: PictureSize, font: Font): TextBox => layoutText(text, picture, font).box
