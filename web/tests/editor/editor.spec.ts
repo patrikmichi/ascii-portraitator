@@ -1562,3 +1562,27 @@ test('sets the photo behind the style while it is drawn, also with the cutout sw
   await enter(page, 'Background opacity', '30')
   expect(await pixels(page)).not.toBe(before)
 })
+
+test('leaves the crop open when what is pasted holds no settings, and keeps it when they do', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await openSample(page)
+  const menu = async (name: string) => {
+    await button(page, 'Main menu').click()
+    await page.getByRole('menuitem', { name }).click()
+  }
+  await menu('Copy settings')
+  const settings = await page.evaluate(() => navigator.clipboard.readText())
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop' }).click()
+  const crop = page.getByTestId('crop')
+  await expect(crop).toBeVisible()
+  await page.evaluate(() => navigator.clipboard.writeText('a shopping list'))
+  await menu('Paste settings')
+  const dialog = page.getByRole('dialog', { name: 'Import a look' })
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(crop).toBeVisible()
+  await page.evaluate((text) => navigator.clipboard.writeText(text), settings)
+  await menu('Paste settings')
+  await expect(crop).toHaveCount(0)
+})

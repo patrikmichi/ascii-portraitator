@@ -330,8 +330,8 @@ export function App() {
     }
   }, [settled.recipe, finishCrop])
   const openImport = useCallback(() => setImporting(true), [])
+  // Applying the settings keeps the crop; until then it stays open.
   const pasteSettings = useCallback(async () => {
-    finishCrop()
     // A browser may keep the clipboard from the page, and it may hold something else.
     const read = await Promise.resolve()
       .then(() => navigator.clipboard.readText())
@@ -339,7 +339,7 @@ export function App() {
     if (read === 'malformed') return setImporting(true)
     dispatch({ type: 'apply', doc: openedDoc('Pasted settings', read) })
     toast.success('Settings pasted')
-  }, [finishCrop])
+  }, [])
   const openShortcuts = useCallback(() => setListing(true), [])
 
   const openSaving = useCallback(() => {
