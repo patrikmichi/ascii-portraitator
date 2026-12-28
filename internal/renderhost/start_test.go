@@ -28,9 +28,16 @@ const (
 // to be taken for a browser. An "orphan" fails and leaves a helper that holds its
 // pipes, and "orphan-once" does so the first time only.
 func standIn(kind string) {
-	if kind == "helper" {
+	switch kind {
+	case "helper":
 		time.Sleep(20 * time.Second)
 		os.Exit(0)
+	case "parent":
+		parent()
+	case "keeper":
+		keeper()
+	case "holder":
+		holder()
 	}
 	file, err := os.OpenFile(os.Getenv(standInStarts), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -101,6 +108,70 @@ func leaveHelper() {
 	if helper.Start() != nil {
 		os.Exit(1)
 	}
+}
+
+// parent starts a helper, says its process ID and stays.
+func parent() {
+	helper := exec.Command(os.Args[0], "--helper")
+	helper.Env = append(os.Environ(), standInKind+"=helper")
+	if helper.Start() != nil {
+		os.Exit(1)
+	}
+	fmt.Println(helper.Process.Pid)
+	time.Sleep(20 * time.Second)
+	os.Exit(0)
+}
+
+// keeper holds a parent as the host holds Chrome, until it is killed.
+func keeper() {
+	held := exec.Command(os.Args[0], "--parent")
+	held.Env = append(os.Environ(), standInKind+"=parent")
+	held.Stdout = os.Stdout
+	endWithParent(held)
+	if held.Start() != nil {
+		os.Exit(1)
+	}
+	end := contain(held.Process)
+	defer end()
+	time.Sleep(20 * time.Second)
+	os.Exit(0)
+}
+
+// holder keeps a real Chrome up until it is killed.
+func holder() {
+	if _, err := New(Config{}).Describe(context.Background()); err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	fmt.Println("holding")
+	time.Sleep(time.Minute)
+	os.Exit(1)
+}
+
+// A killed program closes nothing, and may leave no Chrome either.
+func TestNoChromeStaysWhenTheProgramIsKilled(t *testing.T) {
+	requireChrome(t)
+	before := chromeProcesses(t)
+	cmd := exec.Command(os.Args[0], "--holder")
+	cmd.Env = append(os.Environ(), standInKind+"=holder")
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	if line, err := bufio.NewReader(output).ReadString('\n'); strings.TrimSpace(line) != "holding" {
+		t.Fatalf("the holder said %q: %v", line, err)
+	}
+	if n := len(started(t, before)); n < 2 {
+		t.Fatalf("%d processes of Chrome, want it and what it started", n)
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	expectNoneLeft(t, before)
 }
 
 func starts(file string) int {
