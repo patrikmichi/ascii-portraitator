@@ -59,7 +59,10 @@ test('copies the text that it downloads, and a picture', async ({ page, context 
   await button(page, 'Text').click()
   const file = await download(page)
   await button(page, 'Copy text').click()
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(file.bytes.toString())
+  // The clipboard of Windows ends its lines in its own way.
+  await expect
+    .poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replaceAll('\r\n', '\n')))
+    .toBe(file.bytes.toString())
 
   await button(page, 'PNG').click()
   await button(page, 'Copy picture').click()
