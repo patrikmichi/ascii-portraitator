@@ -75,7 +75,7 @@ export function StyleSection({ recipe, own, cutout, disabled, change, commit, er
             min={0.25}
             max={4}
             step={0.05}
-            disabled={disabled || !cutout}
+            disabled={disabled}
             onChange={(backdropSoftness, transient) => change((now) => ({ ...now, backdropSoftness }), transient)}
             onCommit={commit}
           />
@@ -88,7 +88,7 @@ export function StyleSection({ recipe, own, cutout, disabled, change, commit, er
             min={0}
             max={1}
             step={0.01}
-            disabled={disabled || !cutout}
+            disabled={disabled}
             onChange={(backdropOpacity, transient) => change((now) => ({ ...now, backdropOpacity }), transient)}
             onCommit={commit}
           />

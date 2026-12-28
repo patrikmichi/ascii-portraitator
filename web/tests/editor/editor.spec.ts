@@ -1548,3 +1548,17 @@ test('closes a color picker at once when undo hides its setting', async ({ page 
   expect(await picker.count()).toBe(0)
   await expect(page.getByRole('switch', { name: 'Accent color' })).not.toBeChecked()
 })
+
+test('sets the photo behind the style while it is drawn, also with the cutout switched off', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await choose(page, 'Mode', 'Blurred photo')
+  await section(page, 'Cutout')
+  await page.getByRole('switch', { name: 'Cut out person' }).click()
+  await section(page, 'Style')
+  const before = await pixels(page)
+  await expect(setting(page, 'Softness')).toBeEnabled()
+  await enter(page, 'Background opacity', '30')
+  expect(await pixels(page)).not.toBe(before)
+})
