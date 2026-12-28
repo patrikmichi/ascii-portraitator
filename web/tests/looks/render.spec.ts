@@ -4,8 +4,8 @@ import { clear, open, portraits } from './support'
 
 /** Looks drawn by one test, which keeps each test short. */
 const together = 6
-/** As many tests as 40 looks need. Those past the last look have nothing to do. */
-const parts = Math.ceil(40 / together)
+/** As many tests as 60 looks need. Those past the last look have nothing to do. */
+const parts = Math.ceil(60 / together)
 
 for (let part = 0; part < parts; part++) {
   test(`looks render at 1400px and 4096px, part ${part + 1}`, async ({ page }) => {

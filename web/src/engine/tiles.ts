@@ -23,3 +23,21 @@ export function planTiles(width: number, height: number, size: number): Tile[] {
 export function margin(reaches: readonly number[], unit: number): number {
   return reaches.reduce((sum, reach) => sum + (reach > 0 ? Math.ceil(reach * unit) + 1 : 0), 0)
 }
+
+/**
+ * Where a chain of steps, each with the reaches of its passes, is cut into renderings of their
+ * own, so that what a rendering needs around a tile stays within `limit` pixels wherever its
+ * steps allow it. Each index is the first step of a rendering after the first.
+ */
+export function cuts(steps: readonly (readonly number[])[], unit: number, limit: number): number[] {
+  const starts: number[] = []
+  let reaches: number[] = []
+  steps.forEach((step, i) => {
+    if (margin(reaches, unit) > 0 && margin([...reaches, ...step], unit) > limit) {
+      starts.push(i)
+      reaches = []
+    }
+    reaches.push(...step)
+  })
+  return starts
+}

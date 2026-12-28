@@ -38,8 +38,11 @@ export interface Pass {
   shader: string
   /** The farthest distance the pass reads, as a share of the image's longest edge. */
   reach?(params: Params): number
-  /** The pass reads `reducedPixel`, a small copy of the effect's whole input. Post effects only. */
-  reduced?: boolean
+  /**
+   * The pass reads `reducedPixel`, a copy of the effect's whole input, which a tile cannot hold.
+   * `true` is a small copy; a number is the copy's longest edge. Post effects only.
+   */
+  reduced?: boolean | number
   /** Further float or vector uniforms. */
   uniforms?(input: PassInput): Record<string, number | readonly number[]>
 }

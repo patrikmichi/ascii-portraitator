@@ -87,6 +87,46 @@ export function resample(
 }
 
 /**
+ * A part of the bitmap made larger to `width` by `height` pixels, each one blended from the four
+ * around its place, color counting by its alpha.
+ */
+export function enlarged(source: Bitmap, width: number, height: number, part: Rect): ImageData {
+  const out = new ImageData(part.width, part.height)
+  const from = source.data
+  const places = (start: number, length: number, size: number, of: number) =>
+    Array.from({ length }, (_, i) => {
+      const at = Math.max(0, Math.min(of - 1, ((start + i + 0.5) * of) / size - 0.5))
+      const low = Math.floor(at)
+      return [low, Math.min(of - 1, low + 1), at - low] as const
+    })
+  const across = places(part.x, part.width, width, source.width)
+  const down = places(part.y, part.height, height, source.height)
+  let o = 0
+  for (const [top, bottom, fy] of down) {
+    for (const [left, right, fx] of across) {
+      const a = (top * source.width + left) * 4
+      const b = (top * source.width + right) * 4
+      const c = (bottom * source.width + left) * 4
+      const d = (bottom * source.width + right) * 4
+      const wa = (1 - fx) * (1 - fy) * from[a + 3]!
+      const wb = fx * (1 - fy) * from[b + 3]!
+      const wc = (1 - fx) * fy * from[c + 3]!
+      const wd = fx * fy * from[d + 3]!
+      const alpha = wa + wb + wc + wd
+      if (alpha) {
+        for (let channel = 0; channel < 3; channel++) {
+          out.data[o + channel] =
+            (from[a + channel]! * wa + from[b + channel]! * wb + from[c + channel]! * wc + from[d + channel]! * wd) / alpha
+        }
+      }
+      out.data[o + 3] = alpha
+      o += 4
+    }
+  }
+  return out
+}
+
+/**
  * `resample` of the whole bitmap, with `antialias` on request, kept in the store: the bitmap's
  * pixels must not change. The result is shared and must not change either.
  */

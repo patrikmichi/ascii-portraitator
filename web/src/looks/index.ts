@@ -73,6 +73,14 @@ export const looks: readonly Look[] = [
   look('oil-blur', 'Painted over blur', 'oil-paint', { columns: 70 }, { ...truePhoto(night), backdrop: 'blurred' }),
   look('pencil', 'Pencil sketch', 'pencil-sketch', { columns: 160 }, inks('#F5F1E8', '#2A2A33')),
   look('block-duo', 'Duotone blocks', 'full-block', { columns: 130 }, inks('#23155B', '#FFE3D3', '#FF6F91')),
+  look('thermal', 'Thermal camera', 'pixel', { columns: 120 }, { ...noir, post: [post('heat-map')] }),
+  look('sorted', 'Pixel sorted', 'pixel', { columns: 150 }, { ...truePhoto(night), post: [post('pixel-sort')] }),
+  look('mirrors', 'Kaleidoscope', 'halftone', { columns: 100, dot: 0.66 }, { ...inks('#120B2E', '#FFE3D3', '#FF6F91'), post: [post('kaleidoscope')] }),
+  look('afterimage', 'Afterimage', 'ascii', { columns: 110 }, { ...inks('#0B1020', '#F4F1E8', '#7C8CFF'), post: [post('echo')] }),
+  look('marbled', 'Marbled ink', 'engraved', { columns: 130, weight: 1.15 }, { ...paper, post: [post('liquid')] }),
+  look('ribbed', 'Behind fluted glass', 'dither', { columns: 150, tones: 3, algorithm: 'blue-noise' }, { ...swatches(night, 16), adjust: asTaken, post: [post('fluted-glass')] }),
+  look('anamorphic', 'Light streaks', 'led', { columns: 100 }, { ...inks('#05060A', '#EAF4FF', '#4C8DFF'), post: [post('light-streaks', { angle: 0, length: 0.22 })] }),
+  look('projection', 'Hologram', 'ascii', { columns: 120 }, { ...inks('#05100F', '#E8FFFC', '#45F0E0'), post: [post('hologram')] }),
 ]
 
 /** Background, ink and accent of the palettes Shuffle draws from, dark grounds and light ones apart. */

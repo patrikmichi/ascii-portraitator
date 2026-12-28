@@ -9,9 +9,9 @@ const unique = (values: readonly string[]) => new Set(values).size === values.le
 const shuffles = Array.from({ length: 100 }, (_, seed) => ({ look: looks[seed % looks.length]!, seed }))
 
 describe('looks', () => {
-  it('are 40 to 50, each with its own id and name', () => {
+  it('are 40 to 60, each with its own id and name', () => {
     expect(looks.length).toBeGreaterThanOrEqual(40)
-    expect(looks.length).toBeLessThanOrEqual(50)
+    expect(looks.length).toBeLessThanOrEqual(60)
     expect(unique(looks.map(({ id }) => id))).toBe(true)
     expect(unique(looks.map(({ name }) => name))).toBe(true)
   })

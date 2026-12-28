@@ -255,3 +255,10 @@ vec4 effect(vec2 position) {
   vec4 color = texelFetch(u_input, ivec2(gl_FragCoord.xy + u_from), 0);
   return vec4(color.rgb * color.a, color.a);
 }`
+
+/** A part of a finished image as it is. `u_from` is what is added to a place to find it in the image. */
+export const cropShader = `
+uniform vec2 u_from;
+vec4 effect(vec2 position) {
+  return texelFetch(u_input, ivec2(gl_FragCoord.xy + u_from), 0);
+}`

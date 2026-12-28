@@ -11,11 +11,11 @@ it('lists without a cutout only the looks that show what they are named for', ()
   expect(looksFor(true)).toEqual(looks)
   const listed = looksFor(false).map((look) => look.id)
   const hidden = looks.map((look) => look.id).filter((id) => !listed.includes(id))
-  expect(hidden).toEqual(['poster-sticker', 'comic-sticker', 'low-duo', 'oil-blur'])
+  expect(hidden).toEqual(['poster-sticker', 'comic-sticker', 'low-duo', 'oil-blur', 'afterimage'])
 })
 
 it('knows the effects that draw from the cutout alone', () => {
-  expect(registry.post.map((effect) => effect.id).filter(needsMask)).toEqual(['drop-shadow', 'outline'])
+  expect(registry.post.map((effect) => effect.id).filter(needsMask)).toEqual(['drop-shadow', 'outline', 'echo'])
 })
 
 it('keeps colors, effects and adjustments when the style changes', () => {
@@ -68,10 +68,10 @@ it('reads back the presets it stored and leaves out what is not one', () => {
 
 it('lists every look under one of the categories', () => {
   const listed = (category: string) => looks.filter((look) => categoryOf(look) === category).map((look) => look.id)
-  expect(listed('Text')).toEqual(['a-classic', 'a-phosphor', 'a-colorblocks', 'br-cyan', 'br-ink'])
-  expect(listed('Pixel')).toEqual(['h-color', 'px-pop', 'd-handheld', 'd-atkinson', 'd-color', 'd-sepia', 'led-amber', 'led-ice', 'bricks', 'beads', 'beads-ember', 'knit-color', 'knit-wool', 'stitch', 'mosaic-tiles', 'block-duo'])
-  expect(listed('Print')).toEqual(['ht-sun', 'ht-color', 'cmyk', 'riso', 'riso-sun', 'poster-screen', 'poster-sticker', 'comic', 'comic-sticker', 'engraved-note'])
-  expect(listed('Lines')).toEqual(['wood', 'scan-navy', 'spiral-ink', 'flow-red', 'contour-topo', 'rings-ink', 'pencil'])
+  expect(listed('Text')).toEqual(['a-classic', 'a-phosphor', 'a-colorblocks', 'br-cyan', 'br-ink', 'afterimage', 'projection'])
+  expect(listed('Pixel')).toEqual(['h-color', 'px-pop', 'd-handheld', 'd-atkinson', 'd-color', 'd-sepia', 'led-amber', 'led-ice', 'bricks', 'beads', 'beads-ember', 'knit-color', 'knit-wool', 'stitch', 'mosaic-tiles', 'block-duo', 'thermal', 'sorted', 'ribbed', 'anamorphic'])
+  expect(listed('Print')).toEqual(['ht-sun', 'ht-color', 'cmyk', 'riso', 'riso-sun', 'poster-screen', 'poster-sticker', 'comic', 'comic-sticker', 'engraved-note', 'mirrors'])
+  expect(listed('Lines')).toEqual(['wood', 'scan-navy', 'spiral-ink', 'flow-red', 'contour-topo', 'rings-ink', 'pencil', 'marbled'])
   expect(listed('Shapes')).toEqual(['stipple-gold', 'low-duo', 'glass', 'tri-photo', 'hex-photo', 'voxel-candy', 'oil-blur'])
   expect(looks.every((look) => categories.includes(categoryOf(look)))).toBe(true)
 })
