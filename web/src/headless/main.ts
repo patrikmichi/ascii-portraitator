@@ -160,13 +160,14 @@ async function run(job: Job): Promise<Report> {
     if (error instanceof Refusal) return report([], undefined, error.message)
     throw error
   }
-  if (job.grid) return report([await drawGrid(job, photo, styles as string[], recipes)])
+  const missing = recipes.some((recipe) => missingPicture(photo, recipe))
+    ? 'The look uses a background picture of its own, and none was given.'
+    : undefined
+  if (job.grid) return report([await drawGrid(job, photo, styles as string[], recipes)], missing)
 
   if (recipes.some((recipe) => recipe.faceDetail > 0)) photo = await withFaces(photo)
   const outputs: Output[] = []
-  let notice = recipes.some((recipe) => missingPicture(photo, recipe))
-    ? 'The look uses a background picture of its own, and none was given.'
-    : undefined
+  let notice = missing
   for (const [i, recipe] of recipes.entries()) {
     const style = styles[i]
     const name = style ?? (typeof job.recipe === 'string' ? job.recipe : recipe.style.id)

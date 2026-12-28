@@ -134,3 +134,22 @@ test('the page of the command line refuses a picture it cannot read before it ha
   expect(refused).toContain('The background picture cannot be used')
   expect(cut).toBe(0)
 })
+
+test('the page of the command line says of a grid too that its picture is missing', async ({ page }) => {
+  await page.route('**/job-result/**', (route) => route.fulfill({ status: 200 }))
+  const notice = await page.evaluate(async () => {
+    await window.studio.headless()
+    const canvas = new OffscreenCanvas(200, 250)
+    canvas.getContext('2d')!.fillRect(50, 50, 100, 150)
+    const report = await window.portraitator.run({
+      photo: URL.createObjectURL(await canvas.convertToBlob()),
+      recipe: { version: 1, style: { id: 'ascii' }, backdrop: 'picture' },
+      grid: [],
+      size: 2000,
+      format: 'png',
+      result: `${location.origin}/job-result`,
+    })
+    return report.notice
+  })
+  expect(notice).toBe('The look uses a background picture of its own, and none was given.')
+})
