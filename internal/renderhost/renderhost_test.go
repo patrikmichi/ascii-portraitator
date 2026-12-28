@@ -26,6 +26,10 @@ import (
 var profiles string
 
 func TestMain(m *testing.M) {
+	// Started as Chrome, not as the tests.
+	if kind := os.Getenv(standInKind); kind != "" && len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--") {
+		standIn(kind)
+	}
 	dir, err := os.MkdirTemp("", "rh-")
 	if err != nil {
 		panic(err)
@@ -93,7 +97,7 @@ func requireChrome(t *testing.T) {
 	_, err := newHost(t).Describe(t.Context())
 	switch {
 	case err == nil:
-	case os.Getenv("PORTRAITATOR_REQUIRE_CHROME") == "" && (errors.Is(err, ErrNoChrome) || errors.Is(err, ErrNoWebBuild)):
+	case os.Getenv("PORTRAITATOR_REQUIRE_CHROME") == "" && (errors.Is(err, ErrNoChrome) || errors.Is(err, ErrChromeStart) || errors.Is(err, ErrNoWebBuild)):
 		t.Skipf("not run: %v", err)
 	default:
 		t.Fatal(err)

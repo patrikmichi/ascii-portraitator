@@ -30,8 +30,22 @@ export interface Cutting {
   palettes?: PaletteFile
 }
 
-export async function fetchBlob(url: string): Promise<Blob> {
-  const response = await fetch(url)
+/**
+ * A request to the program that drives the page. The browser says no more than that one failed,
+ * also when it arrived and the answer was lost, so the error says which it was and no more. None
+ * is sent again: each input can be read only once, and each result written once.
+ */
+export async function request(what: string, url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init)
+  } catch (error) {
+    const { port } = new URL(url)
+    throw new Error(`the request to ${what} on port ${port} of this program failed (${(error as Error).message})`)
+  }
+}
+
+export async function fetchBlob(what: string, url: string): Promise<Blob> {
+  const response = await request(`read the ${what}`, url)
   if (!response.ok) throw new Error(`cannot read an input: status ${response.status}`)
   return response.blob()
 }
@@ -65,7 +79,7 @@ async function modelNamed({ model = 'modnet', falOutput = 'cutout' }: Cutting): 
 async function cutOut(image: ImageData, job: Cutting): Promise<Mask | undefined> {
   const { matte = 'auto', key, tolerance, model, palettes } = job
   const { signal } = new AbortController()
-  if (job.mask) return importedProvider(await fetchBlob(job.mask)).mask(image, signal)
+  if (job.mask) return importedProvider(await fetchBlob('mask', job.mask)).mask(image, signal)
   if (matte === 'keep' || matte === 'alpha' || (matte === 'auto' && hasTransparency(image))) return undefined
   // Naming a model asks for it, so a flat backdrop is only removed by color without one.
   if (matte === 'key' || (matte === 'auto' && model === undefined)) {
@@ -94,7 +108,7 @@ function crop(image: ImageData, mask: Mask | undefined, { matte, aspect, padding
 }
 
 export async function preparePhoto(url: string, job: Cutting): Promise<Photo> {
-  const image = await decodeImage(await fetchBlob(url))
+  const image = await decodeImage(await fetchBlob('photo', url))
   const mask = await cutOut(image, job)
   return { image, mask, crop: crop(image, mask, job) }
 }
