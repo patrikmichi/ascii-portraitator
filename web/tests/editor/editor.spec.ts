@@ -1155,7 +1155,6 @@ test('draws smaller while a slider is dragged on a slow graphics processor, and 
   const width = () => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width)
   const box = () => artwork(page).boundingBox()
   const full = await width()
-  const laid = await box()
   const before = await pixels(page)
   const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
   const y = track.y + track.height / 2
@@ -1168,10 +1167,11 @@ test('draws smaller while a slider is dragged on a slow graphics processor, and 
       return width()
     })
     .toBeLessThan(full)
-  // Only sharpness differs: the picture stays where it was.
-  expect(await box()).toEqual(laid)
+  const small = await box()
   // Held still, the drag rests, and the picture is drawn in full.
   await expect.poll(width).toBe(full)
+  // Only sharpness differs: the small picture lay just where the full one does.
+  expect(await box()).toEqual(small)
   await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   await expect
     .poll(async () => {
