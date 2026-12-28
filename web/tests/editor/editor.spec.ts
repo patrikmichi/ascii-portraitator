@@ -1848,3 +1848,42 @@ test('fills the zoom of the crop from 100 percent', async ({ page }) => {
   await slider.press('ArrowRight')
   await expect.poll(filled).toBeLessThan(10)
 })
+
+test('brings the settings of an effect that was switched on into sight, and only then', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 620 })
+  await openSample(page)
+  await section(page, 'Effects')
+  const curves = page.getByRole('switch', { name: 'Curves' })
+  const graph = page.getByTestId('curve-graph')
+  const panel = page.locator('[data-slot="scroll-area-viewport"]', { has: curves })
+  const scrolled = () => panel.evaluate((element) => element.scrollTop)
+  const row = () => curves.boundingBox().then((box) => box!.y)
+  // Its row at the foot of the panel, where its settings open out of sight.
+  await curves.evaluate((element) => element.closest('li')!.scrollIntoView({ block: 'end' }))
+  const before = await scrolled()
+  await curves.click()
+  await expect(graph).toBeInViewport({ ratio: 0.95 })
+  await expect(curves).toBeInViewport()
+  expect(await scrolled()).toBeGreaterThan(before)
+
+  // Opened by undo and redo, the panel stays where it is.
+  await undo(page).click()
+  await expect(graph).toHaveCount(0)
+  await panel.evaluate((element) => (element.scrollTop = 0))
+  await redo(page).click()
+  await expect(graph).toBeAttached()
+  await page.waitForTimeout(500)
+  expect(await scrolled()).toBe(0)
+
+  // Switched on where its settings already fit, nothing moves.
+  await curves.click()
+  await expect(graph).toHaveCount(0)
+  await curves.evaluate((element) => element.closest('li')!.scrollIntoView({ block: 'start' }))
+  await page.waitForTimeout(500)
+  const [still, at] = [await scrolled(), await row()]
+  await curves.click()
+  await expect(graph).toBeAttached()
+  await page.waitForTimeout(500)
+  expect(await scrolled()).toBe(still)
+  expect(await row()).toBe(at)
+})
