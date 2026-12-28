@@ -160,3 +160,17 @@ it('forgets the brush for a new mask without ending a crop or a drag under way',
   expect(dragging.past).toHaveLength(1)
   expect(reduce(dragging, { type: 'undo' }).present.strokes).toBeUndefined()
 })
+
+it('takes the look back to how it was made as one step, the crop and the strength with it', () => {
+  const { recipe } = initialDoc
+  const history = after(faceDetail(0.8), framed(10), { type: 'commit' }, { type: 'reset', recipe })
+  expect(history.present).toEqual({ recipe, source: initialDoc.source })
+  expect(reduce(history, { type: 'undo' }).present.recipe.faceDetail).toBe(0.8)
+  expect(reduce(history, { type: 'undo' }).present.frame).toBeDefined()
+})
+
+it('takes the brush strokes back as one step', () => {
+  const history = after({ type: 'stroke', stroke: { erase: true, radius: 10, points: [1, 1] } }, { type: 'erase' })
+  expect(history.present.strokes).toBeUndefined()
+  expect(reduce(history, { type: 'undo' }).present.strokes).toHaveLength(1)
+})

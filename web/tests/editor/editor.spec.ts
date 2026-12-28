@@ -216,7 +216,7 @@ test('zooms from the top bar and the keyboard, and draws what is in sight sharp'
 test('reaches the projects, the look and the shortcuts from the main menu', async ({ page }) => {
   await openSample(page)
   await button(page, 'Main menu').click()
-  for (const name of ['Open project', 'Save project', 'Import look', 'Copy look', 'Keyboard shortcuts']) {
+  for (const name of ['Open project', 'Save project', 'Import look', 'Copy settings', 'Paste settings', 'Reset everything', 'Keyboard shortcuts']) {
     await expect(page.getByRole('menuitem', { name })).toBeVisible()
   }
   await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click()
@@ -1281,4 +1281,54 @@ test('bends the tones along curves, by pointer and keyboard, a channel at a time
   await page.keyboard.press('Control+z')
   await redrawn(page, plain)
   await expect(chip('Negative')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('gives everything back at once, as one undo step', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  const plain = await pixels(page)
+  await section(page, 'Effects')
+  await page.getByRole('switch', { name: 'Posterize' }).click()
+  await redrawn(page, plain)
+  await section(page, 'Cutout')
+  const cutOut = page.getByRole('switch', { name: 'Cut out person' })
+  const reset = button(page, 'Reset cutout settings')
+  await expect(reset).toHaveCount(0)
+  await cutOut.click()
+  await reset.click()
+  await expect(cutOut).toBeChecked()
+  await expect(reset).toHaveCount(0)
+  await cutOut.click()
+  const changed = await pixels(page)
+  await button(page, 'Main menu').click()
+  await page.getByRole('menuitem', { name: 'Reset everything' }).click()
+  await expect(cutOut).toBeChecked()
+  await expect.poll(() => pixels(page)).toBe(plain)
+  await undo(page).click()
+  await section(page, 'Effects')
+  await expect(page.getByRole('switch', { name: 'Posterize' })).toBeChecked()
+  expect(changed).not.toBe(plain)
+})
+
+test('copies the settings and pastes them back, or takes them in the import dialog', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await openSample(page)
+  const menu = async (name: string) => {
+    await button(page, 'Main menu').click()
+    await page.getByRole('menuitem', { name }).click()
+  }
+  const plain = await pixels(page)
+  await section(page, 'Effects')
+  const posterize = page.getByRole('switch', { name: 'Posterize' })
+  await posterize.click()
+  await redrawn(page, plain)
+  await menu('Copy settings')
+  await expect(page.getByText('Settings copied', { exact: true })).toBeVisible()
+  await posterize.click()
+  await expect.poll(() => pixels(page)).toBe(plain)
+  await menu('Paste settings')
+  await expect(posterize).toBeChecked()
+  await page.evaluate(() => navigator.clipboard.writeText('a shopping list'))
+  await menu('Paste settings')
+  await expect(page.getByRole('dialog', { name: 'Import a look' })).toBeVisible()
 })

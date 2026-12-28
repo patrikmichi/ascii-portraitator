@@ -49,6 +49,8 @@ interface Props extends SectionProps {
   cropSettings: ReactNode
   /** Puts the whole photo back. Absent while nothing is cropped. */
   onUncrop: (() => void) | undefined
+  /** Cuts the person out again, as found. Absent while that is how it is. */
+  onResetCutout: (() => void) | undefined
 }
 
 interface HeaderProps {
@@ -59,11 +61,12 @@ interface HeaderProps {
   own: Recipe
   disabled: boolean
   change: SectionProps['change']
-  onUncrop: (() => void) | undefined
+  /** Resets a section of the photo, which the look has no settings for. */
+  onPhotoReset: (() => void) | undefined
 }
 
 /** A section's name and what goes for all of it, which the drag of one of its settings leaves as it is. */
-const SectionHeader = memo(function SectionHeader({ section, modified, style, own, disabled, change, onUncrop }: HeaderProps) {
+const SectionHeader = memo(function SectionHeader({ section, modified, style, own, disabled, change, onPhotoReset }: HeaderProps) {
   return (
     <div className="flex h-12 shrink-0 items-center gap-1 border-b pr-3 pl-4 short:h-10">
       <h3 className="text-[0.9375rem] font-semibold">{sectionName[section]}</h3>
@@ -73,7 +76,7 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
           hint="Back to the look's settings"
           size="icon-xs"
           disabled={disabled}
-          onClick={() => (section === 'crop' ? onUncrop!() : change((now) => sectionReset(section, now, own)?.(now) ?? now))}
+          onClick={() => (onPhotoReset ? onPhotoReset() : change((now) => sectionReset(section, now, own)?.(now) ?? now))}
         >
           <RotateCcwIcon />
         </IconButton>
@@ -93,7 +96,7 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
 })
 
 export const Inspector = memo(function Inspector(props: Props) {
-  const { section, onSection, name, own, strength, onStrength, faces, styleError, cutoutSettings, cropSettings, onUncrop, ...shared } = props
+  const { section, onSection, name, own, strength, onStrength, faces, styleError, cutoutSettings, cropSettings, onUncrop, onResetCutout, ...shared } = props
   const { recipe, disabled, change, commit } = shared
 
   // An explanation of why nothing is drawn has to be in sight.
@@ -179,7 +182,8 @@ export const Inspector = memo(function Inspector(props: Props) {
         <h2 className="sr-only">{name}</h2>
         <Rail effects={effects} />
         {sections.map((each) => {
-          const reset = each === 'crop' ? onUncrop : sectionReset(each, recipe, own)
+          const photoReset = each === 'crop' ? onUncrop : each === 'cutout' ? onResetCutout : undefined
+          const reset = photoReset ?? sectionReset(each, recipe, own)
           return (
             <TabsContent key={each} value={each} className="flex min-w-0 flex-col">
               <SectionHeader
@@ -189,7 +193,7 @@ export const Inspector = memo(function Inspector(props: Props) {
                 own={own}
                 disabled={disabled}
                 change={change}
-                onUncrop={onUncrop}
+                onPhotoReset={photoReset}
               />
               <ScrollArea className="min-h-0 flex-1">{body[each]}</ScrollArea>
             </TabsContent>

@@ -33,7 +33,7 @@ import { projectExtension, writeProject, type Project } from './project/file'
 import { snapshot } from './project/snapshot'
 import { loadFavorites, loadPresets, storeFavorites, storePresets, type Preset } from './presets'
 import { ImportDialog, ShareDialog } from './project/ShareDialog'
-import { readLink } from './project/share'
+import { readLink, readLook } from './project/share'
 import { SavePreset } from './SavePreset'
 import { samples } from './samples'
 import { ShortcutsDialog } from './ShortcutsDialog'
@@ -213,6 +213,19 @@ export function App() {
   const preset = source.kind === 'preset' ? presets.find((each) => each.id === source.id) : undefined
   const shown = source.opened
   const own = (look ?? preset ?? shown)?.recipe ?? present.recipe
+  const { transparent } = cutout
+  const uncut = (!transparent && !cutout.on) || Boolean(strokes?.length)
+  const resetCutout = useCallback(() => {
+    act()
+    setOn(true)
+    if (strokes?.length) dispatch({ type: 'erase' })
+  }, [act, setOn, strokes])
+  const resetAll = useCallback(() => {
+    act()
+    setBrush(undefined)
+    setOn(true)
+    dispatch({ type: 'reset', recipe: own })
+  }, [act, setOn, own])
 
   const select = useCallback(
     ({ kind, id }: Source) => {
@@ -301,18 +314,26 @@ export function App() {
       toast.error(`The project could not be saved. ${error instanceof Error ? error.message : ''}`)
     }
   }, [])
-  const copyLook = useCallback(async () => {
+  const copySettings = useCallback(async () => {
     finishCrop()
     try {
       await navigator.clipboard.writeText(JSON.stringify(settled.recipe))
-      toast.success('Look copied')
+      toast.success('Settings copied')
     } catch (error) {
-      console.warn('The look could not be copied', error)
+      console.warn('The settings could not be copied', error)
       // The dialog shows the text, to be copied by hand.
       setShared(settled.recipe)
     }
   }, [settled.recipe, finishCrop])
   const openImport = useCallback(() => setImporting(true), [])
+  const pasteSettings = useCallback(async () => {
+    finishCrop()
+    // A browser may keep the clipboard from the page, and it may hold something else.
+    const read = await navigator.clipboard.readText().then(readLook, () => 'malformed' as const)
+    if (read === 'malformed') return setImporting(true)
+    dispatch({ type: 'apply', doc: openedDoc('Pasted settings', read) })
+    toast.success('Settings pasted')
+  }, [finishCrop])
   const openShortcuts = useCallback(() => setListing(true), [])
 
   const openSaving = useCallback(() => {
@@ -531,7 +552,9 @@ export function App() {
           onOpenProject={openProjectFile}
           onSaveProject={current && save}
           onImportLook={openImport}
-          onCopyLook={copyLook}
+          onCopySettings={copySettings}
+          onPasteSettings={pasteSettings}
+          onResetAll={current && resetAll}
           onShortcuts={openShortcuts}
         />
         <input
@@ -640,6 +663,7 @@ export function App() {
                 change={change}
                 commit={commit}
                 onUncrop={frame && uncrop}
+                onResetCutout={uncut ? resetCutout : undefined}
                 cutoutSettings={
                   <CutoutSettings
                     cutout={cutout}

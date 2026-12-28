@@ -14,6 +14,8 @@ import {
   Undo2Icon,
   ZoomInIcon,
   ZoomOutIcon,
+  ClipboardIcon,
+  RotateCcwIcon,
 } from 'lucide-react'
 import { memo } from 'react'
 import { Button } from '@/components/ui/button'
@@ -48,7 +50,10 @@ interface Props {
   /** Absent while there is no picture. */
   onSaveProject: (() => void) | undefined
   onImportLook(): void
-  onCopyLook(): void
+  onCopySettings(): void
+  onPasteSettings(): void
+  /** Absent while there is nothing to reset. */
+  onResetAll: (() => void) | undefined
   onShortcuts(): void
 }
 
@@ -172,9 +177,17 @@ export const TopBar = memo(function TopBar(props: Props) {
               <ClipboardPasteIcon />
               Import look
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={props.onCopyLook}>
+            <DropdownMenuItem onClick={props.onCopySettings}>
               <ClipboardCopyIcon />
-              Copy look
+              Copy settings
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={props.onPasteSettings}>
+              <ClipboardIcon />
+              Paste settings
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!props.onResetAll} onClick={props.onResetAll}>
+              <RotateCcwIcon />
+              Reset everything
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={props.onShortcuts}>

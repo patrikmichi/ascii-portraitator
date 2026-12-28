@@ -40,6 +40,10 @@ export type Action =
   | { type: 'stroke'; stroke: Stroke }
   /** Forgets what was brushed, for good: another mask has replaced the one it was brushed on. */
   | { type: 'unbrush' }
+  /** Takes back what was brushed, as a step of its own. */
+  | { type: 'erase' }
+  /** The look as made: no strength of the effects, nothing brushed and nothing framed. */
+  | { type: 'reset'; recipe: Recipe }
   | { type: 'frame'; frame: Frame | undefined; transient?: boolean | undefined }
   /** Another photo: what was brushed and framed belonged to the one before. A project brings its own settings. */
   | { type: 'photo'; doc?: Doc | undefined }
@@ -156,6 +160,14 @@ export function reduce(history: History, action: Action): History {
       const done = commit(history)
       const strokes = [...(done.present.strokes ?? []), action.stroke]
       return commit(change(done, { ...done.present, strokes }))
+    }
+    case 'erase': {
+      const done = commit(history)
+      return commit(change(done, { ...done.present, strokes: undefined }))
+    }
+    case 'reset': {
+      const done = commit(history)
+      return commit(change(done, { recipe: action.recipe, source: done.present.source }))
     }
     case 'frame': {
       const next = change(history, { ...history.present, frame: action.frame })
