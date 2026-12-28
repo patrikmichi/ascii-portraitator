@@ -1,0 +1,189 @@
+import {
+  ClipboardCopyIcon,
+  ClipboardPasteIcon,
+  CropIcon,
+  EllipsisVerticalIcon,
+  FolderOpenIcon,
+  KeyboardIcon,
+  MoonIcon,
+  Redo2Icon,
+  SaveIcon,
+  Share2Icon,
+  SquareSplitHorizontalIcon,
+  SunIcon,
+  Undo2Icon,
+  ZoomInIcon,
+  ZoomOutIcon,
+} from 'lucide-react'
+import { memo } from 'react'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Separator } from '@/components/ui/separator'
+import { useMedia } from '@/lib/media'
+import type { Theme } from '@/lib/theme'
+import { IconButton } from './IconButton'
+import { modifier } from './shortcuts'
+import { maxZoom, minZoom, stepped } from './view'
+
+interface Props {
+  canUndo: boolean
+  canRedo: boolean
+  theme: Theme
+  /** The photo is laid over part of the artwork. Absent while there is nothing to compare. */
+  comparing: boolean | undefined
+  onCompare(on: boolean): void
+  /** Whether the crop is being set on the stage. Absent while there is no picture. */
+  cropping: boolean | undefined
+  /** Starts setting the crop, or keeps what was set. */
+  onCrop(): void
+  /** Screen pixels for each picture pixel. Absent while there is no picture. */
+  zoom: number | undefined
+  /** Without a level the picture fits the stage. */
+  onZoom(zoom: number | undefined): void
+  onUndo(): void
+  onRedo(): void
+  onTheme(): void
+  onShare(): void
+  onOpenProject(): void
+  /** Absent while there is no picture. */
+  onSaveProject: (() => void) | undefined
+  onImportLook(): void
+  onCopyLook(): void
+  onShortcuts(): void
+}
+
+const keys = (...rest: string[]) => [modifier, ...rest].join('+')
+
+export const TopBar = memo(function TopBar(props: Props) {
+  const { canUndo, canRedo, theme, comparing, onCompare, onUndo, onRedo, onTheme, onShare, zoom, onZoom } = props
+  // Too narrow for every button at the size a finger needs: the theme and sharing move into the menu.
+  const compact = useMedia('(width < 400px)')
+  const themeLabel = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
+  const themeIcon = theme === 'dark' ? <SunIcon /> : <MoonIcon />
+  return (
+    <header className="grid h-(--bar) shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-3">
+      <div className="flex min-w-0 items-center gap-2.5 pl-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 shrink-0 fill-current">
+          <circle cx="7" cy="7" r="4" />
+          <circle cx="17" cy="7" r="2.5" />
+          <circle cx="7" cy="17" r="2.5" />
+          <circle cx="17" cy="17" r="4" />
+        </svg>
+        <h1 className="truncate font-mono text-[0.9375rem] font-semibold tracking-tight narrow:sr-only">ASCII Portraitator</h1>
+      </div>
+      <div role="toolbar" aria-label="Tools" className="flex items-center gap-0.5">
+        <div className="flex items-center narrow:hidden">
+          <IconButton
+            label="Zoom out"
+            hint={`Zoom out (${keys('-')})`}
+            disabled={zoom === undefined || zoom <= minZoom}
+            onClick={() => onZoom(stepped(zoom!, -1))}
+          >
+            <ZoomOutIcon />
+          </IconButton>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              disabled={zoom === undefined}
+              // The name holds what the button shows, so that it can be asked for by saying it.
+              aria-label={zoom === undefined ? 'Zoom level' : `Zoom level ${Math.round(zoom * 100)}%`}
+              render={<Button variant="ghost" className="w-16 px-0 font-mono text-xs tabular-nums" />}
+            >
+              {zoom === undefined ? '–' : `${Math.round(zoom * 100)}%`}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="center">
+              <DropdownMenuItem onClick={() => onZoom(undefined)}>Fit</DropdownMenuItem>
+              {[0.5, 1, 2].map((level) => (
+                <DropdownMenuItem key={level} onClick={() => onZoom(level)}>
+                  {level * 100}%
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <IconButton
+            label="Zoom in"
+            hint={`Zoom in (${keys('+')})`}
+            disabled={zoom === undefined || zoom >= maxZoom}
+            onClick={() => onZoom(stepped(zoom!, 1))}
+          >
+            <ZoomInIcon />
+          </IconButton>
+          <Separator orientation="vertical" className="mx-1.5 h-5 data-vertical:self-center" />
+        </div>
+        <IconButton label="Crop" aria-pressed={props.cropping === true} disabled={props.cropping === undefined} onClick={props.onCrop}>
+          <CropIcon />
+        </IconButton>
+        <IconButton
+          label="Compare"
+          hint="Compare with the photo"
+          aria-pressed={comparing === true}
+          disabled={comparing === undefined}
+          onClick={() => onCompare(!comparing)}
+        >
+          <SquareSplitHorizontalIcon />
+        </IconButton>
+        <Separator orientation="vertical" className="mx-1.5 h-5 data-vertical:self-center narrow:mx-0.5" />
+        <IconButton label="Undo" hint={`Undo (${keys('Z')})`} disabled={!canUndo} onClick={onUndo}>
+          <Undo2Icon />
+        </IconButton>
+        <IconButton label="Redo" hint={`Redo (${keys('Shift', 'Z')})`} disabled={!canRedo} onClick={onRedo}>
+          <Redo2Icon />
+        </IconButton>
+      </div>
+      <div className="flex items-center justify-end gap-0.5">
+        {!compact && (
+          <>
+            <IconButton label={themeLabel} onClick={onTheme}>
+              {themeIcon}
+            </IconButton>
+            <Button variant="ghost" className="text-foreground narrow:w-(--control) narrow:px-0 short:w-(--control) short:px-0" onClick={onShare}>
+              <Share2Icon />
+              <span className="narrow:sr-only short:sr-only">Share</span>
+            </Button>
+          </>
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Main menu" />}>
+            <EllipsisVerticalIcon />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {compact && (
+              <>
+                <DropdownMenuItem onClick={onShare}>
+                  <Share2Icon />
+                  Share
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={onTheme}>
+                  {themeIcon}
+                  {themeLabel}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            <DropdownMenuItem onClick={props.onOpenProject}>
+              <FolderOpenIcon />
+              Open project
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!props.onSaveProject} onClick={props.onSaveProject}>
+              <SaveIcon />
+              Save project
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={props.onImportLook}>
+              <ClipboardPasteIcon />
+              Import look
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={props.onCopyLook}>
+              <ClipboardCopyIcon />
+              Copy look
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={props.onShortcuts}>
+              <KeyboardIcon />
+              Keyboard shortcuts
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </header>
+  )
+})

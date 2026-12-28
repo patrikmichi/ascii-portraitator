@@ -1,46 +1,16 @@
 package renderhost
 
 import (
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"testing/fstest"
-	"testing/iotest"
 )
 
-func TestJobPhotoReadError(t *testing.T) {
-	broken := errors.New("disk gone")
-	files := fstest.MapFS{"headless.html": {Data: []byte("page")}}
-	// Enough to reach the client before the reader fails.
-	photo := io.MultiReader(strings.NewReader(strings.Repeat("x", 1<<16)), iotest.ErrReader(broken))
-	handler := newJobHandler(files, photo)
-	server := httptest.NewServer(handler)
-	defer server.Close()
-
-	res, err := server.Client().Get(server.URL + handler.photoPath)
-	if err == nil {
-		_, err = io.ReadAll(res.Body)
-		res.Body.Close()
-	}
-	if err == nil {
-		t.Error("the truncated photo arrived as a success")
-	}
-	select {
-	case got := <-handler.photoFailed:
-		if !errors.Is(got, broken) {
-			t.Errorf("recorded error: %v", got)
-		}
-	default:
-		t.Error("the read error was not recorded")
-	}
-}
-
-func TestJobURLsWorkOnce(t *testing.T) {
-	files := fstest.MapFS{"headless.html": {Data: []byte("page")}}
-	handler := newJobHandler(files, strings.NewReader("photo"))
+func TestJobURLs(t *testing.T) {
+	const page = "http://127.0.0.1:1234"
+	handler := newJobHandler(page, []byte("photo"), []byte("mask"))
 	server := httptest.NewServer(handler)
 	defer server.Close()
 
@@ -59,28 +29,41 @@ func TestJobURLsWorkOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if allowed := res.Header.Get("Access-Control-Allow-Origin"); res.StatusCode < 400 && allowed != page {
+			t.Errorf("%s %s lets in %q", method, path, allowed)
+		}
 		return res.StatusCode, string(got)
 	}
 
-	if code, body := request("GET", "/headless.html", ""); code != http.StatusOK || body != "page" {
-		t.Errorf("page: %d %q", code, body)
+	for _, input := range []struct{ path, want string }{{handler.photoPath, "photo"}, {handler.maskPath, "mask"}} {
+		if code, body := request("GET", input.path, ""); code != http.StatusOK || body != input.want {
+			t.Errorf("%s: %d %q", input.want, code, body)
+		}
+		if code, _ := request("GET", input.path, ""); code != http.StatusGone {
+			t.Errorf("second read of the %s: %d", input.want, code)
+		}
 	}
-	if code, body := request("GET", handler.photoPath, ""); code != http.StatusOK || body != "photo" {
-		t.Errorf("photo: %d %q", code, body)
+	result := handler.resultPath + "/ascii.png"
+	if code, _ := request("OPTIONS", result, ""); code != http.StatusNoContent {
+		t.Errorf("preflight: %d", code)
 	}
-	if code, _ := request("GET", handler.photoPath, ""); code != http.StatusGone {
-		t.Errorf("second photo read: %d", code)
-	}
-	if code, _ := request("POST", handler.resultPath, "image"); code != http.StatusOK {
+	if code, _ := request("POST", result, "image"); code != http.StatusOK {
 		t.Errorf("result: %d", code)
 	}
-	if code, _ := request("POST", handler.resultPath, "other"); code != http.StatusGone {
+	if code, _ := request("POST", result, "other"); code != http.StatusGone {
 		t.Errorf("second result: %d", code)
 	}
-	if got := string(<-handler.result); got != "image" {
-		t.Errorf("stored result: %q", got)
+	// Results become file names.
+	for _, name := range []string{"..%2Fescape.png", "a%5Cb.png", "ascii.exe", "Ascii.png"} {
+		if code, _ := request("POST", handler.resultPath+"/"+name, "x"); code == http.StatusOK {
+			t.Errorf("result %q was taken", name)
+		}
 	}
-	if other := newJobHandler(files, nil); other.photoPath == handler.photoPath {
+	if got, ok := handler.take("ascii.png"); !ok || string(got) != "image" {
+		t.Errorf("stored result: %q, %v", got, ok)
+	}
+	other := newJobHandler(page, nil, nil)
+	if other.photoPath == handler.photoPath {
 		t.Error("two jobs share a URL")
 	}
 }

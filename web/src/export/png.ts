@@ -62,10 +62,10 @@ export type PngSize = '2k' | '4k' | 'original'
 
 /** Longest edge of an export. The original size is that of the crop, up to the largest an image can be. */
 export function longestEdge(size: PngSize, photo: Photo): number {
-  const crop = photo.crop ?? orientation(photo.image, photo.turn)
   if (size === '2k') return 2000
   if (size === '4k') return 4096
-  return Math.min(maxSize, Math.round(Math.max(crop.width, crop.height)))
+  const { width, height } = photo.crop ?? orientation(photo.image, photo.turn)
+  return Math.min(maxSize, Math.round(Math.max(width, height)))
 }
 
 export interface PngOptions {

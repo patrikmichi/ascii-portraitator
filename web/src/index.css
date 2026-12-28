@@ -1,0 +1,278 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@font-face {
+  font-family: 'Geist';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/geist-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Geist';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/geist-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Geist';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/geist-cyrillic-wght-normal.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/geist-mono-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/geist-mono-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/geist-mono-cyrillic-wght-normal.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@custom-variant dark (&:is(.dark *));
+
+/* Phones held upright and small windows; a short, wide screen is its own layout. */
+@custom-variant narrow {
+  @media (width <= 760px) {
+    @media not all and (height <= 480px) and (width >= 560px) {
+      @slot;
+    }
+  }
+}
+@custom-variant medium {
+  @media (760px < width <= 1100px) {
+    @media not all and (height <= 480px) {
+      @slot;
+    }
+  }
+}
+@custom-variant short (@media (height <= 480px) and (width >= 560px));
+
+@theme inline {
+  --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+  /* The labels of settings. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --color-canvas: var(--canvas);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --canvas: #e9e9ec;
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+  --muted: #f4f4f5;
+  --muted-foreground: #5e5e66;
+  --accent: #f4f4f5;
+  --accent-foreground: #18181b;
+  --destructive: #b42318;
+  --border: #e4e4e7;
+  --input: #8b8b94;
+  --ring: #52525b;
+
+  --radius: 0.625rem;
+  --bar: 3.25rem;
+  --gallery: 19rem;
+  --rail: 3rem;
+  --inspector: 18rem;
+  --fast: 150ms ease-out;
+  /* A panel that opens or closes, and what makes room for it. */
+  --slide-time: 250ms;
+  --slide: var(--slide-time) cubic-bezier(0.3, 0, 0.1, 1);
+  /* The height of buttons, fields and tabs. */
+  --control: 2.25rem;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #0a0a0b;
+  --foreground: #fafafa;
+  --card: #111113;
+  --card-foreground: #fafafa;
+  --popover: #111113;
+  --popover-foreground: #fafafa;
+  --canvas: #000000;
+  --primary: #fafafa;
+  --primary-foreground: #0a0a0b;
+  --secondary: #1c1c1f;
+  --secondary-foreground: #fafafa;
+  --muted: #1c1c1f;
+  --muted-foreground: #a1a1aa;
+  --accent: #1c1c1f;
+  --accent-foreground: #fafafa;
+  --destructive: #f87171;
+  --border: #232326;
+  --input: #6b6b75;
+  --ring: #a1a1aa;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control: 2.75rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background font-sans text-sm text-foreground antialiased;
+  }
+}
+
+/* One focus ring for every control. Unlayered, so that no component turns it off. */
+:where(button, a, input, [tabindex], [role="radio"], [role="tab"], [role="switch"], [role="combobox"]):focus-visible,
+[data-slot="slider-thumb"]:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+[data-slot="button"]:focus-visible {
+  outline-offset: 3px;
+}
+
+/* Popups take focus themselves, which needs no ring. */
+:where([role="dialog"], [role="listbox"], [role="option"]):focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Looks, stage and settings side by side; stacked on a narrow screen. */
+.editor-grid {
+  --looks: calc(var(--gallery) + 1px);
+  display: grid;
+  grid-template:
+    'looks stage settings' minmax(0, 1fr)
+    / var(--looks) minmax(0, 1fr) calc(var(--rail) + var(--inspector));
+}
+.editor-grid:has([data-looks-collapsed]) {
+  --looks: calc(var(--rail) + 1px);
+}
+
+/* The ground of the stage, where the panel has yet to cover a column the stage has left. */
+.looks-panel {
+  background: var(--canvas);
+}
+
+/* At once: `slide` shows the change as a movement. */
+.looks-rail,
+[data-looks-collapsed] > .looks-slide {
+  visibility: hidden;
+}
+.looks-rail,
+[data-looks-collapsed] .looks-content {
+  opacity: 0;
+}
+[data-looks-collapsed] > .looks-rail {
+  visibility: visible;
+  opacity: 1;
+}
+
+@media (width <= 1100px) {
+  :root {
+    --gallery: 14.5rem;
+    --inspector: 15.5rem;
+  }
+}
+
+/* The stage and the settings keep a usable height, and the editor scrolls to what does not fit. */
+@media (width <= 760px) {
+  .editor-grid {
+    grid-template:
+      'stage' minmax(max(45dvh, 12rem), 1fr)
+      'looks' max-content
+      'settings' minmax(13rem, 38dvh)
+      / minmax(0, 1fr);
+    overflow-y: auto;
+  }
+  .looks-panel {
+    background: var(--background);
+  }
+}
+
+/* A short, wide screen: the looks open over the stage from the dock. */
+@media (height <= 480px) and (width >= 560px) {
+  :root {
+    --bar: 3rem;
+    --inspector: 16.5rem;
+  }
+  .editor-grid {
+    grid-template:
+      'stage settings' minmax(0, 1fr)
+      / minmax(0, 1fr) calc(var(--rail) + var(--inspector));
+    overflow: hidden;
+  }
+  .looks-panel {
+    position: fixed;
+    inset: var(--bar) auto 0 0;
+    z-index: 20;
+    width: 16.5rem;
+    background: var(--background);
+    transition:
+      translate var(--slide),
+      visibility 0s;
+  }
+  .looks-panel:not([data-open]) {
+    visibility: hidden;
+    translate: -100% 0;
+    transition:
+      translate var(--slide),
+      visibility 0s linear var(--slide-time);
+  }
+}

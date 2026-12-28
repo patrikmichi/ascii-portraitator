@@ -45,6 +45,11 @@ export interface RenderOptions {
   size: number
   /** Longest edge of the pieces the image is drawn in, a positive whole number. */
   tileSize?: number
+  /**
+   * Draws this part of the image alone, in its pixels. The image of `size` may then be larger
+   * than can be drawn whole.
+   */
+  region?: Rect
 }
 
 export interface Rendering {
@@ -327,6 +332,7 @@ function drawImage(
   height: number,
   postCount: number,
   tileSize: number,
+  region: Rect = { x: 0, y: 0, width, height },
 ): ImageData {
   const { gpu, recipe, style, cells, crop, frame, photo } = scene
   const { gl } = gpu
@@ -361,10 +367,11 @@ function drawImage(
   const fboWidth = Math.min(side + 2 * around, width)
   const fboHeight = Math.min(side + 2 * around, height)
   const targets = [gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight)]
-  const out = new ImageData(width, height)
+  const out = new ImageData(region.width, region.height)
 
   gl.enable(gl.SCISSOR_TEST)
-  for (const tile of planTiles(width, height, side)) {
+  for (const planned of planTiles(region.width, region.height, side)) {
+    const tile = { ...planned, x: planned.x + region.x, y: planned.y + region.y }
     const origin = [Math.max(0, tile.x - around), Math.max(0, tile.y - around)] as const
     const place = {
       ...placement(origin, width, height, crop, photo),
@@ -440,9 +447,9 @@ function drawImage(
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, image.framebuffer)
-    gl.pixelStorei(gl.PACK_ROW_LENGTH, width)
-    gl.pixelStorei(gl.PACK_SKIP_PIXELS, tile.x)
-    gl.pixelStorei(gl.PACK_SKIP_ROWS, tile.y)
+    gl.pixelStorei(gl.PACK_ROW_LENGTH, region.width)
+    gl.pixelStorei(gl.PACK_SKIP_PIXELS, planned.x)
+    gl.pixelStorei(gl.PACK_SKIP_ROWS, planned.y)
     gl.readPixels(tile.x - origin[0], tile.y - origin[1], tile.width, tile.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(out.data))
     gl.pixelStorei(gl.PACK_ROW_LENGTH, 0)
     gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0)
@@ -474,6 +481,17 @@ interface Drawing {
   frame: Bitmap
   ready: Prepared
   upload: Upload
+}
+
+function checkRegion({ x, y, width, height }: Rect, imageWidth: number, imageHeight: number): void {
+  const inside =
+    [x, y, width, height].every(Number.isInteger) &&
+    Math.min(x, y) >= 0 &&
+    Math.min(width, height) >= 1 &&
+    Math.max(width, height) <= maxSize &&
+    x + width <= imageWidth &&
+    y + height <= imageHeight
+  if (!inside) throw new Error('The region must be whole pixels inside the image.')
 }
 
 export function createRenderer(registry: Registry) {
@@ -578,15 +596,17 @@ export function createRenderer(registry: Registry) {
       return draw(photo, recipe, ({ cells }) => cells)
     },
 
-    async render(photo: Photo, input: Recipe, { size, tileSize = 1024 }: RenderOptions): Promise<Rendering> {
-      if (!Number.isInteger(size) || size < 1 || size > maxSize) {
-        throw new Error(`The size must be a whole number from 1 to ${maxSize}.`)
+    async render(photo: Photo, input: Recipe, { size, tileSize = 1024, region }: RenderOptions): Promise<Rendering> {
+      const largest = region ? 8 * maxSize : maxSize
+      if (!Number.isInteger(size) || size < 1 || size > largest) {
+        throw new Error(`The size must be a whole number from 1 to ${largest}.`)
       }
       if (!Number.isInteger(tileSize) || tileSize < 1) {
         throw new Error('The tile size must be a positive whole number.')
       }
       return draw(photo, input, ({ gpu, recipe, style, cells, frame, ready, upload, picture }) => {
         const { width, height } = fitSize(ready.crop, size)
+        if (region) checkRegion(region, width, height)
         const own: Textures = cellTextures(gpu, cells, height / width, fontById(recipe.font))
         if (recipe.backdrop === 'blurred') {
           const small = fitSize(ready.crop, Math.round(blurredSize / recipe.backdropSoftness))
@@ -616,7 +636,7 @@ export function createRenderer(registry: Registry) {
           photo: ready.photo.image,
           textures,
         }
-        const image = drawImage(registry, scene, width, height, recipe.post.length, tileSize)
+        const image = drawImage(registry, scene, width, height, recipe.post.length, tileSize, region)
         gpu.release([], Object.values(own))
         return { image, cells }
       })

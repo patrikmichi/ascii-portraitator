@@ -1,0 +1,689 @@
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent } from 'react'
+import { toast } from 'sonner'
+import { Toaster } from '@/components/ui/sonner'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { useMedia } from '@/lib/media'
+import { useTheme } from '@/lib/theme'
+import { fonts, loadFont, type Recipe } from '../engine'
+import { looks as allLooks, shuffle } from '../looks'
+import type { Mask } from '../masking/types'
+import { cutDoc, initialDoc, lookDoc, looksFor, styleById } from './catalog'
+import type { Brush } from './cutout/BrushBar'
+import { CutoutSettings } from './cutout/CutoutSettings'
+import { CutoutStatus } from './cutout/CutoutStatus'
+import { ExportDialog } from './export/ExportDialog'
+import { download } from './export/files'
+import { baseName } from './export/formats'
+import { editedMask, resizeMask, type Stroke } from './cutout/mask'
+import { useModels } from './cutout/models'
+import { replaces } from './cutout/stale'
+import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
+import type { Frame } from './frame/crop'
+import { FrameSettings } from './frame/FrameSettings'
+import { committed, openedDoc, reduce, start, type Source } from './history'
+import { Inspector } from './inspector/Inspector'
+import type { Section } from './inspector/sections'
+import { moveFocus, shortScreen } from './layout'
+import { Looks } from './Looks'
+import { acceptedTypes, type EditorPhoto } from './photo'
+import { arrived, type Arrival } from './project/arrival'
+import { projectExtension, writeProject, type Project } from './project/file'
+import { snapshot } from './project/snapshot'
+import { loadFavorites, loadPresets, storeFavorites, storePresets, type Preset } from './presets'
+import { ImportDialog, ShareDialog } from './project/ShareDialog'
+import { readLink } from './project/share'
+import { SavePreset } from './SavePreset'
+import { samples } from './samples'
+import { ShortcutsDialog } from './ShortcutsDialog'
+import { Stage } from './Stage'
+import { TopBar } from './TopBar'
+import { usePhotos } from './usePhotos'
+import { fitted, stepped } from './view'
+
+const whole = ({ width, height }: ImageData) => ({ x: 0, y: 0, width, height })
+
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+
+/** Whether a key press belongs to text being typed, which has an undo of its own. */
+const typing = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || target.matches('textarea, input:not([type="range"], [type="checkbox"], [type="radio"])'))
+
+/** The small copies with their masks, so that each pair is one object and its thumbnails are drawn once. */
+const cutCopies = new WeakMap<EditorPhoto, WeakMap<Mask, EditorPhoto>>()
+
+function cutCopy(small: EditorPhoto, mask: Mask): EditorPhoto {
+  let copies = cutCopies.get(small)
+  if (!copies) cutCopies.set(small, (copies = new WeakMap()))
+  let copy = copies.get(mask)
+  if (!copy) copies.set(mask, (copy = { ...small, mask: resizeMask(mask, small.image.width, small.image.height) }))
+  return copy
+}
+
+const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
+
+export function App() {
+  const { theme, toggle } = useTheme()
+  const [message, announce] = useState('')
+  const { current, sample, opening, problem, introducing, dismissIntro, openFile, openProject, openSample } = usePhotos(announce)
+  const [history, dispatch] = useReducer(reduce, undefined, () => start(cutoutWanted() ? cutDoc : initialDoc))
+  const [presets, setPresets] = useState(loadPresets)
+  const [favorites, setFavorites] = useState(loadFavorites)
+  const [looksOpen, setLooksOpen] = useState(false)
+  const shortLooks = useMedia(shortScreen)
+  /** The name dialog: for the look in use, or for a saved one. */
+  const [naming, setNaming] = useState<'new' | Preset>()
+  const [dragging, setDragging] = useState(false)
+  const [styleError, setStyleError] = useState<string>()
+  const depth = useRef(0)
+  const input = useRef<HTMLInputElement>(null)
+
+  const { present } = history
+  /** The crop is being set on the stage, as one change that can still be given up. */
+  const cropping = history.cropping === true
+  const settled = committed(history)
+  const { added, local, reload } = useModels()
+  const providers = useMemo(() => [...added, ...(local?.providers ?? [])], [added, local])
+  const cutout = useCutout(current, providers, announce)
+  const [brush, setBrush] = useState<Brush>()
+  const [exporting, setExporting] = useState(false)
+  const [shared, setShared] = useState<Recipe>()
+  const [importing, setImporting] = useState(false)
+  const [listing, setListing] = useState(false)
+  const [comparing, setComparing] = useState(false)
+  const [holding, setHolding] = useState(false)
+  const projectInput = useRef<HTMLInputElement>(null)
+  const [section, setSection] = useState<Section>('style')
+  const [view, setView] = useState(fitted)
+  /** The zoom the stage shows the picture at, once it has drawn it. */
+  const [zoom, setZoom] = useState<number>()
+
+  const image = current?.photo.image
+  /** The photo whose settings or look the user has touched since it was opened. */
+  const [actedOn, setActedOn] = useState<ImageData>()
+  const opened = useRef(image)
+  opened.current = image
+  const act = useCallback(() => setActedOn(opened.current), [])
+  const { strokes, frame } = present
+  const change = useCallback(
+    (update: (recipe: Recipe) => Recipe, transient?: boolean) => {
+      act()
+      dispatch({ type: 'edit', update, transient })
+    },
+    [act],
+  )
+  const commit = useCallback(() => dispatch({ type: 'commit' }), [])
+  const travel = useCallback(
+    (type: 'undo' | 'redo') => {
+      act()
+      dispatch({ type })
+    },
+    [act],
+  )
+  const undo = useCallback(() => travel('undo'), [travel])
+  const redo = useCallback(() => travel('redo'), [travel])
+  const { result } = cutout
+  const mask = useMemo(() => editedMask(result, strokes), [result, strokes])
+  const hasCutout = cutout.transparent || mask !== undefined
+  // The photo is shown as it is until its first cutout, unless the user wants a picture sooner.
+  const waiting =
+    cutout.on && !cutout.transparent && !result && actedOn !== image &&
+    (cutout.run.status === 'idle' || cutout.run.status === 'running')
+  // The looks that draw behind the person are offered as soon as a cutout is to be expected.
+  const looks = looksFor(cutout.on || cutout.transparent)
+  const photo = useMemo(
+    () => current && { ...current.photo, mask, crop: frame?.crop },
+    [current?.photo, mask, frame?.crop],
+  )
+  // While the photo is still shown as it is, a file would not match what is on screen.
+  /** Keeps the crop being set, if one is, before anything that takes the picture as it stands. */
+  const finishCrop = useCallback(() => dispatch({ type: 'cropped' }), [])
+  const openExport = useMemo(
+    () =>
+      current && !waiting
+        ? () => {
+            finishCrop()
+            setExporting(true)
+          }
+        : undefined,
+    [current !== undefined, waiting, finishCrop],
+  )
+  const closeExport = useCallback(() => setExporting(false), [])
+
+  /** The settings of a project whose photo is about to be shown. */
+  const arriving = useRef<Arrival>(undefined)
+  const { setOn } = cutout
+  const restore = useCallback(
+    ({ recipe, frame, cutout }: Project, image: ImageData) => {
+      arriving.current = { image, doc: openedDoc('Saved project', recipe, frame) }
+      setOn(cutout)
+    },
+    [setOn],
+  )
+  const open = useCallback(
+    (file: File) => {
+      if (file.name.toLowerCase().endsWith(projectExtension)) openProject(file, restore)
+      else openFile(file)
+    },
+    [openFile, openProject, restore],
+  )
+
+  useEffect(() => {
+    dispatch({ type: 'photo', doc: arrived(arriving, image) })
+    setBrush(undefined)
+    setView(fitted)
+  }, [image])
+  /** Zooms about the middle of the stage; without a level the picture fits it again. */
+  const zoomTo = useCallback((level: number | undefined) => {
+    setView((now) => (level === undefined ? fitted : { ...now, zoom: level }))
+  }, [])
+  // What was brushed belongs to the mask it was brushed on, however the next one comes.
+  const landed = useRef<CutResult>(undefined)
+  useEffect(() => {
+    const now = cutout.kept
+    if (!now) return
+    if (replaces(landed.current, now)) dispatch({ type: 'unbrush' })
+    landed.current = now
+  }, [cutout.kept])
+  useEffect(() => {
+    if (!result) setBrush(undefined)
+  }, [result])
+
+  useEffect(() => {
+    // The other fonts, so that they are there when the connection no longer is.
+    const idle = setTimeout(() => fonts.forEach((face) => void loadFont(face).catch(() => {})), 2000)
+    return () => clearTimeout(idle)
+  }, [])
+
+  const browse = useCallback(() => input.current?.click(), [])
+
+  /** Choosing in the gallery before a photo is open shows the choice on the first sample. */
+  const ensurePhoto = useCallback(() => {
+    if (!current && !opening) openSample(samples[0])
+  }, [current, opening, openSample])
+
+  const { source } = present
+  const look = source.kind === 'look' ? allLooks.find((each) => each.id === source.id) : undefined
+  const preset = source.kind === 'preset' ? presets.find((each) => each.id === source.id) : undefined
+  const shown = source.opened
+  const own = (look ?? preset ?? shown)?.recipe ?? present.recipe
+
+  const select = useCallback(
+    ({ kind, id }: Source) => {
+      ensurePhoto()
+      act()
+      if (kind === 'look') {
+        dispatch({ type: 'apply', doc: lookDoc(looks.find((each) => each.id === id)!) })
+      } else {
+        dispatch({ type: 'apply', doc: { recipe: presets.find((each) => each.id === id)!.recipe, source: { kind, id } } })
+      }
+    },
+    [ensurePhoto, act, looks, presets],
+  )
+
+  const shuffleNow = useCallback(() => {
+    ensurePhoto()
+    act()
+    const [seed, pick] = crypto.getRandomValues(new Uint32Array(2))
+    // Shuffling again varies the same look, not the last variation of it.
+    const base = look ?? looks[pick! % looks.length]!
+    dispatch({ type: 'apply', doc: { recipe: shuffle(base, seed!, hasCutout), source: { kind: 'look', id: base.id } } })
+    announce(`Shuffled ${base.name}`)
+  }, [ensurePhoto, act, look, looks, hasCutout])
+
+  const keep = useCallback((next: Preset[]) => {
+    setPresets(next)
+    if (!storePresets(next)) toast.error('This browser could not keep the look.')
+  }, [])
+
+  const favorite = useCallback(
+    (id: string) => {
+      const next = favorites.includes(id) ? favorites.filter((each) => each !== id) : [...favorites, id]
+      setFavorites(next)
+      if (!storeFavorites(next)) toast.error('This browser could not keep the favorite.')
+    },
+    [favorites],
+  )
+
+  const name = (text: string) => {
+    const saved = naming === 'new' ? { id: newId(), name: text, recipe: settled.recipe } : { ...naming!, name: text }
+    const next = naming === 'new' ? [...presets, saved] : presets.map((each) => (each === naming ? saved : each))
+    if (!storePresets(next)) return false
+    setPresets(next)
+    if (naming === 'new') {
+      dispatch({ type: 'apply', doc: { recipe: saved.recipe, source: { kind: 'preset', id: saved.id } } })
+      toast.success('Look saved')
+    }
+    setNaming(undefined)
+    return true
+  }
+
+  const remove = useCallback(
+    (preset: Preset) => {
+      const index = presets.indexOf(preset)
+      keep(presets.filter((each) => each !== preset))
+      const restore = () =>
+        setPresets((now) => {
+          const next = now.toSpliced(index, 0, preset)
+          storePresets(next)
+          return next
+        })
+      toast('Look deleted', { action: { label: 'Undo', onClick: restore } })
+    },
+    [presets, keep],
+  )
+
+  const saveProject = async () => {
+    const { image } = current!.photo
+    const project = snapshot(current!.name, cutout, strokes, frame, settled.recipe)
+    download(await writeProject(image, project), `${baseName(current!.name)}${projectExtension}`)
+  }
+
+  const openProjectFile = useCallback(() => projectInput.current?.click(), [])
+  // The menu keeps one handler while the project it saves changes with every edit.
+  const saving = useRef(saveProject)
+  saving.current = saveProject
+  const save = useCallback(async () => {
+    finishCrop()
+    try {
+      await saving.current()
+      toast.success('Project saved')
+      announce('Project saved')
+    } catch (error) {
+      console.warn('The project could not be saved', error)
+      toast.error(`The project could not be saved. ${error instanceof Error ? error.message : ''}`)
+    }
+  }, [])
+  const copyLook = useCallback(async () => {
+    finishCrop()
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(settled.recipe))
+      toast.success('Look copied')
+    } catch (error) {
+      console.warn('The look could not be copied', error)
+      // The dialog shows the text, to be copied by hand.
+      setShared(settled.recipe)
+    }
+  }, [settled.recipe, finishCrop])
+  const openImport = useCallback(() => setImporting(true), [])
+  const openShortcuts = useCallback(() => setListing(true), [])
+
+  const openSaving = useCallback(() => {
+    finishCrop()
+    setNaming('new')
+  }, [finishCrop])
+  const closedByKey = useRef(false)
+  const toggleLooks = useCallback(() => {
+    closedByKey.current = false
+    setLooksOpen((open) => !open)
+  }, [])
+  const closeLooks = useCallback((keyboard: boolean) => {
+    closedByKey.current = keyboard
+    setLooksOpen(false)
+  }, [])
+  const strength = useCallback(
+    (value: number, transient?: boolean) => {
+      act()
+      dispatch({ type: 'strength', value, transient })
+    },
+    [act],
+  )
+
+  const stroke = useCallback((next: Stroke) => dispatch({ type: 'stroke', stroke: next }), [])
+  const reframe = useCallback(
+    (next: Frame | undefined, transient?: boolean) => {
+      act()
+      // While the crop is set on the stage, the whole photo is a choice of shape like the others.
+      const taken = next ?? (cropping && image ? { aspect: 'original' as const, crop: whole(image) } : undefined)
+      dispatch({ type: 'frame', frame: taken, transient })
+    },
+    [act, cropping, image],
+  )
+  const uncrop = useCallback(() => reframe(undefined), [reframe])
+  const startCrop = useCallback(() => {
+    dispatch({ type: 'crop' })
+    setBrush(undefined)
+    setComparing(false)
+    setSection('crop')
+  }, [])
+  const cancelCrop = useCallback(() => dispatch({ type: 'cancel' }), [])
+  const draft = useMemo<Frame | undefined>(
+    () => (cropping && image ? (frame ?? { aspect: 'free', crop: whole(image) }) : undefined),
+    [cropping, frame, image],
+  )
+  const compare = useCallback(
+    (on: boolean) => {
+      finishCrop()
+      setBrush(undefined)
+      setComparing(on)
+    },
+    [finishCrop],
+  )
+  const refine = useCallback(() => {
+    finishCrop()
+    setComparing(false)
+    setBrush((now) => (now ? undefined : { erase: true, size: 40 }))
+  }, [finishCrop])
+
+  const bring = useCallback((recipe: Recipe) => {
+    dispatch({ type: 'apply', doc: openedDoc('Shared look', recipe) })
+    announce('Shared look opened')
+  }, [])
+
+  // A shared look is taken from the address once, which then holds it no longer.
+  useEffect(() => {
+    const follow = () => {
+      const read = readLink(location.hash)
+      if (read === undefined) return
+      window.history.replaceState(null, '', location.pathname + location.search)
+      if (read === 'malformed') {
+        toast.error('This share link could not be read. It may be incomplete.', { id: 'link' })
+        return
+      }
+      bring(read)
+    }
+    follow()
+    addEventListener('hashchange', follow)
+    return () => removeEventListener('hashchange', follow)
+  }, [bring])
+  const share = useCallback(() => {
+    finishCrop()
+    setShared(settled.recipe)
+  }, [settled.recipe, finishCrop])
+  const closeShare = useCallback(() => setShared(undefined), [])
+
+  useEffect(() => {
+    if (!brush) return
+    const close = (event: KeyboardEvent) => event.key === 'Escape' && setBrush(undefined)
+    addEventListener('keydown', close)
+    return () => removeEventListener('keydown', close)
+  }, [brush])
+
+  useEffect(() => {
+    if (!cropping) return
+    const press = (event: KeyboardEvent) => {
+      // Enter on a button or in a field, and keys in an open list, menu or dialog, mean something of their own.
+      if (event.defaultPrevented) return
+      if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return
+      if (event.key === 'Escape') cancelCrop()
+      else if (event.key === 'Enter' && !(event.target instanceof Element && event.target.closest('button, input, [role="combobox"]'))) finishCrop()
+    }
+    addEventListener('keydown', press)
+    return () => removeEventListener('keydown', press)
+  }, [cropping, cancelCrop, finishCrop])
+
+  // The photo shows while the key is held, and not after the window has lost it.
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => event.key === '\\' && !typing(event.target) && setHolding(true)
+    const release = (event: KeyboardEvent) => event.key === '\\' && setHolding(false)
+    const drop = () => setHolding(false)
+    addEventListener('keydown', press)
+    addEventListener('keyup', release)
+    addEventListener('blur', drop)
+    return () => {
+      removeEventListener('keydown', press)
+      removeEventListener('keyup', release)
+      removeEventListener('blur', drop)
+    }
+  }, [])
+
+  // Closed from inside, the looks leave the focus with the button that opens them.
+  const looksPanel = useRef<HTMLElement>(null)
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (wasOpen.current && !looksOpen && (document.activeElement === document.body || looksPanel.current!.contains(document.activeElement))) {
+      const toggle = document.querySelector<HTMLElement>('[data-looks-toggle]')
+      if (toggle) moveFocus(toggle, closedByKey.current)
+    }
+    wasOpen.current = looksOpen
+  }, [looksOpen])
+
+  useEffect(() => {
+    if (!looksOpen) return
+    const close = (event: KeyboardEvent) => event.key === 'Escape' && closeLooks(true)
+    addEventListener('keydown', close)
+    return () => removeEventListener('keydown', close)
+  }, [looksOpen, closeLooks])
+
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || typing(event.target)) return
+      const key = event.key.toLowerCase()
+      if ((key === '+' || key === '=') && zoom) zoomTo(stepped(zoom, 1))
+      else if (key === '-' && zoom) zoomTo(stepped(zoom, -1))
+      else if (key === '0') zoomTo(undefined)
+      else if (key === 'z') travel(event.shiftKey ? 'redo' : 'undo')
+      else if (key === 'e' && openExport) openExport()
+      else return
+      event.preventDefault()
+    }
+    const paste = (event: ClipboardEvent) => {
+      const file = [...(event.clipboardData?.files ?? [])].find((each) => each.type.startsWith('image/'))
+      if (!file) return
+      event.preventDefault()
+      openFile(file)
+    }
+    addEventListener('keydown', press)
+    addEventListener('paste', paste)
+    return () => {
+      removeEventListener('keydown', press)
+      removeEventListener('paste', paste)
+    }
+  }, [openFile, travel, openExport, zoom, zoomTo])
+
+  const drag = {
+    onDragEnter: (event: DragEvent) => {
+      if (!carriesFiles(event)) return
+      event.preventDefault()
+      depth.current++
+      setDragging(true)
+    },
+    onDragOver: (event: DragEvent) => {
+      if (carriesFiles(event)) event.preventDefault()
+    },
+    onDragLeave: (event: DragEvent) => {
+      if (carriesFiles(event) && --depth.current <= 0) setDragging(false)
+    },
+    onDrop: (event: DragEvent) => {
+      if (!carriesFiles(event)) return
+      event.preventDefault()
+      depth.current = 0
+      setDragging(false)
+      const file = event.dataTransfer.files[0]
+      if (file) open(file)
+    },
+  }
+
+  const faces = current && !current.seeking ? (current.photo.faces?.length ?? 0) : undefined
+  // Thumbnails wait for the faces, so that they are drawn once. They show the model's cutout,
+  // not what is brushed over it, which would draw them all again at every stroke.
+  const pictured = current ?? sample
+  const shownMask = current ? (result?.empty ? undefined : result?.mask) : cutout.on ? sample?.ready : undefined
+  const small = !pictured || pictured.seeking ? undefined : shownMask ? cutCopy(pictured.small, shownMask) : pictured.small
+
+  return (
+    <TooltipProvider delay={500}>
+      <div className="flex h-dvh flex-col overflow-hidden" {...drag}>
+        <a href="#settings" className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:absolute focus:top-2 focus:left-2">
+          Skip to settings
+        </a>
+        <TopBar
+          canUndo={history.past.length > 0 || history.before !== undefined}
+          canRedo={history.future.length > 0}
+          theme={theme}
+          zoom={current && !cropping ? zoom : undefined}
+          onZoom={zoomTo}
+          onUndo={undo}
+          onRedo={redo}
+          onTheme={toggle}
+          onShare={share}
+          comparing={current ? comparing : undefined}
+          onCompare={compare}
+          cropping={current ? cropping : undefined}
+          onCrop={cropping ? finishCrop : startCrop}
+          onOpenProject={openProjectFile}
+          onSaveProject={current && save}
+          onImportLook={openImport}
+          onCopyLook={copyLook}
+          onShortcuts={openShortcuts}
+        />
+        <input
+          ref={projectInput}
+          type="file"
+          accept={projectExtension}
+          aria-label="Project file"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (file) open(file)
+            event.target.value = ''
+          }}
+        />
+        <input
+          ref={input}
+          type="file"
+          accept={[...acceptedTypes, projectExtension].join(',')}
+          aria-label="Photo file"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (file) open(file)
+            event.target.value = ''
+          }}
+        />
+        <div className="editor-grid min-h-0 flex-1">
+          <nav
+            ref={looksPanel}
+            aria-label="Looks"
+            data-open={looksOpen || undefined}
+            inert={shortLooks && !looksOpen}
+            className="looks-panel min-h-0 min-w-0 border-r border-r-transparent short:border-r-border [grid-area:looks] narrow:border-t narrow:border-r-0"
+          >
+            <Looks
+              photo={small}
+              looks={looks}
+              saved={presets}
+              favorites={favorites}
+              source={present.source}
+              onSelect={select}
+              onPick={closeLooks}
+              onFavorite={favorite}
+              onRename={setNaming}
+              onDelete={remove}
+            />
+          </nav>
+          <main className="min-h-0 min-w-0 bg-canvas [grid-area:stage]">
+            <Stage
+              photo={photo}
+              introducing={introducing}
+              onDismissIntro={dismissIntro}
+              name={current?.name}
+              brush={brush}
+              onBrush={setBrush}
+              onStroke={stroke}
+              view={view}
+              onView={setView}
+              onZoom={setZoom}
+              status={
+                <CutoutStatus
+                  run={cutout.run}
+                  empty={result?.empty === true && !strokes}
+                  onCancel={cutout.cancel}
+                  onRetry={() => {
+                    act()
+                    cutout.retry()
+                  }}
+                />
+              }
+              recipe={present.recipe}
+              opening={opening}
+              problem={problem}
+              dragging={dragging}
+              waiting={waiting}
+              looksOpen={looksOpen}
+              onLooks={toggleLooks}
+              onOpen={browse}
+              onSample={openSample}
+              onShuffle={shuffleNow}
+              onSave={openSaving}
+              onExport={openExport}
+              comparing={comparing}
+              holding={holding}
+              cropping={draft}
+              onCrop={reframe}
+              onCropDone={finishCrop}
+              onCropCancel={cancelCrop}
+              onStyleError={setStyleError}
+            />
+          </main>
+          <aside id="settings" aria-label="Settings" tabIndex={-1} className="relative min-h-0 min-w-0 border-l bg-background [grid-area:settings] narrow:border-t narrow:border-l-0">
+            <Inspector
+              section={section}
+              onSection={setSection}
+              name={(look ?? preset ?? shown)?.name ?? 'Custom look'}
+              own={own}
+              strength={present.strength?.value ?? 100}
+              onStrength={strength}
+              recipe={present.recipe}
+              cutout={hasCutout}
+              disabled={!current}
+              faces={faces}
+              styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
+              change={change}
+              commit={commit}
+              onUncrop={frame && uncrop}
+              cutoutSettings={
+                <CutoutSettings
+                  cutout={cutout}
+                  onAct={act}
+                  added={added}
+                  local={local}
+                  image={image}
+                  opening={current?.opening}
+                  refining={brush !== undefined}
+                  onRefine={refine}
+                  onModelAdded={reload}
+                />
+              }
+              cropSettings={
+                <FrameSettings
+                  image={image}
+                  mask={mask}
+                  cutout={hasCutout}
+                  faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
+                  frame={draft ?? frame}
+                  onChange={reframe}
+                  onCommit={commit}
+                />
+              }
+            />
+          </aside>
+        </div>
+        <p role="status" className="sr-only">
+          {message}
+        </p>
+      </div>
+      <SavePreset
+        open={naming !== undefined}
+        title={naming === 'new' ? 'Save look' : 'Rename look'}
+        suggestion={
+          naming === 'new' || !naming ? `${styleById(settled.recipe.style.id).label} look ${presets.length + 1}` : naming.name
+        }
+        onClose={() => setNaming(undefined)}
+        onSave={name}
+      />
+      <ExportDialog
+        open={exporting}
+        photo={photo}
+        name={current?.name}
+        recipe={present.recipe}
+        onClose={closeExport}
+        announce={announce}
+      />
+      <ShareDialog recipe={shared} onImport={bring} onClose={closeShare} announce={announce} />
+      <ImportDialog open={importing} onImport={bring} onClose={() => setImporting(false)} />
+      <ShortcutsDialog open={listing} onClose={() => setListing(false)} />
+      <Toaster theme={theme} position="top-center" offset={{ top: 60 }} mobileOffset={{ top: 60 }} />
+    </TooltipProvider>
+  )
+}
