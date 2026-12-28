@@ -38,6 +38,8 @@ func standIn(kind string) {
 		keeper()
 	case "holder":
 		holder()
+	case "holding-helper":
+		holdFile()
 	}
 	file, err := os.OpenFile(os.Getenv(standInStarts), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -46,6 +48,8 @@ func standIn(kind string) {
 	_, _ = file.WriteString(".")
 	_ = file.Close()
 	switch {
+	case kind == "holds":
+		startHoldingHelper()
 	case kind == "hang-orphan":
 		leaveHelper()
 		time.Sleep(time.Minute)
@@ -61,8 +65,9 @@ func standIn(kind string) {
 		fmt.Println("the stand-in gives up")
 		os.Exit(7)
 	}
-	commands := bufio.NewReader(os.NewFile(3, "commands"))
-	answers := os.NewFile(4, "answers")
+	from, to := pipes()
+	commands := bufio.NewReader(from)
+	answers := to
 	for {
 		data, err := commands.ReadBytes(0)
 		if err != nil {
@@ -84,19 +89,63 @@ func standIn(kind string) {
 			result["sessionId"] = "session"
 		case "Runtime.evaluate":
 			result["result"] = map[string]any{"type": "object", "className": "Window"}
-		case "Browser.close":
-			os.Exit(0)
 		}
 		answer, err := json.Marshal(map[string]any{"id": command.ID, "sessionId": command.Session, "result": result})
 		if err != nil {
 			os.Exit(1)
 		}
 		_, _ = answers.Write(append(answer, 0))
+		if command.Method == "Browser.close" {
+			os.Exit(0)
+		}
 		if command.Method == "Target.setDiscoverTargets" {
 			// The first tab, which the client waits to hear of.
 			_, _ = answers.WriteString(`{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"page","type":"page","title":"","url":"about:blank","attached":false,"canAccessOpener":false}}}` + "\x00")
 		}
 	}
+}
+
+// pipes are the ends that chromedp gave: named by a switch on Windows, and file
+// descriptors elsewhere.
+func pipes() (commands, answers *os.File) {
+	in, out := uintptr(3), uintptr(4)
+	if named, ok := strings.CutPrefix(os.Args[1], "--remote-debugging-io-pipes="); ok {
+		if _, err := fmt.Sscanf(named, "%d,%d", &in, &out); err != nil {
+			os.Exit(1)
+		}
+	}
+	return os.NewFile(in, "commands"), os.NewFile(out, "answers")
+}
+
+// startHoldingHelper starts a process that holds a file in the profile, and
+// returns once it does.
+func startHoldingHelper() {
+	helper := exec.Command(os.Args[0], "--holding-helper")
+	helper.Env = append(os.Environ(), standInKind+"=holding-helper")
+	for _, argument := range os.Args {
+		if dir, ok := strings.CutPrefix(argument, "--user-data-dir="); ok {
+			helper.Args = append(helper.Args, filepath.Join(dir, "held"))
+		}
+	}
+	output, err := helper.StdoutPipe()
+	if err != nil || helper.Start() != nil {
+		os.Exit(1)
+	}
+	if _, err := bufio.NewReader(output).ReadString('\n'); err != nil {
+		os.Exit(1)
+	}
+}
+
+// holdFile keeps the file named on the command line open.
+func holdFile() {
+	file, err := os.Create(os.Args[2])
+	if err != nil {
+		os.Exit(1)
+	}
+	defer file.Close()
+	fmt.Println("held")
+	time.Sleep(20 * time.Second)
+	os.Exit(0)
 }
 
 // leaveHelper starts a process that keeps the pipes of this one open.
@@ -131,8 +180,7 @@ func keeper() {
 	if held.Start() != nil {
 		os.Exit(1)
 	}
-	end := contain(held.Process)
-	defer end()
+	contain(held.Process)
 	time.Sleep(20 * time.Second)
 	os.Exit(0)
 }

@@ -362,11 +362,10 @@ func (h *Host) launch(ctx context.Context) (cmd *exec.Cmd, err error) {
 	// The allocator does not follow ctx, because Chrome outlives the job.
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), options...)
 	ready := make(chan struct{})
-	end := func() {}
 	var exited atomic.Bool
 	// The browser's options are applied once the process has started.
 	browser, cancelBrowser := chromedp.NewContext(allocCtx, chromedp.WithBrowserOption(func(*chromedp.Browser) {
-		end = contain(cmd.Process)
+		contain(cmd.Process)
 		// The limit of chromedp starts after this, so its kill is never before ours.
 		go watchExit(cmd.Process, time.Now().Add(h.startTimeout), ready, func() {
 			exited.Store(true)
@@ -378,7 +377,6 @@ func (h *Host) launch(ctx context.Context) (cmd *exec.Cmd, err error) {
 	close(ready)
 	stop()
 	if err != nil || ctx.Err() != nil || exited.Load() {
-		end()
 		cancelBrowser()
 		// This waits for the process.
 		cancelAlloc()
@@ -393,8 +391,6 @@ func (h *Host) launch(ctx context.Context) (cmd *exec.Cmd, err error) {
 		defer cancel()
 		// A failed close is followed by the kill in the cancels.
 		_ = chromedp.Cancel(closeCtx)
-		// Before the profile is removed, which a process still running would hold.
-		end()
 		cancelBrowser()
 		cancelAlloc()
 	}

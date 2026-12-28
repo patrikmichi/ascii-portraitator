@@ -4,7 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"sync"
+	"runtime"
 	"syscall"
 	"unsafe"
 
@@ -12,7 +12,8 @@ import (
 )
 
 // endWithParent has Chrome start suspended, so that contain has it before it
-// can start a process of its own.
+// can start a process of its own. A program that dies between the two leaves a
+// suspended Chrome: os/exec cannot name a job for a process to start in.
 func endWithParent(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = new(syscall.SysProcAttr)
@@ -21,45 +22,53 @@ func endWithParent(cmd *exec.Cmd) {
 }
 
 // contain puts a suspended process in a job object and lets it run. What it
-// starts belongs to the job too, and Windows ends all of it when the job is
-// closed: by end, or by the system when this program dies. A process that no
-// job takes runs without one.
-func contain(process *os.Process) (end func()) {
+// starts belongs to the job too, and ends with it. A process that no job takes
+// runs without one.
+func contain(process *os.Process) {
 	pid := uint32(process.Pid)
-	end = func() {}
-	if job, err := jobOf(pid); err == nil {
-		end = sync.OnceFunc(func() { _ = windows.CloseHandle(job) })
-	}
+	_ = holdInJob(pid)
 	if resume(pid) != nil {
 		_ = process.Kill() // it would stay suspended
 	}
-	return end
 }
 
-// jobOf returns a new job, holding the process, that ends its processes when
-// its last handle is closed.
-func jobOf(pid uint32) (job windows.Handle, err error) {
-	job, err = windows.CreateJobObject(nil, nil)
+// holdInJob puts the process in a new job object, and closes the job when the
+// process has exited. Windows then ends what the process started, as it does
+// when this program dies and its handles close.
+func holdInJob(pid uint32) (err error) {
+	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer func() {
 		if err != nil {
 			_ = windows.CloseHandle(job)
 		}
 	}()
-	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	// The call takes the address as a number, so the value must not move.
+	limits := new(windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION)
+	var pinner runtime.Pinner
+	pinner.Pin(limits)
+	defer pinner.Unpin()
 	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
-		return job, err
+		uintptr(unsafe.Pointer(limits)), uint32(unsafe.Sizeof(*limits))); err != nil {
+		return err
 	}
-	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, pid)
+	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, pid)
 	if err != nil {
-		return job, err
+		return err
 	}
-	defer windows.CloseHandle(process)
-	return job, windows.AssignProcessToJobObject(job, process)
+	if err := windows.AssignProcessToJobObject(job, process); err != nil {
+		_ = windows.CloseHandle(process)
+		return err
+	}
+	go func() {
+		_, _ = windows.WaitForSingleObject(process, windows.INFINITE)
+		_ = windows.CloseHandle(job)
+		_ = windows.CloseHandle(process)
+	}()
+	return nil
 }
 
 // resume lets the threads of a suspended process run.
