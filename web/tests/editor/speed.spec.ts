@@ -5,6 +5,7 @@
 import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import { build, preview, type PreviewServer } from 'vite'
+import { traced } from './trace'
 
 // Software WebGL draws slowly, and the gallery draws beside the preview.
 const expect = baseExpect.configure({ timeout: 60_000 })
@@ -242,7 +243,7 @@ test('moves panels, switches, revealed settings and menus by transform, opacity 
   }
 })
 
-test('holds the page up for no long task during a drag, a toggle and opening the looks', async ({ page }) => {
+test('holds the page up for no long task during a drag, a toggle and opening the looks', async ({ page, browser }) => {
   await open(page)
   await page.getByRole('tab', { name: /^Effects/ }).click()
   await still(page)
@@ -251,23 +252,27 @@ test('holds the page up for no long task during a drag, a toggle and opening the
     Object.assign(window, { tasks })
     new PerformanceObserver((list) => tasks.push(...list.getEntries().map((each) => each.duration))).observe({ type: 'longtask' })
   })
-  const longest = async (what: () => Promise<unknown>) => {
-    await what()
+  /** What Chrome ran, or waited for, in the long tasks of each action, to say why one failed. */
+  const traces: string[] = []
+  const longest = async (action: string, what: () => Promise<unknown>) => {
+    const tasks = await traced(browser, page, what)
+    if (tasks.length) traces.push(`${action}:`, ...tasks.slice(0, 6))
     await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
     await still(page)
     return page.evaluate(() => Math.max(0, ...(window as unknown as { tasks: number[] }).tasks.splice(0)))
   }
   const times = {
-    drag: await longest(() => drag(page)),
-    toggle: await longest(() => page.getByRole('switch', { name: 'Duotone' }).click()),
-    hide: await longest(() => page.getByRole('button', { name: 'Hide looks' }).click()),
-    show: await longest(() => page.getByRole('button', { name: 'Show looks' }).click()),
+    drag: await longest('drag', () => drag(page)),
+    toggle: await longest('toggle', () => page.getByRole('switch', { name: 'Duotone' }).click()),
+    hide: await longest('hide', () => page.getByRole('button', { name: 'Hide looks' }).click()),
+    show: await longest('show', () => page.getByRole('button', { name: 'Show looks' }).click()),
     curve: 0,
   }
   // Switching it on counts the histogram, which is not the drag.
   await openCurves(page)
   await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
-  times.curve = await longest(() => bend(page))
+  times.curve = await longest('curve', () => bend(page))
   console.log('longest tasks, ms', JSON.stringify(times))
+  if (traces.length) console.log(traces.join('\n'))
   for (const [what, time] of Object.entries(times)) expect(time, what).toBeLessThan(limit)
 })

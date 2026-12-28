@@ -24,13 +24,16 @@ export interface SentPhoto {
 
 export type Message =
   | { type: 'put'; key: number; value: unknown }
+  /** Pixels too large to copy in one task: announced first, then sent a strip at a time. */
+  | { type: 'open'; key: number; width: number; height: number; bytes: number; clamped: boolean }
+  | { type: 'part'; key: number; at: number; data: ArrayBuffer }
   | { type: 'drop'; key: number }
   | { type: 'dispose'; channel: Channel }
   | { type: 'draw'; id: number; channel: Channel; photo: SentPhoto; recipe: Recipe; options: DrawOptions; count: boolean }
 
 export type Reply =
   | { type: 'ready'; supported: boolean }
-  | { type: 'drawn'; id: number; picture: ImageBitmap }
+  | { type: 'drawn'; id: number; picture: ImageBitmap; ms?: number }
   | { type: 'counted'; id: number; counts: Uint32Array }
   | { type: 'failed'; id: number; message: string; field?: string }
   | { type: 'lost'; channel: Channel }
@@ -39,7 +42,21 @@ interface Waiting {
   /** A picture, or the counts of its brightnesses when those were asked for. */
   resolve(answer: ImageBitmap | Uint32Array): void
   reject(error: Error): void
+  /** Told how long the graphics processor took over a picture, where that was measured. */
+  timed?: ((ms: number) => void) | undefined
 }
+
+/** Bytes copied for the worker in one task, which takes a millisecond or so. */
+const strip = 4 * 1024 * 1024
+
+interface Pixels {
+  width: number
+  height: number
+  data: Uint8Array | Uint8ClampedArray
+}
+
+const large = (value: object): value is Pixels =>
+  'data' in value && ArrayBuffer.isView(value.data) && value.data.byteLength > strip
 
 /** Told when a channel's context is lost between two renderings. */
 const losses: Record<Channel, EventTarget> = { preview: new EventTarget(), thumbnail: new EventTarget(), histogram: new EventTarget() }
@@ -48,7 +65,27 @@ let running: ReturnType<typeof start> | undefined
 
 function start() {
   const worker = new Worker(new URL('./render.worker.ts', import.meta.url), { type: 'module' })
-  const post = (message: Message) => worker.postMessage(message)
+  /** What still has to go, behind which every later message waits its turn. */
+  let queue: Promise<void> | undefined
+  const later = (step: () => void | Promise<void>) => {
+    const next = (queue ?? Promise.resolve()).then(step).catch((error) => console.error(error))
+    queue = next
+    void next.then(() => {
+      if (queue === next) queue = undefined
+    })
+  }
+  const post = (message: Message) => (queue ? later(() => worker.postMessage(message)) : worker.postMessage(message))
+  /** Copies pixels a strip a task, so that the page answers the pointer in between. */
+  const copy = (key: number, { width, height, data }: Pixels) => {
+    post({ type: 'open', key, width, height, bytes: data.byteLength, clamped: data instanceof Uint8ClampedArray })
+    later(async () => {
+      for (let at = 0; at < data.byteLength; at += strip) {
+        await new Promise((resolve) => setTimeout(resolve))
+        const part = new Uint8Array(data.buffer, data.byteOffset + at, Math.min(strip, data.byteLength - at)).slice().buffer
+        worker.postMessage({ type: 'part', key, at, data: part } satisfies Message, [part])
+      }
+    })
+  }
   const waiting = new Map<number, Waiting>()
   const keys = new WeakMap<object, number>()
   /** The keys each channel last drew from, which is all the worker holds. */
@@ -70,7 +107,10 @@ function start() {
     if (data.type === 'lost') return void losses[data.channel].dispatchEvent(new Event('webglcontextlost'))
     const asked = waiting.get(data.id)
     waiting.delete(data.id)
-    if (data.type === 'drawn') return asked?.resolve(data.picture)
+    if (data.type === 'drawn') {
+      if (data.ms !== undefined) asked?.timed?.(data.ms)
+      return asked?.resolve(data.picture)
+    }
     if (data.type === 'counted') return asked?.resolve(data.counts)
     asked?.reject(data.field === undefined ? new Error(data.message) : new RecipeError(data.field, data.message))
   }
@@ -88,7 +128,10 @@ function start() {
     if (!value) return
     let key = keys.get(value)
     if (key === undefined) keys.set(value, (key = ++count))
-    if (!holds(key) && !now.includes(key)) post({ type: 'put', key, value })
+    if (!holds(key) && !now.includes(key)) {
+      if (large(value)) copy(key, value)
+      else post({ type: 'put', key, value })
+    }
     now.push(key)
     return key
   }
@@ -104,7 +147,7 @@ function start() {
       }
       post({ type: 'dispose', channel })
     },
-    ask(channel: Channel, photo: Photo, recipe: Recipe, options: DrawOptions, tally: boolean): Promise<ImageBitmap | Uint32Array> {
+    ask(channel: Channel, photo: Photo, recipe: Recipe, options: DrawOptions, tally: boolean, timed?: (ms: number) => void): Promise<ImageBitmap | Uint32Array> {
       const now: number[] = []
       const sent: SentPhoto = {
         image: send(photo.image, now)!,
@@ -119,7 +162,7 @@ function start() {
       }
       const id = ++count
       return new Promise((resolve, reject) => {
-        waiting.set(id, { resolve, reject })
+        waiting.set(id, { resolve, reject, timed })
         post({ type: 'draw', id, channel, photo: sent, recipe, options, count: tally })
       })
     },
@@ -129,10 +172,22 @@ function start() {
 export interface Drawer {
   /** Where the loss of the graphics context between two renderings is told. */
   readonly context: { canvas: EventTarget }
-  draw(photo: Photo, recipe: Recipe, options: DrawOptions): Promise<Picture>
+  /** `timed` is told what the drawing took, only where it can be measured. */
+  draw(photo: Photo, recipe: Recipe, options: DrawOptions, timed?: (ms: number) => void): Promise<Picture>
   /** How many pixels of the picture have each brightness. Counted in the worker alone, so not without one. */
   count(photo: Photo, recipe: Recipe, options: DrawOptions): Promise<Uint32Array | undefined>
   dispose(): void
+}
+
+/** The worker, started when first asked for. None where the browser will not have one. */
+function workerOf(): ReturnType<typeof start> | undefined {
+  if (unavailable) return
+  try {
+    return (running ??= start())
+  } catch (error) {
+    console.warn('The drawing worker could not be started', error)
+    unavailable = true
+  }
 }
 
 export function createDrawer(channel: Channel): Drawer {
@@ -142,18 +197,15 @@ export function createDrawer(channel: Channel): Drawer {
     get context() {
       return unavailable ? inPage().context : { canvas: losses[channel] }
     },
-    async draw(photo, recipe, { edge, ...options }) {
-      if (!unavailable) {
-        const worker = (running ??= start())
-        if (await worker.ready) return worker.ask(channel, photo, recipe, { ...options, ...(edge && { edge }) }, false) as Promise<ImageBitmap>
-      }
+    async draw(photo, recipe, { edge, ...options }, timed) {
+      const worker = workerOf()
+      if (worker && (await worker.ready)) return worker.ask(channel, photo, recipe, { ...options, ...(edge && { edge }) }, false, timed) as Promise<ImageBitmap>
       const { image } = await inPage().render(photo, recipe, options)
       return edge ? shrink(image, edge) : image
     },
     async count(photo, recipe, options) {
-      if (unavailable) return
-      const worker = (running ??= start())
-      if (await worker.ready) return worker.ask(channel, photo, recipe, options, true) as Promise<Uint32Array>
+      const worker = workerOf()
+      if (worker && (await worker.ready)) return worker.ask(channel, photo, recipe, options, true) as Promise<Uint32Array>
     },
     dispose() {
       local?.dispose()

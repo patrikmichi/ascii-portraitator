@@ -1470,3 +1470,81 @@ test('adds a point to a curve from the keyboard, where there is most room for on
   await expect(points).toHaveCount(8)
   await expect(add).toBeDisabled()
 })
+
+/** A graphics processor that takes 150ms over every frame of the preview. */
+const slowProcessor = `
+const wait = WebGL2RenderingContext.prototype.clientWaitSync
+const since = new WeakMap()
+WebGL2RenderingContext.prototype.clientWaitSync = function (sync, ...rest) {
+  if (!since.has(sync)) since.set(sync, performance.now())
+  return performance.now() - since.get(sync) < 150 ? this.TIMEOUT_EXPIRED : wait.call(this, sync, ...rest)
+}`
+
+test('draws smaller while a slider is dragged on a slow graphics processor, and in full after', async ({ page }) => {
+  await inDrawingWorker(page, slowProcessor)
+  await openSample(page)
+  const width = () => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width)
+  const box = () => artwork(page).boundingBox()
+  const full = await width()
+  const before = await pixels(page)
+  const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const y = track.y + track.height / 2
+  let x = track.x + track.width * 0.3
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await expect
+    .poll(async () => {
+      await page.mouse.move((x += 2), y)
+      return width()
+    })
+    .toBeLessThan(full)
+  const small = await box()
+  // Held still, the drag rests, and the picture is drawn in full.
+  await expect.poll(width).toBe(full)
+  // Only sharpness differs: the small picture lay just where the full one does.
+  expect(await box()).toEqual(small)
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await expect
+    .poll(async () => {
+      await page.mouse.move((x += 2), y)
+      return width()
+    })
+    .toBeLessThan(full)
+  await page.mouse.up()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  expect(await width()).toBe(full)
+  await redrawn(page, before)
+})
+
+test('draws in full while dragged when the artwork is compared with the photo', async ({ page }) => {
+  await inDrawingWorker(page, slowProcessor)
+  await openSample(page)
+  const width = () => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width)
+  await button(page, 'Compare').click()
+  const full = await width()
+  const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const y = track.y + track.height / 2
+  await page.mouse.move(track.x + track.width * 0.3, y)
+  await page.mouse.down()
+  const seen = new Set<number>()
+  for (let step = 1; step <= 40; step++) {
+    await page.mouse.move(track.x + track.width * (0.3 + step / 100), y)
+    await page.waitForTimeout(25)
+    seen.add(await width())
+  }
+  await page.mouse.up()
+  expect([...seen]).toEqual([full])
+})
+
+test('closes a color picker at once when undo hides its setting', async ({ page }) => {
+  await openSample(page)
+  await section(page, 'Colors')
+  await page.getByRole('switch', { name: 'Accent color' }).click()
+  await page.getByRole('button', { name: /^Accent: / }).click()
+  const picker = page.getByRole('dialog', { name: 'Accent' })
+  await expect(picker).toBeVisible()
+  await page.keyboard.press('Control+z')
+  // Not waited for: the setting is still fading, and its picker must be gone already.
+  expect(await picker.count()).toBe(0)
+  await expect(page.getByRole('switch', { name: 'Accent color' })).not.toBeChecked()
+})

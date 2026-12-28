@@ -5,6 +5,19 @@ import { shrink, supportsWebGl2 } from './bitmaps'
 import type { Channel, Message, Reply } from './render'
 
 const held = new Map<number, unknown>()
+/** Pixels that are still arriving, which nothing can draw from yet. */
+const arriving = new Map<number, Extract<Message, { type: 'open' }> & { data: Uint8Array<ArrayBuffer>; left: number }>()
+
+function take({ key, at, data }: Extract<Message, { type: 'part' }>) {
+  const pixels = arriving.get(key)
+  if (!pixels) return
+  pixels.data.set(new Uint8Array(data), at)
+  if ((pixels.left -= data.byteLength) > 0) return
+  arriving.delete(key)
+  const { width, height, clamped } = pixels
+  const { buffer } = pixels.data
+  held.set(key, clamped ? new ImageData(new Uint8ClampedArray(buffer), width, height) : { width, height, data: pixels.data })
+}
 const renderers = new Map<Channel, Renderer>()
 /** Settles once a channel has drawn all it was asked for. */
 const drawing = new Map<Channel, Promise<unknown>>()
@@ -58,6 +71,8 @@ async function draw({ id, channel, photo, recipe, count, options: { edge, ...opt
     )
     // The renderer replaces a context that was lost while it drew.
     watch(channel, renderer)
+    // The preview is timed by what it kept the graphics processor for, which also holds back the next one.
+    const ms = channel === 'preview' ? await renderer.finished() : undefined
     if (edge) {
       const small = shrink(picture, edge)
       picture.close()
@@ -68,7 +83,7 @@ async function draw({ id, channel, photo, recipe, count, options: { edge, ...opt
       picture.close()
       return reply({ type: 'counted', id, counts }, [counts.buffer])
     }
-    reply({ type: 'drawn', id, picture }, [picture])
+    reply({ type: 'drawn', id, picture, ...(ms !== undefined && { ms }) }, [picture])
   } catch (error) {
     // A rendering that failed discards its context, which is no loss of its own.
     unwatch(channel)
@@ -81,7 +96,12 @@ async function draw({ id, channel, photo, recipe, count, options: { edge, ...opt
 
 self.onmessage = ({ data }: MessageEvent<Message>) => {
   if (data.type === 'put') held.set(data.key, data.value)
-  else if (data.type === 'drop') held.delete(data.key)
+  else if (data.type === 'open') arriving.set(data.key, { ...data, data: new Uint8Array(data.bytes), left: data.bytes })
+  else if (data.type === 'part') take(data)
+  else if (data.type === 'drop') {
+    arriving.delete(data.key)
+    held.delete(data.key)
+  }
   else if (data.type === 'dispose') {
     unwatch(data.channel)
     const renderer = renderers.get(data.channel)

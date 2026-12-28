@@ -79,6 +79,26 @@ it('lets go of what a channel alone drew from when it is done with', async () =>
   expect(sent(worker)).toEqual(['drop', 'dispose'])
 })
 
+it('copies large pixels a strip a task, and asks for the drawing only when the worker has them all', async () => {
+  const { draw } = await drawing()
+  const data = new Uint8ClampedArray(2000 * 1500 * 4).map((_, i) => i % 251)
+  const { picture, worker } = await draw({ image: { width: 2000, height: 1500, data } })
+  const posted = () => worker.posted.map((each) => each.type)
+  // The first strip has gone by now, and the rest follow in tasks of their own.
+  expect(posted()).not.toContain('draw')
+  await vi.waitFor(() => expect(posted()).toContain('draw'))
+  const parts = worker.posted.filter((each) => each.type === 'part')
+  expect(posted()).toEqual(['open', ...parts.map(() => 'part'), 'draw'])
+  expect(Math.max(...parts.map((each) => each.data.byteLength))).toBeLessThanOrEqual(4 * 1024 * 1024)
+  const sentBytes = new Uint8Array(data.length)
+  for (const { at, data: strip } of parts) sentBytes.set(new Uint8Array(strip), at)
+  expect(Buffer.from(sentBytes.buffer).equals(Buffer.from(data.buffer))).toBe(true)
+  expect(data.length).toBe(2000 * 1500 * 4)
+  const asked = worker.posted.at(-1) as { id: number }
+  worker.say({ type: 'drawn', id: asked.id, picture: 'drawn' as unknown as ImageBitmap })
+  await expect(picture).resolves.toBe('drawn')
+})
+
 it('names the rejected setting again in what comes back', async () => {
   const { draw } = await drawing()
   const { picture, worker } = await draw({ image: image() })
@@ -91,6 +111,24 @@ it('draws in the page where the worker cannot', async () => {
   const { draw } = await drawing(false)
   const { picture } = await draw({ image: image() })
   await expect(picture).resolves.toBe('in the page')
+})
+
+it('draws in the page where no worker can be started', async () => {
+  vi.resetModules()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.stubGlobal(
+    'Worker',
+    class {
+      constructor() {
+        throw new Error('SecurityError')
+      }
+    },
+  )
+  const { createDrawer } = await import('../../src/editor/render')
+  for (const channel of ['preview', 'thumbnail'] as const) {
+    await expect(createDrawer(channel).draw({ image: image() }, {} as Recipe, { size: 1 })).resolves.toBe('in the page')
+  }
+  vi.restoreAllMocks()
 })
 
 it('fails what a stopped worker owed, and starts another for the next', async () => {

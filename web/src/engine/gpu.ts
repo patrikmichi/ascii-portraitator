@@ -77,8 +77,8 @@ export function createGpu() {
     return created
   }
 
-  function target(width: number, height: number): Target {
-    const image = texture('RGBA8', width, height, null)
+  function target(width: number, height: number, filter: number = gl.NEAREST): Target {
+    const image = texture('RGBA8', width, height, null, { filter })
     const framebuffer = gl.createFramebuffer()
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, image, 0)
@@ -124,20 +124,14 @@ export function createGpu() {
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
-  /** When each shape was last asked about. */
-  const asked = new Map<string, number>()
-
   /**
-   * A lost context does not make reading fail, so both are checked after every read. Asking for
-   * errors waits for the GPU: a drawing made over and over names its `shape`, and is asked about
-   * the first time and then at most once a second.
+   * A lost context does not make reading fail, so both are checked after every drawing. Asking for
+   * errors waits for the GPU.
    */
-  function check(what: string, shape?: string): void {
-    const trusted = shape !== undefined && performance.now() - (asked.get(shape) ?? -Infinity) < 1000
-    const error = trusted ? gl.NO_ERROR : gl.getError()
+  function check(what: string): void {
+    const error = gl.getError()
     if (gl.isContextLost()) throw new Error(`the graphics context was lost at ${what}`)
     if (error !== gl.NO_ERROR) throw new Error(`WebGL error ${error} at ${what}`)
-    if (shape !== undefined && !trusted) asked.set(shape, performance.now())
   }
 
   function release(targets: readonly Target[], textures: readonly (WebGLTexture | undefined)[]): void {

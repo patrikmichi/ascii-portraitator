@@ -223,3 +223,14 @@ vec4 effect(vec2 position) {
   vec4 color = texelFetch(u_input, ivec2(gl_FragCoord.x + u_from.x, u_from.y - gl_FragCoord.y), 0);
   return vec4(color.rgb * color.a, color.a);
 }`
+
+/**
+ * Copies a tile of a finished image into a texture, premultiplied and rounded as `premultiply`
+ * does it. `u_from` is what is added to a place in the texture to find it in the tile.
+ */
+export const premultiplyShader = `
+uniform vec2 u_from;
+vec4 effect(vec2 position) {
+  vec4 color = texelFetch(u_input, ivec2(gl_FragCoord.xy + u_from), 0);
+  return vec4(color.rgb * color.a, color.a);
+}`

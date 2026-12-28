@@ -51,7 +51,10 @@ export function Reveal<T>({ value, children }: { value: T | undefined; children(
   if (shown === undefined) return null
   return (
     <div ref={node} className={open ? undefined : 'relative h-0'} inert={!open}>
-      <div className={open ? 'flow-root' : 'absolute inset-x-0 flow-root'}>{children(shown)}</div>
+      {/* Drawn anew to go, which closes at once a picker or a list left open and still taking keys. */}
+      <div key={open ? 'open' : 'closing'} className={open ? 'flow-root' : 'absolute inset-x-0 flow-root'}>
+        {children(shown)}
+      </div>
     </div>
   )
 }
