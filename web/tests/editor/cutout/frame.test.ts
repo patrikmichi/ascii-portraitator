@@ -1,3 +1,4 @@
+import { upright } from '../../../src/editor/frame/turn'
 import { turnedPhoto } from '../../../src/engine'
 import { describe, expect, it } from 'vitest'
 import { fitFace, inside, masked, moved, reshaped, zoomed, zoomOf, fitSubject, aspects, bounded, resized, swapped, type Frame } from '../../../src/editor/frame/crop'
@@ -191,4 +192,12 @@ it('finds in a large photo, however it is turned, the crop that the turned pictu
     const found = fitSubject(image, mask, '4:5', undefined, turn)!.crop
     for (const side of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(found[side] - made[side]), side).toBeLessThan(3)
   }
+})
+
+it('hands a turned photo to be drawn without turning its pixels on the page', () => {
+  const photo = { image: {} as ImageData }
+  const turned = upright(photo as never, { rotate: 90 })
+  expect(turned).toMatchObject({ turn: { rotate: 90 } })
+  expect(turned.image).toBe(photo.image)
+  expect(upright(photo as never, { rotate: 90 })).toBe(turned)
 })

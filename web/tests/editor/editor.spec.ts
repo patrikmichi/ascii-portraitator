@@ -2018,3 +2018,13 @@ test('lets only the latest choice of a background picture count', async ({ page 
   await page.waitForTimeout(4000)
   await expect(page.locator('#settings').getByRole('button', { name: 'Choose picture' })).toBeVisible()
 })
+
+test('turns the pictures of the looks with the photo', async ({ page }) => {
+  await openSample(page)
+  const card = page.locator('[data-thumbnail="look:a-classic"]')
+  const wide = () => card.evaluate((canvas: HTMLCanvasElement) => canvas.width > canvas.height)
+  await expect.poll(wide).toBe(true)
+  await section(page, 'Crop')
+  await button(page, 'Rotate right').click()
+  await expect.poll(wide).toBe(false)
+})

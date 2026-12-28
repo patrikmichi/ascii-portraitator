@@ -1,5 +1,5 @@
 /** Turning, mirroring and straightening the photo, which the crop and the brush follow. */
-import { orientation, turnedBy, turnedPhoto, type Rect, type Turn } from '../../engine'
+import { orientation, turnedBy, type Rect, type Turn } from '../../engine'
 import type { EditorPhoto } from '../photo'
 import { aspects, type Frame } from './crop'
 
@@ -77,20 +77,16 @@ export function onPhoto(image: Size, turn: Turn | undefined, points: readonly nu
   }
 }
 
-const copies = new WeakMap<EditorPhoto, { key: string; photo: EditorPhoto }>()
+const copies = new WeakMap<EditorPhoto, { key: string; photo: EditorPhoto & { turn: Turn } }>()
 
 /**
- * A photo set upright as `turn` has it, the same object for as long as the turn is the same, so
- * that what was drawn from it stays good.
+ * A photo to be drawn as `turn` has it, the same object for as long as the turn is the same, so
+ * that what was drawn from it stays good. It is turned where it is drawn, off the page's thread.
  */
 export function upright(photo: EditorPhoto, turn: Turn | undefined): EditorPhoto {
   if (!turn) return photo
   const key = JSON.stringify(turn)
   let copy = copies.get(photo)
-  if (copy?.key !== key) {
-    const { image, ...rest } = turnedPhoto({ ...photo, turn })
-    const pixels = new ImageData(image.data as Uint8ClampedArray<ArrayBuffer>, image.width, image.height)
-    copies.set(photo, (copy = { key, photo: { ...rest, image: pixels } }))
-  }
+  if (copy?.key !== key) copies.set(photo, (copy = { key, photo: { ...photo, turn } }))
   return copy.photo
 }
