@@ -30,7 +30,7 @@ interface Props extends SectionProps {
   own: Recipe
   error: string | undefined
   picture: PictureProps
-  /** The change that would make the artwork stand out from its background, where it does not. */
+  /** Where the artwork is hard to make out against its background, with the change that helps if one does. */
   problem: ReturnType<typeof contrastProblem>
 }
 

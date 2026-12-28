@@ -39,7 +39,7 @@ interface Props extends SectionProps {
   /** The look as made. */
   own: Recipe
   picture: PictureProps
-  /** The change that would make the artwork stand out, where it does not. */
+  /** Where the artwork is hard to make out, with the change that helps if one does. */
   problem: ReturnType<typeof contrastProblem>
 }
 
