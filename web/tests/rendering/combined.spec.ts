@@ -5,13 +5,19 @@ import { open } from './support'
 test.beforeEach(({ page }) => open(page))
 
 test('turning and straightening an opaque photo leaves it opaque, also in the copy for the screen', async ({ page }) => {
-  const clear = await page.evaluate(() => {
+  const made = await page.evaluate(() => {
     const { engine, portrait } = window.studio
     const photo = { ...portrait(), turn: { rotate: 90 as const, flipX: true, straighten: 11 } }
     // Layers treat a photo with alpha of its own differently, which soft edges would ask for.
-    return [Infinity, 200].map((longest) => engine.hasAlpha(engine.turnedPhoto(photo, longest).image))
+    // The smaller one first: once the whole photo is turned, that copy serves every size.
+    return [200, Infinity].map((longest) => {
+      const { image } = engine.turnedPhoto(photo, longest)
+      return { clear: engine.hasAlpha(image), width: image.width }
+    })
   })
-  expect(clear).toEqual([false, false])
+  const [small, whole] = made
+  expect([small!.clear, whole!.clear]).toEqual([false, false])
+  expect(small!.width).toBeLessThan(whole!.width)
 })
 
 test('layers and texts on a turned photo are alike in tiles and in one piece, and in the SVG', async ({ page }) => {
