@@ -178,6 +178,7 @@ func expectNoneLeft(t *testing.T, before map[string]string) {
 			return
 		}
 		if time.Now().After(deadline) {
+			describeLeft(t, left)
 			t.Fatalf("Chrome processes still running: %v", left)
 		}
 		time.Sleep(100 * time.Millisecond)
