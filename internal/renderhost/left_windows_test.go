@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strconv"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -37,7 +38,11 @@ func describeLeft(t *testing.T, left map[string]string) {
 		var code uint32
 		codeErr := windows.GetExitCodeProcess(process, &code)
 		state, _ := windows.WaitForSingleObject(process, 0)
-		t.Logf("process %d listed %v threads %d parent %d exit code %d (%v) wait state %d", pid, listed, threads[pid], parents[pid], code, codeErr, state)
+		// Windows gives the ID of an ended process to a new one, which its start tells.
+		var began, ended, kernel, user windows.Filetime
+		timesErr := windows.GetProcessTimes(process, &began, &ended, &kernel, &user)
+		t.Logf("process %d listed %v threads %d parent %d exit code %d (%v) wait state %d started %v ago (%v)",
+			pid, listed, threads[pid], parents[pid], code, codeErr, state, time.Since(time.Unix(0, began.Nanoseconds())).Round(time.Millisecond), timesErr)
 		_ = windows.CloseHandle(process)
 	}
 }
