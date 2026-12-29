@@ -809,6 +809,7 @@ export function App() {
                 onCutOut={off ? cutOut : undefined}
                 recipe={present.recipe}
                 cutout={hasCutout}
+                masked={mask !== undefined}
                 disabled={!current}
                 faces={faces}
                 styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}

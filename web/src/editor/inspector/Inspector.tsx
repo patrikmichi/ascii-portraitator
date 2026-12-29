@@ -62,6 +62,8 @@ interface Props extends SectionProps {
   strength: number
   onStrength(value: number, transient?: boolean): void
   faces: number | undefined
+  /** There is a mask, which a layer drawn on the background needs: transparency of the photo's own gives none. */
+  masked: boolean
   /** Why the style's settings cannot be drawn. */
   styleError: string | undefined
   picture: PictureProps
@@ -135,10 +137,10 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
 })
 
 export const Inspector = memo(function Inspector(props: Props) {
-  const { section, onSection, name, own, strength, onStrength, faces, styleError, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, ...rest } = props
+  const { section, onSection, name, own, strength, onStrength, faces, styleError, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, masked, ...rest } = props
   const { photo, layer: chosen, onLayer, behind, onBehind, onCutOut, ...shared } = rest
   const { recipe, cutout, disabled, change, commit } = shared
-  const layers = layersOf(recipe, { mask: cutout ? true : undefined })
+  const layers = layersOf(recipe, { mask: masked ? true : undefined })
   const layer = Math.min(chosen, layers.length - 1)
   /** The chosen layer as a recipe of its own, which Style and Colors edit. */
   const view = viewOf(recipe, layer)
@@ -162,13 +164,13 @@ export const Inspector = memo(function Inspector(props: Props) {
   const [fresh, setFresh] = useState<{ index: number; as: string }>()
   const add = useCallback(() => {
     // Made here as well as in the change, to know what the new layer looks like as added.
-    const layer = nextLayer(recipe, own, cutout)
+    const layer = nextLayer(recipe, own, masked)
     change((now) => added(now, layer))
     const index = stackOf(recipe).length
     setFresh({ index, as: untouched({ index, layer }) })
     onBehind(false)
     onLayer(index)
-  }, [recipe, own, cutout, change, onBehind, onLayer])
+  }, [recipe, own, masked, change, onBehind, onLayer])
   const unchosen = !disabled && recipe.backdrop === 'picture' && !picture.chosen
   const uncut = !disabled && !cutout && recipe.backdrop !== 'palette'
   const openBackground = useCallback(() => {
@@ -188,6 +190,8 @@ export const Inspector = memo(function Inspector(props: Props) {
     layers: (
       <LayersSection
         {...shared}
+        cutout={masked}
+        transparent={cutout && !masked}
         photo={photo}
         layer={layer}
         onLayer={(index) => {

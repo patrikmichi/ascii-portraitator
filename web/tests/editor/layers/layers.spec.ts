@@ -208,6 +208,23 @@ test('offers to undo a look only where it made a step, and only until the next o
   await expect(toasted(page)).toHaveCount(0, { timeout: 2000 })
 })
 
+test('draws the layer added over a photo with transparency of its own', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await open(page)
+  const url = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 320
+    canvas.getContext('2d')!.fillRect(80, 80, 160, 240)
+    return canvas.toDataURL()
+  })
+  await page.getByLabel('Photo file').setInputFiles({ name: 'cut.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1]!, 'base64') })
+  await expect(page.getByRole('group', { name: 'Canvas, cut.png' })).toBeVisible()
+  const before = await settled(page)
+  await button(page, 'Add layer').click()
+  await look(page, 'Braille cyan').click()
+  await redrawn(page, before)
+})
+
 for (const [width, height] of [
   [1440, 900],
   [900, 700],

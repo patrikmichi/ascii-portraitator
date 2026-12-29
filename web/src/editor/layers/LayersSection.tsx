@@ -39,13 +39,15 @@ interface Props extends SectionProps {
   onBehind(): void
   /** The layer just added, as it was added, which looks like the one it came from. */
   added: { index: number; as: string } | undefined
+  /** The photo carries its cutout in its own transparency, which leaves no background to draw on. */
+  transparent: boolean
   /** Cuts the person out. Absent while that is on. */
   onCutOut: (() => void) | undefined
   /** The settings of the background, shown while its row is chosen. */
   background: ReactNode
 }
 
-export function LayersSection({ recipe, cutout, disabled, change, commit, photo, layer, onLayer, behind, onBehind, added, onCutOut, background }: Props) {
+export function LayersSection({ recipe, cutout, disabled, change, commit, photo, layer, onLayer, behind, onBehind, added, transparent, onCutOut, background }: Props) {
   const states = layersOf(recipe, { mask: cutout ? true : undefined })
   const count = states.length
   const names = titles(stackOf(recipe))
@@ -273,7 +275,11 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
             disabled={disabled || !cutout}
             onChange={(next) => change((now) => setLayer(now, chosen.index, { area: next as Scope }))}
           />
-          {!disabled && !cutout && <p className="text-xs text-muted-foreground">Cut out the person to give a layer a part of the picture.</p>}
+          {!disabled && !cutout && (
+            <p className="text-xs text-muted-foreground">
+              {transparent ? 'A photo with transparency of its own has no background to draw on.' : 'Cut out the person to give a layer a part of the picture.'}
+            </p>
+          )}
           <SelectSetting
             label="Blend mode"
             value={chosen.layer.blend}
