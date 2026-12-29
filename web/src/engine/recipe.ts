@@ -2,6 +2,8 @@ import { normalizeColor, palettes, type ColorMode, type Colors } from './color'
 import { curvePoints, type Curve, type CurvePoint } from './curve'
 import type { Param, Params, ParamValue, Registry } from './effect'
 import { fonts, type FontId } from './font'
+import { textFontById, textFonts, type TextFontId, type TextWeight } from './textFont'
+import { textName, unshapedLetters } from './textLayout'
 import { usualIntensity, type Intensity } from './tone'
 
 export type Backdrop = 'palette' | 'transparent' | 'original' | 'blurred' | 'color' | 'gradient' | 'picture'
@@ -44,6 +46,47 @@ export interface Layer {
   /** How the layer mixes with what is below it. */
   blend: Blend
   hidden: boolean
+}
+
+/** How many texts a recipe holds. */
+export const maxTexts = 4
+/** Characters and lines of one text. */
+export const longestText = 200
+export const mostLines = 8
+
+export type TextAlign = 'left' | 'center' | 'right'
+
+/** Lettering of the recipe's own, placed relative to the picture so that every size shows it alike. */
+export interface Text {
+  /** Its lines, in NFC. An empty text draws nothing. */
+  content: string
+  font: TextFontId
+  weight: TextWeight
+  /** Of the em, as a share of the picture's shorter side. */
+  size: number
+  /** In ems, as are `letterSpacing` and the width of the outline. */
+  lineHeight: number
+  letterSpacing: number
+  /** How the lines lie to one another. */
+  align: TextAlign
+  /** The centre, as shares of the picture's width and height. It may lie outside the picture. */
+  x: number
+  y: number
+  /** Clockwise, in degrees. */
+  rotation: number
+  color: string
+  outline?: { width: number; color: string }
+  opacity: number
+  /** How the text mixes with what is below it. */
+  blend: Blend
+  /** Made part of the photo, so that the styles draw it, instead of laid over the picture. */
+  into: boolean
+  /**
+   * Whether the post effects apply to a text that is laid over the picture. A text in the photo is
+   * part of the picture, so they always apply to it and this is true.
+   */
+  effects: boolean
+  hidden?: boolean
 }
 
 /** A look without a photo. */
@@ -90,6 +133,8 @@ export interface Recipe {
   hidden?: boolean
   /** The bottom layer's name. */
   name?: string
+  /** Texts from the bottom up. Left out when there is none. */
+  texts?: readonly Text[]
 }
 
 export class RecipeError extends Error {
@@ -295,6 +340,69 @@ function layer(value: unknown, field: string, registry: Registry): Layer {
   }
 }
 
+function content(value: unknown, field: string): string {
+  const given = typeof value === 'string' ? value.replace(/\r\n?/g, '\n').normalize('NFC') : undefined
+  // Line breaks are the only control characters a text holds.
+  if (given === undefined || /[^\P{Cc}\n]/u.test(given)) throw new RecipeError(field, 'must be text without control characters')
+  if ([...given].length > longestText || given.split('\n').length > mostLines) {
+    throw new RecipeError(field, `must be at most ${longestText} characters on at most ${mostLines} lines`)
+  }
+  return given
+}
+
+function text(value: unknown, place: string): Text {
+  const keys = ['content', 'font', 'weight', 'size', 'lineHeight', 'letterSpacing', 'align', 'x', 'y']
+  const given = object(value, place, [...keys, 'rotation', 'color', 'outline', 'opacity', 'blend', 'into', 'effects', 'hidden'])
+  const written = content(or(given.content, ''), `${place}.content`)
+  // A message names a text by what it says, which its place in the list does not tell anyone.
+  const field = written.trim() ? `text ${textName(written)}` : place
+  const unset = unshapedLetters(written)
+  if (unset.length) {
+    const letters = unset.map((letter) => JSON.stringify(letter)).join(', ')
+    throw new RecipeError(field, `cannot draw ${letters}: scripts that join letters or run right to left are not supported`)
+  }
+  const face = choice(or(given.font, textFonts[0].id), `${field}.font`, textFonts.map((each) => each.id))
+  const weights = Object.keys(textFontById(face).files).map(Number) as TextWeight[]
+  const weight = or(given.weight, weights.at(-1)) as TextWeight
+  if (!weights.includes(weight)) throw new RecipeError(`${field}.weight`, `must be one of ${weights.join(', ')} for ${face}`)
+  const measure = (key: string, fallback: number, min: number, max: number) =>
+    number(or(given[key], fallback), `${field}.${key}`, min, max)
+  const outline =
+    given.outline === undefined ? undefined : object(given.outline, `${field}.outline`, ['width', 'color'])
+  return {
+    content: written,
+    font: face,
+    weight,
+    size: measure('size', 0.1, 0.01, 1),
+    lineHeight: measure('lineHeight', 1.2, 0.5, 3),
+    letterSpacing: measure('letterSpacing', 0, -0.2, 1),
+    align: choice(or(given.align, 'center'), `${field}.align`, ['left', 'center', 'right']),
+    x: measure('x', 0.5, -1, 2),
+    y: measure('y', 0.5, -1, 2),
+    rotation: measure('rotation', 0, -180, 180),
+    color: color(or(given.color, '#FFFFFF'), `${field}.color`),
+    ...(outline && {
+      outline: {
+        width: number(or(outline.width, 0.04), `${field}.outline.width`, 0.005, 0.2),
+        color: color(or(outline.color, '#000000'), `${field}.outline.color`),
+      },
+    }),
+    opacity: measure('opacity', 1, 0, 1),
+    blend: choice(or(given.blend, 'normal'), `${field}.blend`, blends),
+    into: flag(or(given.into, false), `${field}.into`),
+    effects: flag(or(given.effects, false), `${field}.effects`) || given.into === true,
+    ...(flag(or(given.hidden, false), `${field}.hidden`) && { hidden: true }),
+  }
+}
+
+function texts(value: unknown): Pick<Recipe, 'texts'> {
+  const list = or(value, [])
+  if (!Array.isArray(list) || list.length > maxTexts) {
+    throw new RecipeError('texts', `must be a list of at most ${maxTexts} texts`)
+  }
+  return list.length ? { texts: Array.from(list, (each: unknown, i) => text(each, `texts[${i}]`)) } : {}
+}
+
 /** The fields of layers that a recipe holds: those away from their defaults. */
 function layered(recipe: Fields, registry: Registry): Pick<Recipe, 'layers' | 'area' | 'hidden' | 'name'> {
   const list = or(recipe.layers, [])
@@ -362,6 +470,7 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
     'area',
     'hidden',
     'name',
+    'texts',
   ])
   if (recipe.version !== 1) throw new RecipeError('version', 'must be 1')
   const own = style(recipe.style, 'style', registry)
@@ -391,5 +500,6 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
     post: postSteps(recipe.post, registry),
     seed: number(or(recipe.seed, 1), 'seed', 0, 0xffffffff, true),
     ...layered(recipe, registry),
+    ...texts(recipe.texts),
   }
 }

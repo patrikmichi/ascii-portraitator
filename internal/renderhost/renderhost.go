@@ -369,6 +369,7 @@ func (h *Host) launch(ctx context.Context) (cmd *exec.Cmd, err error) {
 	var exited atomic.Bool
 	// The browser's options are applied once the process has started.
 	browser, cancelBrowser := chromedp.NewContext(allocCtx, chromedp.WithBrowserOption(func(*chromedp.Browser) {
+		contain(cmd.Process)
 		// The limit of chromedp starts after this, so its kill is never before ours.
 		go watchExit(cmd.Process, time.Now().Add(h.startTimeout), ready, func() {
 			exited.Store(true)

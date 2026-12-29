@@ -18,6 +18,7 @@
     "cn": "^0.5.2",
     "lucide-react": "^1.96.0",
     "onnxruntime-web": "^1.31.1",
+    "opentype.js": "2.0.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sonner": "^2.0.8"
