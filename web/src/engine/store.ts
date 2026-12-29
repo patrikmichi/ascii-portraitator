@@ -48,6 +48,10 @@ export function createStore(budget: number) {
     get bytes(): number {
       return held
     },
+    /** Drops the values whose names `unwanted` picks, of whichever owner. */
+    discard(unwanted: (name: string) => boolean): void {
+      for (const entry of entries) if (unwanted(entry.name)) drop(entry)
+    },
     /** Drops all of an owner's values, for one that will not be asked for again. */
     release(owner: object): void {
       owners.get(owner)?.forEach(drop)
