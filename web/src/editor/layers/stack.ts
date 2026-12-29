@@ -139,8 +139,14 @@ export function within(recipe: Recipe, index: number, update: (view: Recipe) => 
 }
 
 /** A look's style and colors on one layer, the rest of the picture as it is. */
-export const withLook = (recipe: Recipe, index: number, look: Recipe): Recipe =>
-  within(recipe, index, (view) => ({ ...view, ...looked(look) }))
+export function withLook(recipe: Recipe, index: number, look: Recipe): Recipe {
+  const next = within(recipe, index, (view) => ({ ...view, ...looked(look) }))
+  if (index) return next
+  // The ground lies behind every layer, so the look of one leaves it.
+  const { ground: _, ...rest } = next
+  const ground = groundOf(recipe)
+  return ground === rest.color.background ? rest : { ...rest, ground }
+}
 
 /**
  * Whether the artwork is hard to make out, judged by the lowest layer that is drawn, with the

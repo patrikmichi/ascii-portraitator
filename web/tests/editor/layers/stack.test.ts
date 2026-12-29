@@ -107,4 +107,13 @@ describe('what is under the backdrops', () => {
     expect(groundOf(sectionReset('layers', { ...lost, ground: '#FF0000' }, own)!(lost))).toBe('#0D0D0F')
     expect(groundOf(sectionReset('layers', { ...lost, ground: '#FF0000' }, own)!({ ...lost, ground: '#FF0000' }))).toBe('#0D0D0F')
   })
+
+  it('stays where the bottom layer alone takes a look', () => {
+    const own = recipe({ color: black, layers: [{ style: { id: 'braille' }, color: night }] })
+    const changed = withLook(own, 0, recipe({ style: { id: 'half-block' }, color: blue }))
+    expect(changed.color).toMatchObject(blue)
+    expect(groundOf(changed)).toBe('#0D0D0F')
+    // Back on a look of that very color, nothing is kept apart.
+    expect(withLook(changed, 0, recipe({ color: black })).ground).toBeUndefined()
+  })
 })
