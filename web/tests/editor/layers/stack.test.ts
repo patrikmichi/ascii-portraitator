@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseRecipe } from '../../../src/effects'
 import { groundOf, layersOf, type Recipe } from '../../../src/engine'
+import { sectionReset } from '../../../src/editor/inspector/sections'
 import { added, duplicated, moved, nextLayer, removed, stackOf, titles, viewOf, within, withLook, withStack } from '../../../src/editor/layers/stack'
 
 const recipe = (changes: object = {}): Recipe => parseRecipe({ version: 1, style: { id: 'ascii' }, ...changes })
@@ -95,5 +96,15 @@ describe('what is under the backdrops', () => {
     const changed = within(swapped, 1, (view) => parseRecipe({ ...view, style: { id: 'half-block' } }))
     expect(changed.layers![0]!.style.id).toBe('half-block')
     expect(groundOf(changed)).toBe('#0D0D0F')
+  })
+
+  it('is reset by the color in effect, not by how it is held', () => {
+    const own = recipe({ color: black, layers: [{ style: { id: 'braille' }, color: night }] })
+    const swapped = moved(own, 0, 1)
+    expect(sectionReset('layers', swapped, own)).toBeUndefined()
+    const lost = removed(swapped, 1)
+    expect(sectionReset('layers', { ...lost, ground: '#FF0000' }, own)).toBeDefined()
+    expect(groundOf(sectionReset('layers', { ...lost, ground: '#FF0000' }, own)!(lost))).toBe('#0D0D0F')
+    expect(groundOf(sectionReset('layers', { ...lost, ground: '#FF0000' }, own)!({ ...lost, ground: '#FF0000' }))).toBe('#0D0D0F')
   })
 })
