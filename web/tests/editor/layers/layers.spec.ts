@@ -190,6 +190,24 @@ test('comes back to the layers while the background is chosen for a new one', as
   await expect(page.getByText('Choose a look for this layer')).toBeInViewport()
 })
 
+const toasted = (page: Page) => page.locator('[data-sonner-toast]')
+
+test('offers to undo a look only where it made a step, and only until the next one', async ({ page }) => {
+  await open(page)
+  await button(page, 'Add layer').click()
+  // The new layer is drawn as the look below it already.
+  await look(page, 'Classic ASCII').click()
+  await expect(toasted(page)).toContainText('Layer 2 has this look')
+  await expect(toasted(page).getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  await look(page, 'Braille cyan').click()
+  await expect(toasted(page).getByRole('button', { name: 'Undo' })).toBeVisible()
+  await section(page, 'Crop')
+  await page.getByRole('combobox', { name: 'Aspect ratio' }).click()
+  await page.getByRole('option', { name: 'Square, 1:1' }).click()
+  // Well before it would leave by itself.
+  await expect(toasted(page)).toHaveCount(0, { timeout: 2000 })
+})
+
 for (const [width, height] of [
   [1440, 900],
   [900, 700],

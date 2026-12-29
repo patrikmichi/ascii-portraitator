@@ -22,7 +22,7 @@ import { replaces } from './cutout/stale'
 import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
-import { committed, openedDoc, reduce, start, type Source } from './history'
+import { committed, openedDoc, reduce, start, type Doc, type Source } from './history'
 import { HistogramPhoto } from './inspector/histogram'
 import { Inspector } from './inspector/Inspector'
 import { onDragsEnd, settleDrags } from './inspector/useDragged'
@@ -267,16 +267,18 @@ export function App() {
   const count = 1 + (present.recipe.layers?.length ?? 0)
   const layered = count > 1
   const edited = Math.min(layer, count - 1)
-  /** The offer to take the whole of a look after all, and the settings it was made on. */
-  const offer = useRef<{ after?: Recipe }>(undefined)
+  /** The offer to take the whole of a look after all, and the step it was made at. */
+  const offer = useRef<{ after?: Doc }>(undefined)
+  const settings = useRef(present.recipe)
   useEffect(() => {
+    settings.current = present.recipe
     if (!offer.current) return
-    if (!offer.current.after) offer.current.after = present.recipe
-    else if (offer.current.after !== present.recipe) {
+    if (!offer.current.after) offer.current.after = present
+    else if (offer.current.after !== present) {
       toast.dismiss(offerId)
       offer.current = undefined
     }
-  }, [present.recipe])
+  }, [present])
   const select = useCallback(
     ({ kind, id }: Source) => {
       ensurePhoto()
@@ -287,12 +289,16 @@ export function App() {
           : { recipe: presets.find((each) => each.id === id)!.recipe, source: { kind, id } }
       if (!layered) return dispatch({ type: 'apply', doc })
       const whole = doc.recipe.layers !== undefined
-      dispatch({ type: 'edit', update: (now) => (whole ? withStack(now, doc.recipe) : withLook(now, edited, doc.recipe)) })
+      const update = (now: Recipe) => (whole ? withStack(now, doc.recipe) : withLook(now, edited, doc.recipe))
+      // A look the layers have already makes no step, and an Undo would take back the one before.
+      const changes = JSON.stringify(update(settings.current)) !== JSON.stringify(settings.current)
+      dispatch({ type: 'edit', update })
       offer.current = {}
-      toast(whole ? 'Changed the layers' : `Changed layer ${edited + 1}`, {
+      const made = whole ? 'Changed the layers' : `Changed layer ${edited + 1}`
+      toast(changes ? made : whole ? 'The layers have this look' : `Layer ${edited + 1} has this look`, {
         id: offerId,
         action: { label: 'Use whole look', onClick: () => dispatch({ type: 'apply', doc }) },
-        cancel: { label: 'Undo', onClick: () => travel('undo') },
+        cancel: changes ? { label: 'Undo', onClick: () => travel('undo') } : undefined,
       })
     },
     [ensurePhoto, act, looks, presets, layered, edited, travel],
