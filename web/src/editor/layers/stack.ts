@@ -1,0 +1,117 @@
+/**
+ * The layers of a recipe as one list from the bottom up. The bottom one is the recipe's own style,
+ * whose settings the recipe holds itself, and the others are in `layers`.
+ */
+import { parseRecipe } from '../../effects'
+import { groundOf, layersOf, maxLayers, type Layer, type Recipe } from '../../engine'
+
+/** How many layers a picture can have. */
+export const mostLayers = maxLayers + 1
+
+export const stackOf = (recipe: Recipe): Layer[] => layersOf(recipe, {}).map((status) => status.layer)
+
+/** The recipe with these layers. What is under the backdrops stays, whichever layer is now the bottom. */
+function withStack(recipe: Recipe, [bottom, ...above]: readonly Layer[]): Recipe {
+  const { style, font, intensity, color, area, opacity, blend, hidden, name } = bottom!
+  return parseRecipe({
+    ...recipe,
+    style,
+    font,
+    intensity,
+    color,
+    area,
+    styleOpacity: opacity,
+    blend,
+    hidden,
+    name,
+    layers: above,
+    ground: groundOf(recipe),
+  })
+}
+
+export function moved(recipe: Recipe, from: number, to: number): Recipe {
+  const stack = stackOf(recipe)
+  if (from === to || !stack[from] || !stack[to]) return recipe
+  stack.splice(to, 0, ...stack.splice(from, 1))
+  return withStack(recipe, stack)
+}
+
+/** Without a layer; the last one stays. */
+export function removed(recipe: Recipe, index: number): Recipe {
+  const stack = stackOf(recipe)
+  return stack.length > 1 ? withStack(recipe, stack.toSpliced(index, 1)) : recipe
+}
+
+/** With a layer on top, or the recipe as it is when it is full. */
+export function added(recipe: Recipe, layer: Layer, at = stackOf(recipe).length): Recipe {
+  const stack = stackOf(recipe)
+  return stack.length < mostLayers ? withStack(recipe, stack.toSpliced(at, 0, layer)) : recipe
+}
+
+export const duplicated = (recipe: Recipe, index: number): Recipe => added(recipe, stackOf(recipe)[index]!, index + 1)
+
+export const renamed = (recipe: Recipe, index: number, name: string): Recipe =>
+  withStack(
+    recipe,
+    stackOf(recipe).map((layer, i) => {
+      if (i !== index) return layer
+      const { name: _, ...rest } = layer
+      return name ? { ...rest, name } : rest
+    }),
+  )
+
+export const setLayer = (recipe: Recipe, index: number, part: Partial<Pick<Layer, 'area' | 'hidden'>>): Recipe =>
+  withStack(
+    recipe,
+    stackOf(recipe).map((layer, i) => (i === index ? { ...layer, ...part } : layer)),
+  )
+
+/** The settings a layer takes from a look. */
+const looked = ({ style, font, intensity, color }: Recipe) => ({ style, font, intensity, color })
+
+/**
+ * A new layer as a look draws it. Over a single layer of a cutout it starts behind the subject,
+ * where the first try already shows.
+ */
+export function nextLayer(recipe: Recipe, look: Recipe, cutout: boolean): Layer {
+  const area = cutout && stackOf(recipe).length === 1 ? 'background' : 'subject'
+  return { ...looked(look), area, opacity: 1, blend: 'normal', hidden: false }
+}
+
+/**
+ * One layer as the recipe's own settings, which is how a section that knows nothing of layers
+ * reads it. Everything that goes for the whole picture stays.
+ */
+export function viewOf(recipe: Recipe, index: number): Recipe {
+  if (!index) return recipe
+  const { opacity, blend, style, font, intensity, color } = stackOf(recipe)[index]!
+  return { ...recipe, style, font, intensity, color, styleOpacity: opacity, blend }
+}
+
+/** A change made to the view of a layer, written to that layer. */
+export function within(recipe: Recipe, index: number, update: (view: Recipe) => Recipe): Recipe {
+  const next = update(viewOf(recipe, index))
+  if (!index) {
+    // A background color chosen anew is meant to be seen.
+    if (next.color.background === recipe.color.background) return next
+    const { ground: _, ...rest } = next
+    return rest
+  }
+  const { style, font, intensity, color, styleOpacity: opacity, blend } = next
+  const layers = recipe.layers!.map((layer, i) => (i === index - 1 ? { ...layer, style, font, intensity, color, opacity, blend } : layer))
+  // What is not the layer's own goes for the whole picture.
+  return {
+    ...next,
+    style: recipe.style,
+    font: recipe.font,
+    intensity: recipe.intensity,
+    color: recipe.color,
+    styleOpacity: recipe.styleOpacity,
+    blend: recipe.blend,
+    layers,
+  }
+}
+
+/** A look's style and colors on one layer, the rest of the picture as it is. */
+export const withLook = (recipe: Recipe, index: number, look: Recipe): Recipe =>
+  within(recipe, index, (view) => ({ ...view, ...looked(look) }))
