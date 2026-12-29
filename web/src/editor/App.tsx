@@ -26,6 +26,7 @@ import { Inspector } from './inspector/Inspector'
 import { onDragsEnd, settleDrags } from './inspector/useDragged'
 import type { Section } from './inspector/sections'
 import { moveFocus, shortScreen } from './layout'
+import { looked, stackOf, withLook, withStack } from './layers/stack'
 import { Looks } from './Looks'
 import { acceptedTypes, type EditorPhoto } from './photo'
 import { arrived, type Arrival } from './project/arrival'
@@ -70,6 +71,9 @@ function cutCopy(small: EditorPhoto, mask: Mask): EditorPhoto {
 const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
 
 const pictureLost = () => void toast.error('The background picture could not be opened again. Choose it once more.')
+
+/** The one toast that offers the whole of a look. */
+const offerId = 'layer-look'
 
 export function App() {
   const { theme, toggle } = useTheme()
@@ -257,28 +261,58 @@ export function App() {
     if (history.cutout) setOn(history.cutout.on)
   }, [history.cutout, setOn])
 
+  // With layers, a look is chosen for one of them.
+  const count = 1 + (present.recipe.layers?.length ?? 0)
+  const layered = count > 1
+  const edited = Math.min(layer, count - 1)
+  /** The offer to take the whole of a look after all, and the settings it was made on. */
+  const offer = useRef<{ after?: Recipe }>(undefined)
+  useEffect(() => {
+    if (!offer.current) return
+    if (!offer.current.after) offer.current.after = present.recipe
+    else if (offer.current.after !== present.recipe) {
+      toast.dismiss(offerId)
+      offer.current = undefined
+    }
+  }, [present.recipe])
   const select = useCallback(
     ({ kind, id }: Source) => {
       ensurePhoto()
       act()
-      if (kind === 'look') {
-        dispatch({ type: 'apply', doc: lookDoc(looks.find((each) => each.id === id)!) })
-      } else {
-        dispatch({ type: 'apply', doc: { recipe: presets.find((each) => each.id === id)!.recipe, source: { kind, id } } })
-      }
+      const doc =
+        kind === 'look'
+          ? lookDoc(looks.find((each) => each.id === id)!)
+          : { recipe: presets.find((each) => each.id === id)!.recipe, source: { kind, id } }
+      if (!layered) return dispatch({ type: 'apply', doc })
+      const whole = doc.recipe.layers !== undefined
+      dispatch({ type: 'edit', update: (now) => (whole ? withStack(now, doc.recipe) : withLook(now, edited, doc.recipe)) })
+      offer.current = {}
+      toast(whole ? 'Changed the layers' : `Changed layer ${edited + 1}`, {
+        id: offerId,
+        action: { label: 'Use whole look', onClick: () => dispatch({ type: 'apply', doc }) },
+        cancel: { label: 'Undo', onClick: () => travel('undo') },
+      })
     },
-    [ensurePhoto, act, looks, presets],
+    [ensurePhoto, act, looks, presets, layered, edited, travel],
   )
+  /** The look the gallery marks: of layers, the one that the chosen layer is drawn as. */
+  const marked = useMemo(() => {
+    if (!layered) return present.source
+    const drawn = JSON.stringify(looked(stackOf(present.recipe)[edited]!))
+    return { kind: 'look' as const, id: looks.find((each) => JSON.stringify(looked(each.recipe)) === drawn)?.id ?? '' }
+  }, [layered, edited, present.recipe, present.source, looks])
 
   const shuffleNow = useCallback(() => {
     ensurePhoto()
     act()
     const [seed, pick] = crypto.getRandomValues(new Uint32Array(2))
     // Shuffling again varies the same look, not the last variation of it.
-    const base = look ?? looks[pick! % looks.length]!
-    dispatch({ type: 'apply', doc: { recipe: shuffle(base, seed!, hasCutout), source: { kind: 'look', id: base.id } } })
-    announce(`Shuffled ${base.name}`)
-  }, [ensurePhoto, act, look, looks, hasCutout])
+    const base = (layered ? looks.find((each) => each.id === marked.id) : look) ?? looks[pick! % looks.length]!
+    const next = shuffle(base, seed!, hasCutout)
+    if (layered) dispatch({ type: 'edit', update: (now) => withLook(now, edited, next) })
+    else dispatch({ type: 'apply', doc: { recipe: next, source: { kind: 'look', id: base.id } } })
+    announce(layered ? `Shuffled layer ${edited + 1}` : `Shuffled ${base.name}`)
+  }, [ensurePhoto, act, look, looks, hasCutout, layered, marked, edited])
 
   const keep = useCallback((next: Preset[]) => {
     setPresets(next)
@@ -693,7 +727,7 @@ export function App() {
               looks={looks}
               saved={presets}
               favorites={favorites}
-              source={present.source}
+              source={marked}
               onSelect={select}
               onPick={closeLooks}
               onFavorite={favorite}
