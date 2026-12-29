@@ -11,11 +11,11 @@ import { checkCrop, fitSize, maxSize , type Turn } from './geometry'
 import { turnedPhoto } from './turn'
 import { gradientLine, pictureSize, softened } from './backdrop'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
-import type { CellGrid } from './grid'
-import { backdrops, blends, parseRecipe, RecipeError, scopes, type Recipe } from './recipe'
-import { averaged, blur, enlarged, premultiply, resample } from './sample'
+import { createCellGrid, filled, type CellGrid } from './grid'
+import { backdrops, blends, groundOf, layersOf, parseRecipe, RecipeError, scopes, shows, type LayerStatus, type Recipe } from './recipe'
+import { averaged, blur, enlarged, premultiply, resample, spread } from './sample'
 import { zoneCoverage } from './shapeMatch'
-import { alphaShader, clipShader, composeShader, mixShader, premultiplyShader, cropShader, presentShader, scopeShader } from './shaders'
+import { alphaShader, clipShader, composeShader, mixShader, overShader, premultiplyShader, cropShader, presentShader, scopeShader } from './shaders'
 import { createStore, type Store } from './store'
 import { cuts, margin, planTiles } from './tiles'
 
@@ -85,12 +85,43 @@ interface Prepared {
   frame: Bitmap
 }
 
+/** A layer as it is made for a photo: the style's cells and what its passes are given. */
+interface Sheet extends LayerStatus {
+  style: StyleEffect
+  cells: CellGrid
+  frame: Bitmap
+}
+
+/** A sheet on the graphics processor. */
+interface Drawable extends Sheet {
+  textures: Textures
+}
+
 /** Everything about one rendering that does not depend on the output size. */
 interface Scene {
   picture: Bitmap | undefined
   gpu: Gpu
   recipe: Recipe
-  style: StyleEffect
+  /** The layers that are drawn, from the bottom up. */
+  layers: readonly Drawable[]
+  /**
+   * The picture is drawn once as it is outside the subject and once as inside, and the two meet
+   * along the mask: with background and subject layers there is then no gap between them and no
+   * doubled edge.
+   */
+  split: boolean
+  /** The layers are stacked whole, on either side of the mask, which then mixes the two. */
+  apart: boolean
+  /** Without a cutout, the stacked layers then end where the photo's own alpha does, once. */
+  faded: boolean
+  /**
+   * For a layer of the whole photo over a photo with a cutout and alpha of its own: the two apart,
+   * so that the mask divides the layers and the photo's alpha then ends all of them.
+   */
+  ends?: { photo: WebGLTexture; mask: WebGLTexture }
+  /** A layer takes the whole photo, so the mask is not where the picture ends. */
+  uncut: boolean
+  /** The cells and the developed frame of the recipe's own style. */
   cells: CellGrid
   frame: Bitmap
   crop: Rect
@@ -251,34 +282,46 @@ function styleCells(
   face: Font,
   limit: number,
   { store, cellsOf }: Kept,
+  layer: number,
+  /** The layer is cut along the mask afterwards, so its marks reach past the subject's edge. */
+  meets: boolean,
 ): CellGrid {
   const { params } = recipe.style
   const characters = [...(style.characters?.(params) ?? '')]
   const missing = characters.find((character) => !font.has(character.codePointAt(0)!))
   if (missing !== undefined) {
-    throw new RecipeError('style.params', `the font has no character ${JSON.stringify(missing)}`)
+    const field = layer ? `layers[${layer - 1}].style.params` : 'style.params'
+    throw new RecipeError(field, `the font has no character ${JSON.stringify(missing)}`)
   }
   const { mode, count } = recipe.color
   const swatchCount = mode === 'photo-palette' ? count : mode === 'photo' ? style.swatches?.(params) : undefined
   const { columns, rows } = style.grid(params, crop.height / crop.width, limit)
   const detected = swatchCount === undefined ? [] : swatchesOf(colors, swatchCount)
-  const context: CellContext = {
-    params,
-    columns,
-    rows,
-    seed: recipe.seed,
-    painter: createPainter(recipe.color, detected, recipe.intensity),
-    // By the shape of the crop, so that the characters are the same at every size.
-    shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
-    sample: (sampleColumns, sampleRows, smooth) => {
-      const { width, height, data } = averaged(store, frame, sampleColumns, sampleRows, smooth)
-      const samples = { width, height, data: data.slice() }
-      if (!tonesOf) return samples
-      return { ...samples, tonesOf: averaged(store, tonesOf, sampleColumns, sampleRows, smooth) }
-    },
-  }
   const { brightness, contrast, coverage } = recipe.intensity
-  return leaveOut(cellsOf(style, context, frame, [face.id, recipe.color, brightness, contrast, detected]), coverage)
+  const made = (past: boolean) => {
+    const context: CellContext = {
+      params,
+      columns,
+      rows,
+      seed: recipe.seed,
+      painter: createPainter(recipe.color, detected, recipe.intensity),
+      // By the shape of the crop, so that the characters are the same at every size.
+      shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
+      sample: (sampleColumns, sampleRows, smooth) => {
+        const { width, height, data } = averaged(store, frame, sampleColumns, sampleRows, smooth)
+        const samples = { width, height, data: data.slice() }
+        const tones = tonesOf && averaged(store, tonesOf, sampleColumns, sampleRows, smooth)
+        if (!past) return tones ? { ...samples, tonesOf: tones } : samples
+        // The tones stay stretched over the subject as it is.
+        return { ...spread(samples, Math.ceil(width / columns)), tonesOf: tones ?? samples }
+      },
+    }
+    const key = [face.id, recipe.color, brightness, contrast, detected]
+    return leaveOut(cellsOf(style, context, frame, key, past ? `${layer} past` : layer), coverage)
+  }
+  // Only the cells the style leaves empty are taken from past the edge: many styles lay their
+  // marks one after another, which would otherwise move those of the subject too.
+  return meets ? filled(made(false), made(true)) : made(false)
 }
 
 /** The grid as textures, with an atlas when the cells hold characters. */
@@ -322,13 +365,36 @@ function textureSize(gpu: Gpu, image: Bitmap) {
   return { width, height, fit }
 }
 
-/** The subject in the whole photo, for `maskAt`. */
-function maskTexture(gpu: Gpu, photo: Photo): WebGLTexture {
-  const { width, height, fit } = textureSize(gpu, photo.image)
-  const alpha = fit(cutout(photo)).data
+const seeThrough = new WeakMap<Bitmap, boolean>()
+
+/** Whether a photo has alpha of its own, so that it is not opaque everywhere. */
+export function hasAlpha(image: Bitmap): boolean {
+  let found = seeThrough.get(image)
+  if (found === undefined) {
+    found = false
+    for (let i = 3; i < image.data.length && !found; i += 4) found = image.data[i]! < 255
+    seeThrough.set(image, found)
+  }
+  return found
+}
+
+/** The alpha of an image the size of the photo, as `maskAt` reads it. */
+function alphaTexture(gpu: Gpu, image: Bitmap): WebGLTexture {
+  const { width, height, fit } = textureSize(gpu, image)
+  const alpha = fit(image).data
   const mask = new Uint8Array(width * height)
   for (let i = 0; i < mask.length; i++) mask[i] = alpha[i * 4 + 3]!
   return gpu.texture('R8', width, height, mask, { filter: gpu.gl.LINEAR, mipmaps: true })
+}
+
+/** The subject in the whole photo, for `maskAt`. */
+const maskTexture = (gpu: Gpu, photo: Photo): WebGLTexture => alphaTexture(gpu, cutout(photo))
+
+/** The mask of a photo as the alpha of an image, without the photo's own, which the cutout holds. */
+export function maskAlpha({ image, mask }: Photo): Bitmap {
+  const data = new Uint8ClampedArray(4 * mask!.data.length)
+  for (let i = 0; i < mask!.data.length; i++) data[i * 4 + 3] = mask!.data[i]!
+  return { width: image.width, height: image.height, data }
 }
 
 /** The whole photo, premultiplied, for the original backdrop. */
@@ -345,6 +411,7 @@ interface Upload {
   mask: WebGLTexture
   /** Made when a backdrop first needs it: it is the largest of the textures. */
   original?: WebGLTexture
+  ends?: Scene['ends']
 }
 
 /** What a stage drew of `area`: on the graphics processor where a texture holds it, else read back. */
@@ -379,6 +446,10 @@ function ownBackdrop(recipe: Recipe, picture: Bitmap | undefined, width: number,
     u_radial: Number(shape === 'radial'),
   }
 }
+
+/** Whether a background layer is drawn, which the subject's layers then meet along the mask. */
+const splits = (layers: readonly LayerStatus[], { mask }: Photo) =>
+  mask !== undefined && layers.some((each) => shows(each) && each.layer.area === 'background')
 
 /** Takes a finished tile from the framebuffer it is in, `from` the pixel given to `to` its place in the output. */
 type Take = (image: Target, tile: Rect, from: readonly [number, number], to: readonly [number, number]) => void
@@ -442,7 +513,7 @@ function drawImage(
   region: Rect,
   take: Take,
 ): void {
-  const { gpu, recipe, style, cells, crop, frame, photo } = scene
+  const { gpu, recipe, layers, split, apart, crop, frame: developed, photo } = scene
   const { gl } = gpu
   const unit = Math.max(width, height)
   const posts = recipe.post.slice(0, postCount).map((step) => ({
@@ -464,10 +535,12 @@ function drawImage(
   })
 
   // Reaches add up along a chain: what a pass reads, the passes before it must have drawn. A step
-  // is the style or a post effect, in drawing order.
-  const steps = [{ passes: style.passes, params: recipe.style.params }]
-    .concat(posts.map(({ step, effect }) => ({ passes: effect.passes, params: step.params })))
-    .map(({ passes, params }) => passes.map((pass) => pass.reach?.(params) ?? 0))
+  // is the styles or a post effect, in drawing order. Layers read nothing of one another, so the
+  // styles reach as far as the one among them that reaches farthest.
+  const reachesOf = (passes: readonly Pass[], params: Params) => passes.map((pass) => pass.reach?.(params) ?? 0)
+  const styled = layers.map(({ style, layer }) => reachesOf(style.passes, layer.style.params))
+  const farthest = styled.reduce<number[]>((most, each) => (margin(each, unit) > margin(most, unit) ? each : most), [])
+  const steps = [farthest].concat(posts.map(({ step, effect }) => reachesOf(effect.passes, step.params)))
 
   /** Draws the steps from `from` up to `to` over what the steps before them drew, if any. */
   const rendering = (from: number, to: number, below: Drawn | undefined, region: Rect, take: Take): void => {
@@ -483,7 +556,8 @@ function drawImage(
     }
     const fboWidth = Math.min(side + 2 * around, width)
     const fboHeight = Math.min(side + 2 * around, height)
-    const targets = [gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight), gpu.target(fboWidth, fboHeight)]
+    // One side is kept while the other is drawn.
+    const targets = Array.from({ length: apart ? 4 : 3 }, () => gpu.target(fboWidth, fboHeight))
 
     gl.enable(gl.SCISSOR_TEST)
     for (const planned of planTiles(region.width, region.height, side)) {
@@ -494,13 +568,24 @@ function drawImage(
         // Without its picture, the backdrop is the look's color.
         u_backdrop: recipe.backdrop === 'picture' && !scene.picture ? 0 : backdrops.indexOf(recipe.backdrop),
         u_coverage: recipe.intensity.coverage,
+        u_open: Number(split),
+        u_unmasked: Number(apart),
       }
-      let passed = 0
-      const run = (shader: string, textures: { input?: Target; source?: Target; reduced?: WebGLTexture }, uniforms: Uniforms) => {
+      let passed = from === 0 ? farthest.length : 0
+      /** Targets whose picture is still to be read. */
+      const held = new Set<Target>()
+      const run = (
+        shader: string,
+        textures: { input?: Target; source?: Target; reduced?: WebGLTexture; layer?: Textures },
+        uniforms: Uniforms,
+        {
+          more = beyond(passed),
+          grid = [1, 1],
+        }: { /** Pixels drawn around the tile. */ more?: number; grid?: readonly [number, number] } = {},
+      ) => {
         const { input, source } = textures
-        const into = targets.find((each) => each !== input && each !== source)!
+        const into = targets.find((each) => each !== input && each !== source && !held.has(each))!
         // Only the tile and what the later passes read of it is drawn, within the image.
-        const more = beyond(passed)
         const [left, top] = [Math.max(0, tile.x - more), Math.max(0, tile.y - more)]
         gl.scissor(
           left - origin[0],
@@ -514,41 +599,78 @@ function drawImage(
           [fboWidth, fboHeight],
           {
             ...scene.textures,
+            ...textures.layer,
             ...(input && { u_input: input.texture }),
             ...(source && { u_source: source.texture }),
             ...(textures.reduced && { u_reduced: textures.reduced }),
           },
           { ...place, ...uniforms },
-          { seed: recipe.seed, grid: [cells.columns, cells.rows] },
+          { seed: recipe.seed, grid },
         )
         return into
       }
-      const chain = (passes: readonly Pass[], schema: readonly Param[], params: Params, source?: Target, small?: Target) =>
-        passes.reduce<Target | undefined>(
-          (input, pass) => {
-            passed++
-            return run(
-              pass.shader,
-              { input, source, reduced: small?.texture },
-              { ...paramUniforms(schema, params), ...pass.uniforms?.({ params, frame }) },
-            )
-          },
-          source,
-        )
 
-      const styled = () => {
-        const layer = chain(style.passes, style.params, recipe.style.params)
-        const { blend, backdropOpacity, styleOpacity } = recipe
-        const mixed = blend !== 'normal' || backdropOpacity !== 1 || styleOpacity !== 1
-        return run(
+      /** The marks of one layer's style, over nothing. */
+      const marks = (sheet: Drawable) => {
+        const { style, layer, cells, frame, textures } = sheet
+        const { params } = layer.style
+        const reaches = reachesOf(style.passes, params)
+        return style.passes.reduce<Target | undefined>((input, pass, i) => {
+          return run(
+            pass.shader,
+            { input, layer: textures },
+            {
+              u_coverage: layer.intensity.coverage,
+              ...paramUniforms(style.params, params),
+              ...pass.uniforms?.({ params, frame }),
+            },
+            { more: margin(reaches.slice(i + 1), unit) + beyond(passed), grid: [cells.columns, cells.rows] },
+          )
+        }, undefined)
+      }
+      /**
+       * The backdrop with the lowest of `sheets` on it and the others over that. The lowest is
+       * composed with the backdrop as the recipe's own style is, so that the layer above a hidden
+       * one rounds as it would at the bottom.
+       */
+      const stack = (sheets: readonly Drawable[]) => {
+        const [own, ...above] = sheets
+        const { blend = 'normal', opacity = 1 } = own?.layer ?? {}
+        const { backdropOpacity } = recipe
+        const mixed = blend !== 'normal' || backdropOpacity !== 1 || opacity !== 1
+        let image = run(
           mixed ? mixShader : composeShader,
-          { input: layer },
+          { input: own && marks(own), layer: own?.textures },
           {
-            u_background: rgb(recipe.color.background).map((channel) => channel / 255),
+            u_background: rgb(groundOf(recipe)).map((channel) => channel / 255),
             ...ownBackdrop(recipe, scene.picture, width, height),
-            ...(mixed && { u_blend: blends.indexOf(blend), u_backdropOpacity: backdropOpacity, u_styleOpacity: styleOpacity }),
+            ...(mixed && { u_blend: blends.indexOf(blend), u_backdropOpacity: backdropOpacity, u_styleOpacity: opacity }),
           },
         )
+        for (const sheet of above) {
+          held.add(image)
+          const over = run(
+            overShader,
+            { input: marks(sheet), source: image, layer: sheet.textures },
+            { u_opacity: sheet.layer.opacity, u_blend: blends.indexOf(sheet.layer.blend) },
+          )
+          held.delete(image)
+          image = over
+        }
+        return image
+      }
+      const drawnLayers = () => {
+        if (!apart) return stack(layers)
+        // The pass reads nothing before it, so it multiplies the alpha by the photo's.
+        const subject = { u_scope: scopes.indexOf('subject') }
+        if (scene.faded) return run(scopeShader, { input: stack(layers) }, subject)
+        const outside = stack(layers.filter(({ layer }) => layer.area !== 'subject'))
+        held.add(outside)
+        const inside = stack(layers.filter(({ layer }) => layer.area !== 'background'))
+        held.delete(outside)
+        const { ends } = scene
+        const mixed = run(scopeShader, { input: inside, source: outside, layer: ends && { u_mask: ends.mask } }, subject)
+        return ends ? run(scopeShader, { input: mixed, layer: { u_mask: ends.photo } }, subject) : mixed
       }
       /** The tile and what is around it, out of what the rendering before this one drew. */
       const taken = (below: Drawn) => {
@@ -567,10 +689,20 @@ function drawImage(
         gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0)
         return into
       }
-      let image = below ? taken(below) : styled()
+      let image = below ? taken(below) : drawnLayers()
       posts.slice(Math.max(0, from - 1), to - 1).forEach(({ step, effect }, i) => {
         const index = Math.max(0, from - 1) + i
-        const result = chain(effect.passes, effect.params, step.params, image, reduced[index])!
+        const result = effect.passes.reduce(
+          (input, pass) => {
+            passed++
+            return run(
+              pass.shader,
+              { input, source: image, reduced: reduced[index]?.texture },
+              { ...paramUniforms(effect.params, step.params), ...pass.uniforms?.({ params: step.params, frame: developed }) },
+            )
+          },
+          image,
+        )
         image =
           step.scope === 'all'
             ? result
@@ -580,7 +712,9 @@ function drawImage(
       // that draws around the subject, the mask is no longer where the image ends.
       const spills = posts.some(({ step, effect }) => step.scope !== 'subject' && effect.spills?.(step.params))
       const finished = from < to && to === steps.length
-      if (finished && recipe.backdrop === 'transparent' && posts.length && !spills && postCount === recipe.post.length) {
+      // Layers over one another cover more of the mask's soft edge than one of them does.
+      const past = (posts.length > 0 || layers.some(({ index }) => index > 0)) && !spills && !scene.uncut
+      if (finished && recipe.backdrop === 'transparent' && past && postCount === recipe.post.length) {
         image = run(clipShader, { input: image }, {})
       }
 
@@ -656,9 +790,12 @@ interface Drawing {
   picture: Bitmap | undefined
   gpu: Gpu
   recipe: Recipe
-  style: StyleEffect
-  cells: CellGrid
-  frame: Bitmap
+  layers: readonly LayerStatus[]
+  /**
+   * Makes a layer's cells from the photo. `cut` says that they are cut along the mask where
+   * subject and background layers meet, so their marks may reach past it.
+   */
+  sheet(layer: LayerStatus, cut: boolean, marked?: boolean): Sheet
   ready: Prepared
   upload: Upload
 }
@@ -674,29 +811,14 @@ function checkRegion({ x, y, width, height }: Rect, imageWidth: number, imageHei
   if (!inside) throw new Error('The region must be whole pixels inside the image.')
 }
 
-export function createRenderer(registry: Registry) {
-  const store = createStore(keptBytes)
-  const kept: Kept = { store, cellsOf: createCellCache(store) }
-  let gpu: Gpu | undefined
+/**
+ * The frames made of a photo, kept for the next rendering. Layers of the subject read the cut
+ * photo and the others the whole one, and each kind is kept on its own.
+ */
+function createFrames(registry: Registry, store: Store) {
   let prepared: Prepared | undefined
-  let uploaded: Upload | undefined
   let developed: Developed | undefined
   let unlit: { ready: Prepared; key: string; faces: Photo['faces']; frame: Bitmap } | undefined
-  let picture: { gpu: Gpu; image: Bitmap; softness: number; texture: WebGLTexture } | undefined
-  /** When the last picture for the screen began to be drawn. */
-  let began = 0
-
-  function context(): Gpu {
-    if (!gpu || gpu.gl.isContextLost()) gpu = createGpu()
-    return gpu
-  }
-
-  // A background picture can be large, so it is let go of when the photo comes without it.
-  function forgetPicture(image: Bitmap | undefined) {
-    if (!picture || picture.image === image) return
-    if (picture.gpu === gpu) gpu.release([], [picture.texture])
-    picture = undefined
-  }
 
   // Preparing the frame is the slow part, and most changes keep the photo and crop.
   function reuse(photo: Photo): Prepared {
@@ -715,14 +837,6 @@ export function createRenderer(registry: Registry) {
       unlit = undefined
     }
     return prepared
-  }
-
-  function upload(current: Gpu, photo: Photo): Upload {
-    if (uploaded?.gpu !== current || uploaded.photo.image !== photo.image || uploaded.photo.mask !== photo.mask) {
-      if (uploaded?.gpu === current) current.release([], [uploaded.mask, uploaded.original])
-      uploaded = { gpu: current, photo, mask: maskTexture(current, photo) }
-    }
-    return uploaded
   }
 
   // Reading the adjusted frame back and bringing out the faces is slow, and a change of style,
@@ -761,6 +875,51 @@ export function createRenderer(registry: Registry) {
     return unlit.frame
   }
 
+  return {
+    reuse,
+    develop,
+    /** Drops the frames of a photo other than this one, which would otherwise stay. */
+    forget(image: Bitmap): void {
+      if (!prepared || prepared.photo.image === image) return
+      for (const frame of [developed?.frame, unlit?.frame]) if (frame) store.release(frame)
+      prepared = developed = unlit = undefined
+    },
+  }
+}
+
+export function createRenderer(registry: Registry) {
+  const store = createStore(keptBytes)
+  const kept: Kept = { store, cellsOf: createCellCache(store) }
+  let gpu: Gpu | undefined
+  let cut = createFrames(registry, store)
+  let whole = createFrames(registry, store)
+  let uploaded: Upload | undefined
+  let picture: { gpu: Gpu; image: Bitmap; softness: number; texture: WebGLTexture } | undefined
+  /** When the last picture for the screen began to be drawn. */
+  let began = 0
+
+  function context(): Gpu {
+    if (!gpu || gpu.gl.isContextLost()) gpu = createGpu()
+    return gpu
+  }
+
+  // A background picture can be large, so it is let go of when the photo comes without it.
+  function forgetPicture(image: Bitmap | undefined) {
+    if (!picture || picture.image === image) return
+    if (picture.gpu === gpu) gpu.release([], [picture.texture])
+    picture = undefined
+  }
+
+  function upload(current: Gpu, photo: Photo): Upload {
+    if (uploaded?.gpu !== current || uploaded.photo.image !== photo.image || uploaded.photo.mask !== photo.mask) {
+      if (uploaded?.gpu === current) {
+        current.release([], [uploaded.mask, uploaded.original, uploaded.ends?.photo, uploaded.ends?.mask])
+      }
+      uploaded = { gpu: current, photo, mask: maskTexture(current, photo) }
+    }
+    return uploaded
+  }
+
   function pictureTexture(current: Gpu, image: Bitmap, softness: number): WebGLTexture {
     if (picture?.gpu === current && picture.image === image && picture.softness === softness) return picture.texture
     if (picture?.gpu === current) current.release([], [picture.texture])
@@ -783,17 +942,39 @@ export function createRenderer(registry: Registry) {
     const photo = turnedPhoto(given, longest)
     forgetPicture(photo.picture)
     const recipe = parseRecipe(input, registry)
-    const style = registry.styles.find((each) => each.id === recipe.style.id)!
-    const face = fontById(recipe.font)
-    const font = await loadFont(face)
-    const ready = reuse(photo)
+    const layers = layersOf(recipe, photo)
+    const fonts = await Promise.all(
+      layers.map(async ({ layer }) => ({ face: fontById(layer.font), font: await loadFont(fontById(layer.font)) })),
+    )
+    const ready = cut.reuse(photo)
+    whole.forget(photo.image)
     for (let attempt = 1; ; attempt++) {
       const current = context()
       try {
         const held = upload(current, ready.photo)
-        const { adjusted, frame, tonesOf } = develop(current, ready, recipe, photo.faces, held.mask)
-        const cells = styleCells(style, recipe, ready.crop, frame, adjusted, tonesOf, font, face, current.maxTexture, kept)
-        return work({ gpu: current, recipe, style, cells, frame, ready, upload: held, picture: photo.picture })
+        /** Without `marked` the grid has its size alone, and the layer's characters are not looked at. */
+        const sheet = (status: LayerStatus, cutLater: boolean, marked = true): Sheet => {
+          const { index, layer } = status
+          // Without a mask the cut photo is the whole one.
+          const uncut = photo.mask !== undefined && layer.area !== 'subject'
+          const from = uncut ? whole : cut
+          const own = uncut ? whole.reuse({ ...photo, mask: undefined, foreground: undefined }) : ready
+          const { adjusted, frame, tonesOf } = from.develop(current, own, recipe, photo.faces, held.mask)
+          const style = registry.styles.find((each) => each.id === layer.style.id)!
+          const view = { ...recipe, style: layer.style, font: layer.font, intensity: layer.intensity, color: layer.color }
+          const { face, font } = fonts[index]!
+          // A subject layer is cut along the mask where it meets a background layer.
+          const meets = cutLater && !uncut && splits(layers, photo)
+          let cells: CellGrid
+          if (marked) {
+            cells = styleCells(style, view, own.crop, frame, adjusted, tonesOf, font, face, current.maxTexture, kept, index, meets)
+          } else {
+            const { columns, rows } = style.grid(layer.style.params, own.crop.height / own.crop.width, current.maxTexture)
+            cells = createCellGrid(columns, rows)
+          }
+          return { ...status, style, cells, frame }
+        }
+        return work({ gpu: current, recipe, layers, sheet, ready, upload: held, picture: photo.picture })
       } catch (error) {
         const lost = current.gl.isContextLost()
         // What a failed rendering made is freed with its context.
@@ -820,10 +1001,39 @@ export function createRenderer(registry: Registry) {
     return draw(
       photo,
       input,
-      ({ gpu, recipe, style, cells, frame, ready, upload, picture }) => {
+      ({ gpu, recipe, layers, sheet, ready, upload, picture }) => {
         const { width, height } = fitSize(ready.crop, size)
         if (region) checkRegion(region, width, height)
-        const own: Textures = cellTextures(gpu, cells, height / width, fontById(recipe.font))
+        // The recipe's own frame and grid are part of a rendering even when its layer is not drawn.
+        const bottom = sheet(layers[0]!, true, shows(layers[0]!))
+        const sheets = layers.filter(shows).map((each) => (each.index ? sheet(each, true) : bottom))
+        const masked = ready.photo.mask !== undefined
+        const split = splits(layers, ready.photo)
+        const uncut = masked && sheets.some(({ layer }) => layer.area !== 'subject')
+        // Masked one by one, subject layers would show through one another along the mask.
+        const subjects = sheets.filter(({ layer }) => layer.area === 'subject').length
+        // A photo's own alpha is its mask without a cutout, which must not cut each layer alone.
+        const faded = !masked && recipe.backdrop === 'transparent' && sheets.length > 1 && hasAlpha(ready.photo.image)
+        const whole = sheets.some(({ layer }) => layer.area === 'all')
+        const ends =
+          masked && whole && recipe.backdrop === 'transparent' && hasAlpha(ready.photo.image)
+            ? (upload.ends ??= { photo: alphaTexture(gpu, ready.photo.image), mask: alphaTexture(gpu, maskAlpha(ready.photo)) })
+            : undefined
+        const apart =
+          split || faded || (masked && recipe.backdrop === 'transparent' && (subjects > 1 || (!!ends && sheets.length > 1)))
+        const own: Textures = {}
+        const made: Textures[] = []
+        // A style that takes the whole photo sees no mask.
+        // Such a layer still ends where the photo's own alpha does.
+        const open = uncut ? { u_mask: ends?.photo ?? (own.u_mask = gpu.texture('R8', 1, 1, new Uint8Array([255]))) } : undefined
+        const drawable = sheets.map((each): Drawable => {
+          const { cells, layer, index } = each
+          const textures = cellTextures(gpu, cells, height / width, fontById(layer.font))
+          made.push(textures)
+          const whole = masked && layers[index]!.layer.area !== 'subject'
+          return { ...each, textures: { ...textures, ...(whole && open) } }
+        })
+        const { frame, cells } = bottom
         if (recipe.backdrop === 'blurred') {
           const small = fitSize(ready.crop, Math.round(blurredSize / recipe.backdropSoftness))
           const name = `blurred ${small.width}×${small.height}`
@@ -834,7 +1044,8 @@ export function createRenderer(registry: Registry) {
           }
           own.u_blurred = gpu.texture('RGBA8', small.width, small.height, bytes(image.data), { filter: gpu.gl.LINEAR })
         }
-        const textures: Textures = { u_mask: upload.mask, ...own }
+        const { u_mask: _, ...backdrop } = own
+        const textures: Textures = { u_mask: upload.mask, ...backdrop }
         if (recipe.backdrop === 'original') {
           textures.u_photo = upload.original ??= photoTexture(gpu, ready.photo.image)
         }
@@ -845,7 +1056,13 @@ export function createRenderer(registry: Registry) {
           picture,
           gpu,
           recipe,
-          style,
+          layers: drawable,
+          split,
+          apart,
+          faded,
+          // One layer alone is ended as it is drawn.
+          ...(ends && apart && { ends }),
+          uncut,
           cells,
           frame,
           crop: ready.crop,
@@ -858,7 +1075,7 @@ export function createRenderer(registry: Registry) {
           // Once all tiles are drawn: an error stays recorded until it is asked for.
           gpu.check(`a picture of ${width}×${height}px`)
         })
-        gpu.release([], Object.values(own))
+        gpu.release([], [own, ...made].flatMap((each) => Object.values(each)))
         return result
       },
       preview ? size : undefined,
@@ -874,9 +1091,23 @@ export function createRenderer(registry: Registry) {
     /** The recipe with every setting filled in, as a rendering reads it. */
     parse: (input: Recipe): Recipe => parseRecipe(input, registry),
 
-    /** The cell grid alone, for text output. */
-    cells(photo: Photo, recipe: Recipe): Promise<CellGrid> {
-      return draw(photo, recipe, ({ cells }) => cells)
+    /**
+     * The cell grid of one layer alone, for text and SVG output: 0 is the recipe's own style.
+     * `cut` is for output that cuts the layers along the mask itself, as the picture does where
+     * subject and background layers meet. Without it, the cells are those in sight: a background
+     * layer has none where the subject is.
+     */
+    cells(photo: Photo, recipe: Recipe, layer = 0, { cut: cutLater = false } = {}): Promise<CellGrid> {
+      return draw(photo, recipe, ({ layers, sheet, ready }) => {
+        const found = layers[layer]
+        if (!found) throw new Error(`The recipe has no layer ${layer}.`)
+        const { cells } = sheet(found, cutLater)
+        if (!cutLater && ready.photo.mask && found.layer.area === 'background') {
+          const { data } = resample(ready.frame, cells.columns, cells.rows)
+          for (let cell = 0; cell < cells.coverage.length; cell++) if (data[cell * 4 + 3]! >= 128) cells.coverage[cell] = 0
+        }
+        return cells
+      })
     },
 
     async render(photo: Photo, input: Recipe, options: RenderOptions): Promise<Rendering> {
@@ -916,10 +1147,9 @@ export function createRenderer(registry: Registry) {
     dispose(): void {
       gpu?.gl.getExtension('WEBGL_lose_context')?.loseContext()
       gpu = undefined
-      prepared = undefined
+      cut = createFrames(registry, store)
+      whole = createFrames(registry, store)
       uploaded = undefined
-      developed = undefined
-      unlit = undefined
       picture = undefined
       store.clear()
     },

@@ -65,3 +65,32 @@ export function setCell(grid: CellGrid, cell: number, index: number, coverage: n
     grid.colors[at + 2] = color[2]
   }
 }
+
+/**
+ * `grid` with the cells that hold nothing taken from `from`, a grid of the same size. The cells
+ * that hold something stay as they are.
+ */
+export function filled(grid: CellGrid, from: CellGrid): CellGrid {
+  const { columns, rows, planes } = grid
+  const count = columns * rows
+  const out = {
+    ...grid,
+    index: grid.index.slice(),
+    coverage: grid.coverage.slice(),
+    colors: grid.colors.slice(),
+    ...(grid.whole && { whole: grid.whole.slice() }),
+    ...(grid.kept && { kept: grid.kept.slice() }),
+  }
+  for (let cell = 0; cell < count; cell++) {
+    if ((grid.whole ?? grid.coverage)[cell]) continue
+    out.index[cell] = from.index[cell]!
+    out.coverage[cell] = from.coverage[cell]!
+    if (out.whole) out.whole[cell] = (from.whole ?? from.coverage)[cell]!
+    if (out.kept) out.kept[cell] = from.kept?.[cell] ?? 0
+    for (let plane = 0; plane < planes; plane++) {
+      const at = (plane * count + cell) * 3
+      out.colors.set(from.colors.subarray(at, at + 3), at)
+    }
+  }
+  return out
+}

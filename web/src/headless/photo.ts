@@ -114,8 +114,11 @@ async function background(url: string): Promise<ImageData> {
   }
 }
 
-export async function preparePhoto(url: string, job: Cutting): Promise<Photo> {
-  const image = await decodeImage(await fetchBlob('photo', url))
+export const readPhoto = async (url: string): Promise<ImageData> => decodeImage(await fetchBlob('photo', url))
+
+/** `read` is the photo where it had to be read before this: each input can be read only once. */
+export async function preparePhoto(url: string, job: Cutting, read?: ImageData): Promise<Photo> {
+  const image = read ?? (await readPhoto(url))
   // Read before the cutout: a picture that cannot be used is refused before anything is paid for.
   const picture = job.picture ? await background(job.picture) : undefined
   const mask = await cutOut(image, job)

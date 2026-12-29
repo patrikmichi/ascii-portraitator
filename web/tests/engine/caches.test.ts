@@ -99,6 +99,25 @@ describe('kept cells', () => {
     expect(cells('.#').index[0]).toBe(18)
   })
 
+  it('keep a grid for each layer of one style, so that neither takes the place of the other', () => {
+    const style = styles.find(({ id }) => id === 'ascii')!
+    let made = 0
+    const counted: StyleEffect = { ...style, cells: (context) => (made++, style.cells(context)) }
+    const { params } = parseRecipe({ version: 1, style: { id: 'ascii', params: { columns: 24 } } }, createRegistry([style])).style
+    const cached = createCellCache(createStore(1_000_000))
+    const image = portrait(60, 75).image
+    const context = (seed: number): CellContext => ({
+      params,
+      ...style.grid(params, 1.25),
+      seed,
+      painter: createPainter(colors, []),
+      shapes: () => coverage([...style.characters!(params)!].length),
+      sample: (columns, rows) => resample(image, columns, rows),
+    })
+    for (const layer of [0, 1, 0, 1]) cached(counted, context(layer + 1), image, [], layer)
+    expect(made).toBe(2)
+  })
+
   it.each(styles)('are those of the current settings: $id', (style) => {
     const store = createStore(1_000_000)
     const cached = createCellCache(store)

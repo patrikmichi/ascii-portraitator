@@ -1,4 +1,4 @@
-import { rgb, type Bitmap, type Photo, type Recipe, type Renderer, type Rgb } from '../engine'
+import { groundOf, rgb, type Bitmap, type Photo, type Recipe, type Renderer, type Rgb } from '../engine'
 import { encodePng, longestEdge, type PngOptions } from './png'
 
 export type PictureFormat = 'png' | 'jpg' | 'webp'
@@ -34,7 +34,7 @@ export async function renderPicture(
 ): Promise<ImageData> {
   const look = format === 'jpg' ? recipe : backed(recipe, transparent === true)
   const { image } = await renderer.render(photo, look, { size: longestEdge(size, photo) })
-  if (format === 'jpg') flatten(image.data, rgb(renderer.parse(recipe).color.background))
+  if (format === 'jpg') flatten(image.data, rgb(groundOf(renderer.parse(recipe))))
   return image
 }
 

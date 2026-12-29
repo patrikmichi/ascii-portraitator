@@ -259,3 +259,31 @@ export function blur({ width, height, data }: Bitmap, radius = 2): Bitmap {
   }
   return { width, height, data: from }
 }
+
+/** Below this alpha a style puts no mark on a sample. */
+const faint = 16
+
+/**
+ * Gives every sample too faint for a mark the color and alpha of its most covered neighbor within
+ * `reach` samples, so that a style's marks reach past the subject's edge. Where a layer is cut
+ * along the mask afterwards, this leaves none of the edge bare. The style still lays its marks
+ * by its own pattern, and the samples further in stay as they are.
+ */
+export function spread({ width, height, data }: Bitmap, reach: number): Bitmap {
+  const out = new Uint8ClampedArray(data)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4
+      if (data[at + 3]! >= faint) continue
+      let from = -1
+      for (let ny = Math.max(0, y - reach); ny <= Math.min(height - 1, y + reach); ny++) {
+        for (let nx = Math.max(0, x - reach); nx <= Math.min(width - 1, x + reach); nx++) {
+          const near = (ny * width + nx) * 4
+          if (data[near + 3]! >= faint && (from < 0 || data[near + 3]! > data[from + 3]!)) from = near
+        }
+      }
+      if (from >= 0) out.set(data.subarray(from, from + 4), at)
+    }
+  }
+  return { width, height, data: out }
+}
