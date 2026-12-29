@@ -198,3 +198,16 @@ for (const [width, height] of [
     }
   })
 }
+
+test('brings the note about a new layer into sight on a phone, and nothing else moves', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await expect(artwork(page)).toBeVisible()
+  await settled(page)
+  const note = page.getByRole('note')
+  const top = (await note.boundingBox())!.y
+  await section(page, 'Layers')
+  await button(page, 'Add layer').click()
+  await expect(page.getByText('Choose a look for this layer')).toBeInViewport({ ratio: 1 })
+  expect((await note.boundingBox())!.y).toBe(top)
+})

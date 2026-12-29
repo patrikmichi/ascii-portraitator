@@ -115,7 +115,12 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
   const fresh = added?.index === chosen.index && added.as === untouched(chosen)
   // Where the list fills the panel, the note would be out of sight below it.
   useEffect(() => {
-    if (fresh) hint.current?.scrollIntoView({ block: 'nearest' })
+    if (!fresh) return
+    // The panel alone scrolls: `scrollIntoView` would move the page around it too, and on a phone
+    // the panel can reach below the window.
+    const view = hint.current!.closest('[data-slot="scroll-area-viewport"]')!
+    const below = hint.current!.getBoundingClientRect().bottom - Math.min(view.getBoundingClientRect().bottom, innerHeight)
+    if (below > 0) view.scrollTop += below + 8
   }, [fresh])
   const area = cutout || chosen.layer.area === 'background' ? chosen.layer.area : 'all'
   const tune = (part: Partial<Recipe>, transient?: boolean) => change((now) => within(now, chosen.index, (view) => ({ ...view, ...part })), transient)
