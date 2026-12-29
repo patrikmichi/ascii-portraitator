@@ -59,7 +59,7 @@ test('the page of the command line draws the pixels of the editor’s export, tu
       {
         image: decoded,
         mask: subject,
-        faces: await detectFaces(decoded, signal),
+        faces: await detectFaces(decoded, signal, turn),
         turn,
         crop: subjectCrop(new ImageData(alpha, upright.image.width, upright.image.height), '4:5'),
         picture: await decodePicture(picture),
