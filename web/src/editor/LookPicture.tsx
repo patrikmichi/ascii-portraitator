@@ -17,7 +17,8 @@ export function LookPicture({ photo, slot, recipe, edge }: { photo: EditorPhoto 
 
   useEffect(() => {
     const target = canvas.current
-    if (target && thumbnail && thumbnail !== 'failed') paint(target, thumbnail)
+    // One that was let go has no size, and what the canvas shows of it stays.
+    if (target && thumbnail && thumbnail !== 'failed' && thumbnail.width) paint(target, thumbnail)
   }, [thumbnail])
 
   if (thumbnail === 'failed') {

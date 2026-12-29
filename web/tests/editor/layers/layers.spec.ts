@@ -396,3 +396,32 @@ test('adds a layer with the look of the chosen one', async ({ page }) => {
   await expect(rows(page)).toHaveCount(3)
   expect((await names(page))[0]).toContain(style)
 })
+
+test('keeps only so many previews of layers, and closes the others', async ({ page }) => {
+  await page.addInitScript(() => {
+    const painted = new Set<ImageBitmap>()
+    const draw = CanvasRenderingContext2D.prototype.drawImage as (...args: unknown[]) => void
+    CanvasRenderingContext2D.prototype.drawImage = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+      if (this.canvas.dataset.thumbnail?.startsWith('layer ')) painted.add(args[0] as ImageBitmap)
+      draw.apply(this, args)
+    } as typeof CanvasRenderingContext2D.prototype.drawImage
+    Object.assign(window, { painted })
+  })
+  await open(page)
+  const drawn = () => page.evaluate(() => (window as unknown as { painted: Set<ImageBitmap> }).painted.size)
+  const looks = page.locator('[aria-label="Looks"] [role="radio"]')
+  for (let index = 1; index <= 40; index++) {
+    const before = await drawn()
+    await looks.nth(index).click()
+    await expect.poll(drawn).toBeGreaterThan(before)
+  }
+  const painted = () =>
+    page.evaluate(() => {
+      const all = [...(window as unknown as { painted: Set<ImageBitmap> }).painted]
+      return { all: all.length, closed: all.filter((each) => !each.width).length, last: all.at(-1)!.width }
+    })
+  const { all, closed, last } = await painted()
+  expect(all).toBeGreaterThan(30)
+  expect(all - closed).toBeLessThanOrEqual(25)
+  expect(last).toBeGreaterThan(0)
+})
