@@ -1,5 +1,6 @@
 import { layersOf, shows, type LayerStatus, type Recipe } from '../../engine'
-import { isTextStyle, layerName, type PictureFormat } from '../../export'
+import { isTextStyle, type PictureFormat } from '../../export'
+import { stackOf, titles } from '../layers/stack'
 
 export type Format = PictureFormat | 'svg' | 'text' | 'grid'
 
@@ -24,7 +25,7 @@ export function unavailable(format: Format, recipe: Recipe, photo: { mask?: unkn
   const other = format === 'text' ? undefined : layers.filter(shows).find((each) => !textual(each))
   const none = format === 'text' && !layers.some((each) => !each.omitted && textual(each))
   if (!other && !none) return
-  if (layers.length > 1) return other ? `Layer ${layerName(other)} has no SVG form.` : 'No drawn layer has a text form.'
+  if (layers.length > 1) return other ? `${titles(stackOf(recipe))[other.index]} (layer ${other.index + 1}) has no SVG form.` : 'No drawn layer has a text form.'
   if (layers[0]!.layer.style.id === 'typewriter') return 'Letters typed over one another have no text form. Set Strikes to 1.'
   return 'Text and SVG are available for ASCII, block and Braille styles.'
 }
