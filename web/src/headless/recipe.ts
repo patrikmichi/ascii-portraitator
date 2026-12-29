@@ -175,13 +175,13 @@ export function buildRecipe(choices: Choices, style: string | undefined, size: n
   // Merging would hide a value of the wrong shape, so what was given is checked on its own first.
   if (started) parseRecipe({ ...(given as Draft), style: (given as Draft).style === undefined ? { id: 'dither' } : (given as Draft).style })
   const base = (given ?? { version: 1 }) as Draft
-  const id = style ?? (started ? base.style?.id : 'dither')
-  if (id !== undefined) checkStyle(id)
+  const id = style ?? base.style?.id ?? 'dither'
+  checkStyle(id)
 
   const own = writtenOut(base.style)
   const draft: Draft = {
     ...base,
-    style: id === undefined || id === base.style?.id || id === own?.id ? { ...own } : { id },
+    style: id === base.style?.id || id === own?.id ? { ...own } : { id },
     color: colors(choices, base.color, started),
   }
   // The photo's own colors are wanted as they are, which automatic exposure would change.
