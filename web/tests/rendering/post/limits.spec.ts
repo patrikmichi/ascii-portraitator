@@ -123,7 +123,7 @@ test('an effect that reads farther than a texture holds still exports at the lar
     const roomy = engine.createRenderer(effects.registry)
     const draw = async (look: typeof sort) => cellColors((await roomy.render(photo, look, { size: 8192, tileSize: 8192 })).image, 100, 125)
     const whole = await draw(liquid)
-    const plain = await draw(recipe('ascii', {}))
+    const wholeSorted = await draw(sort)
     // A context is made at the first use, and asks for its limit then.
     const limit = WebGL2RenderingContext.prototype.getParameter
     WebGL2RenderingContext.prototype.getParameter = function (name) {
@@ -138,20 +138,19 @@ test('an effect that reads farther than a texture holds still exports at the lar
       const at = ((region.y + y) * exported.width + region.x) * 4
       same.data.set(exported.data.subarray(at, at + region.width * 4), y * region.width * 4)
     }
-    // Pixel sort draws its lines by whole pixels, so at another size they fall elsewhere.
     const sorted = (await small.render(photo, sort, { size: 8192 })).image
     WebGL2RenderingContext.prototype.getParameter = limit
     return {
       size: [exported.width, exported.height, sorted.width],
       liquid: compare(whole, cellColors(exported, 100, 125)).mean,
       region: compare(same, part).differing,
-      sorted: compare(plain, cellColors(sorted, 100, 125)).mean,
+      sorted: compare(wholeSorted, cellColors(sorted, 100, 125)).mean,
     }
   })
   expect(result.size).toEqual([6554, 8192, 6554])
   expect(result.liquid).toBeLessThan(6)
   expect(result.region).toBe(0)
-  expect(result.sorted).toBeGreaterThan(10)
+  expect(result.sorted).toBeLessThan(6)
 })
 
 test('a chain drawn in stages for the screen reads nothing back and is the picture of the file', async ({ page }) => {

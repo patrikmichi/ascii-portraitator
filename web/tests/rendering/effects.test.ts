@@ -105,7 +105,8 @@ describe('pixel sort', () => {
       spills: sort.spills!({ ...usual, ...params }),
       reach: sort.passes[0]!.reach!({ ...usual, ...params }),
     })
-    expect(moves({})).toEqual({ spills: true, reach: 0.11 })
+    expect(moves({}).spills).toBe(true)
+    expect(moves({}).reach).toBeCloseTo(0.11, 2)
     expect(moves({ lines: 0 })).toEqual({ spills: false, reach: 0 })
     expect(moves({ amount: 0 })).toEqual({ spills: false, reach: 0 })
   })

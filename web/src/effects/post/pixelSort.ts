@@ -6,14 +6,17 @@ const samples = 32
 /** Steps of brightness the points of a run are ordered by. */
 const buckets = 32
 
+/** How far from a point of a run its color is averaged, as a share of the image. */
+const spread = 1 / 2800
+
+const sorts = ({ amount, lines }: Params) => (amount as number) > 0 && (lines as number) > 0
+
 /**
  * Runs of light pixels ordered by brightness. Every line is cut into pieces of a length of its
  * own, set off by the seed, and each piece is read at the same points from all of its pixels, so
  * no run is longer than a piece and a tile needs no more than that around it. Where a run ends is
  * read from the small copy, so that the gaps between characters and lines do not cut it short.
  */
-const sorts = ({ amount, lines }: Params) => (amount as number) > 0 && (lines as number) > 0
-
 export const pixelSort: PostEffect = {
   kind: 'post',
   id: 'pixel-sort',
@@ -41,7 +44,7 @@ export const pixelSort: PostEffect = {
   ],
   passes: [
     {
-      reach: (params) => (sorts(params) ? (params.length as number) : 0),
+      reach: (params) => (sorts(params) ? (params.length as number) + spread : 0),
       reduced: true,
       shader: `${linear}${luminance}
 uniform float u_amount;
@@ -62,13 +65,21 @@ int ranked(int rank, int first, int last) {
   }
   return last;
 }
+// The color of a point of a run, premultiplied: the average of a share of the image around it, so
+// that a sharp export and a small preview read the same.
+vec4 taken(vec2 at) {
+  float apart = u_unit * ${spread};
+  vec2 mirrored = vec2(apart, -apart);
+  return (weighted(at - apart) + weighted(at + mirrored) + weighted(at - mirrored) + weighted(at + apart)) / 4.0;
+}
 vec4 effect(vec2 position) {
   vec4 color = pixel(position);
   if (u_amount == 0.0) return color;
   bool down = u_direction < 2.0;
   float along = down ? position.y : position.x;
   float across = down ? position.x : position.y;
-  float thick = max(1.0, floor(u_unit * 0.006));
+  // A share of the image, so that the lines fall in the same places at every size.
+  float thick = u_unit * 0.006;
   int line = int(floor(across / thick));
   // The lines left as they are keep the picture readable between the streaks.
   if (hash(ivec2(line, 13)) >= u_lines) return color;
@@ -85,7 +96,7 @@ vec4 effect(vec2 position) {
   int last = mine;
   for (int way = -1; way <= 1; way += 2) {
     for (int i = way < 0 ? mine : mine + 1; i >= 0 && i < ${samples}; i += way) {
-      float at = floor(start + (float(i) + 0.5) * step) + 0.5;
+      float at = start + (float(i) + 0.5) * step;
       vec4 around = reducedPixel(down ? vec2(middle, at) : vec2(at, middle));
       if (luminance(around.rgb) * around.a < u_threshold) {
         if (i == mine) return color;
@@ -97,8 +108,8 @@ vec4 effect(vec2 position) {
   }
   if (last <= first) return color;
   for (int i = first; i <= last; i++) {
-    float at = floor(start + (float(i) + 0.5) * step) + 0.5;
-    vec4 read = weighted(down ? vec2(middle, at) : vec2(at, middle));
+    float at = start + (float(i) + 0.5) * step;
+    vec4 read = taken(down ? vec2(middle, at) : vec2(at, middle));
     // By the square root, so that dark colors are told apart as well as light ones.
     bucket[i] = min(int(sqrt(luminance(read.rgb)) * float(${buckets})), ${buckets - 1});
     count[bucket[i]]++;
@@ -110,10 +121,10 @@ vec4 effect(vec2 position) {
   bool rising = u_direction == 0.0 || u_direction == 2.0;
   int darker = ranked(rising ? low - first : last - low, first, last);
   int lighter = ranked(rising ? high - first : last - high, first, last);
-  float at = floor(start + (float(darker) + 0.5) * step) + 0.5;
-  vec4 from = weighted(down ? vec2(middle, at) : vec2(at, middle));
-  at = floor(start + (float(lighter) + 0.5) * step) + 0.5;
-  vec4 to = weighted(down ? vec2(middle, at) : vec2(at, middle));
+  float at = start + (float(darker) + 0.5) * step;
+  vec4 from = taken(down ? vec2(middle, at) : vec2(at, middle));
+  at = start + (float(lighter) + 0.5) * step;
+  vec4 to = taken(down ? vec2(middle, at) : vec2(at, middle));
   return straight(mix(vec4(color.rgb * color.a, color.a), mix(from, to, place - float(low)), u_amount));
 }`,
     },
