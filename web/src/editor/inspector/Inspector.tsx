@@ -1,5 +1,6 @@
-import { RotateCcwIcon } from 'lucide-react'
-import { memo, useCallback, useEffect, type ReactNode } from 'react'
+import { PlusIcon, RotateCcwIcon } from 'lucide-react'
+import { memo, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
 import { RadioGroup, RadioGroupSwatch } from '@/components/ui/radio-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
@@ -11,8 +12,8 @@ import { parseRecipe, styleGroups } from '../../effects'
 import type { Recipe } from '../../engine'
 import { styleById, swatches, swatchOf, withStyle, withSwatch } from '../catalog'
 import { IconButton } from '../IconButton'
-import { backdropName, LayersSection, layerTitle } from '../layers/LayersSection'
-import { viewOf, within } from '../layers/stack'
+import { backdropName, LayersSection, untouched } from '../layers/LayersSection'
+import { added, mostLayers, nextLayer, stackOf, titles, viewOf, within } from '../layers/stack'
 import { stackedScreen } from '../layout'
 import type { EditorPhoto } from '../photo'
 import { layersOf } from '../../engine'
@@ -83,10 +84,14 @@ interface HeaderProps {
   change: SectionProps['change']
   /** Resets a section of the photo, which the look has no settings for. */
   onPhotoReset: (() => void) | undefined
+  /** Adds a layer, in the header of the layers. */
+  onAdd: (() => void) | undefined
+  /** The picture has all the layers it can have. */
+  full: boolean
 }
 
 /** A section's name and what goes for all of it, which the drag of one of its settings leaves as it is. */
-const SectionHeader = memo(function SectionHeader({ section, modified, style, own, disabled, change, onPhotoReset }: HeaderProps) {
+const SectionHeader = memo(function SectionHeader({ section, modified, style, own, disabled, change, onPhotoReset, onAdd, full }: HeaderProps) {
   return (
     <div className="flex h-12 shrink-0 items-center gap-1 border-b pr-3 pl-4 short:h-10">
       <h3 className="text-[0.9375rem] font-semibold">{sectionName[section]}</h3>
@@ -101,6 +106,19 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
         >
           <RotateCcwIcon />
         </IconButton>
+      )}
+      {onAdd && (
+        <div className="ml-auto flex items-center gap-2">
+          {full && (
+            <span id="full" className="text-xs text-muted-foreground">
+              Four at most
+            </span>
+          )}
+          <Button variant="outline" className="h-8 gap-1 px-2.5" aria-label="Add layer" aria-describedby={full ? 'full' : undefined} disabled={disabled || full} onClick={onAdd}>
+            <PlusIcon />
+            Add
+          </Button>
+        </div>
       )}
       {section === 'style' && (
         <SearchSelect
@@ -140,6 +158,17 @@ export const Inspector = memo(function Inspector(props: Props) {
   }, [styleError, onSection])
 
   const problem = contrastProblem(recipe, tones)
+  const names = titles(stackOf(recipe))
+  const [fresh, setFresh] = useState<{ index: number; as: string }>()
+  const add = useCallback(() => {
+    // Made here as well as in the change, to know what the new layer looks like as added.
+    const layer = nextLayer(recipe, own, cutout)
+    change((now) => added(now, layer))
+    const index = stackOf(recipe).length
+    setFresh({ index, as: untouched({ index, layer }) })
+    onBehind(false)
+    onLayer(index)
+  }, [recipe, own, cutout, change, onBehind, onLayer])
   const unchosen = !disabled && recipe.backdrop === 'picture' && !picture.chosen
   const uncut = !disabled && !cutout && recipe.backdrop !== 'palette'
   const openBackground = useCallback(() => {
@@ -167,7 +196,7 @@ export const Inspector = memo(function Inspector(props: Props) {
         }}
         behind={behind}
         onBehind={() => onBehind(true)}
-        look={own}
+        added={fresh}
         onCutOut={onCutOut}
         background={<BackgroundSettings {...{ recipe, own, cutout, disabled, change, commit, picture, problem }} />}
       />
@@ -260,13 +289,15 @@ export const Inspector = memo(function Inspector(props: Props) {
                 disabled={disabled}
                 change={edited ? changeLayer : change}
                 onPhotoReset={photoReset}
+                onAdd={each === 'layers' ? add : undefined}
+                full={layers.length >= mostLayers}
               />
               {edited && layers.length > 1 && (
                 <div className="shrink-0 border-b px-4 py-2">
                   <SelectSetting
                     label="Editing layer"
                     value={String(layer)}
-                    options={layers.toReversed().map((status) => ({ value: String(status.index), label: `${status.index + 1} · ${layerTitle(status)}` }))}
+                    options={layers.toReversed().map((status) => ({ value: String(status.index), label: `${status.index + 1} · ${names[status.index]}` }))}
                     disabled={disabled}
                     onChange={(next) => onLayer(Number(next))}
                   />

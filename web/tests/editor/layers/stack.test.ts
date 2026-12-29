@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseRecipe } from '../../../src/effects'
 import { groundOf, layersOf, type Recipe } from '../../../src/engine'
-import { added, duplicated, moved, nextLayer, removed, stackOf, viewOf, within, withLook } from '../../../src/editor/layers/stack'
+import { added, duplicated, moved, nextLayer, removed, stackOf, titles, viewOf, within, withLook, withStack } from '../../../src/editor/layers/stack'
 
 const recipe = (changes: object = {}): Recipe => parseRecipe({ version: 1, style: { id: 'ascii' }, ...changes })
 const red = { mode: 'palette', background: '#FF0000', ink: '#FFFFFF' } as const
@@ -69,4 +69,18 @@ describe('the stack of a recipe', () => {
     expect(stackOf(changed)[1]).toMatchObject({ area: 'background', opacity: 0.5, name: 'Behind', color: blue })
     expect(changed.backdrop).toBe('palette')
   })
+})
+
+it('numbers the second of two layers that would be called alike, from the bottom up', () => {
+  const ascii = { style: { id: 'ascii' } }
+  const of = recipe({ layers: [ascii, { ...ascii, name: 'Outline' }, ascii] })
+  expect(titles(stackOf(of))).toEqual(['ASCII', 'ASCII 2', 'Outline', 'ASCII 3'])
+})
+
+it('takes the layers of a look that has its own, and its ground with them', () => {
+  const look = recipe({ color: blue, layers: [{ style: { id: 'full-block' } }] })
+  const changed = withStack(moved(two, 0, 1), look)
+  expect(styles(changed)).toEqual(['ascii', 'full-block'])
+  expect(changed).toMatchObject({ color: blue, backdrop: 'palette' })
+  expect(changed.ground).toBeUndefined()
 })

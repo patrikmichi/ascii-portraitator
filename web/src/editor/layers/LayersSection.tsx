@@ -1,4 +1,4 @@
-import { EllipsisVerticalIcon, EyeIcon, EyeOffIcon, GripVerticalIcon, PlusIcon } from 'lucide-react'
+import { EllipsisVerticalIcon, EyeIcon, EyeOffIcon, GripVerticalIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -15,14 +15,14 @@ import { SelectSetting } from '../inspector/SelectSetting'
 import { LookPicture } from '../LookPicture'
 import type { EditorPhoto } from '../photo'
 import { blendOptions } from './blends'
-import { added, duplicated, moved, mostLayers, nextLayer, removed, renamed, setLayer, within } from './stack'
+import { duplicated, looked, moved, mostLayers, removed, renamed, setLayer, stackOf, titles, within } from './stack'
 
 const areaName: Record<Scope, string> = { all: 'Everything', subject: 'Subject', background: 'Background' }
 /** The shorter edge of a row's preview, in CSS pixels. */
 const previewEdge = 40
 
-/** What a row calls a layer. */
-export const layerTitle = ({ layer }: LayerStatus): string => layer.name || styleById(layer.style.id).label
+/** What makes a layer new no more once it is changed. */
+export const untouched = ({ layer }: LayerStatus): string => JSON.stringify([looked(layer), layer.area, layer.blend, layer.opacity])
 
 /** The layer alone on its own background color, which shows what it draws whatever is around it. */
 const alone = (recipe: Recipe, { layer: { style, font, intensity, color } }: LayerStatus): Recipe =>
@@ -37,17 +37,18 @@ interface Props extends SectionProps {
   /** The background's row is the chosen one. */
   behind: boolean
   onBehind(): void
-  /** The look a new layer starts as. */
-  look: Recipe
+  /** The layer just added, as it was added, which looks like the one it came from. */
+  added: { index: number; as: string } | undefined
   /** Cuts the person out. Absent while that is on. */
   onCutOut: (() => void) | undefined
   /** The settings of the background, shown while its row is chosen. */
   background: ReactNode
 }
 
-export function LayersSection({ recipe, cutout, disabled, change, commit, photo, layer, onLayer, behind, onBehind, look, onCutOut, background }: Props) {
+export function LayersSection({ recipe, cutout, disabled, change, commit, photo, layer, onLayer, behind, onBehind, added, onCutOut, background }: Props) {
   const states = layersOf(recipe, { mask: cutout ? true : undefined })
   const count = states.length
+  const names = titles(stackOf(recipe))
   const full = count >= mostLayers
   const rows = useRef<(HTMLButtonElement | null)[]>([])
   const [focus, setFocus] = useState<number>()
@@ -55,6 +56,7 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
   /** A row on its way by its handle: how far it has come, in pixels, and the places it passes. */
   const [drag, setDrag] = useState<{ from: number; start: number; step: number; by: number }>()
   const [announced, setAnnounced] = useState('')
+  const hint = useRef<HTMLParagraphElement>(null)
 
   useEffect(() => {
     if (focus === undefined) return
@@ -66,7 +68,7 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
     if (to < 0 || to >= count || to === from) return
     change((now) => moved(now, from, to))
     onLayer(to)
-    setAnnounced(`${layerTitle(states[from]!)} moved to ${to + 1} of ${count}`)
+    setAnnounced(`${names[from]} moved to ${to + 1} of ${count}`)
   }
   const keys = (event: KeyboardEvent, index: number) => {
     if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
@@ -81,12 +83,7 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
     // The one above takes its place in the list, else the one below.
     const next = Math.min(index, count - 2)
     onLayer(next)
-    setAnnounced(`${layerTitle(states[index]!)} deleted`)
-  }
-  const add = () => {
-    change((now) => added(now, nextLayer(now, look, cutout)))
-    onLayer(count)
-    setAnnounced('Layer added')
+    setAnnounced(`${names[index]} deleted`)
   }
 
   /** The place a dragged row would take, counted from the bottom. */
@@ -115,23 +112,21 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
   })
 
   const chosen = states[Math.min(layer, count - 1)]!
+  const fresh = added?.index === chosen.index && added.as === untouched(chosen)
+  // Where the list fills the panel, the note would be out of sight below it.
+  useEffect(() => {
+    if (fresh) hint.current?.scrollIntoView({ block: 'nearest' })
+  }, [fresh])
   const area = cutout || chosen.layer.area === 'background' ? chosen.layer.area : 'all'
   const tune = (part: Partial<Recipe>, transient?: boolean) => change((now) => within(now, chosen.index, (view) => ({ ...view, ...part })), transient)
 
   return (
     <>
       <Group>
-        <div className="flex flex-col gap-2">
-          <Button variant="outline" disabled={disabled || full} onClick={add}>
-            <PlusIcon />
-            Add layer
-          </Button>
-          {full && <p className="text-xs text-muted-foreground">Four layers at most.</p>}
-        </div>
         <ul aria-label="Layers" className="-mx-2 flex flex-col">
           {states.toReversed().map((status) => {
             const { index, omitted } = status
-            const title = layerTitle(status)
+            const title = names[index]!
             const picked = !behind && index === chosen.index
             const style: CSSProperties = { transform: offset(index) ? `translateY(${offset(index)}px)` : undefined }
             return (
@@ -250,7 +245,20 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
       {behind ? (
         <Group title="Background">{background}</Group>
       ) : (
-        <Group title={`Layer ${chosen.index + 1} of ${count}`}>
+        <Group>
+          <div>
+            <h4 className="truncate text-xs font-medium" title={names[chosen.index]}>
+              {names[chosen.index]}
+            </h4>
+            <p className="text-xs text-muted-foreground">
+              Layer {chosen.index + 1} of {count}
+            </p>
+          </div>
+          {fresh && (
+            <p ref={hint} role="status" className="rounded-lg bg-muted px-3 py-2 text-xs">
+              Choose a look for this layer
+            </p>
+          )}
           <SelectSetting
             label="Area"
             value={area}

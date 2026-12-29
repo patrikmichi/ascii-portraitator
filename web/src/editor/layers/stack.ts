@@ -4,14 +4,30 @@
  */
 import { parseRecipe } from '../../effects'
 import { groundOf, layersOf, maxLayers, type Layer, type Recipe } from '../../engine'
+import { styleById } from '../catalog'
 
 /** How many layers a picture can have. */
 export const mostLayers = maxLayers + 1
 
 export const stackOf = (recipe: Recipe): Layer[] => layersOf(recipe, {}).map((status) => status.layer)
 
-/** The recipe with these layers. What is under the backdrops stays, whichever layer is now the bottom. */
-function withStack(recipe: Recipe, [bottom, ...above]: readonly Layer[]): Recipe {
+/**
+ * What each layer is called, from the bottom up: its name, else its style, numbered where more
+ * than one is called by the same style.
+ */
+export function titles(stack: readonly Layer[]): string[] {
+  const seen = new Map<string, number>()
+  return stack.map(({ name, style }) => {
+    if (name) return name
+    const { label } = styleById(style.id)
+    const nth = (seen.get(label) ?? 0) + 1
+    seen.set(label, nth)
+    return nth > 1 ? `${label} ${nth}` : label
+  })
+}
+
+/** The recipe with these layers, over `ground` where one of them is to stay what it is. */
+function withLayers(recipe: Recipe, [bottom, ...above]: readonly Layer[], ground: string | undefined): Recipe {
   const { style, font, intensity, color, area, opacity, blend, hidden, name } = bottom!
   return parseRecipe({
     ...recipe,
@@ -25,33 +41,39 @@ function withStack(recipe: Recipe, [bottom, ...above]: readonly Layer[]): Recipe
     hidden,
     name,
     layers: above,
-    ground: groundOf(recipe),
+    ground,
   })
 }
+
+/** What is under the backdrops stays, whichever layer is now the bottom. */
+const rearranged = (recipe: Recipe, layers: readonly Layer[]) => withLayers(recipe, layers, groundOf(recipe))
+
+/** The recipe with the layers of a look that has its own, which bring their ground. */
+export const withStack = (recipe: Recipe, look: Recipe): Recipe => withLayers(recipe, stackOf(look), look.ground)
 
 export function moved(recipe: Recipe, from: number, to: number): Recipe {
   const stack = stackOf(recipe)
   if (from === to || !stack[from] || !stack[to]) return recipe
   stack.splice(to, 0, ...stack.splice(from, 1))
-  return withStack(recipe, stack)
+  return rearranged(recipe, stack)
 }
 
 /** Without a layer; the last one stays. */
 export function removed(recipe: Recipe, index: number): Recipe {
   const stack = stackOf(recipe)
-  return stack.length > 1 ? withStack(recipe, stack.toSpliced(index, 1)) : recipe
+  return stack.length > 1 ? rearranged(recipe, stack.toSpliced(index, 1)) : recipe
 }
 
 /** With a layer on top, or the recipe as it is when it is full. */
 export function added(recipe: Recipe, layer: Layer, at = stackOf(recipe).length): Recipe {
   const stack = stackOf(recipe)
-  return stack.length < mostLayers ? withStack(recipe, stack.toSpliced(at, 0, layer)) : recipe
+  return stack.length < mostLayers ? rearranged(recipe, stack.toSpliced(at, 0, layer)) : recipe
 }
 
 export const duplicated = (recipe: Recipe, index: number): Recipe => added(recipe, stackOf(recipe)[index]!, index + 1)
 
 export const renamed = (recipe: Recipe, index: number, name: string): Recipe =>
-  withStack(
+  rearranged(
     recipe,
     stackOf(recipe).map((layer, i) => {
       if (i !== index) return layer
@@ -61,13 +83,13 @@ export const renamed = (recipe: Recipe, index: number, name: string): Recipe =>
   )
 
 export const setLayer = (recipe: Recipe, index: number, part: Partial<Pick<Layer, 'area' | 'hidden'>>): Recipe =>
-  withStack(
+  rearranged(
     recipe,
     stackOf(recipe).map((layer, i) => (i === index ? { ...layer, ...part } : layer)),
   )
 
 /** The settings a layer takes from a look. */
-const looked = ({ style, font, intensity, color }: Recipe) => ({ style, font, intensity, color })
+export const looked = ({ style, font, intensity, color }: Pick<Recipe, 'style' | 'font' | 'intensity' | 'color'>) => ({ style, font, intensity, color })
 
 /**
  * A new layer as a look draws it. Over a single layer of a cutout it starts behind the subject,
