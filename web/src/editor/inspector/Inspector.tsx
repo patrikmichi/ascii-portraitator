@@ -4,6 +4,9 @@ import { RadioGroup, RadioGroupSwatch } from '@/components/ui/radio-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useMedia } from '@/lib/media'
+import type { PictureProps } from '../background/BackgroundSettings'
+import { contrastProblem, type Tones } from '../background/contrast'
+import { ContrastNotice } from '../background/ContrastNotice'
 import { styleGroups } from '../../effects'
 import type { Recipe } from '../../engine'
 import { styleById, swatches, swatchOf, withStyle, withSwatch } from '../catalog'
@@ -45,6 +48,8 @@ interface Props extends SectionProps {
   faces: number | undefined
   /** Why the style's settings cannot be drawn. */
   styleError: string | undefined
+  picture: PictureProps
+  tones: Tones
   cutoutSettings: ReactNode
   cropSettings: ReactNode
   /** Puts the whole photo back. Absent while nothing is cropped. */
@@ -96,7 +101,7 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
 })
 
 export const Inspector = memo(function Inspector(props: Props) {
-  const { section, onSection, name, own, strength, onStrength, faces, styleError, cutoutSettings, cropSettings, onUncrop, onResetCutout, ...shared } = props
+  const { section, onSection, name, own, strength, onStrength, faces, styleError, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, ...shared } = props
   const { recipe, disabled, change, commit } = shared
 
   // An explanation of why nothing is drawn has to be in sight.
@@ -104,8 +109,9 @@ export const Inspector = memo(function Inspector(props: Props) {
     if (styleError) onSection('style')
   }, [styleError, onSection])
 
+  const problem = contrastProblem(recipe, tones)
   const body: Record<Section, ReactNode> = {
-    style: <StyleSection {...shared} own={own} error={styleError} />,
+    style: <StyleSection {...shared} own={own} error={styleError} picture={picture} problem={problem} />,
     colors: (
       <>
         <Group>
@@ -128,6 +134,7 @@ export const Inspector = memo(function Inspector(props: Props) {
         </Group>
         <Group title="Custom colors">
           <ColorSection {...shared} />
+          {!disabled && <ContrastNotice problem={problem} change={change} />}
         </Group>
         <Group title="Color filter">
           <ColorFilter {...shared} />
@@ -158,11 +165,7 @@ export const Inspector = memo(function Inspector(props: Props) {
         </div>
       </>
     ),
-    photo: (
-      <Group>
-        <AdjustSection {...shared} faces={faces} />
-      </Group>
-    ),
+    photo: <AdjustSection {...shared} faces={faces} />,
     cutout: <Group>{cutoutSettings}</Group>,
     crop: <Group>{cropSettings}</Group>,
   }
@@ -185,7 +188,9 @@ export const Inspector = memo(function Inspector(props: Props) {
           const photoReset = each === 'crop' ? onUncrop : each === 'cutout' ? onResetCutout : undefined
           const reset = photoReset ?? sectionReset(each, recipe, own)
           return (
-            <TabsContent key={each} value={each} className="flex min-w-0 flex-col">
+            // The section before is kept for a frame, inert, and would share the room. Tailwind's
+            // `inert:` would hide this one too under anything inert.
+            <TabsContent key={each} value={each} className="flex min-w-0 flex-col [&[inert]]:hidden">
               <SectionHeader
                 section={each}
                 modified={reset !== undefined}

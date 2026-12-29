@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { upright } from '../../../src/editor/frame/turn'
+import { turnedPhoto } from '../../../src/engine'
+import { describe, expect, it, vi } from 'vitest'
 import { fitFace, inside, masked, moved, reshaped, zoomed, zoomOf, fitSubject, aspects, bounded, resized, swapped, type Frame } from '../../../src/editor/frame/crop'
 import { checkCrop, subjectCrop } from '../../../src/engine'
 import type { Face } from '../../../src/portrait/types'
@@ -85,11 +87,29 @@ describe('the frame', () => {
   })
 })
 
-it('finds nothing to fit to in a cutout that holds no subject', () => {
+it('looks for the subject in slices, between which the page does its other work', async () => {
+  // Every look at the clock finds that 10ms have passed.
+  let time = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => (time += 10))
+  let turns = 0
+  let looking = true
+  const turn = () => {
+    turns++
+    if (looking) setTimeout(turn)
+  }
+  setTimeout(turn)
+  const image = { width: 40, height: 40, data: new Uint8ClampedArray(6400).fill(255) }
+  await fitSubject(image, undefined, '1:1')
+  looking = false
+  vi.restoreAllMocks()
+  expect(turns).toBeGreaterThan(30)
+})
+
+it('finds nothing to fit to in a cutout that holds no subject', async () => {
   const image = { width: 4, height: 4, data: new Uint8ClampedArray(64).fill(255) }
   const none = { width: 4, height: 4, data: new Uint8Array(16) }
-  expect(fitSubject(image, none, '1:1')).toBeUndefined()
-  expect(fitSubject(image, undefined, '1:1')?.aspect).toBe('1:1')
+  expect(await fitSubject(image, none, '1:1')).toBeUndefined()
+  expect((await fitSubject(image, undefined, '1:1'))?.aspect).toBe('1:1')
 })
 
 it('resizes from a corner, keeping the shape and the opposite corner', () => {
@@ -145,9 +165,9 @@ it('stops growing a crop where the renderer stops drawing it', () => {
   }
 })
 
-it('keeps the frame it has rather than fit the subject into a crop the renderer refuses', () => {
+it('keeps the frame it has rather than fit the subject into a crop the renderer refuses', async () => {
   // A tall subject, in a shape ten times as wide as high.
-  expect(fitSubject(cutout(90, 10, 20, 80), undefined, 'free', { x: 0, y: 0, width: 200, height: 20 })).toBeUndefined()
+  expect(await fitSubject(cutout(90, 10, 20, 80), undefined, 'free', { x: 0, y: 0, width: 200, height: 20 })).toBeUndefined()
 })
 
 it('fits a face and takes another shape within the renderer limits, whatever the shape was', () => {
@@ -169,4 +189,47 @@ it('keeps both sides of a crop at least a pixel long, whatever is done to it', (
       }
     }
   }
+})
+
+it('finds in a large photo, however it is turned, the crop that the turned picture itself gives', async () => {
+  // A blob off the middle, with a thin line out of it.
+  const [width, height] = [2400, 1800]
+  const data = new Uint8ClampedArray(width * height * 4)
+  const alpha = new Uint8Array(width * height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (((x - 700) / 300) ** 2 + ((y - 600) / 400) ** 2 < 1 || (y >= 601 && y < 606 && x >= 700 && x < 1503)) alpha[y * width + x] = 255
+      data[(y * width + x) * 4 + 3] = 255
+    }
+  }
+  const image = { width, height, data }
+  const mask = { width, height, data: alpha }
+  for (const turn of [undefined, { rotate: 90 as const }, { flipX: true, straighten: 11 }]) {
+    const upright = turnedPhoto({ image, mask, ...(turn && { turn }) })
+    const made = subjectCrop(masked(upright.image, upright.mask), '4:5')
+    const found = (await fitSubject(image, mask, '4:5', undefined, turn))!.crop
+    for (const side of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(found[side] - made[side]), side).toBeLessThan(3)
+  }
+})
+
+it('hands a turned photo to be drawn without turning its pixels on the page', () => {
+  const photo = { image: {} as ImageData }
+  const turned = upright(photo as never, { rotate: 90 })
+  expect(turned).toMatchObject({ turn: { rotate: 90 } })
+  expect(turned.image).toBe(photo.image)
+  expect(upright(photo as never, { rotate: 90 })).toBe(turned)
+})
+
+it('keeps a part of the subject thinner than the steps a large photo is looked at in', async () => {
+  const [width, height] = [2000, 1600]
+  const data = new Uint8ClampedArray(width * height * 4).fill(255)
+  const alpha = new Uint8Array(width * height)
+  for (let y = 600; y < 1000; y++) alpha.fill(255, y * width + 800, y * width + 1200)
+  // One pixel wide and one high, far from the rest.
+  for (let y = 700; y < 900; y++) alpha[y * width + 101] = 255
+  alpha.fill(255, 101 * width + 900, 101 * width + 1100)
+  const image = { width, height, data }
+  const mask = { width, height, data: alpha }
+  const found = (await fitSubject(image, mask, '1:1'))!.crop
+  expect(found).toEqual(subjectCrop(masked(image, mask), '1:1'))
 })

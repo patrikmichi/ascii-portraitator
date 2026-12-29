@@ -1,16 +1,21 @@
 import { Slider as SliderPrimitive } from "@base-ui/react/slider"
 import { cn } from "cn"
 
-/** A slider over one value. One that goes both ways is filled from its zero. */
+/**
+ * A slider over one value. One that goes both ways is filled from where it changes nothing: its
+ * zero, or the `neutral` value of a factor.
+ */
 function Slider({
   className,
   label,
+  neutral,
   ...props
-}: SliderPrimitive.Root.Props & { label: string }) {
+}: SliderPrimitive.Root.Props & { label: string; neutral?: number | undefined }) {
   const { min = 0, max = 100, value } = props
   /** Where a value is, in percent of the track. */
   const at = (of: number) => ((of - min) / (max - min)) * 100
-  const zero = min < 0 && max > 0 && typeof value === "number" ? at(0) : undefined
+  const from = neutral ?? (min < 0 && max > 0 ? 0 : undefined)
+  const zero = from !== undefined && typeof value === "number" ? at(from) : undefined
   return (
     <SliderPrimitive.Root
       className={cn("data-horizontal:w-full data-vertical:h-full", className)}

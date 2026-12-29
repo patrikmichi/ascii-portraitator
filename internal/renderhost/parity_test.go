@@ -112,22 +112,25 @@ func TestSameImageAsTheEditorExport(t *testing.T) {
 	host := newHost(t)
 
 	// The editor's side: its own decoding, mask import, face search and export.
-	const export = `(async (photo, mask, recipe) => {
+	const export = `(async (photo, mask, recipe, turn, picture) => {
 		const { engine, effects, output, decode, detectFaces } = window.studio
 		const { importedProvider } = await import('/src/masking/index.ts')
 		const { decodeImage } = await import('/src/masking/decode.ts')
+		const { decodePicture } = await import('/src/editor/background/picture.ts')
 		const { subjectCrop } = await import('/src/headless/photo.ts')
 		const blob = async (data) => (await fetch('data:image/png;base64,' + data)).blob()
 		const signal = new AbortController().signal
 		const image = await decodeImage(await blob(photo))
 		const subject = await importedProvider(await blob(mask)).mask(image, signal)
-		const cut = new ImageData(new Uint8ClampedArray(image.data), image.width, image.height)
-		for (let i = 0; i < subject.data.length; i++) cut.data[i * 4 + 3] = (cut.data[i * 4 + 3] * subject.data[i]) / 255
+		// The crop is in the turned picture.
+		const upright = engine.turnedPhoto({ image, mask: subject, turn })
+		const cut = new ImageData(new Uint8ClampedArray(upright.image.data), upright.image.width, upright.image.height)
+		for (let i = 0; i < upright.mask.data.length; i++) cut.data[i * 4 + 3] = (cut.data[i * 4 + 3] * upright.mask.data[i]) / 255
 		const faces = await detectFaces(image, signal)
 		const renderer = engine.createRenderer(effects.registry)
 		const { blob: png } = await output.renderPng(
 			renderer,
-			{ image, mask: subject, faces, crop: subjectCrop(cut, '4:5') },
+			{ image, mask: subject, faces, turn, crop: subjectCrop(cut, '4:5'), picture: picture && (await decodePicture(await blob(picture))) },
 			effects.parseRecipe(recipe),
 			{ size: '2k' },
 		)
@@ -137,14 +140,37 @@ func TestSameImageAsTheEditorExport(t *testing.T) {
 		return btoa(binary)
 	})`
 
-	for name, recipe := range map[string]string{
-		"ascii": `{"version": 1, "style": {"id": "ascii"}, "faceDetail": 0.8}`,
-		"layers": `{"version": 1, "style": {"id": "halftone"}, "backdrop": "blurred",
-			"post": [{"id": "grain"}, {"id": "outline"}]}`,
+	// Larger than a picture is kept at, so that both sides have to make it smaller the same way.
+	picture := image.NewNRGBA(image.Rect(0, 0, 5000, 3000))
+	for y := range 3000 {
+		for x := range 5000 {
+			picture.SetNRGBA(x, y, color.NRGBA{uint8(x / 20), uint8((x/40 + y/30) * 3), uint8(y / 12), 255})
+		}
+	}
+	var wide bytes.Buffer
+	if err := png.Encode(&wide, picture); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, drawn := range map[string]struct {
+		recipe  string
+		turn    Turn
+		picture []byte
+	}{
+		"ascii": {recipe: `{"version": 1, "style": {"id": "ascii"}, "faceDetail": 0.8}`},
+		"layers": {recipe: `{"version": 1, "style": {"id": "halftone"}, "backdrop": "blurred",
+			"post": [{"id": "grain"}, {"id": "outline"}]}`},
+		"turned before a picture": {
+			recipe:  `{"version": 1, "style": {"id": "ascii"}, "backdrop": "picture"}`,
+			turn:    Turn{Rotate: 90, FlipX: true, Straighten: 7},
+			picture: wide.Bytes(),
+		},
 	} {
+		recipe := drawn.recipe
 		t.Run(name, func(t *testing.T) {
 			result, err := host.Render(t.Context(), Job{
 				Photo: photo, Mask: mask, Size: 2000, Aspect: "4:5", Recipe: json.RawMessage(recipe),
+				Turn: drawn.turn, Picture: drawn.picture,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -162,6 +188,7 @@ func TestSameImageAsTheEditorExport(t *testing.T) {
 			}
 			arguments, err := json.Marshal([]any{
 				base64.StdEncoding.EncodeToString(photo), base64.StdEncoding.EncodeToString(mask), json.RawMessage(recipe),
+				drawn.turn, base64.StdEncoding.EncodeToString(drawn.picture),
 			})
 			if err != nil {
 				t.Fatal(err)

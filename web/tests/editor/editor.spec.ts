@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
@@ -49,6 +50,18 @@ async function openSample(page: Page) {
   await expect(page.locator('[data-thumbnail="look:a-classic"]')).toBeAttached()
   await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   await button(page, 'Close').click()
+}
+
+/**
+ * The track of the Straighten slider, once the Crop section stands alone: the section before it
+ * stays in the page for a frame, ahead of it and as wide, which a small machine takes long over.
+ */
+async function straightenTrack(page: Page) {
+  await expect(page.locator('#settings [role="tabpanel"]')).toHaveCount(1)
+  const slider = page.locator('[data-slot="slider"]', { has: page.getByRole('slider', { name: 'Straighten' }) })
+  // Waits until it stands still and is what a press there would reach.
+  await slider.hover()
+  return (await slider.locator('[data-slot="slider-track"]').boundingBox())!
 }
 
 /** The picture once it differs from `before`. */
@@ -1205,6 +1218,33 @@ test('fills a slider that goes both ways from its zero, not from the start of th
   await expect.poll(filled).toEqual([0.25, 0.5])
 })
 
+test('fills gamma and saturation from the value that changes nothing', async ({ page }) => {
+  await openSample(page)
+  await section(page, 'Photo')
+  // As typed: a factor of 1, which Saturation shows as a percentage.
+  for (const [name, neutral] of [['Gamma', 1], ['Saturation', 100]] as const) {
+    const control = page.locator('[data-slot="slider"]', { has: page.getByRole('slider', { name }) })
+    const filled = () => control.locator('[data-slot="slider-range"]').evaluate((range) => range.getBoundingClientRect().width)
+    await setting(page, name).fill(String(neutral))
+    await setting(page, name).press('Enter')
+    await expect.poll(filled, name).toBe(0)
+  }
+  // Below it, the fill runs back from there.
+  const slider = page.getByRole('slider', { name: 'Saturation' })
+  await slider.focus()
+  await slider.press('Home')
+  const control = page.locator('[data-slot="slider"]', { has: slider })
+  await expect
+    .poll(() =>
+      control.evaluate((element) => {
+        const track = element.querySelector('[data-slot="slider-track"]')!.getBoundingClientRect()
+        const range = element.querySelector('[data-slot="slider-range"]')!.getBoundingClientRect()
+        return [range.left, range.right].map((at) => Math.round(((at - track.left) / track.width) * 100) / 100)
+      }),
+    )
+    .toEqual([0, 0.5])
+})
+
 test('grades the picture by a named color filter and by its settings, among the colors', async ({ page }) => {
   await openSample(page)
   await card(page, 'Classic ASCII').click()
@@ -1587,4 +1627,593 @@ test('leaves the crop open when what is pasted holds no settings, and keeps it w
   await page.evaluate((text) => navigator.clipboard.writeText(text), settings)
   await menu('Paste settings')
   await expect(crop).toHaveCount(0)
+})
+
+test('sets the light, texture and grain of the photo, each live and back again by its reset', async ({ page }) => {
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await section(page, 'Photo')
+  for (const [name, value] of [['Exposure', '1'], ['Highlights', '-60'], ['Shadows', '60'], ['Clarity', '80'], ['Noise reduction', '80']] as const) {
+    const before = await pixels(page)
+    await enter(page, name, value)
+    await button(page, `Reset ${name}`).click()
+    await expect(setting(page, name)).toHaveValue(/^0(\.0+)?$/)
+    await expect.poll(() => pixels(page), name).toBe(before)
+  }
+  await enter(page, 'Exposure', '1')
+  await button(page, 'Reset photo settings').click()
+  await expect(setting(page, 'Exposure')).toHaveValue(/^0(\.0+)?$/)
+})
+
+/** The artwork's size in pixels. */
+const shape = (page: Page) => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)
+
+test('turns and mirrors the photo, each one step to undo, and gives it back by the reset', async ({ page }) => {
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await section(page, 'Crop')
+  const before = await pixels(page)
+  const ratio = await shape(page)
+  await button(page, 'Flip horizontally').click()
+  const flipped = await redrawn(page, before)
+  await button(page, 'Rotate right').click()
+  await redrawn(page, flipped)
+  await expect.poll(() => shape(page)).toBeCloseTo(1 / ratio, 1)
+  await undo(page).click()
+  await expect.poll(() => pixels(page)).toBe(flipped)
+  await button(page, 'Reset crop settings').click()
+  await expect.poll(() => pixels(page)).toBe(before)
+})
+
+test('tilts the picture while the angle is dragged, and draws it where the drag rests', async ({ page }) => {
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await section(page, 'Crop')
+  const before = await pixels(page)
+  const tilted = () => artwork(page).evaluate((canvas) => getComputedStyle(canvas.parentElement!.parentElement!).transform)
+  const thumb = await straightenTrack(page)
+  const y = thumb.y + thumb.height / 2
+  await page.mouse.move(thumb.x + thumb.width / 2, y)
+  await page.mouse.down()
+  await page.mouse.move(thumb.x + thumb.width * 0.7, y, { steps: 4 })
+  await expect(setting(page, 'Straighten'), 'the press missed the slider').not.toHaveValue('0.0')
+  await expect.poll(tilted).not.toBe('none')
+  expect(await pixels(page)).toBe(before)
+  await expect(page.getByTestId('level')).toBeVisible()
+  // Held still, the drag rests, and the angle is drawn.
+  await expect.poll(tilted).toBe('none')
+  await redrawn(page, before)
+  await page.mouse.up()
+  await expect(page.getByTestId('level')).toHaveCount(0)
+  await expect(setting(page, 'Straighten')).not.toHaveValue('0.0')
+  await undo(page).click()
+  await expect.poll(() => pixels(page)).toBe(before)
+})
+
+test('keeps the picture tilted until the angle it was given is drawn', async ({ page }) => {
+  await page.addInitScript(() => {
+    const held: (() => void)[] = []
+    const post = Worker.prototype.postMessage
+    Object.assign(window, {
+      held,
+      release: () => {
+        Worker.prototype.postMessage = post
+        held.splice(0).forEach((send) => send())
+      },
+      hold: () => {
+        Worker.prototype.postMessage = function (this: Worker, message: { type?: string; channel?: string }, options?: StructuredSerializeOptions) {
+          if (message.type === 'draw' && message.channel === 'preview') held.push(() => post.call(this, message, options))
+          else post.call(this, message, options)
+        } as typeof post
+      },
+    })
+  })
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await section(page, 'Crop')
+  const before = await pixels(page)
+  const tilted = () => artwork(page).evaluate((canvas) => getComputedStyle(canvas.parentElement!.parentElement!).transform)
+  await page.evaluate(() => (window as unknown as { hold(): void }).hold())
+  const angle = page.getByRole('textbox', { name: 'Straighten value' })
+  await angle.fill('8')
+  await angle.press('Enter')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { held: unknown[] }).held.length)).toBeGreaterThan(0)
+  // The angle is taken, and the picture drawn is still the one before it.
+  expect(await tilted()).not.toBe('none')
+  expect(await pixels(page)).toBe(before)
+  await page.evaluate(() => (window as unknown as { release(): void }).release())
+  await redrawn(page, before)
+  await expect.poll(tilted).toBe('none')
+})
+
+test('straightens and turns while cropping, which Cancel gives up', async ({ page }) => {
+  await openSample(page)
+  const before = await pixels(page)
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop' }).click()
+  await setting(page, 'Straighten').fill('20')
+  await setting(page, 'Straighten').press('Enter')
+  await button(page, 'Rotate right').click()
+  const photo = page.getByTestId('crop').locator('canvas')
+  await expect.poll(() => photo.evaluate((canvas) => getComputedStyle(canvas).transform)).not.toBe('none')
+  await button(page, 'Cancel').click()
+  await expect.poll(() => pixels(page)).toBe(before)
+})
+
+test('brushes the person where the pointer is on a turned photo', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await section(page, 'Crop')
+  const before = await pixels(page)
+  await button(page, 'Rotate right').click()
+  await redrawn(page, before)
+  await section(page, 'Cutout')
+  await button(page, 'Refine edges').click()
+  /** The mask as a project keeps it, in the photo's own pixels. */
+  const saved = async () => {
+    await button(page, 'Main menu').click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('menuitem', { name: 'Save project' }).click()
+    return JSON.parse(await readFile(await (await download).path(), 'utf8')) as { mask: string; turn: object }
+  }
+  const was = await saved()
+  expect(was.turn).toEqual({ rotate: 90 })
+  const area = (await page.getByTestId('brush').boundingBox())!
+  const shown = await pixels(page)
+  // Down the middle of the left half.
+  await page.mouse.move(area.x + area.width * 0.3, area.y + area.height * 0.3)
+  await page.mouse.down()
+  await page.mouse.move(area.x + area.width * 0.3, area.y + area.height * 0.7, { steps: 8 })
+  await page.mouse.up()
+  await redrawn(page, shown)
+  const now = await saved()
+  const erased = await page.evaluate(
+    async ([one, other]) => {
+      const read = async (url: string) => {
+        const image = await createImageBitmap(await (await fetch(url)).blob())
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!
+        context.drawImage(image, 0, 0)
+        return context.getImageData(0, 0, image.width, image.height)
+      }
+      const [before, after] = [await read(one!), await read(other!)]
+      let [left, top, right, bottom] = [1, 1, 0, 0]
+      for (let i = 0; i < after.data.length; i += 4) {
+        if (before.data[i]! - after.data[i]! < 128) continue
+        const [x, y] = [((i / 4) % after.width) / after.width, Math.floor(i / 4 / after.width) / after.height]
+        ;[left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x), Math.max(bottom, y)]
+      }
+      return { left, top, right, bottom }
+    },
+    [was.mask, now.mask],
+  )
+  // Turned right, a line down the left of the picture lies across the lower part of the photo.
+  expect((erased.top + erased.bottom) / 2).toBeGreaterThan(0.62)
+  expect((erased.top + erased.bottom) / 2).toBeLessThan(0.78)
+  expect(erased.right - erased.left).toBeGreaterThan(2 * (erased.bottom - erased.top))
+})
+
+/** A picture of one color, as a file to choose. */
+const pictureFile = async (page: Page, color: string) => ({
+  name: 'backdrop.png',
+  mimeType: 'image/png',
+  buffer: Buffer.from(
+    await page.evaluate(async (fill) => {
+      const canvas = new OffscreenCanvas(64, 48)
+      const context = canvas.getContext('2d')!
+      context.fillStyle = fill
+      context.fillRect(0, 0, 64, 48)
+      return [...new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())]
+    }, color),
+  ),
+})
+
+test('puts a color, a gradient and the user’s own picture behind the person', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  let before = await pixels(page)
+  await choose(page, 'Mode', 'Color')
+  await button(page, 'Background color: #000000').click()
+  await page.getByRole('dialog', { name: 'Background color' }).getByRole('textbox').fill('#204080')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  before = await redrawn(page, before)
+  await choose(page, 'Mode', 'Gradient')
+  before = await redrawn(page, before)
+  await enter(page, 'Angle', '90')
+
+  await choose(page, 'Mode', 'Your picture')
+  await expect(page.getByText('This look uses a picture of your own, which is not part of it. Choose one.')).toBeVisible()
+  before = await pixels(page)
+  const chooser = page.waitForEvent('filechooser')
+  await page.locator('#settings').getByRole('button', { name: 'Choose picture' }).click()
+  await (await chooser).setFiles(await pictureFile(page, '#336699'))
+  before = await redrawn(page, before)
+  await enter(page, 'Background opacity', '40')
+  await redrawn(page, before)
+  await button(page, 'Remove').click()
+  await expect(page.locator('#settings').getByRole('button', { name: 'Choose picture' })).toBeVisible()
+  await undo(page).click()
+  await expect(button(page, 'Change picture')).toBeVisible()
+})
+
+test('says so when the artwork is lost in its background, and puts that right at a press', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  const notice = page.getByText('The artwork is hard to see against this background.')
+  await expect(notice).toHaveCount(0)
+  await choose(page, 'Mode', 'Color')
+  await expect(notice).toHaveCount(0)
+  await button(page, 'Background color: #000000').click()
+  await page.getByRole('dialog', { name: 'Background color' }).getByRole('textbox').fill('#FFFFFF')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(notice).toBeVisible()
+  const lost = await pixels(page)
+  await button(page, 'Raise contrast').click()
+  await expect(notice).toHaveCount(0)
+  await redrawn(page, lost)
+})
+
+test('asks for a picture when a shared look uses one, and says in the dialog that the link has none', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await choose(page, 'Mode', 'Your picture')
+  await button(page, 'Share').click()
+  await expect(page.getByRole('dialog')).toContainText('Your background picture is not in it')
+  await page.keyboard.press('Escape')
+  const asked = page.getByText('This look uses a background picture of your own.')
+  await expect(asked).toBeVisible()
+  const chooser = page.waitForEvent('filechooser')
+  await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Choose picture' }).click()
+  await (await chooser).setFiles(await pictureFile(page, '#884422'))
+  await expect(asked).toHaveCount(0)
+})
+
+test('lays a grid over the photo while the angle is dragged on the crop', async ({ page }) => {
+  await openSample(page)
+  await page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Crop' }).click()
+  const level = page.getByTestId('crop').getByTestId('level')
+  await expect(level).toHaveCount(0)
+  const track = await straightenTrack(page)
+  await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(track.x + track.width * 0.6, track.y + track.height / 2, { steps: 3 })
+  await expect(setting(page, 'Straighten'), 'the press missed the slider').not.toHaveValue('0.0')
+  await expect(level).toBeVisible()
+  await page.mouse.up()
+  await expect(level).toHaveCount(0)
+})
+
+test('fills the zoom of the crop from 100 percent', async ({ page }) => {
+  await openSample(page)
+  await section(page, 'Crop')
+  const slider = page.getByRole('slider', { name: 'Zoom' })
+  const filled = () =>
+    page
+      .locator('[data-slot="slider"]', { has: slider })
+      .locator('[data-slot="slider-range"]')
+      .evaluate((range) => Math.round(range.getBoundingClientRect().width))
+  await expect.poll(filled).toBe(0)
+  await slider.focus()
+  await slider.press('ArrowRight')
+  await expect.poll(filled).toBeLessThan(10)
+})
+
+test('brings the settings of an effect that was switched on into sight, and only then', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 620 })
+  await openSample(page)
+  await section(page, 'Effects')
+  const curves = page.getByRole('switch', { name: 'Curves' })
+  const graph = page.getByTestId('curve-graph')
+  const panel = page.locator('[data-slot="scroll-area-viewport"]', { has: curves })
+  const scrolled = () => panel.evaluate((element) => element.scrollTop)
+  const row = () => curves.boundingBox().then((box) => box!.y)
+  // Its row at the foot of the panel, where its settings open out of sight.
+  await curves.evaluate((element) => element.closest('li')!.scrollIntoView({ block: 'end' }))
+  const before = await scrolled()
+  await curves.click()
+  await expect(graph).toBeInViewport({ ratio: 0.95 })
+  await expect(curves).toBeInViewport()
+  expect(await scrolled()).toBeGreaterThan(before)
+
+  // Opened by undo and redo, the panel stays where it is.
+  await undo(page).click()
+  await expect(graph).toHaveCount(0)
+  await panel.evaluate((element) => (element.scrollTop = 0))
+  await redo(page).click()
+  await expect(graph).toBeAttached()
+  await page.waitForTimeout(500)
+  expect(await scrolled()).toBe(0)
+
+  // Switched on where its settings already fit, nothing moves.
+  await curves.click()
+  await expect(graph).toHaveCount(0)
+  await curves.evaluate((element) => element.closest('li')!.scrollIntoView({ block: 'start' }))
+  await page.waitForTimeout(500)
+  const [still, at] = [await scrolled(), await row()]
+  await curves.click()
+  await expect(graph).toBeAttached()
+  await page.waitForTimeout(500)
+  expect(await scrolled()).toBe(still)
+  expect(await row()).toBe(at)
+})
+
+for (const width of [1440, 900, 390]) {
+  test(`has no serious accessibility problem in the photo, crop and background controls at ${width}px, in both themes`, async ({ page }) => {
+    // A notice that is fading out would be judged in its half-drawn colors.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width, height: 900 })
+    await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+    await openSample(page)
+    await section(page, 'Style')
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((dark) => document.documentElement.classList.toggle('dark', dark), theme === 'dark')
+      await section(page, 'Photo')
+      expect(await seriousProblems(page), `photo, ${theme}`).toEqual([])
+      await section(page, 'Crop')
+      expect(await seriousProblems(page), `crop, ${theme}`).toEqual([])
+      await section(page, 'Style')
+      for (const mode of ['Gradient', 'Your picture']) {
+        await choose(page, 'Mode', mode)
+        await expect(page.getByRole('listbox')).toHaveCount(0)
+        expect(await seriousProblems(page), `${mode}, ${theme}`).toEqual([])
+      }
+    }
+  })
+}
+
+test('chooses the background and turns the photo by keyboard alone', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  const mode = page.getByRole('combobox', { name: 'Mode', exact: true })
+  await mode.focus()
+  await page.keyboard.press('Enter')
+  // The list takes the focus a frame after it opens; keys that come sooner go to the field.
+  const option = (name: string) => page.getByRole('option', { name, exact: true })
+  await expect(option('Look color')).toBeFocused()
+  await page.keyboard.type('Gradient')
+  await expect(option('Gradient')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(mode).toContainText('Gradient')
+  const radial = page.getByRole('button', { name: 'Radial' }).or(page.getByRole('radio', { name: 'Radial' }))
+  await page.getByRole('button', { name: 'Linear' }).or(page.getByRole('radio', { name: 'Linear' })).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(radial).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('textbox', { name: 'Angle value' })).toHaveCount(0)
+
+  await section(page, 'Crop')
+  await button(page, 'Rotate right').focus()
+  const before = await pixels(page)
+  await page.keyboard.press('Enter')
+  await redrawn(page, before)
+})
+
+/** Chooses a square picture of one color as the background, and waits for it to be drawn. */
+async function choosePictureOf(page: Page, edge: number, color: string): Promise<void> {
+  const before = await pixels(page)
+  await page.evaluate(
+    async ([edge, color]) => {
+      const canvas = new OffscreenCanvas(edge, edge)
+      const context = canvas.getContext('2d')!
+      context.fillStyle = color
+      context.fillRect(0, 0, edge, edge)
+      const held = new DataTransfer()
+      held.items.add(new File([await canvas.convertToBlob()], 'picture.png', { type: 'image/png' }))
+      const input = document.querySelector<HTMLInputElement>('input[aria-label="Background picture"]')!
+      input.files = held.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    },
+    [edge, color] as const,
+  )
+  await redrawn(page, before)
+}
+
+test('keeps the pixels of one background picture, however many were tried, and brings each back', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await choose(page, 'Mode', 'Your picture')
+  const session = await page.context().newCDPSession(page)
+  const held = async () => {
+    await session.send('HeapProfiler.collectGarbage')
+    return (await session.send('Runtime.getHeapUsage')).backingStorageSize
+  }
+  await choosePictureOf(page, 2048, '#ff0000')
+  const first = await pixels(page)
+  const before = await held()
+  for (const color of ['#00ff00', '#0000ff', '#ffff00', '#00ffff', '#ff00ff', '#884400', '#448800', '#004488']) await choosePictureOf(page, 2048, color)
+  // Each is 16 MB decoded. React holds on to the one or two before; the history must hold none.
+  await expect.poll(async () => (await held()) - before).toBeLessThan(40e6)
+  for (let step = 0; step < 8; step++) await undo(page).click()
+  await expect.poll(() => pixels(page)).toBe(first)
+})
+
+/**
+ * The background with a small picture chosen, and ways to choose a large one, which takes long to
+ * decode, or a small one, without waiting for it.
+ */
+async function withPictures(page: Page) {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openSample(page)
+  await choose(page, 'Mode', 'Your picture')
+  await choosePictureOf(page, 64, '#ff0000')
+  await page.evaluate(async () => {
+    const file = async (edge: number, color: string) => {
+      const canvas = new OffscreenCanvas(edge, edge)
+      const context = canvas.getContext('2d')!
+      context.fillStyle = color
+      context.fillRect(0, 0, edge, edge)
+      return new File([await canvas.convertToBlob()], `${edge}.png`, { type: 'image/png' })
+    }
+    Object.assign(window, { large: await file(4096, '#00ff00'), small: await file(64, '#0000ff') })
+  })
+  return (name: 'large' | 'small') =>
+    page.evaluate((name) => {
+      const held = new DataTransfer()
+      held.items.add((window as unknown as Record<string, File>)[name]!)
+      const input = document.querySelector<HTMLInputElement>('input[aria-label="Background picture"]')!
+      input.files = held.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    }, name)
+}
+
+const noPicture = (page: Page) => page.locator('#settings').getByRole('button', { name: 'Choose picture' })
+
+test('lets a slower, older choice of a background picture not take over a newer one', async ({ page }) => {
+  const give = await withPictures(page)
+  const red = await pixels(page)
+  await give('large')
+  await give('small')
+  const blue = await redrawn(page, red)
+  await page.waitForTimeout(3000)
+  expect(await pixels(page)).toBe(blue)
+})
+
+test('does not bring back a background picture that was removed while another was on its way', async ({ page }) => {
+  const give = await withPictures(page)
+  await give('large')
+  await button(page, 'Remove').click()
+  await page.waitForTimeout(3000)
+  await expect(noPicture(page)).toBeVisible()
+})
+
+/** Holds back the pictures sent off to be decoded, until `release`. */
+const holdDecoding = (page: Page) =>
+  page.evaluate(() => {
+    const held: (() => void)[] = []
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, options?: StructuredSerializeOptions) {
+      if (message instanceof Blob) held.push(() => post.call(this, message, options))
+      else post.call(this, message, options)
+    } as typeof post
+    Object.assign(window, {
+      held,
+      release: () => {
+        Worker.prototype.postMessage = post
+        held.splice(0).forEach((send) => send())
+      },
+    })
+  })
+
+test('gives up a background picture that was on its way when everything is reset', async ({ page }) => {
+  const give = await withPictures(page)
+  await button(page, 'Remove').click()
+  await holdDecoding(page)
+  await give('large')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { held: unknown[] }).held.length)).toBe(1)
+  await button(page, 'Main menu').click()
+  await page.getByRole('menuitem', { name: 'Reset everything' }).click()
+  await page.evaluate(() => (window as unknown as { release(): void }).release())
+  await page.waitForTimeout(4000)
+  await choose(page, 'Mode', 'Your picture')
+  await expect(noPicture(page)).toBeVisible()
+})
+
+test('ends the decoding of a background picture that undo has moved past', async ({ page }) => {
+  await page.addInitScript(() => {
+    const terminate = Worker.prototype.terminate
+    Worker.prototype.terminate = function (this: Worker) {
+      Object.assign(this, { ended: true })
+      terminate.call(this)
+    }
+  })
+  await withPictures(page)
+  await choosePictureOf(page, 64, '#0000ff')
+  await page.evaluate(() => {
+    const sent: (Worker & { ended?: boolean })[] = []
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, options?: StructuredSerializeOptions) {
+      if (message instanceof Blob) sent.push(this)
+      else post.call(this, message, options)
+    } as typeof post
+    Object.assign(window, { sent })
+  })
+  const ended = () => page.evaluate(() => (window as unknown as { sent: { ended?: boolean }[] }).sent.map((worker) => worker.ended === true))
+  await undo(page).click()
+  await expect.poll(ended).toEqual([false])
+  await button(page, 'Redo').click()
+  await expect.poll(ended).toEqual([true])
+})
+
+test('gives up a background picture that was on its way when another photo is opened', async ({ page }) => {
+  const give = await withPictures(page)
+  await button(page, 'Remove').click()
+  await give('large')
+  await page.getByLabel('Photo file').setInputFiles(portrait)
+  await page.waitForTimeout(4000)
+  await expect(noPicture(page)).toBeVisible()
+})
+
+for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+  test(`shows one section of the settings at its full width in every frame of a switch, at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await openSample(page)
+    // A section that was scrolled down starts at its top when it is shown again.
+    await section(page, 'Photo')
+    // The section that is leaving stays in the document, hidden, until the next frame.
+    const viewport = page.locator('#settings [role="tabpanel"] [data-slot="scroll-area-viewport"]').filter({ visible: true })
+    await viewport.evaluate((element) => (element.scrollTop = element.scrollHeight))
+    await section(page, 'Style')
+    for (const name of ['Colors', 'Effects', 'Photo', 'Cutout', 'Crop', 'Style']) {
+      const frames = await page.getByRole('tab', { name: new RegExp(`^${name}`) }).evaluate(async (tab) => {
+        const seen: { widths: number[]; focused: boolean }[] = []
+        const look = () =>
+          seen.push({
+            widths: [...document.querySelectorAll('#settings [role="tabpanel"]')]
+              .map((panel) => panel.getBoundingClientRect().width)
+              .filter((width) => width > 0),
+            focused: document.activeElement === tab,
+          })
+        ;(tab as HTMLElement).focus()
+        ;(tab as HTMLElement).click()
+        for (let frame = 0; frame < 12; frame++) {
+          await new Promise(requestAnimationFrame)
+          look()
+        }
+        return seen
+      })
+      const full = frames.at(-1)!.widths[0]!
+      for (const [frame, { widths, focused }] of frames.entries()) {
+        expect(widths, `${name}, frame ${frame}`).toEqual([full])
+        expect(focused, `${name}, frame ${frame}`).toBe(true)
+      }
+      expect(await viewport.evaluate((element) => element.scrollTop), name).toBe(0)
+    }
+  })
+}
+
+test('keeps the settings in sight while the page around them takes no input', async ({ page }) => {
+  await openSample(page)
+  // As a dialog does to everything behind it.
+  await page.evaluate(() => ((document.querySelector('#settings')!.parentElement as HTMLElement).inert = true))
+  await expect(page.locator('#settings [role="tabpanel"]')).toBeVisible()
+})
+
+test('asks for the background picture again, and holds no export, when it cannot be decoded once more', async ({ page }) => {
+  // The worker that decodes pictures fails from the moment the page says so.
+  await page.addInitScript(() => {
+    localStorage.setItem('portraitator-cutout', 'on')
+    window.Worker = class extends Worker {
+      postMessage(message: unknown, options?: unknown) {
+        if (message instanceof Blob && (window as { broken?: boolean }).broken) {
+          setTimeout(() => this.dispatchEvent(new ErrorEvent('error', { message: 'broken' })))
+        } else super.postMessage(message, options as StructuredSerializeOptions)
+      }
+    }
+  })
+  await openSample(page)
+  await choose(page, 'Mode', 'Your picture')
+  await choosePictureOf(page, 64, '#ff0000')
+  await choosePictureOf(page, 64, '#00ff00')
+  await page.evaluate(() => Object.assign(window, { broken: true }))
+  await undo(page).click()
+  await expect(page.getByText('The background picture could not be opened again.')).toBeVisible()
+  await expect(page.locator('#settings').getByRole('button', { name: 'Choose picture' })).toBeVisible()
+
+  await button(page, 'Export').click()
+  const download = page.waitForEvent('download', { timeout: 30_000 })
+  await page.getByRole('dialog').getByRole('button', { name: /^Download/ }).click()
+  await download
 })

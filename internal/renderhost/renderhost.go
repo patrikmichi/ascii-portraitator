@@ -136,7 +136,7 @@ func (h *Host) Render(ctx context.Context, job Job) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("listen on loopback: %w", err)
 	}
-	handler := newJobHandler(strings.TrimSuffix(h.api.URL(), "/"), job.Photo, job.Mask)
+	handler := newJobHandler(strings.TrimSuffix(h.api.URL(), "/"), job.Photo, job.Mask, job.Picture)
 	jobServer := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = jobServer.Serve(listener) }() // always returns an error after Close
 	defer jobServer.Close()
@@ -144,12 +144,16 @@ func (h *Host) Render(ctx context.Context, job Job) (Result, error) {
 
 	request := struct {
 		Job
-		Photo  string `json:"photo"`
-		Mask   string `json:"mask,omitempty"`
-		Result string `json:"result"`
+		Photo   string `json:"photo"`
+		Mask    string `json:"mask,omitempty"`
+		Picture string `json:"picture,omitempty"`
+		Result  string `json:"result"`
 	}{Job: job, Photo: origin + handler.photoPath, Result: origin + handler.resultPath}
 	if job.Mask != nil {
 		request.Mask = origin + handler.maskPath
+	}
+	if job.Picture != nil {
+		request.Picture = origin + handler.picturePath
 	}
 	encoded, err := json.Marshal(request)
 	if err != nil {

@@ -127,6 +127,38 @@ export function enlarged(source: Bitmap, width: number, height: number, part: Re
 }
 
 /**
+ * The area average of one value per pixel, such as a mask, at `width` × `height`. Spreading it
+ * over four channels for `resample` would hold up the page for a large photo.
+ */
+export function resampleValues(source: { width: number; height: number; data: Uint8Array }, width: number, height: number): Uint8Array<ArrayBuffer> {
+  const across = spans(0, source.width, width, source.width)
+  const down = spans(0, source.height, height, source.height)
+  const result = new Uint8ClampedArray(width * height)
+  const row = new Float64Array(width)
+  let rowOf = -1
+  const sum = new Float64Array(width)
+  for (let y = 0; y < height; y++) {
+    sum.fill(0)
+    for (let n = down.first[y]!; n < down.first[y + 1]!; n++) {
+      const sourceY = down.pixels[n]!
+      if (sourceY !== rowOf) {
+        const base = sourceY * source.width
+        for (let x = 0; x < width; x++) {
+          let value = 0
+          for (let k = across.first[x]!, end = across.first[x + 1]!; k < end; k++) value += source.data[base + across.pixels[k]!]! * across.shares[k]!
+          row[x] = value
+        }
+        rowOf = sourceY
+      }
+      const share = down.shares[n]!
+      for (let x = 0; x < width; x++) sum[x] = sum[x]! + row[x]! * share
+    }
+    result.set(sum, y * width)
+  }
+  return new Uint8Array(result.buffer)
+}
+
+/**
  * `resample` of the whole bitmap, with `antialias` on request, kept in the store: the bitmap's
  * pixels must not change. The result is shared and must not change either.
  */

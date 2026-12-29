@@ -23,7 +23,7 @@ import { FrameSettings } from './frame/FrameSettings'
 import { committed, openedDoc, reduce, start, type Source } from './history'
 import { HistogramPhoto } from './inspector/histogram'
 import { Inspector } from './inspector/Inspector'
-import { settleDrags } from './inspector/useDragged'
+import { onDragsEnd, settleDrags } from './inspector/useDragged'
 import type { Section } from './inspector/sections'
 import { moveFocus, shortScreen } from './layout'
 import { Looks } from './Looks'
@@ -41,8 +41,13 @@ import { Stage } from './Stage'
 import { TopBar } from './TopBar'
 import { usePhotos } from './usePhotos'
 import { fitted, stepped } from './view'
+import { meanLuminance } from './background/contrast'
+import { decodePicture, pictureOf } from './background/picture'
+import { useDecoded } from './background/useDecoded'
+import { turnedSize, upright, type Turned } from './frame/turn'
+import { useRestedTurn } from './frame/useRestedTurn'
 
-const whole = ({ width, height }: ImageData) => ({ x: 0, y: 0, width, height })
+const whole = ({ width, height }: { width: number; height: number }) => ({ x: 0, y: 0, width, height })
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 
@@ -63,6 +68,8 @@ function cutCopy(small: EditorPhoto, mask: Mask): EditorPhoto {
 }
 
 const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
+
+const pictureLost = () => void toast.error('The background picture could not be opened again. Choose it once more.')
 
 export function App() {
   const { theme, toggle } = useTheme()
@@ -106,7 +113,14 @@ export function App() {
   const opened = useRef(image)
   useEffect(() => void (opened.current = image), [image])
   const act = useCallback(() => setActedOn(opened.current), [])
-  const { strokes, frame } = present
+  const { strokes, frame, turn } = present
+  const { pixels: picture, waiting: decoding, lost, show: showPicture } = useDecoded(present.picture, pictureLost)
+  /** The picture that the settings have, unless it could not be opened again. */
+  const held = lost ? undefined : present.picture
+  // An angle being dragged tilts the picture, and is drawn once it rests.
+  const drawnTurn = useRestedTurn(turn)
+  /** The turned picture's size, which the crop is in. */
+  const size = image && turnedSize(image, turn)
   const change = useCallback(
     (update: (recipe: Recipe) => Recipe, transient?: boolean) => {
       act()
@@ -134,11 +148,11 @@ export function App() {
     (cutout.run.status === 'idle' || cutout.run.status === 'running')
   // The looks that draw behind the person are offered as soon as a cutout is to be expected.
   const looks = looksFor(cutout.on || cutout.transparent)
-  const photo = current && { ...current.photo, mask, crop: frame?.crop }
+  const photo = current && { ...current.photo, mask, crop: frame?.crop, turn: drawnTurn, picture }
   // What is still being made of the photo, which an export waits for.
   const pending =
     current !== undefined &&
-    (current.seeking ||
+    (decoding || current.seeking ||
       (cutout.on && !cutout.transparent && (cutout.run.status === 'running' || (!result && cutout.run.status === 'idle'))))
   // While the photo is still shown as it is, a file would not match what is on screen.
   /** Keeps the crop being set, if one is, before anything that takes the picture as it stands. */
@@ -160,8 +174,8 @@ export function App() {
   const arriving = useRef<Arrival>(undefined)
   const { setOn } = cutout
   const restore = useCallback(
-    ({ recipe, frame, cutout }: Project, image: ImageData) => {
-      arriving.current = { image, doc: openedDoc('Saved project', recipe, frame) }
+    ({ recipe, frame, turn, picture, cutout }: Project, image: ImageData) => {
+      arriving.current = { image, doc: openedDoc('Saved project', recipe, frame, turn, picture && pictureOf(picture)) }
       setOn(cutout)
     },
     [setOn],
@@ -174,7 +188,11 @@ export function App() {
     [openFile, openProject, restore],
   )
 
+  /** Counts what was asked of the background picture: only a decode of the latest still counts. */
+  const picked = useRef(0)
   useEffect(() => {
+    // A picture still on its way was meant for the photo before.
+    picked.current++
     dispatch({ type: 'photo', doc: arrived(arriving, image) })
     setBrush(undefined)
     setView(fitted)
@@ -224,6 +242,7 @@ export function App() {
   const resetAll = useCallback(() => {
     act()
     setBrush(undefined)
+    picked.current++
     if (off) setOn(true)
     dispatch({ type: 'reset', recipe: own, turnsCutoutOn: off })
   }, [act, off, setOn, own])
@@ -275,7 +294,7 @@ export function App() {
     setPresets(next)
     if (naming === 'new') {
       dispatch({ type: 'apply', doc: { recipe: saved.recipe, source: { kind: 'preset', id: saved.id } } })
-      toast.success('Look saved')
+      toast.success('Look saved', saved.recipe.backdrop === 'picture' ? { description: 'Your background picture is not part of it.' } : undefined)
     }
     setNaming(undefined)
     return true
@@ -299,7 +318,9 @@ export function App() {
   const saveProject = async () => {
     if (!current) return
     const { image } = current.photo
-    const project = snapshot(current.name, cutout, strokes, frame, settled.recipe)
+    // A picture that has just come back may still be decoding.
+    const own = held && (decoding ? await decodePicture(held.file, held) : picture)
+    const project = snapshot(current.name, cutout, strokes, frame, settled.recipe, turn, own)
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
 
@@ -363,17 +384,62 @@ export function App() {
     [act],
   )
 
+  const pictureInput = useRef<HTMLInputElement>(null)
+  const choosePicture = useCallback(() => pictureInput.current?.click(), [])
+  const removePicture = useCallback(() => {
+    picked.current++
+    dispatch({ type: 'picture', picture: undefined })
+  }, [])
+  const takePicture = async (file: File) => {
+    const mine = ++picked.current
+    try {
+      const pixels = await decodePicture(file)
+      if (mine !== picked.current) return
+      act()
+      showPicture(pixels)
+      dispatch({ type: 'picture', picture: pictureOf(pixels) })
+    } catch (error) {
+      if (mine !== picked.current) return
+      console.warn('The background picture could not be opened', error)
+      toast.error('This picture could not be opened. Choose a PNG, JPEG or WebP.')
+    }
+  }
+  // A look that was opened or chosen may want a picture, which it cannot bring.
+  const missing = current !== undefined && present.recipe.backdrop === 'picture' && !held
+  useEffect(() => {
+    if (!missing) return
+    const asked = toast('This look uses a background picture of your own.', {
+      action: { label: 'Choose picture', onClick: choosePicture },
+    })
+    return () => void toast.dismiss(asked)
+  }, [missing, choosePicture])
+
   const stroke = useCallback((next: Stroke) => dispatch({ type: 'stroke', stroke: next }), [])
   const reframe = useCallback(
     (next: Frame | undefined, transient?: boolean) => {
       act()
       // While the crop is set on the stage, the whole photo is a choice of shape like the others.
-      const taken = next ?? (cropping && image ? { aspect: 'original' as const, crop: whole(image) } : undefined)
+      const taken = next ?? (cropping && size ? { aspect: 'original' as const, crop: whole(size) } : undefined)
       dispatch({ type: 'frame', frame: taken, transient })
     },
-    [act, cropping, image],
+    [act, cropping, size],
   )
-  const uncrop = useCallback(() => reframe(undefined), [reframe])
+  /** The angle is being dragged. */
+  const [angling, setAngling] = useState(false)
+  useEffect(() => onDragsEnd(() => setAngling(false)), [])
+  const reorient = useCallback(
+    (next: Turned, transient?: boolean) => {
+      if (transient) setAngling(true)
+      act()
+      dispatch({ type: 'turn', ...next, transient })
+    },
+    [act],
+  )
+  /** The whole photo, as it came. */
+  const uncrop = useCallback(
+    () => reorient({ turn: undefined, frame: cropping && image ? { aspect: 'original', crop: whole(image) } : undefined }),
+    [reorient, cropping, image],
+  )
   const startCrop = useCallback(() => {
     dispatch({ type: 'crop' })
     setBrush(undefined)
@@ -382,8 +448,8 @@ export function App() {
   }, [])
   const cancelCrop = useCallback(() => dispatch({ type: 'cancel' }), [])
   const draft = useMemo<Frame | undefined>(
-    () => (cropping && image ? (frame ?? { aspect: 'free', crop: whole(image) }) : undefined),
-    [cropping, frame, image],
+    () => (cropping && size ? (frame ?? { aspect: 'free', crop: whole(size) }) : undefined),
+    [cropping, frame, size],
   )
   const compare = useCallback(
     (on: boolean) => {
@@ -533,7 +599,12 @@ export function App() {
   // not what is brushed over it, which would draw them all again at every stroke.
   const pictured = current ?? sample
   const shownMask = current ? (result?.empty ? undefined : result?.mask) : cutout.on ? sample?.ready : undefined
-  const small = !pictured || pictured.seeking ? undefined : shownMask ? cutCopy(pictured.small, shownMask) : pictured.small
+  const cut = !pictured || pictured.seeking ? undefined : shownMask ? cutCopy(pictured.small, shownMask) : pictured.small
+  // The person's brightness, from the small copy, which is where the artwork's colors come from.
+  const subject = useMemo(() => cut && meanLuminance(cut.image, cut.mask?.data), [cut])
+  const tones = { subject, picture: held?.tone }
+  // The looks are shown on the photo as it is turned.
+  const small = cut && upright(cut, current ? drawnTurn : undefined)
 
   return (
     <TooltipProvider delay={500}>
@@ -562,6 +633,18 @@ export function App() {
           onPasteSettings={pasteSettings}
           onResetAll={current && resetAll}
           onShortcuts={openShortcuts}
+        />
+        <input
+          ref={pictureInput}
+          type="file"
+          accept={acceptedTypes.join()}
+          className="hidden"
+          aria-label="Background picture"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file) void takePicture(file)
+          }}
         />
         <input
           ref={projectInput}
@@ -645,6 +728,8 @@ export function App() {
               onExport={openExport}
               comparing={comparing}
               holding={holding}
+              turn={turn}
+              angling={angling}
               cropping={draft}
               onCrop={reframe}
               onCropDone={finishCrop}
@@ -666,9 +751,11 @@ export function App() {
                 disabled={!current}
                 faces={faces}
                 styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
+                picture={{ chosen: held !== undefined, onChoose: choosePicture, onRemove: removePicture }}
+                tones={tones}
                 change={change}
                 commit={commit}
-                onUncrop={frame && uncrop}
+                onUncrop={frame || turn ? uncrop : undefined}
                 onResetCutout={off || strokes?.length ? resetCutout : undefined}
                 cutoutSettings={
                   <CutoutSettings
@@ -689,8 +776,10 @@ export function App() {
                     mask={mask}
                     cutout={hasCutout}
                     faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
+                    turn={turn}
                     frame={draft ?? frame}
                     onChange={reframe}
+                    onTurn={reorient}
                     onCommit={commit}
                   />
                 }

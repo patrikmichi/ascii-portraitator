@@ -194,6 +194,36 @@ test('frames the portrait by face and by subject', async ({ page }) => {
   await expect.poll(() => shape(page)).toBeCloseTo(1.5, 1)
 })
 
+test('does not fit the crop to what was turned while the subject was looked for', async ({ page }) => {
+  await opened(page)
+  await section(page, 'Crop')
+  await choose(page, 'Aspect ratio', 'Square, 1:1')
+  const zoom = page.getByRole('textbox', { name: 'Zoom value' })
+  // The search gives the page a turn by a timer with no delay. Those are held until released.
+  await page.evaluate(() => {
+    const later = window.setTimeout.bind(window)
+    const held: TimerHandler[] = []
+    window.setTimeout = ((call: TimerHandler, delay?: number, ...rest: unknown[]) =>
+      delay === undefined ? held.push(call) : later(call, delay, ...rest)) as typeof window.setTimeout
+    Object.assign(window, {
+      held,
+      release: () => {
+        window.setTimeout = later
+        held.splice(0).forEach((call) => (call as () => void)())
+      },
+    })
+  })
+  await button(page, 'Fit to subject').click()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { held: unknown[] }).held.length)).toBeGreaterThan(0)
+  await button(page, 'Rotate right').click()
+  await page.evaluate(() => (window as unknown as { release(): void }).release())
+  await page.waitForTimeout(1000)
+  await expect(zoom).toHaveValue('100')
+  // Asked again, it does move the crop.
+  await button(page, 'Fit to subject').click()
+  await expect(zoom).not.toHaveValue('100')
+})
+
 test('moves and sizes the crop on the stage, as one step, and cancels it', async ({ page }) => {
   await opened(page)
   const whole = await pixels(page)

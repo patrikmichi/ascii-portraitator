@@ -3,7 +3,7 @@ import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
 import { formatNumber } from '../catalog'
 import { Field } from './Field'
-import { unitOf, type Unit } from './units'
+import { neutralOf, unitOf, type Unit } from './units'
 import { useDragged } from './useDragged'
 
 interface Props {
@@ -88,6 +88,7 @@ export function NumberSetting(props: Props) {
     >
       <Slider
         label={label}
+        neutral={neutralOf(props.id ?? '')}
         min={min}
         max={max}
         step={step}

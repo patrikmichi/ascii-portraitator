@@ -11,8 +11,10 @@ import { dragging as controlDragged, onDragsEnd } from './inspector/useDragged'
 import { SampleBar } from './SampleBar'
 import { CropBar } from './frame/CropBar'
 import { CropStage } from './frame/CropStage'
+import { Level } from './frame/Level'
+import { matrix, turnedSize } from './frame/turn'
 import type { Stroke } from './cutout/mask'
-import { fitSize, maxSize, RecipeError, type Recipe, type Rect } from '../engine'
+import { fitSize, maxSize, orientation, RecipeError, type Recipe, type Rect, type Turn } from '../engine'
 import { Dock, type DockProps } from './Dock'
 import { DropArea, type DropProps } from './DropArea'
 import type { EditorPhoto } from './photo'
@@ -28,6 +30,9 @@ const quiet = 100
 /** How long a rendering may take before the canvas says so. */
 const patience = 200
 const supported = supportsWebGl2()
+
+/** Whether two turns differ in their angle at most. */
+const sameQuarters = (one: Turn = {}, other: Turn = {}) => one.rotate === other.rotate && one.flipX === other.flipX && one.flipY === other.flipY
 
 /** The part in sight, in the pixels of an image whose longest edge is `size`. */
 function regionOf(placed: Placement, box: Size, crop: Size, size: number): Rect | undefined {
@@ -108,6 +113,10 @@ interface Props extends DropProps, DockProps {
   comparing: boolean
   /** The whole photo is shown, for as long as a key is held. */
   holding: boolean
+  /** How the photo is turned. The photo given to be drawn may lag behind while its angle is dragged. */
+  turn: Turn | undefined
+  /** The angle is being dragged, which a grid helps to judge. */
+  angling: boolean
   /** The crop being set on the stage. Absent outside that. */
   cropping: Frame | undefined
   /** Without a frame the whole photo is taken. */
@@ -117,12 +126,13 @@ interface Props extends DropProps, DockProps {
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, view, onView, onZoom, waiting, comparing, holding, cropping } = props
+  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling } = props
   const [viewport, box] = useBox()
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
   const [problem, setProblem] = useState<Problem>()
-  const [drawn, setDrawn] = useState<ImageData>()
+  /** The photo on the artwork, as it was given to be drawn. */
+  const [drawn, setDrawn] = useState<EditorPhoto>()
   const canvas = useRef<HTMLCanvasElement>(null)
   const original = useRef<HTMLCanvasElement>(null)
   const detail = useRef<HTMLCanvasElement>(null)
@@ -143,7 +153,8 @@ export const Stage = memo(function Stage(props: Props) {
         paint(target, picture)
         if ('close' in picture) picture.close()
         if (job.region) return setSharp(job)
-        setDrawn(job.photo.image)
+        // In the frame that shows the picture, so that no tilt made for the one before lies on it.
+        flushSync(() => setDrawn(job.photo))
         setProblem(undefined)
         onStyleError(undefined)
       },
@@ -174,7 +185,9 @@ export const Stage = memo(function Stage(props: Props) {
 
   const image = photo?.image
   const cropped = photo?.crop
-  const crop = cropped ?? (image && { x: 0, y: 0, width: image.width, height: image.height })
+  const drawnTurn = photo?.turn
+  const upright = image && turnedSize(image, drawnTurn)
+  const crop = cropped ?? (upright && { x: 0, y: 0, ...upright })
 
   // At 100 percent one picture pixel, which is one of the cropped photo, is one screen pixel.
   const picture = crop && { width: crop.width / devicePixelRatio, height: crop.height / devicePixelRatio }
@@ -258,8 +271,24 @@ export const Stage = memo(function Stage(props: Props) {
     const scale = width / crop.width
     target.width = width
     target.height = Math.round(crop.height * scale)
-    target.getContext('2d')!.drawImage(source, -crop.x * scale, -crop.y * scale, image.width * scale, image.height * scale)
-  }, [bare, compared, brush, image, crop?.x, crop?.y, crop?.width, crop?.height, width])
+    const context = target.getContext('2d')!
+    context.setTransform(scale, 0, 0, scale, -crop.x * scale, -crop.y * scale)
+    context.transform(...matrix(image, drawnTurn))
+    context.drawImage(source, 0, 0)
+  }, [bare, compared, brush, image, drawnTurn, crop?.x, crop?.y, crop?.width, crop?.height, width])
+
+  // Until a new angle is drawn, and while it is dragged, what was drawn at another is tilted to it,
+  // about the turned picture's middle.
+  const tiltFrom = (from: Turn | undefined) =>
+    image && crop && upright && turn !== from ? {
+      transformOrigin: `${((upright.width / 2 - crop.x) / crop.width) * 100}% ${((upright.height / 2 - crop.y) / crop.height) * 100}%`,
+      transform: `rotate(${(turn?.straighten ?? 0) - (from?.straighten ?? 0)}deg) scale(${orientation(image, turn).scale / orientation(image, from).scale})`,
+    } : undefined
+  // The artwork on screen can be older than the angle: it was drawn at another, of the same crop and
+  // quarter turns.
+  const behind = drawn && drawn.image === image && drawn.crop === cropped && sameQuarters(drawn.turn, turn)
+  const tilt = tiltFrom(behind ? drawn.turn : drawnTurn)
+  const tiltPhoto = tiltFrom(drawnTurn)
 
   const movable = placed?.movable === true && !brush
   const stage = useRef<HTMLDivElement | null>(null)
@@ -341,7 +370,7 @@ export const Stage = memo(function Stage(props: Props) {
     )
   }
 
-  const shown = drawn !== undefined && drawn === image
+  const shown = drawn !== undefined && drawn.image === image
   const rendering = opening || ((slow || !shown) && !problem)
   return (
     <div className="relative flex size-full min-h-0 flex-col">
@@ -362,6 +391,8 @@ export const Stage = memo(function Stage(props: Props) {
             <div className="absolute inset-x-7 top-7 bottom-3 z-10 bg-canvas narrow:inset-3 short:inset-2.5">
               <CropStage
                 image={image}
+                turn={turn}
+                angling={angling}
                 frame={cropping}
                 box={room}
                 onChange={props.onCrop}
@@ -391,38 +422,43 @@ export const Stage = memo(function Stage(props: Props) {
               data-testid="picture"
               data-slide="move"
               // The crop has the photo itself to show, and the artwork would lie behind it.
-              className={`absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px] ${covered ? 'invisible' : ''}`}
+              className={`absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px] ${covered ? 'invisible' : ''} ${tilt || tiltPhoto ? 'overflow-hidden' : ''}`}
               style={laid}
             >
-              <div className="absolute inset-0" style={sides && { clipPath: sides.artwork }}>
+              <div className="absolute inset-0" style={tilt}>
+                <div className="absolute inset-0" style={sides && { clipPath: sides.artwork }}>
+                  <canvas
+                    ref={canvas}
+                    data-testid="artwork"
+                    role="img"
+                    aria-label="Artwork"
+                    aria-busy={busy}
+                    className={`size-full ${shown && !bare ? '' : 'invisible'}`}
+                    style={sharpened && !bare ? { clipPath: sharpened.hole } : undefined}
+                  />
+                  <canvas
+                    ref={detail}
+                    data-testid="sharp"
+                    aria-hidden="true"
+                    className={`absolute ${current && !bare ? '' : 'invisible'}`}
+                    style={sharpened?.style}
+                  />
+                </div>
+              </div>
+              <div className="absolute inset-0" style={tiltPhoto}>
                 <canvas
-                  ref={canvas}
-                  data-testid="artwork"
+                  ref={original}
+                  data-testid="original"
                   role="img"
-                  aria-label="Artwork"
-                  aria-busy={busy}
-                  className={`size-full ${shown && !bare ? '' : 'invisible'}`}
-                  style={sharpened && !bare ? { clipPath: sharpened.hole } : undefined}
-                />
-                <canvas
-                  ref={detail}
-                  data-testid="sharp"
-                  aria-hidden="true"
-                  className={`absolute ${current && !bare ? '' : 'invisible'}`}
-                  style={sharpened?.style}
+                  aria-label="Photo"
+                  className={`absolute inset-0 size-full ${bare || compared ? '' : brush ? 'opacity-35' : 'invisible'}`}
+                  style={sides && { clipPath: sides.photo }}
                 />
               </div>
-              <canvas
-                ref={original}
-                data-testid="original"
-                role="img"
-                aria-label="Photo"
-                className={`absolute inset-0 size-full ${bare || compared ? '' : brush ? 'opacity-35' : 'invisible'}`}
-                style={sides && { clipPath: sides.photo }}
-              />
+              {angling && <Level />}
               {brush && brushed && (
                 <div className="absolute" style={{ left: seen!.x, top: seen!.y, width: seen!.width, height: seen!.height }}>
-                  <BrushLayer brush={brush} crop={brushed} onStroke={onStroke} />
+                  <BrushLayer brush={brush} crop={brushed} image={image!} turn={drawnTurn} onStroke={onStroke} />
                 </div>
               )}
             </div>
@@ -432,7 +468,7 @@ export const Stage = memo(function Stage(props: Props) {
         <div className="@container flex shrink-0 justify-center pb-4.5 narrow:pb-2.5 short:pb-2">
           {photo &&
             (cropping ? (
-              <CropBar image={image!} frame={cropping} onChange={props.onCrop} onDone={props.onCropDone} onCancel={props.onCropCancel} />
+              <CropBar image={turnedSize(image!, turn)} frame={cropping} onChange={props.onCrop} onDone={props.onCropDone} onCancel={props.onCropCancel} />
             ) : brush ? (
               <BrushBar brush={brush} onChange={onBrush} onDone={() => onBrush(undefined)} />
             ) : (

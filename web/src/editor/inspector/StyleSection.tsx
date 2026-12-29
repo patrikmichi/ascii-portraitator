@@ -1,18 +1,12 @@
-import { blends, fonts, type Backdrop, type Blend, type FontId, type Intensity, type Param, type ParamValue, type Recipe } from '../../engine'
+import { blends, fonts, type Blend, type FontId, type Intensity, type Param, type ParamValue, type Recipe } from '../../engine'
+import { BackgroundSettings, type PictureProps } from '../background/BackgroundSettings'
 import { styleById } from '../catalog'
 import type { SectionProps } from './context'
 import { Group } from './Group'
 import { NumberSetting } from './NumberSetting'
 import { ParamSetting } from './ParamSetting'
 import { SelectSetting } from './SelectSetting'
-import { factor } from './units'
-
-const backgrounds: readonly { value: Backdrop; label: string }[] = [
-  { value: 'palette', label: 'Look color' },
-  { value: 'transparent', label: 'Transparent' },
-  { value: 'blurred', label: 'Blurred photo' },
-  { value: 'original', label: 'Original photo' },
-]
+import type { contrastProblem } from '../background/contrast'
 
 const blendName: Record<Blend, string> = {
   normal: 'Normal',
@@ -35,16 +29,18 @@ interface Props extends SectionProps {
   /** The look as made. */
   own: Recipe
   error: string | undefined
+  picture: PictureProps
+  /** Where the artwork is hard to make out against its background, with the change that helps if one does. */
+  problem: ReturnType<typeof contrastProblem>
 }
 
-export function StyleSection({ recipe, own, cutout, disabled, change, commit, error }: Props) {
+export function StyleSection({ recipe, own, cutout, disabled, change, commit, error, picture, problem }: Props) {
   const style = styleById(recipe.style.id)
   const columns = style.params.find((param) => param.id === 'columns') as { default: number; min: number; max: number }
   const set = (id: string, value: ParamValue, transient?: boolean) =>
     change((now) => ({ ...now, style: { id: now.style.id, params: { ...now.style.params, [id]: value } } }), transient)
   const setIntensity = (part: Partial<Intensity>, transient?: boolean) =>
     change((now) => ({ ...now, intensity: { ...now.intensity, ...part } }), transient)
-  const photoBehind = recipe.backdrop === 'blurred' || recipe.backdrop === 'original'
   const setting = (param: Param) => (
     <ParamSetting
       key={`${style.id}.${param.id}`}
@@ -59,41 +55,7 @@ export function StyleSection({ recipe, own, cutout, disabled, change, commit, er
   return (
     <>
       <Group title="Background">
-        <SelectSetting
-          label="Mode"
-          value={recipe.backdrop}
-          options={backgrounds}
-          disabled={disabled || !cutout}
-          onChange={(backdrop) => change((now) => ({ ...now, backdrop: backdrop as Backdrop }))}
-        />
-        {recipe.backdrop === 'blurred' && (
-          <NumberSetting
-            label="Softness"
-            unit={factor}
-            value={recipe.backdropSoftness}
-            initial={own.backdropSoftness}
-            min={0.25}
-            max={4}
-            step={0.05}
-            disabled={disabled}
-            onChange={(backdropSoftness, transient) => change((now) => ({ ...now, backdropSoftness }), transient)}
-            onCommit={commit}
-          />
-        )}
-        {photoBehind && (
-          <NumberSetting
-            label="Background opacity"
-            value={recipe.backdropOpacity}
-            initial={own.backdropOpacity}
-            min={0}
-            max={1}
-            step={0.01}
-            disabled={disabled}
-            onChange={(backdropOpacity, transient) => change((now) => ({ ...now, backdropOpacity }), transient)}
-            onCommit={commit}
-          />
-        )}
-        {!disabled && !cutout && <p className="text-xs text-muted-foreground">Cut out the person first.</p>}
+        <BackgroundSettings {...{ recipe, own, cutout, disabled, change, commit, picture, problem }} />
       </Group>
       <Group>
         <NumberSetting

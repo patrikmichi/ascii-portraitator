@@ -30,6 +30,28 @@ python scripts/render.py headshot.jpg --style pixel --matte person --model isnet
 
 For a solid screen, pass `--matte key --key "deep purple"`. For an aligned grayscale mask, pass `--mask headshot-mask.png`. White preserves the subject and black removes the backdrop.
 
+## Turn the photo
+
+The options in this section and the next belong to the `portraitator` program; `scripts/render.py` does not take them.
+
+`--rotate` turns it clockwise by 90, 180 or 270 degrees, then `--flip-x` mirrors it left to right and `--flip-y` top to bottom, and then `--straighten` turns it by -45 to 45 degrees, clockwise, enlarged so that no corner is empty. The crop is made in the turned picture. A `--mask` stays aligned with the photo as it is in the file.
+
+```sh
+portraitator render scene.jpg --rotate 90 --straighten -2.5
+```
+
+## Put your own picture behind the subject
+
+`--picture` takes a PNG, JPEG or WebP and puts it behind the cut out subject, whatever background the recipe or look has. The picture is not turned with the photo, and one longer than 4096 pixels is scaled down. A recipe's `backdropPicture` sets how it fits and how soft it is, and `backdropOpacity` how strong it is.
+
+```sh
+portraitator render headshot.jpg --style ascii --picture studio-wall.jpg
+```
+
+With nothing cut out, as with `--matte keep`, the picture is refused. A look that uses a picture of its own, drawn without `--picture`, has its background color there and says so.
+
+`portraitator grid` takes all of them too. The MCP server of `portraitator mcp` takes the same settings as the options `rotate`, `flip_x`, `flip_y`, `straighten` and `picture`, the last a path within the workspace.
+
 ## Compare styles and export text
 
 ```sh

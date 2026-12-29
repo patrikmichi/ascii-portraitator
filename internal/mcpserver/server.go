@@ -87,6 +87,11 @@ type options struct {
 	Aspect      string   `json:"aspect"`
 	ColorMode   string   `json:"color_mode"`
 	PaletteSize *int     `json:"palette_size"`
+	Rotate      int      `json:"rotate"`
+	FlipX       bool     `json:"flip_x"`
+	FlipY       bool     `json:"flip_y"`
+	Straighten  float64  `json:"straighten"`
+	Picture     string   `json:"picture"`
 	Preview     *bool    `json:"preview"`
 }
 
@@ -128,6 +133,7 @@ func (s *Server) job(args request) (renderhost.Job, error) {
 		ColorMode: o.ColorMode, PaletteSize: o.PaletteSize, Columns: o.Columns,
 		Matte: o.Matte, Key: o.Key, Aspect: o.Aspect, Padding: o.Padding,
 		Model: o.Model, FalOutput: o.FalOutput,
+		Turn:   renderhost.Turn{Rotate: o.Rotate, FlipX: o.FlipX, FlipY: o.FlipY, Straighten: o.Straighten},
 		Format: renderhost.Format(args.Format), Preview: o.Preview == nil || *o.Preview,
 	}
 	if len(args.Recipe) > 0 && string(args.Recipe) != "null" {
@@ -146,6 +152,11 @@ func (s *Server) job(args request) (renderhost.Job, error) {
 	}
 	if o.Mask != "" {
 		if job.Mask, err = s.workspace.read(o.Mask); err != nil {
+			return job, err
+		}
+	}
+	if o.Picture != "" {
+		if job.Picture, err = s.workspace.read(o.Picture); err != nil {
 			return job, err
 		}
 	}

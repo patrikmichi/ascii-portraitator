@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/zalando/go-keyring"
 
 	"github.com/patrikmichi/ascii-portraitator/internal/renderhost"
@@ -125,6 +126,8 @@ func TestUsageErrors(t *testing.T) {
 		{"render", photo, "--grid", "--style", "ascii"},
 		{"render", photo, "--grid-styles", "a,b,c,d,e,f"},
 		{"render", photo, "--set", "brightness=1"},
+		{"render", photo, "--rotate", "45"},
+		{"grid", photo, "--straighten", "60"},
 		{"render", photo, "--look", "a-classic", "--recipe", "a-classic"},
 		{"grid", photo, "--styles", "ascii,ascii,ascii,ascii,ascii,ascii"},
 		{"models"},
@@ -186,5 +189,31 @@ func TestLaunchLinkIsNotAnArgument(t *testing.T) {
 	remove()
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("the file stayed: %v", err)
+	}
+}
+
+func TestTurnAndPictureFlags(t *testing.T) {
+	dir := t.TempDir()
+	photo, picture := filepath.Join(dir, "photo.png"), filepath.Join(dir, "behind.png")
+	for _, path := range []string{photo, picture} {
+		if err := os.WriteFile(path, []byte(filepath.Base(path)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var d drawing
+	cmd := &cobra.Command{}
+	d.flags(cmd.Flags())
+	if err := cmd.Flags().Parse([]string{"--rotate", "90", "--flip-x", "--flip-y", "--straighten", "-7.5", "--picture", picture}); err != nil {
+		t.Fatal(err)
+	}
+	job, err := d.job(cmd, photo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (renderhost.Turn{Rotate: 90, FlipX: true, FlipY: true, Straighten: -7.5}); job.Turn != want {
+		t.Errorf("turn %+v, want %+v", job.Turn, want)
+	}
+	if string(job.Picture) != "behind.png" {
+		t.Errorf("picture %q", job.Picture)
 	}
 }

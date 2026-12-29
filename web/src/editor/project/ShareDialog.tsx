@@ -95,6 +95,7 @@ function Form({ recipe, onImport, onClose, announce }: Props & { recipe: Recipe 
         <DialogTitle>Share this look</DialogTitle>
         <DialogDescription>
           {link ? 'The link' : 'The copied look'} carries the style and its settings, never your photo or its name.
+          {recipe.backdrop === 'picture' && ' Your background picture is not in it: whoever opens it is asked for one.'}
           {!link && ' This editor runs on your computer, so a link to it would open nowhere else.'}
         </DialogDescription>
       </DialogHeader>
