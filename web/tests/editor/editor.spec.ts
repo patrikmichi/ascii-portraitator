@@ -537,6 +537,48 @@ test('disables face detail for a photo without a face', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Face detail value' })).toBeDisabled()
 })
 
+test('looks for faces again once a photo that was stored upside down is turned upright', async ({ page }) => {
+  await openSample(page)
+  const file = await readFile(portrait)
+  const stored = await page.evaluate(async (base64) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${base64}`)).blob())
+    const canvas = document.createElement('canvas')
+    canvas.width = image.width
+    canvas.height = image.height
+    const context = canvas.getContext('2d')!
+    context.rotate(Math.PI)
+    context.drawImage(image, -image.width, -image.height)
+    return canvas.toDataURL('image/jpeg', 0.92).split(',')[1]!
+  }, file.toString('base64'))
+  await page.getByLabel('Photo file').setInputFiles({ name: 'scan.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(stored, 'base64') })
+  await section(page, 'Crop')
+  await expect(page.getByText('No face found')).toBeVisible()
+  await button(page, 'Rotate right').click()
+  await button(page, 'Rotate right').click()
+  await expect(button(page, 'Fit to face')).toBeEnabled()
+  await expect(page.getByText('No face found')).toBeHidden()
+})
+
+test('keeps Fit to face usable with the face it has while a turned photo is looked at again', async ({ page }) => {
+  await openSample(page)
+  await section(page, 'Crop')
+  const fit = button(page, 'Fit to face')
+  await expect(fit).toBeEnabled()
+  // Every time the button is turned off from here on, however shortly.
+  await fit.evaluate((found) => {
+    const record = { off: 0 }
+    Object.assign(window, { record })
+    new MutationObserver(() => {
+      if ((found as HTMLButtonElement).disabled) record.off++
+    }).observe(found, { attributes: true })
+  })
+  await button(page, 'Rotate right').click()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await page.waitForTimeout(1500)
+  expect(await page.evaluate(() => (window as unknown as { record: { off: number } }).record.off)).toBe(0)
+  await expect(fit).toBeEnabled()
+})
+
 test('says when the browser cannot draw the preview', async ({ page }) => {
   await page.addInitScript(() => {
     const original = OffscreenCanvas.prototype.getContext

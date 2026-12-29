@@ -112,6 +112,12 @@ export function turnedFaces(faces: readonly Face[], photo: { width: number; heig
   return faces.map((face) => turnedFace(face, turned))
 }
 
+/** The faces of a turned picture, back in the pixels of the photo it was made from. */
+export function unturnedFaces(faces: readonly Face[], photo: { width: number; height: number }, turn: Turn): Face[] {
+  const turned = orientation(photo, turn)
+  return faces.map((face) => turnedFace(face, { ...turned, toTurned: turned.toPhoto }))
+}
+
 function turnedMask(image: Bitmap, mask: Mask, turned: Orientation, straightened: boolean): Mask {
   if (mask.width !== image.width || mask.height !== image.height || mask.data.length !== image.width * image.height) {
     throw new Error('The mask does not have the size of the photo.')

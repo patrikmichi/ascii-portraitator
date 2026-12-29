@@ -115,3 +115,10 @@ test('a text is told with the style of the layer that wrote it', async ({ page }
   const report = await run(page, { recipe: recipe(ascii, { style: { id: 'braille' } }), format: 'text', matte: 'keep' })
   expect(report).toEqual({ outputs: ['text braille'] })
 })
+
+test('a recipe without a style draws dither', async ({ page }) => {
+  expect(await run(page, { recipe: { version: 1 }, format: 'png', matte: 'keep' })).toEqual({ outputs: ['png'] })
+  // What is set for dither then applies, and it has no SVG form.
+  const job = { recipe: { version: 1 }, sets: [{ effect: 'dither', param: 'columns', value: '40' }], format: 'svg' }
+  expect((await run(page, job, 'none')).refused).toBe('The dither style has no SVG form.')
+})

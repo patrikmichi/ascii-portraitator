@@ -1,3 +1,4 @@
+import type { Quarter } from '../portrait/blazeface'
 import type { ModelDescription } from './store'
 import type { Backend, FaceRequest, FaceResult, Reply, Request, Result } from './worker'
 
@@ -90,6 +91,6 @@ export function runModel(model: Model, image: ImageData, signal: AbortSignal): P
   return schedule(() => infer<Result>(model, request, signal), signal)
 }
 
-export function runFaceDetector(model: Loadable, image: ImageData, signal: AbortSignal): Promise<FaceResult> {
-  return schedule(() => infer<FaceResult>(model, (session) => ({ ...session, task: 'faces', image }), signal), signal)
+export function runFaceDetector(model: Loadable, image: ImageData, signal: AbortSignal, quarter: Quarter = 0): Promise<FaceResult> {
+  return schedule(() => infer<FaceResult>(model, (session) => ({ ...session, task: 'faces', image, quarter }), signal), signal)
 }

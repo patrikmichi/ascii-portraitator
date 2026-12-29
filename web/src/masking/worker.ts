@@ -5,8 +5,8 @@ import jspiBinary from 'onnxruntime-web/ort-wasm-simd-threaded.jspi.wasm?url'
 import plainModule from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url'
 import plainBinary from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url'
 import * as plain from 'onnxruntime-web/wasm'
-import { resample } from '../engine'
-import { findFaces, inputSize as faceInputSize } from '../portrait/blazeface'
+import { resample, unturnedFaces } from '../engine'
+import { findFaces, inputSize as faceInputSize, type Quarter } from '../portrait/blazeface'
 import type { Face } from '../portrait/types'
 import { finishMask, matteSize } from './mask'
 import { looksLikeLogits, readMask } from './output'
@@ -39,6 +39,8 @@ export interface Request extends Loading {
 export interface FaceRequest extends Loading {
   task: 'faces'
   image: ImageData
+  /** The photo is looked at turned clockwise by this, and the faces are given in its own pixels. */
+  quarter: Quarter
 }
 
 export interface Result {
@@ -91,6 +93,7 @@ function unsuitable(session: plain.InferenceSession, found?: string): Error {
 async function detect(request: FaceRequest): Promise<FaceResult> {
   const session = await load(request)
   const { ort } = runtimes[request.backend]
+  const { image, quarter } = request
   const faces = await findFaces(async (input) => {
     const tensor = new ort.Tensor('float32', input, [1, faceInputSize, faceInputSize, 3])
     const outputs = await session.run({ [session.inputNames[0]!]: tensor })
@@ -98,8 +101,8 @@ async function detect(request: FaceRequest): Promise<FaceResult> {
       regressors: outputs.regressors!.data as Float32Array,
       classificators: outputs.classificators!.data as Float32Array,
     }
-  }, request.image)
-  return { faces }
+  }, image, quarter)
+  return { faces: quarter ? unturnedFaces(faces, image, { rotate: quarter }) : faces }
 }
 
 async function run(request: Request): Promise<Result> {

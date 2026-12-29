@@ -1,6 +1,8 @@
 import { anyBackend } from '../masking/models'
+import type { Turn } from '../engine'
 import { runFaceDetector } from '../masking/runner'
 import { loadModelFile, type ModelFile } from '../masking/store'
+import { surestFaces, type Quarter } from './blazeface'
 import modelUrl from './blaze-face-short-587fa34c.onnx?url'
 import type { Face } from './types'
 
@@ -11,12 +13,29 @@ export const faceModel: ModelFile = {
   sha256: '587fa34c93de9a523e691669d2405671d67faad86e595e9a63c6d3db401f18f4',
 }
 
-/** The faces of the photo, the largest first, found off the page's thread. */
-export async function detectFaces(image: ImageData, signal: AbortSignal): Promise<Face[]> {
+/**
+ * The quarter turns that stand the faces of a photo as `turn` shows them. A mirrored face is found
+ * like any other and a straightened one nearly so, but hardly one on its side or upside down.
+ */
+export const faceQuarter = ({ rotate = 0, flipY = false }: Turn = {}) => ((rotate + (flipY ? 180 : 0)) % 360) as Quarter
+
+/**
+ * The faces of the photo in its own pixels, the largest first, found off the page's thread. A photo
+ * that `turn` shows on its side or upside down may be stored that way, or be upright and turned
+ * for effect, and may hold faces that stand differently. So it is looked at both ways, and of each
+ * face the surer answer is taken: a face scores higher upright than turned. `stored` is what was
+ * found before with the photo as it is stored.
+ */
+export async function detectFaces(image: ImageData, signal: AbortSignal, turn?: Turn, stored?: readonly Face[]): Promise<Face[]> {
   const model = {
     key: faceModel.url,
     backends: await anyBackend(),
     bytes: (abort: AbortSignal) => loadModelFile(faceModel, abort),
   }
-  return (await runFaceDetector(model, image, signal)).faces
+  const at = async (quarter: Quarter) => (await runFaceDetector(model, image, signal, quarter)).faces
+  const asStored = async () => (stored ? [...stored] : at(0))
+  const quarter = faceQuarter(turn)
+  if (!quarter) return asStored()
+  const shown = await at(quarter)
+  return surestFaces(shown, await asStored())
 }
