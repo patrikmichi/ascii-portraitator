@@ -387,3 +387,12 @@ test('says what a layer’s characters lack at the field of that layer', async (
   await edited(2)
   await expect(characters).toHaveAttribute('aria-invalid', 'true')
 })
+
+test('adds a layer with the look of the chosen one', async ({ page }) => {
+  await open(page)
+  await addAs(page, 'Braille cyan')
+  const style = (await names(page))[0]!
+  await button(page, 'Add layer').click()
+  await expect(rows(page)).toHaveCount(3)
+  expect((await names(page))[0]).toContain(style)
+})

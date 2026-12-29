@@ -67,6 +67,8 @@ interface Props extends SectionProps {
   masked: boolean
   /** Why the style's settings cannot be drawn. */
   styleError: StyleError | undefined
+  /** The look the gallery marks for the chosen one of several layers, which a new layer starts with. */
+  look: Recipe | undefined
   picture: PictureProps
   tones: Tones
   cutoutSettings: ReactNode
@@ -138,7 +140,7 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
 })
 
 export const Inspector = memo(function Inspector(props: Props) {
-  const { section, onSection, name, own, strength, onStrength, faces, styleError, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, masked, ...rest } = props
+  const { section, onSection, name, own, strength, onStrength, faces, styleError, look, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, masked, ...rest } = props
   const { photo, layer: chosen, onLayer, behind, onBehind, onCutOut, ...shared } = rest
   const { recipe, cutout, disabled, change, commit } = shared
   const layers = layersOf(recipe, { mask: masked ? true : undefined })
@@ -167,13 +169,13 @@ export const Inspector = memo(function Inspector(props: Props) {
   const [fresh, setFresh] = useState<{ index: number; as: string }>()
   const add = useCallback(() => {
     // Made here as well as in the change, to know what the new layer looks like as added.
-    const layer = nextLayer(recipe, own, masked)
+    const layer = nextLayer(recipe, look ?? own, masked)
     change((now) => added(now, layer))
     const index = stackOf(recipe).length
     setFresh({ index, as: untouched({ index, layer }) })
     onBehind(false)
     onLayer(index)
-  }, [recipe, own, masked, change, onBehind, onLayer])
+  }, [recipe, own, look, masked, change, onBehind, onLayer])
   const unchosen = !disabled && recipe.backdrop === 'picture' && !picture.chosen
   const uncut = !disabled && !cutout && recipe.backdrop !== 'palette'
   const openBackground = useCallback(() => {

@@ -823,6 +823,7 @@ export function App() {
                 disabled={!current}
                 faces={faces}
                 styleError={styleError && styleById(stackOf(present.recipe)[styleError.layer]?.style.id ?? '')?.characters ? styleError : undefined}
+                look={layered ? looks.find((each) => each.id === marked.id)?.recipe : undefined}
                 picture={{ chosen: held !== undefined, onChoose: choosePicture, onRemove: removePicture }}
                 tones={tones}
                 change={change}
