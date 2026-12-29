@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseRecipe } from '../../../src/effects'
 import { groundOf, layersOf, type Recipe } from '../../../src/engine'
 import { sectionReset } from '../../../src/editor/inspector/sections'
-import { added, duplicated, moved, nextLayer, removed, stackOf, titles, viewOf, within, withLook, withStack } from '../../../src/editor/layers/stack'
+import { added, drawnProblem, duplicated, moved, nextLayer, removed, stackOf, titles, viewOf, within, withLook, withStack } from '../../../src/editor/layers/stack'
 
 const recipe = (changes: object = {}): Recipe => parseRecipe({ version: 1, style: { id: 'ascii' }, ...changes })
 const red = { mode: 'palette', background: '#FF0000', ink: '#FFFFFF' } as const
@@ -84,6 +84,13 @@ it('takes the layers of a look that has its own, and its ground with them', () =
   expect(styles(changed)).toEqual(['ascii', 'full-block'])
   expect(changed).toMatchObject({ color: blue, backdrop: 'palette' })
   expect(changed.ground).toBeUndefined()
+})
+
+it('judges the contrast by the lowest layer that shows', () => {
+  // White marks on white are hard to see, but the layer that draws them is at no opacity.
+  const white = { mode: 'palette', background: '#FFFFFF', ink: '#FFFFFF' } as const
+  const faint = recipe({ color: white, styleOpacity: 0, backdrop: 'color', backdropColor: '#FFFFFF', layers: [{ style: { id: 'braille' }, color: white }] })
+  expect(drawnProblem(faint, {}, false)?.layer).toBe(1)
 })
 
 describe('what is under the backdrops', () => {

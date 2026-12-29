@@ -3,7 +3,7 @@
  * whose settings the recipe holds itself, and the others are in `layers`.
  */
 import { parseRecipe } from '../../effects'
-import { groundOf, layersOf, maxLayers, type Layer, type Recipe } from '../../engine'
+import { groundOf, layersOf, maxLayers, type Layer, type Recipe, shows } from '../../engine'
 import { contrastProblem, type Tones } from '../background/contrast'
 import { styleById } from '../catalog'
 
@@ -153,7 +153,7 @@ export function withLook(recipe: Recipe, index: number, look: Recipe): Recipe {
  * change to that layer that makes it clear when there is one.
  */
 export function drawnProblem(recipe: Recipe, tones: Tones, masked: boolean): { layer: number; fix?: (now: Recipe) => Recipe } | undefined {
-  const drawn = layersOf(recipe, { mask: masked ? true : undefined }).find((each) => !each.omitted)
+  const drawn = layersOf(recipe, { mask: masked ? true : undefined }).find(shows)
   if (!drawn) return
   const { index } = drawn
   // The layer as it lies on the background, which is not of its own color where it is above.
