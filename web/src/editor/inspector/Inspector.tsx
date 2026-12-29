@@ -79,6 +79,8 @@ interface Props extends SectionProps {
   onResetCutout: (() => void) | undefined
   /** The text chosen, whose settings stand in the style's place. */
   chosenText: number | undefined
+  /** The picture's width over its height, which the size of a text in it goes by. */
+  shape: number
   onText(index: number | undefined): void
   onAddText(): void
   onDeleteText(index: number): void
@@ -161,7 +163,7 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
 })
 
 export const Inspector = memo(function Inspector(props: Props) {
-  const { section, onSection, name, own, strength, onStrength, faces, styleError, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, masked, chosenText, onText, onAddText, onDeleteText, ...rest } = props
+  const { section, onSection, name, own, strength, onStrength, faces, styleError, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, masked, shape, chosenText, onText, onAddText, onDeleteText, ...rest } = props
   const { photo, layer: chosen, onLayer, behind, onBehind, onCutOut, ...shared } = rest
   const { recipe, cutout, disabled, change, commit } = shared
   const layers = layersOf(recipe, { mask: masked ? true : undefined })
@@ -296,7 +298,7 @@ export const Inspector = memo(function Inspector(props: Props) {
   }
 
   const text = chosenText === undefined ? undefined : textsOf(recipe)[chosenText]
-  if (text) body.style = <TextSettings key={chosenText} index={chosenText!} text={text} disabled={disabled} change={change} commit={commit} />
+  if (text) body.style = <TextSettings key={chosenText} index={chosenText!} text={text} shape={shape} recipe={recipe} cutout={masked} disabled={disabled} change={change} commit={commit} />
 
   const effects = recipe.post.filter((step) => step.id !== colorFilterId).length
   const stacked = useMedia(stackedScreen)

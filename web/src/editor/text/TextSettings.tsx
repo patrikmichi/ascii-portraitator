@@ -10,6 +10,7 @@ import { SelectSetting } from '../inspector/SelectSetting'
 import { showInPanel } from '../inspector/showInPanel'
 import { useDragged } from '../inspector/useDragged'
 import { blendOptions } from '../layers/blends'
+import { raisedSize, reads } from './readable'
 import { changedText, typed } from './texts'
 import { useTextFonts } from './useTextFonts'
 
@@ -21,12 +22,14 @@ const share = { suffix: '%', scale: 100 }
 const degrees = { suffix: '°', scale: 1 }
 const times = { suffix: '', scale: 1 }
 
-interface Props extends Pick<SectionProps, 'change' | 'commit' | 'disabled'> {
+interface Props extends Pick<SectionProps, 'recipe' | 'cutout' | 'change' | 'commit' | 'disabled'> {
+  /** The picture's width over its height. */
+  shape: number
   index: number
   text: Text
 }
 
-export function TextSettings({ index, text, disabled, change, commit }: Props) {
+export function TextSettings({ index, text, shape, recipe, cutout, disabled, change, commit }: Props) {
   const set = (part: Partial<Text>, transient?: boolean) => change((now) => changedText(now, index, part), transient)
   // Typing is one step, which ends when the field is left.
   const words = useDragged(text.content, (content: string) => set({ content }, true), commit)
@@ -97,8 +100,17 @@ export function TextSettings({ index, text, disabled, change, commit }: Props) {
             { value: 'into', label: 'In picture style' },
           ]}
           disabled={disabled}
-          onChange={(as) => set({ into: as === 'into' })}
+          onChange={(as) => {
+            // Drawn in cells, a small text would not be read, so it grows in the same step.
+            const size = as === 'into' && font ? raisedSize(recipe, text, shape, cutout, font) : text.size
+            set({ into: as === 'into', size })
+          }}
         />
+        {text.into && !reads(recipe, text, shape, cutout) && (
+          <p role="status" className="text-xs text-muted-foreground">
+            Larger text or more detail reads better
+          </p>
+        )}
         <SelectSetting
           label="Font"
           value={text.font}

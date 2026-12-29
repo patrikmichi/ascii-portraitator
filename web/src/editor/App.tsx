@@ -900,6 +900,7 @@ export function App() {
                 behind={behind}
                 onBehind={setBehind}
                 chosenText={chosenText}
+                shape={drawnShape ? drawnShape.width / drawnShape.height : 1}
                 onText={pickText}
                 onAddText={addText}
                 onDeleteText={deleteText}
