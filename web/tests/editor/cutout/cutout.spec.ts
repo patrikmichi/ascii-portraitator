@@ -190,10 +190,11 @@ const release = (page: Page, count = 1) =>
   page.evaluate((count) => (window as unknown as { release(count: number): void }).release(count), count)
 
 /** Brushes a line across the lower part of the artwork, which is where the person is. */
-async function brushAcross(page: Page) {
+async function brushAcross(page: Page, size?: 'End') {
   await section(page, 'Cutout')
   await button(page, 'Refine edges').click()
   await button(page, 'Erase').click()
+  if (size) await page.getByRole('slider', { name: 'Brush size' }).press(size)
   const box = (await page.getByTestId('brush').boundingBox())!
   await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.6)
   await page.mouse.down()
@@ -219,6 +220,29 @@ test('drops a painting of strokes over a photo that another has taken the place 
   expect(await pixels(page)).toBe(before)
   await release(page)
   await expect.poll(() => pixels(page)).not.toBe(before)
+})
+
+test('gives up the painting worker once another photo is shown', async ({ page }) => {
+  await opened(page)
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage
+    const end = Worker.prototype.terminate
+    Worker.prototype.postMessage = function (this: Worker, message: { strokes?: unknown }, options?: StructuredSerializeOptions) {
+      if (message.strokes) Object.assign(window, { painter: this })
+      return post.call(this, message, options)
+    } as typeof post
+    Worker.prototype.terminate = function (this: Worker) {
+      if (this === (window as unknown as { painter?: Worker }).painter) Object.assign(window, { ended: true })
+      return end.call(this)
+    }
+  })
+  await brushAcross(page)
+  await page.waitForFunction(() => 'painter' in window)
+  await button(page, 'Done').click()
+  await button(page, 'Samples').click()
+  await button(page, 'Sample portrait: Man with glasses').click()
+  await expect(page.getByRole('group', { name: 'Canvas, Grey studio' })).toBeVisible()
+  await page.waitForFunction(() => 'ended' in window)
 })
 
 test('makes an export with the strokes on it, however early it is asked for', async ({ page }) => {
