@@ -1,4 +1,4 @@
-import type { Quarter } from '../portrait/detect'
+import type { Quarter } from '../portrait/blazeface'
 import type { ModelDescription } from './store'
 import type { Backend, FaceRequest, FaceResult, Reply, Request, Result } from './worker'
 

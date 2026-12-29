@@ -2,11 +2,9 @@ import { anyBackend } from '../masking/models'
 import type { Turn } from '../engine'
 import { runFaceDetector } from '../masking/runner'
 import { loadModelFile, type ModelFile } from '../masking/store'
-import { surestFaces } from './blazeface'
+import { surestFaces, type Quarter } from './blazeface'
 import modelUrl from './blaze-face-short-587fa34c.onnx?url'
 import type { Face } from './types'
-
-export type Quarter = 0 | 90 | 180 | 270
 
 /** BlazeFace short range, served by the app so that the photo stays on the device. */
 export const faceModel: ModelFile = {

@@ -31,8 +31,50 @@ const anchors: readonly Point[] = [
 const candidateScore = 0.6
 const faceScore = 0.75
 
-async function look(model: Model, image: Bitmap, window: Rect): Promise<Face[]> {
-  const pixels = resample(image, inputSize, inputSize, window).data
+/** The clockwise quarter turns a photo can be looked at with. */
+export type Quarter = 0 | 90 | 180 | 270
+
+type Size = Pick<Bitmap, 'width' | 'height'>
+
+/** The photo as a quarter turn shows it: its size, and any square of it as the model sees it. */
+interface View extends Size {
+  tile(window: Rect): Uint8ClampedArray
+}
+
+/** Turns each small square that is looked at, so that no turned copy of a large photo is made. */
+function view(image: Bitmap, quarter: Quarter): View {
+  const { width: W, height: H } = image
+  const n = inputSize
+  /** A square of the turned photo as a square of the photo. */
+  const inPhoto = ({ x, y, width, height }: Rect): Rect => {
+    if (quarter === 90) return { x: y, y: H - x - width, width: height, height: width }
+    if (quarter === 180) return { x: W - x - width, y: H - y - height, width, height }
+    if (quarter === 270) return { x: W - y - height, y: x, width: height, height: width }
+    return { x, y, width, height }
+  }
+  /** The pixel of the photo's square that the turned square has at `x`, `y`. */
+  const from = (x: number, y: number) => {
+    if (quarter === 90) return (n - 1 - x) * n + y
+    if (quarter === 180) return (n - 1 - y) * n + (n - 1 - x)
+    return x * n + (n - 1 - y)
+  }
+  return {
+    width: quarter % 180 ? H : W,
+    height: quarter % 180 ? W : H,
+    tile(window) {
+      const { data } = resample(image, n, n, inPhoto(window))
+      if (!quarter) return data
+      const turned = new Uint8ClampedArray(data.length)
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) turned.set(data.subarray(from(x, y) * 4, from(x, y) * 4 + 4), (y * n + x) * 4)
+      }
+      return turned
+    },
+  }
+}
+
+async function look(model: Model, image: View, window: Rect): Promise<Face[]> {
+  const pixels = image.tile(window)
   const input = new Float32Array(inputSize * inputSize * 3)
   for (let i = 0; i < input.length; i++) input[i] = pixels[i + Math.floor(i / 3)]! / 127.5 - 1
   const { regressors, classificators } = await model(input)
@@ -107,7 +149,7 @@ const widestStep = 0.6
  * Squares of `side` pixels that cover the photo, each overlapping the next by half or more. A long,
  * narrow photo that would need too many gets them a little further apart, or else larger.
  */
-function windows(image: Bitmap, side: number): Rect[] {
+function windows(image: Size, side: number): Rect[] {
   const needed = (length: number, step: number) => Math.max(1, Math.ceil((length - side) / (step * side)) + 1)
   let across = needed(image.width, 0.5)
   let down = needed(image.height, 0.5)
@@ -127,18 +169,21 @@ function around({ x, y, width, height }: Rect, scale: number): Rect {
   return { x: x + (width - side) / 2, y: y + (height - side) / 2, width: side, height: side }
 }
 
-/** The faces of the photo, the largest first. */
-export async function findFaces(model: Model, image: Bitmap): Promise<Face[]> {
-  const long = Math.max(image.width, image.height)
-  const short = Math.min(image.width, image.height)
-  const views = [long, short, short / 2].flatMap((side) => windows(image, side))
+/**
+ * The faces of the photo turned by `quarter`, in the pixels of the turned photo, the largest first.
+ */
+export async function findFaces(model: Model, image: Bitmap, quarter: Quarter = 0): Promise<Face[]> {
+  const seen = view(image, quarter)
+  const long = Math.max(seen.width, seen.height)
+  const short = Math.min(seen.width, seen.height)
+  const parts = [long, short, short / 2].flatMap((side) => windows(seen, side))
   const found: Face[] = []
-  for (const view of views) found.push(...(await look(model, image, view)))
+  for (const part of parts) found.push(...(await look(model, seen, part)))
   const faces: Face[] = []
   for (const candidate of merge(found)) {
     // With the face filling the input, patterns that only resemble one score low, and the eyes
     // and mouth are placed more closely.
-    const close = merge(await look(model, image, around(candidate.box, 2)))
+    const close = merge(await look(model, seen, around(candidate.box, 2)))
     const face = close.find((each) => each.score >= faceScore && overlap(each.box, candidate.box) > sameFace)
     // Two candidates can turn out to be one face.
     if (face && !faces.some((each) => overlap(each.box, face.box) > sameFace)) faces.push(face)

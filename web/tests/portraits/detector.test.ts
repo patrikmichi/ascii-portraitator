@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import * as ort from 'onnxruntime-web/wasm'
 import { describe, expect, it } from 'vitest'
+import { turnedPhoto } from '../../src/engine'
 import { findFaces, inputSize, merge, type Model } from '../../src/portrait/blazeface'
 import { faceModel } from '../../src/portrait/detect'
 import type { Face } from '../../src/portrait/types'
@@ -92,6 +93,25 @@ describe('finding faces', () => {
     }
     await findFaces(nothing, gray(width, height))
     expect(looks).toBeLessThanOrEqual(most)
+  })
+
+  it.each([90, 180, 270] as const)('shows the model a photo turned by %i as a turned copy of it would look', async (quarter) => {
+    const image = gray(301, 202)
+    for (let i = 0; i < image.data.length; i += 4) image.data.set([(i / 4) % 251, (i / 1204) % 241, (i / 28) % 199, 255], i)
+    const shown = async (photo: typeof image, turned?: typeof quarter) => {
+      const inputs: Float32Array[] = []
+      const nothing: Model = async (input) => {
+        inputs.push(input.slice())
+        return { regressors: new Float32Array(896 * 16), classificators: new Float32Array(896).fill(-20) }
+      }
+      await findFaces(nothing, photo, turned)
+      return inputs
+    }
+    const [tiles, copied] = [await shown(image, quarter), await shown(turnedPhoto({ image, turn: { rotate: quarter } }).image as typeof image)]
+    expect(tiles).toHaveLength(copied.length)
+    // A level apart at most, where an average falls halfway.
+    const apart = tiles.map((tile, i) => tile.reduce((most, value, j) => Math.max(most, Math.abs(value - copied[i]![j]!)), 0))
+    expect(Math.max(...apart)).toBeLessThan(1.5 / 127.5)
   })
 
   it('finds none in a picture without one', async () => {
