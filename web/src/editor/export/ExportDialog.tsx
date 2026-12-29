@@ -51,12 +51,13 @@ function Form({ photo, pending, cutting, name, recipe, announce, onClose }: Requ
   useEffect(() => void writesType('image/webp').then(setWebp), [])
   useEffect(() => () => work.current?.abort(), [])
 
-  // A format is not offered that the cutout on its way would take back.
-  const refused = (format: Format) => unavailable(format, recipe, cutting ? { mask: true } : photo)
+  // What the file will be made of, with the cutout that is on its way: it is waited for.
+  const awaited = cutting ? { mask: true } : photo
+  const refused = (format: Format) => unavailable(format, recipe, awaited)
   const format = refused(chosen) ? 'png' : chosen
   const reason = refused('text') ?? refused('svg')
   // The layers a text can be made of, one of which it holds.
-  const layers = layersOf(recipe, photo)
+  const layers = layersOf(recipe, awaited)
   const textual = layers.filter(({ omitted, layer }) => !omitted && isTextStyle(layer.style.id, layer.style.params))
   const [picked, setLayer] = useState<number>()
   const written = format === 'text' ? textLayer(layers, textual.some(({ index }) => index === picked) ? picked : undefined) : undefined

@@ -308,3 +308,31 @@ test('brings the note about a new layer into sight on a phone, and nothing else 
   await expect(page.getByText('Choose a look for this layer')).toBeInViewport({ ratio: 1 })
   expect((await note.boundingBox())!.y).toBe(top)
 })
+
+test('makes a text on the cutout on its way, without taking the editor down', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await open(page)
+  // Only the layer behind the person has a text form.
+  await look(page, 'Halftone sunshine').click()
+  await button(page, 'Add layer').click()
+  await look(page, 'Classic ASCII').click()
+  await expect(rows(page).first()).toContainText('Background')
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/models/modnet-fp16-*.onnx', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.getByLabel('Photo file').setInputFiles(fileURLToPath(new URL('../../../public/samples/studio-suit.jpg', import.meta.url)))
+  await expect(page.getByRole('group', { name: 'Canvas, studio-suit.jpg' })).toBeVisible()
+  // A choice of look is asking for a picture before the cutout is there.
+  await rows(page).nth(1).click()
+  await look(page, 'Halftone sunshine').click()
+  await button(page, 'Export').click()
+  await button(page, 'Text').click()
+  await expect(button(page, 'Text')).toHaveAttribute('aria-pressed', 'true')
+  const written = Promise.all([page.waitForEvent('download'), button(page, 'Download').click()])
+  release()
+  const [file] = await written
+  expect(file.suggestedFilename()).toContain('ascii')
+})
