@@ -322,7 +322,7 @@ test('makes a text on the cutout on its way, without taking the editor down', as
   await open(page)
   // Only the layer behind the person has a text form.
   await look(page, 'Halftone sunshine').click()
-  await button(page, 'Add layer').click()
+  await addLayer(page)
   await look(page, 'Classic ASCII').click()
   await expect(rows(page).first()).toContainText('Background')
   let release = () => {}
@@ -366,7 +366,7 @@ test('shuffles the look of a layer again and again, wherever the layer is', asyn
 test('lets a background layer go back to everything where there is no mask', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
   await open(page)
-  await button(page, 'Add layer').click()
+  await addLayer(page)
   await expect(rows(page).first()).toContainText('Background')
   await section(page, 'Cutout')
   await page.getByRole('switch', { name: 'Cut out person' }).click()
@@ -380,7 +380,7 @@ test('lets a background layer go back to everything where there is no mask', asy
 
 test('says what a layer’s characters lack at the field of that layer', async ({ page }) => {
   await open(page)
-  await button(page, 'Add layer').click()
+  await addLayer(page)
   await section(page, 'Style')
   const characters = page.getByRole('textbox', { name: 'Custom characters, light to dense' })
   await characters.fill(' .漢')
@@ -400,7 +400,7 @@ test('adds a layer with the look of the chosen one', async ({ page }) => {
   await open(page)
   await addAs(page, 'Braille cyan')
   const style = (await names(page))[0]!
-  await button(page, 'Add layer').click()
+  await addLayer(page)
   await expect(rows(page)).toHaveCount(3)
   expect((await names(page))[0]).toContain(style)
 })
