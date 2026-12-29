@@ -178,6 +178,11 @@ func expectNoneLeft(t *testing.T, before map[string]string) {
 			return
 		}
 		if time.Now().After(deadline) {
+			tellLeft(t, left)
+			time.Sleep(20 * time.Second)
+			later := started(t, before)
+			t.Logf("PROBE 20s later: %d left", len(later))
+			tellLeft(t, later)
 			t.Fatalf("Chrome processes still running: %v", left)
 		}
 		time.Sleep(100 * time.Millisecond)

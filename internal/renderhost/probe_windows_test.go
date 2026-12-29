@@ -1,0 +1,36 @@
+package renderhost
+
+import (
+	"strconv"
+	"testing"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// tellLeft logs what Windows knows of each process that stayed.
+func tellLeft(t *testing.T, left map[string]string) {
+	parents, threads := map[uint32]uint32{}, map[uint32]uint32{}
+	if snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0); err == nil {
+		entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+		for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+			parents[entry.ProcessID], threads[entry.ProcessID] = entry.ParentProcessID, entry.Threads
+		}
+		_ = windows.CloseHandle(snapshot)
+	}
+	for id := range left {
+		n, _ := strconv.Atoi(id)
+		pid := uint32(n)
+		_, listed := parents[pid]
+		process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, pid)
+		if err != nil {
+			t.Logf("PROBE %d listed %v threads %d parent %d: open: %v", pid, listed, threads[pid], parents[pid], err)
+			continue
+		}
+		var code uint32
+		codeErr := windows.GetExitCodeProcess(process, &code)
+		state, _ := windows.WaitForSingleObject(process, 0)
+		t.Logf("PROBE %d listed %v threads %d parent %d exit code %d (%v) wait state %d", pid, listed, threads[pid], parents[pid], code, codeErr, state)
+		_ = windows.CloseHandle(process)
+	}
+}

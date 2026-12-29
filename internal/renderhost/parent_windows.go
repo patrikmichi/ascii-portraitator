@@ -29,7 +29,7 @@ func contain(process *os.Process) {
 	var stuck error
 	// The ID stays the process's while the handle is held.
 	_ = process.WithHandle(func(handle uintptr) {
-		_ = holdInJob(windows.Handle(handle))
+		println("PROBE", process.Pid, "job:", said(holdInJob(windows.Handle(handle))))
 		stuck = resume(uint32(process.Pid))
 	})
 	if stuck != nil {
@@ -72,7 +72,7 @@ func holdInJob(process windows.Handle) (err error) {
 	}
 	go func() {
 		_, _ = windows.WaitForSingleObject(waited, windows.INFINITE)
-		_ = windows.CloseHandle(job)
+		println("PROBE closed job:", said(windows.CloseHandle(job)))
 		_ = windows.CloseHandle(waited)
 	}()
 	return nil
@@ -106,4 +106,11 @@ func resume(pid uint32) error {
 		return errors.New("the process has no thread")
 	}
 	return nil
+}
+
+func said(err error) string {
+	if err == nil {
+		return "ok"
+	}
+	return err.Error()
 }
