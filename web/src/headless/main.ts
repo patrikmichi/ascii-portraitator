@@ -18,7 +18,8 @@ import {
 } from '../engine'
 import { encodePng, gridStyles, isTextStyle, renderGrid, toSvg, renderText } from '../export'
 import { looks } from '../looks'
-import { preparePhoto, Refusal, request, withFaces, type Cutting } from './photo'
+import { hasTransparency } from '../masking'
+import { preparePhoto, readPhoto, Refusal, request, withFaces, type Cutting } from './photo'
 import { buildRecipe, styleIds, type Choices } from './recipe'
 
 type Format = 'png' | 'svg' | 'text'
@@ -164,16 +165,24 @@ async function run(job: Job): Promise<Report> {
 
   const styles = stylesOf(job)
   let recipes: Recipe[]
+  let read: ImageData | undefined
   try {
     // A cutout that may or may not be made is taken as made, which draws the most.
-    recipes = await check(job, styles, hasMask(job) ?? true)
+    recipes = await check(job, styles, hasMask(job) ?? true).catch(async (error: Error) => {
+      // By itself a transparent photo is not cut out, which the photo alone can tell. Its
+      // background layers are then not drawn, and what they were refused for does not count.
+      if (job.mask || (job.matte ?? 'auto') !== 'auto') throw error
+      read = await readPhoto(job.photo).catch(() => undefined)
+      if (!read || !hasTransparency(read)) throw error
+      return check(job, styles, false)
+    })
   } catch (error) {
     return report([], undefined, (error as Error).message)
   }
 
   let photo: Photo
   try {
-    photo = await preparePhoto(job.photo, job)
+    photo = await preparePhoto(job.photo, job, read)
     // A photo that turned out transparent is not cut out, so its background layers are not drawn.
     if (!photo.mask && hasMask(job) === undefined) {
       recipes = await check(job, styles, false).catch((error: Error) => {

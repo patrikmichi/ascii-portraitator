@@ -27,7 +27,9 @@ function run(page: Page, changes: object, left: number | 'none' = 1) {
       try {
         const job = { photo, result: 'result:', size: 200, format: 'png', ...(changes as object) }
         const report = await window.portraitator.run(job as never)
-        return { refused: report.refused, outputs: report.outputs.map(({ format }) => format) }
+        // A text is told with the style that wrote it.
+        const outputs = report.outputs.map(({ format, style }) => (format === 'text' ? `${format} ${style}` : format))
+        return { refused: report.refused, outputs }
       } finally {
         window.fetch = real
       }
@@ -68,3 +70,10 @@ for (const [matte, left] of [
     expect(report.refused).toContain('no text form')
   })
 }
+
+test('a transparent photo is not refused for a background layer that would be left out', async ({ page }) => {
+  const job = { recipe: recipe(ascii, { ...dither, area: 'background' }), format: 'svg' }
+  expect(await run(page, job, 0)).toEqual({ outputs: ['svg'] })
+  // An opaque photo is cut out, so the layer counts, and the job is refused before that.
+  expect((await run(page, job)).refused).toContain('no SVG form')
+})

@@ -107,8 +107,11 @@ function crop(image: ImageData, mask: Mask | undefined, { matte, aspect, padding
   return keep ? framing(subject, aspect, true) : subjectCrop(subject, aspect ?? '1:1', padding)
 }
 
-export async function preparePhoto(url: string, job: Cutting): Promise<Photo> {
-  const image = await decodeImage(await fetchBlob('photo', url))
+export const readPhoto = async (url: string): Promise<ImageData> => decodeImage(await fetchBlob('photo', url))
+
+/** `read` is the photo where it had to be read before this: each input can be read only once. */
+export async function preparePhoto(url: string, job: Cutting, read?: ImageData): Promise<Photo> {
+  const image = read ?? (await readPhoto(url))
   const mask = await cutOut(image, job)
   return { image, mask, crop: crop(image, mask, job) }
 }
