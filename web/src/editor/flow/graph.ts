@@ -1,0 +1,137 @@
+/**
+ * The branches as a graph. It is made from the recipes and can be read back into them, so it
+ * shows all a recipe holds and nothing the engine cannot draw.
+ */
+import { parseRecipe, registry } from '../../effects'
+import { layersOf, maxLayers, maxTexts, type Layer, type PostStep, type Recipe, type Text } from '../../engine'
+import type { Branches } from './branches'
+
+/** What lies under the layers of a branch. */
+export type Background = Pick<
+  Recipe,
+  'backdrop' | 'backdropSoftness' | 'backdropOpacity' | 'backdropColor' | 'backdropGradient' | 'backdropPicture' | 'ground'
+>
+
+export type NodeContent =
+  | { type: 'photo' }
+  | { type: 'adjust'; adjust: Recipe['adjust']; faceDetail: number }
+  /** `background` where the branch has no combine node to hold it. */
+  | { type: 'style'; branch: number; index: number; layer: Layer; background?: Background }
+  /** The layers and texts of a branch brought together. */
+  | { type: 'combine'; branch: number; background: Background }
+  /** `index` is the text's place in the recipe, which its place in the graph does not tell. */
+  | { type: 'text'; branch: number; index: number; text: Text }
+  | { type: 'effect'; branch: number; step: PostStep }
+  | { type: 'output'; branch: number; seed: number }
+
+export type FlowNode = NodeContent & {
+  id: string
+  /** How many steps the node is from the photo, which places it from left to right. */
+  column: number
+}
+
+export interface Edge {
+  id: string
+  source: string
+  target: string
+}
+
+export interface Graph {
+  /** From left to right, and from the top branch down, which is the order they are reached in. */
+  nodes: readonly FlowNode[]
+  edges: readonly Edge[]
+}
+
+function backgroundOf(recipe: Recipe): Background {
+  const { backdrop, backdropSoftness, backdropOpacity, backdropColor, backdropGradient, backdropPicture, ground } = recipe
+  return {
+    backdrop,
+    backdropSoftness,
+    backdropOpacity,
+    backdropColor,
+    backdropGradient,
+    backdropPicture,
+    ...(ground !== undefined && { ground }),
+  }
+}
+
+export function graphOf({ list }: Branches): Graph {
+  const nodes = new Map<string, FlowNode>()
+  const edges: Edge[] = []
+  const place = (id: string, content: NodeContent, from: readonly string[]) => {
+    const column = from.length ? Math.max(...from.map((each) => nodes.get(each)!.column)) + 1 : 0
+    nodes.set(id, { ...content, id, column })
+    for (const source of from) edges.push({ id: `${source}>${id}`, source, target: id })
+    return id
+  }
+  const { adjust, faceDetail } = list[0]!.recipe
+  const photo = place('photo', { type: 'photo' }, [])
+  const developed = place('adjust', { type: 'adjust', adjust, faceDetail }, [photo])
+
+  for (const { id: branch, recipe } of list) {
+    const texts = (recipe.texts ?? []).map((text, index) => ({ text, index }))
+    /** The texts of one kind, one after another from `from`. */
+    const chain = (from: string, wanted: (text: Text) => boolean) =>
+      texts
+        .filter(({ text }) => wanted(text))
+        .reduce((last, { text, index }) => place(`${branch}:text:${index}`, { type: 'text', branch, index, text }, [last]), from)
+
+    // A text in the photo is drawn by the styles, so it comes before them.
+    const photographed = chain(developed, (text) => text.into)
+    const layers = layersOf(recipe, {}).map(({ layer }) => layer)
+    const combined = layers.length > 1 || texts.length > 0
+    const styles = layers.map((layer, index) =>
+      place(
+        `${branch}:style:${index}`,
+        { type: 'style', branch, index, layer, ...(!combined && { background: backgroundOf(recipe) }) },
+        [photographed],
+      ),
+    )
+    let last = combined
+      ? place(`${branch}:combine`, { type: 'combine', branch, background: backgroundOf(recipe) }, styles)
+      : styles[0]!
+    last = chain(last, (text) => !text.into && text.effects)
+    for (const step of recipe.post) last = place(`${branch}:effect:${step.id}`, { type: 'effect', branch, step }, [last])
+    last = chain(last, (text) => !text.into && !text.effects)
+    place(`${branch}:output`, { type: 'output', branch, seed: recipe.seed }, [last])
+  }
+
+  const order = new Map(list.map(({ id }, i) => [id, i]))
+  const row = (node: FlowNode) => ('branch' in node ? order.get(node.branch)! : 0)
+  return { nodes: [...nodes.values()].sort((a, b) => a.column - b.column || row(a) - row(b)), edges }
+}
+
+/** The recipe that the nodes of a branch stand for. Throws where the engine would not accept it. */
+export function recipeOf({ nodes }: Graph, branch: number): Recipe {
+  const own = nodes.filter((node) => 'branch' in node && node.branch === branch)
+  const all = <T extends NodeContent['type']>(type: T) => own.filter((node): node is FlowNode & { type: T } => node.type === type)
+  const developed = nodes.find((node) => node.type === 'adjust')!
+  const styles = all('style').sort((a, b) => a.index - b.index)
+  const [bottom, ...layers] = styles.map(({ layer }) => layer)
+  const { opacity, blend, ...first } = bottom!
+  return parseRecipe({
+    version: 1,
+    adjust: developed.adjust,
+    faceDetail: developed.faceDetail,
+    ...first,
+    styleOpacity: opacity,
+    blend,
+    ...(all('combine')[0] ?? styles[0]!).background,
+    layers,
+    texts: all('text')
+      .sort((a, b) => a.index - b.index)
+      .map(({ text }) => text),
+    post: all('effect').map(({ step }) => step),
+    seed: all('output')[0]!.seed,
+  })
+}
+
+/** What may still be added to a branch: another style, another text, and the effects it lacks. */
+export function offers(recipe: Recipe) {
+  const used = new Set(recipe.post.map(({ id }) => id))
+  return {
+    style: (recipe.layers?.length ?? 0) < maxLayers,
+    text: (recipe.texts?.length ?? 0) < maxTexts,
+    effects: registry.post.map(({ id }) => id).filter((id) => !used.has(id)),
+  }
+}
