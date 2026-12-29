@@ -294,6 +294,88 @@ test('makes an export with the strokes on it, however early it is asked for', as
   expect(early!.equals(late!)).toBe(true)
 })
 
+const pending = (page: Page) => page.getByTestId('pending-stroke')
+
+/** Holds back both the painting of strokes and the drawing of the artwork, each let go on its own. */
+const holdBoth = (page: Page) =>
+  page.evaluate(() => {
+    const painting: (() => void)[] = []
+    let drawing: (() => void)[] | undefined = []
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: { strokes?: unknown; type?: string; channel?: string }, options?: StructuredSerializeOptions) {
+      const send = () => post.call(this, message, options)
+      if (message.strokes) return void painting.push(send)
+      if (drawing && message.type === 'draw' && message.channel === 'preview') return void drawing.push(send)
+      return send()
+    } as typeof post
+    Object.assign(window, {
+      paint: () => painting.splice(0).forEach((send) => send()),
+      draw: () => {
+        drawing!.forEach((send) => send())
+        drawing = undefined
+      },
+    })
+  })
+
+const go = (page: Page, what: 'paint' | 'draw') => page.evaluate((what) => (window as unknown as Record<string, () => void>)[what]!(), what)
+
+async function strokeAt(page: Page, height: number) {
+  const box = (await page.getByTestId('brush').boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * height)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * height, { steps: 8 })
+  await page.mouse.up()
+}
+
+test('keeps released strokes on screen until the artwork shows them', async ({ page }) => {
+  await opened(page)
+  await holdBoth(page)
+  const before = await pixels(page)
+  await brushAcross(page)
+  await strokeAt(page, 0.4)
+  await expect(pending(page)).toHaveCount(2)
+  // Also once the brush is put away.
+  await button(page, 'Done').click()
+  for (let request = 0; request < 2; request++) {
+    await go(page, 'paint')
+    await page.waitForTimeout(500)
+  }
+  await expect(pending(page)).toHaveCount(2)
+  expect(await pixels(page)).toBe(before)
+  await go(page, 'draw')
+  await expect(pending(page)).toHaveCount(0)
+  expect(await pixels(page)).not.toBe(before)
+})
+
+test('takes a released stroke away when it is undone or its photo is left', async ({ page }) => {
+  await opened(page)
+  await holdBoth(page)
+  await brushAcross(page)
+  await expect(pending(page)).toHaveCount(1)
+  await button(page, 'Undo').click()
+  await expect(pending(page)).toHaveCount(0)
+  await strokeAt(page, 0.4)
+  await expect(pending(page)).toHaveCount(1)
+  await button(page, 'Done').click()
+  await button(page, 'Samples').click()
+  await button(page, 'Sample portrait: Man with glasses').click()
+  await expect(pending(page)).toHaveCount(0)
+})
+
+test('takes a released stroke away, and says so, when it cannot be painted', async ({ page }) => {
+  await opened(page)
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: { strokes?: unknown }, options?: StructuredSerializeOptions) {
+      if (message.strokes) throw new Error('Out of memory.')
+      return post.call(this, message, options)
+    } as typeof post
+  })
+  await brushAcross(page)
+  await expect(page.getByText('The brush strokes could not be applied.')).toBeVisible()
+  await expect(pending(page)).toHaveCount(0)
+})
+
 const shape = (page: Page) => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)
 
 test('frames the portrait by face and by subject', async ({ page }) => {
