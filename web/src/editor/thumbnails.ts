@@ -9,13 +9,15 @@ interface Job {
   photo: EditorPhoto
   slot: string
   recipe: Recipe
+  /** The shorter edge it is shown at. */
+  edge: number
   listeners: Set<() => void>
 }
 
 /** Drawn larger than shown and scaled down, which keeps fine cells from shimmering. */
 const drawnEdge = 640
-/** The shorter edge of a thumbnail, close to a card's in device pixels, which leaves little to scale. */
-const keptEdge = () => Math.round(168 * devicePixelRatio)
+/** The shorter edge a card shows, in CSS pixels. */
+const cardEdge = 168
 
 const drawer = createDrawer('thumbnail')
 const drawn = new WeakMap<EditorPhoto, Map<string, Thumbnail>>()
@@ -41,7 +43,9 @@ function pump() {
     if (job) {
       let thumbnail: Thumbnail
       try {
-        const picture = await drawer.draw(job.photo, job.recipe, { size: drawnEdge, edge: keptEdge(), preview: true })
+        // Kept close to the device pixels it is shown in, which leaves little to scale.
+        const size = job.edge < cardEdge ? drawnEdge / 2 : drawnEdge
+        const picture = await drawer.draw(job.photo, job.recipe, { size, edge: Math.round(job.edge * devicePixelRatio), preview: true })
         thumbnail = picture as ImageBitmap
       } catch (error) {
         console.warn(`The thumbnail ${job.slot} could not be drawn`, error)
@@ -56,12 +60,12 @@ function pump() {
 }
 
 /** The picture of a recipe on a photo. `slot` names the recipe, which never changes under one name. */
-export function useThumbnail(photo: EditorPhoto | undefined, slot: string, recipe: Recipe): Thumbnail {
+export function useThumbnail(photo: EditorPhoto | undefined, slot: string, recipe: Recipe, edge = cardEdge): Thumbnail {
   const subscribe = useCallback(
     (changed: () => void) => {
       if (!photo || resultsOf(photo).has(slot)) return () => {}
       let job = queue.find((each) => each.photo === photo && each.slot === slot)
-      if (!job) queue.push((job = { photo, slot, recipe, listeners: new Set() }))
+      if (!job) queue.push((job = { photo, slot, recipe, edge, listeners: new Set() }))
       job.listeners.add(changed)
       pump()
       return () => {
@@ -70,7 +74,7 @@ export function useThumbnail(photo: EditorPhoto | undefined, slot: string, recip
         if (at >= 0 && !job.listeners.size) queue.splice(at, 1)
       }
     },
-    // The slot stands for the recipe.
+    // The slot stands for the recipe and the size.
     [photo, slot],
   )
   return useSyncExternalStore(subscribe, () => photo && resultsOf(photo).get(slot))

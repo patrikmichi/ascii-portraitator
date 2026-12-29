@@ -2,13 +2,15 @@ import type { Recipe } from '../../engine'
 import { colorFilterId, ordered } from './steps'
 
 /** The settings of the rail, in its order. */
-export const sections = ['style', 'colors', 'effects', 'photo', 'cutout', 'crop'] as const
+export const sections = ['style', 'layers', 'colors', 'effects', 'photo', 'cutout', 'crop'] as const
 
 export type Section = (typeof sections)[number]
 
 /** The parts of a recipe each section sets. Cutout and crop belong to the photo, not to the look. */
 const parts: Record<Section, readonly (keyof Recipe)[]> = {
-  style: ['style', 'font', 'intensity', 'backdrop', 'backdropSoftness', 'backdropOpacity', 'backdropColor', 'backdropGradient', 'backdropPicture', 'blend', 'styleOpacity'],
+  style: ['style', 'font', 'intensity', 'blend', 'styleOpacity'],
+  // The background, which is all of the layers that a look sets.
+  layers: ['ground', 'backdrop', 'backdropSoftness', 'backdropOpacity', 'backdropColor', 'backdropGradient', 'backdropPicture'],
   colors: ['color'],
   effects: [],
   photo: ['adjust', 'faceDetail'],

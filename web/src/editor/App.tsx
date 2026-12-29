@@ -103,6 +103,9 @@ export function App() {
   const [holding, setHolding] = useState(false)
   const projectInput = useRef<HTMLInputElement>(null)
   const [section, setSection] = useState<Section>('style')
+  /** The layer that the settings edit, and whether the background's row is chosen instead. */
+  const [layer, setLayer] = useState(0)
+  const [behind, setBehind] = useState(false)
   const [view, setView] = useState(fitted)
   /** The zoom the stage shows the picture at, once it has drawn it. */
   const [zoom, setZoom] = useState<number>()
@@ -239,6 +242,10 @@ export function App() {
     if (off) setOn(true)
     dispatch({ type: 'erase', turnsCutoutOn: off })
   }, [act, off, setOn])
+  const cutOut = useCallback(() => {
+    act()
+    setOn(true)
+  }, [act, setOn])
   const resetAll = useCallback(() => {
     act()
     setBrush(undefined)
@@ -749,6 +756,12 @@ export function App() {
                 own={own}
                 strength={present.strength?.value ?? 100}
                 onStrength={strength}
+                photo={small}
+                layer={layer}
+                onLayer={setLayer}
+                behind={behind}
+                onBehind={setBehind}
+                onCutOut={off ? cutOut : undefined}
                 recipe={present.recipe}
                 cutout={hasCutout}
                 disabled={!current}
