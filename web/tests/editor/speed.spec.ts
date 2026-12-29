@@ -292,15 +292,15 @@ test('holds the page up for no long task during a drag, a straightening, a toggl
 })
 
 /** The time until the page has drawn its answer to a key or a press, in ms. */
-const answered = (control: Locator, event: { key: string; altKey: boolean } | 'press') =>
-  control.evaluate(async (element: HTMLElement, event) => {
+const answered = (control: Locator, event: { key: string; altKey: boolean } | 'press', where = '[aria-label="Settings"]') =>
+  control.evaluate(async (element: HTMLElement, [event, where]) => {
     const from = performance.now()
     const changed = new Promise<void>((done) => {
       const observer = new MutationObserver(() => {
         observer.disconnect()
         done()
       })
-      observer.observe(document.querySelector('[aria-label="Settings"]')!, { subtree: true, childList: true, attributes: true, characterData: true })
+      observer.observe(document.querySelector(where)!, { subtree: true, childList: true, attributes: true, characterData: true })
     })
     if (event === 'press') {
       const at = element.getBoundingClientRect()
@@ -311,13 +311,14 @@ const answered = (control: Locator, event: { key: string; altKey: boolean } | 'p
     await changed
     await new Promise(requestAnimationFrame)
     return performance.now() - from
-  }, event)
+  }, [event, where] as const)
 
 test('answers an opacity drag and a reorder of four layers at once, and holds the page up for no long task', async ({ page, browser }) => {
   await open(page)
   await page.getByRole('tab', { name: 'Layers' }).click()
   for (const look of ['Braille cyan', 'Classic ASCII', 'Green terminal']) {
     await page.getByRole('button', { name: 'Add layer' }).click()
+    await page.getByRole('menuitem', { name: 'Style' }).click()
     await page.getByRole('radio', { name: look, exact: true }).click()
     await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   }
@@ -495,4 +496,35 @@ test('counts against the limit a task that keeps the thread busy, by the time it
   expect(task.longest).toBeGreaterThan(limit)
   // And that was what it ran, not the whole of a task the trace did not hold.
   expect(task.told.length).toBeGreaterThan(0)
+})
+
+test('answers typing and a drag of a text at once, and holds the page up for no long task', async ({ page, browser }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.keyboard.press('t')
+  const words = page.getByRole('textbox', { name: 'Words' })
+  await expect(words).toBeFocused()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await judge(browser, page, 'typing a text', async () => {
+    await words.pressSequentially('Portrait of the year', { delay: 20 })
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  })
+  for (const drawn of ['Plain', 'In picture style']) {
+    await page.getByRole('button', { name: drawn, exact: true }).click()
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+    const moved = await answered(page.locator('[data-text]'), { key: 'ArrowRight', altKey: false }, 'main')
+    console.log(`first answer, ms, an arrow on a text, ${drawn}`, Math.round(moved))
+    expect(moved).toBeLessThan(limit)
+    await page.locator('[data-text]').evaluate((frame) => frame.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true })))
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+    const frame = (await page.locator('[data-text]').boundingBox())!
+    const [x, y] = [frame.x + frame.width / 2, frame.y + frame.height / 2]
+    await judge(browser, page, `dragging a text, ${drawn}`, async () => {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      for (let step = 1; step <= 40; step++) await page.mouse.move(x + step, y - step * 2)
+      await page.mouse.up()
+      await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+    })
+  }
 })

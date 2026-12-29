@@ -4,6 +4,7 @@ import type { Picture } from './background/picture'
 import type { Stroke } from './cutout/mask'
 import type { Frame } from './frame/crop'
 import { colorFilterId } from './inspector/steps'
+import { keepingTexts } from './text/texts'
 
 /** The look, saved look or opened file the settings started from. */
 export interface Source {
@@ -187,7 +188,8 @@ export function reduce(history: History, action: Action): History {
     }
     case 'apply': {
       const { strokes, frame, turn, picture } = history.present
-      return commit(change(commit(history), { ...action.doc, strokes, frame, turn, picture }))
+      const recipe = keepingTexts(action.doc.recipe, history.present.recipe)
+      return commit(change(commit(history), { ...action.doc, recipe, strokes, frame, turn, picture }))
     }
     case 'stroke': {
       const done = commit(history)

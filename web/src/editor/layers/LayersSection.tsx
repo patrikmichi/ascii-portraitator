@@ -1,20 +1,21 @@
-import { EllipsisVerticalIcon, EyeIcon, EyeOffIcon, GripVerticalIcon } from 'lucide-react'
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { parseRecipe } from '../../effects'
 import { blends, groundOf, layersOf, scopes, type Blend, type LayerStatus, type Recipe, type Scope } from '../../engine'
 import { backgrounds } from '../background/BackgroundSettings'
 import { styleById } from '../catalog'
-import { IconButton } from '../IconButton'
 import type { SectionProps } from '../inspector/context'
 import { Group } from '../inspector/Group'
 import { NumberSetting } from '../inspector/NumberSetting'
 import { SelectSetting } from '../inspector/SelectSetting'
 import { LookPicture } from '../LookPicture'
 import type { EditorPhoto } from '../photo'
+import { changedText, textLabel, textsOf } from '../text/texts'
 import { blendOptions } from './blends'
+import { Eye, Handle, rowClass, RowMenu } from './RowParts'
+import { TextRows } from './TextRows'
+import { useReorder } from './useReorder'
 import { duplicated, looked, moved, mostLayers, removed, renamed, setLayer, stackOf, titles, within } from './stack'
 
 const areaName: Record<Scope, string> = { all: 'Everything', subject: 'Subject', background: 'Background' }
@@ -45,9 +46,15 @@ interface Props extends SectionProps {
   onCutOut: (() => void) | undefined
   /** The settings of the background, shown while its row is chosen. */
   background: ReactNode
+  /** The text chosen instead of a layer or the background. */
+  chosenText: number | undefined
+  onText(index: number): void
+  onDeleteText(index: number): void
+  /** Opens all the settings of the chosen text. */
+  onEditText(): void
 }
 
-export function LayersSection({ recipe, cutout, disabled, change, commit, photo, layer, onLayer, behind, onBehind, added, transparent, onCutOut, background }: Props) {
+export function LayersSection({ recipe, cutout, disabled, change, commit, photo, layer, onLayer, behind, onBehind, added, transparent, onCutOut, background, chosenText, onText, onDeleteText, onEditText }: Props) {
   const states = layersOf(recipe, { mask: cutout ? true : undefined })
   const count = states.length
   const names = titles(stackOf(recipe))
@@ -55,8 +62,6 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
   const rows = useRef<(HTMLButtonElement | null)[]>([])
   const [focus, setFocus] = useState<number>()
   const [renaming, setRenaming] = useState<number>()
-  /** A row on its way by its handle: how far it has come, in pixels, and the places it passes. */
-  const [drag, setDrag] = useState<{ from: number; start: number; step: number; by: number }>()
   const [announced, setAnnounced] = useState('')
   const hint = useRef<HTMLParagraphElement>(null)
 
@@ -88,30 +93,8 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
     setAnnounced(`${names[index]} deleted`)
   }
 
-  /** The place a dragged row would take, counted from the bottom. */
-  const target = drag ? Math.max(0, Math.min(count - 1, drag.from - Math.round(drag.by / drag.step))) : undefined
-  const offset = (index: number): number => {
-    if (!drag || target === undefined) return 0
-    if (index === drag.from) return drag.by
-    if (index > drag.from && index <= target) return drag.step
-    return index < drag.from && index >= target ? -drag.step : 0
-  }
-  const handle = (index: number) => ({
-    onPointerDown(event: PointerEvent<HTMLElement>) {
-      if (disabled || count < 2 || event.button) return
-      event.currentTarget.setPointerCapture(event.pointerId)
-      const step = event.currentTarget.closest('li')!.offsetHeight
-      setDrag({ from: index, start: event.clientY, step, by: 0 })
-    },
-    onPointerMove(event: PointerEvent) {
-      if (drag) setDrag({ ...drag, by: event.clientY - drag.start })
-    },
-    onPointerUp() {
-      if (drag) move(drag.from, target!)
-      setDrag(undefined)
-    },
-    onPointerCancel: () => setDrag(undefined),
-  })
+  const { row, handle, lifted } = useReorder(count, disabled, move)
+  const text = chosenText === undefined ? undefined : textsOf(recipe)[chosenText]
 
   const chosen = states[Math.min(layer, count - 1)]!
   const fresh = added?.index === chosen.index && added.as === untouched(chosen)
@@ -131,29 +114,16 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
   return (
     <>
       <Group>
+        <TextRows recipe={recipe} disabled={disabled} change={change} chosen={chosenText} onChoose={onText} onDelete={onDeleteText} announce={setAnnounced} />
         <ul aria-label="Layers" className="-mx-2 flex flex-col">
           {states.toReversed().map((status) => {
             const { index, omitted } = status
             const title = names[index]!
-            const picked = !behind && index === chosen.index
-            const style: CSSProperties = { transform: offset(index) ? `translateY(${offset(index)}px)` : undefined }
+            const picked = !behind && !text && index === chosen.index
             return (
-              <li
-                key={index}
-                style={style}
-                className={`relative py-0.5 ${drag ? (drag.from === index ? 'z-10' : 'transition-transform duration-150 motion-reduce:transition-none') : ''}`}
-              >
-                <div
-                  className={`group/layer flex items-center gap-0.5 rounded-lg border border-transparent pr-1 ${picked ? 'bg-muted' : 'hover:bg-muted/50'} ${drag?.from === index ? 'border-border bg-muted shadow-lg' : ''}`}
-                >
-                  <span
-                    aria-hidden="true"
-                    data-testid="handle"
-                    className={`flex h-12 w-5 shrink-0 touch-none items-center justify-center text-muted-foreground ${count > 1 ? 'cursor-grab active:cursor-grabbing' : 'invisible'}`}
-                    {...handle(index)}
-                  >
-                    <GripVerticalIcon className="size-4" />
-                  </span>
+              <li key={index} {...row(index)}>
+                <div className={rowClass(picked, lifted(index))}>
+                  <Handle movable={count > 1} {...handle(index)} />
                   {renaming === index ? (
                     <Input
                       autoFocus
@@ -202,17 +172,8 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
                       Cut out
                     </Button>
                   )}
-                  <IconButton
-                    label={`${status.layer.hidden ? 'Show' : 'Hide'} ${title}`}
-                    hint={status.layer.hidden ? 'Show' : 'Hide'}
-                    size="icon-xs"
-                    className="size-8 pointer-coarse:size-11"
-                    disabled={disabled}
-                    onClick={() => change((now) => setLayer(now, index, { hidden: !status.layer.hidden }))}
-                  >
-                    {status.layer.hidden ? <EyeOffIcon /> : <EyeIcon />}
-                  </IconButton>
-                  <LayerMenu
+                  <Eye title={title} hidden={status.layer.hidden === true} disabled={disabled} onClick={() => change((now) => setLayer(now, index, { hidden: !status.layer.hidden }))} />
+                  <RowMenu
                     title={title}
                     disabled={disabled}
                     full={full}
@@ -235,9 +196,9 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
           <li className="mt-0.5 border-t pt-1">
             <button
               type="button"
-              aria-pressed={behind}
+              aria-pressed={behind && !text}
               onClick={onBehind}
-              className={`flex w-full items-center gap-2.5 rounded-lg py-1 pl-[1.6rem] text-left ${behind ? 'bg-muted' : 'hover:bg-muted/50'}`}
+              className={`flex w-full items-center gap-2.5 rounded-lg py-1 pl-[1.6rem] text-left ${behind && !text ? 'bg-muted' : 'hover:bg-muted/50'}`}
             >
               <span aria-hidden="true" className="size-10 shrink-0 rounded-md border" style={{ background: swatch(recipe) }} />
               <span className="min-w-0">
@@ -251,7 +212,34 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
           {announced}
         </p>
       </Group>
-      {behind ? (
+      {text ? (
+        <Group>
+          <h4 className="truncate text-xs font-medium" title={textLabel(text)}>
+            {textLabel(text)}
+          </h4>
+          <SelectSetting
+            label="Blend mode"
+            value={text.blend}
+            options={blendOptions}
+            disabled={disabled}
+            onChange={(blend) => blends.includes(blend as Blend) && change((now) => changedText(now, chosenText!, { blend: blend as Blend }))}
+          />
+          <NumberSetting
+            label="Opacity"
+            value={text.opacity}
+            initial={1}
+            min={0}
+            max={1}
+            step={0.01}
+            disabled={disabled}
+            onChange={(opacity, transient) => change((now) => changedText(now, chosenText!, { opacity }), transient)}
+            onCommit={commit}
+          />
+          <Button variant="outline" disabled={disabled} onClick={onEditText}>
+            Edit text
+          </Button>
+        </Group>
+      ) : behind ? (
         <Group title="Background">{background}</Group>
       ) : (
         <Group>
@@ -330,56 +318,4 @@ function swatch(recipe: Recipe): string {
   }
   if (backdrop === 'transparent') return 'repeating-conic-gradient(#8884 0 25%, transparent 0 50%) 0 0 / 10px 10px'
   return backdrop === 'palette' ? groundOf(recipe) : 'linear-gradient(135deg, #999, #555)'
-}
-
-interface MenuProps {
-  title: string
-  disabled: boolean
-  full: boolean
-  top: boolean
-  bottom: boolean
-  only: boolean
-  onRename(): void
-  onDuplicate(): void
-  onUp(): void
-  onDown(): void
-  onDelete(): void
-}
-
-function LayerMenu({ title, disabled, full, top, bottom, only, onRename, onDuplicate, onUp, onDown, onDelete }: MenuProps) {
-  // The name's field takes the focus, which the menu would give back to its button.
-  const renames = useRef(false)
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon-xs" aria-label={`${title} menu`} disabled={disabled} className="size-8 pointer-coarse:size-11" />}
-        onClick={() => (renames.current = false)}
-      >
-        <EllipsisVerticalIcon />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" finalFocus={() => !renames.current}>
-        <DropdownMenuItem
-          onClick={() => {
-            renames.current = true
-            onRename()
-          }}
-        >
-          Rename
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={full} onClick={onDuplicate}>
-          Duplicate
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={top} onClick={onUp}>
-          Move up
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={bottom} onClick={onDown}>
-          Move down
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={only} onClick={onDelete}>
-          Delete
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
 }

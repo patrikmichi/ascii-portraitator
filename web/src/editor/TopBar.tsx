@@ -8,6 +8,7 @@ import {
   MoonIcon,
   Redo2Icon,
   SaveIcon,
+  TypeIcon,
   Share2Icon,
   SquareSplitHorizontalIcon,
   SunIcon,
@@ -38,6 +39,8 @@ interface Props {
   cropping: boolean | undefined
   /** Starts setting the crop, or keeps what was set. */
   onCrop(): void
+  /** Adds a text. Absent without a picture, or where it holds all the texts it can. */
+  onText: (() => void) | undefined
   /** Screen pixels for each picture pixel. Absent while there is no picture. */
   zoom: number | undefined
   /** Without a level the picture fits the stage. */
@@ -116,6 +119,9 @@ export const TopBar = memo(function TopBar(props: Props) {
         </div>
         <IconButton label="Crop" aria-pressed={props.cropping === true} disabled={props.cropping === undefined} onClick={props.onCrop}>
           <CropIcon />
+        </IconButton>
+        <IconButton className="narrow:hidden" label="Add text" hint="Add text (T)" aria-keyshortcuts="T" disabled={!props.onText} onClick={props.onText}>
+          <TypeIcon />
         </IconButton>
         <IconButton
           label="Compare"

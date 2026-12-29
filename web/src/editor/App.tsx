@@ -4,7 +4,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useMedia } from '@/lib/media'
 import { useTheme } from '@/lib/theme'
-import { fonts, loadFont, type Recipe } from '../engine'
+import { fonts, loadFont, maxTexts, type Recipe, type Text } from '../engine'
 import { looks as allLooks, shuffle } from '../looks'
 import type { CutMask, Mask } from '../masking/types'
 import { cutDoc, initialDoc, lookDoc, looksFor, styleById } from './catalog'
@@ -23,6 +23,8 @@ import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
 import { committed, openedDoc, reduce, start, type Doc, type Source } from './history'
+import { contentField } from './text/TextSettings'
+import { addedText, changedText, newText, removedText, textsOf, withTexts } from './text/texts'
 import { HistogramPhoto } from './inspector/histogram'
 import { Inspector } from './inspector/Inspector'
 import { onDragsEnd, settleDrags } from './inspector/useDragged'
@@ -112,6 +114,12 @@ export function App() {
   /** The layer that the settings edit, and whether the background's row is chosen instead. */
   const [layer, setLayer] = useState(0)
   const [behind, setBehind] = useState(false)
+  /** The text that is chosen, which its frame and its settings go by. */
+  const [textAt, setTextAt] = useState<number>()
+  /** Counts the calls for the field of a text's words. */
+  const [writing, setWriting] = useState(0)
+  /** The middle of what is in sight, where a new text goes. */
+  const sight = useRef({ x: 0.5, y: 0.5 })
   const [view, setView] = useState(fitted)
   /** The zoom the stage shows the picture at, once it has drawn it. */
   const [zoom, setZoom] = useState<number>()
@@ -278,6 +286,79 @@ export function App() {
       offer.current = undefined
     }
   }, [present])
+  const chosenText = textAt !== undefined && textAt < textsOf(present.recipe).length ? textAt : undefined
+  const pickText = useCallback(
+    (index: number | undefined) => {
+      setTextAt(index)
+      if (index === undefined) return
+      finishCrop()
+      setBrush(undefined)
+      setSection((now) => (now === 'layers' ? now : 'style'))
+    },
+    [finishCrop],
+  )
+  const editText = useCallback((index: number) => {
+    setTextAt(index)
+    setSection('style')
+    setWriting((now) => now + 1)
+  }, [])
+  useEffect(() => {
+    if (!writing) return
+    // The settings are on screen a frame after their section is chosen.
+    const frame = requestAnimationFrame(() => {
+      const field = document.getElementById(contentField)
+      if (!(field instanceof HTMLTextAreaElement)) return
+      field.focus()
+      field.select()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [writing])
+  const addText = useCallback(() => {
+    const texts = textsOf(settings.current)
+    if (!image || texts.length >= maxTexts) return
+    ensurePhoto()
+    act()
+    finishCrop()
+    setBrush(undefined)
+    setComparing(false)
+    const { x } = sight.current
+    let { y } = sight.current
+    // Not right on top of another.
+    while (texts.some((each) => Math.abs(each.x - x) < 0.02 && Math.abs(each.y - y) < 0.05)) y += 0.1
+    const text = newText(x, y)
+    dispatch({ type: 'edit', update: (now) => addedText(now, text) })
+    editText(texts.length)
+  }, [image, ensurePhoto, act, finishCrop, editText])
+  const deleteText = useCallback(
+    (index: number) => {
+      act()
+      setTextAt(undefined)
+      dispatch({ type: 'edit', update: (now) => removedText(now, index) })
+      offer.current = {}
+      toast('Deleted text', { id: offerId, cancel: undefined, action: { label: 'Undo', onClick: () => travel('undo') } })
+    },
+    [act, travel],
+  )
+  const placeText = useCallback(
+    (index: number, part: Partial<Text>, transient?: boolean) => change((now) => changedText(now, index, part), transient),
+    [change],
+  )
+  const seeAt = useCallback((x: number, y: number) => void (sight.current = { x, y }), [])
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return
+      if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return
+      if (event.key.toLowerCase() === 't') addText()
+      // With the focus on a control the key is its own; a text's frame sees to its keys itself.
+      else if ((event.key === 'Delete' || event.key === 'Backspace') && chosenText !== undefined && event.target === document.body) deleteText(chosenText)
+      else if (event.key === 'Escape' && chosenText !== undefined && event.target === document.body) setTextAt(undefined)
+      else return
+      event.preventDefault()
+    }
+    addEventListener('keydown', press)
+    return () => removeEventListener('keydown', press)
+  }, [addText, deleteText, chosenText])
+
   const select = useCallback(
     ({ kind, id }: Source) => {
       ensurePhoto()
@@ -288,7 +369,10 @@ export function App() {
           : { recipe: presets.find((each) => each.id === id)!.recipe, source: { kind, id } }
       if (!layered) return dispatch({ type: 'apply', doc })
       const whole = doc.recipe.layers !== undefined
-      const update = (now: Recipe) => (whole ? withStack(now, doc.recipe) : withLook(now, edited, doc.recipe))
+      const update = (now: Recipe) => {
+        const next = whole ? withStack(now, doc.recipe) : withLook(now, edited, doc.recipe)
+        return doc.recipe.texts ? withTexts(next, doc.recipe.texts) : next
+      }
       // A look the layers have already makes no step, and an Undo would take back the one before.
       const changes = JSON.stringify(update(settings.current)) !== JSON.stringify(settings.current)
       dispatch({ type: 'edit', update })
@@ -678,6 +762,7 @@ export function App() {
           onCompare={compare}
           cropping={current ? cropping : undefined}
           onCrop={cropping ? finishCrop : startCrop}
+          onText={image && textsOf(present.recipe).length < maxTexts ? addText : undefined}
           onOpenProject={openProjectFile}
           onSaveProject={current && save}
           onImportLook={openImport}
@@ -789,6 +874,13 @@ export function App() {
               onCropDone={finishCrop}
               onCropCancel={cancelCrop}
               onStyleError={setStyleError}
+              chosenText={chosenText}
+              onSight={seeAt}
+              onPick={pickText}
+              onPlace={placeText}
+              onCommit={commit}
+              onDelete={deleteText}
+              onEdit={editText}
             />
           </main>
           <aside id="settings" aria-label="Settings" tabIndex={-1} className="relative min-h-0 min-w-0 border-l bg-background [grid-area:settings] narrow:border-t narrow:border-l-0">
@@ -805,6 +897,10 @@ export function App() {
                 onLayer={setLayer}
                 behind={behind}
                 onBehind={setBehind}
+                chosenText={chosenText}
+                onText={pickText}
+                onAddText={addText}
+                onDeleteText={deleteText}
                 onCutOut={off ? cutOut : undefined}
                 recipe={present.recipe}
                 cutout={hasCutout}
