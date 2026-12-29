@@ -22,7 +22,10 @@ type Content = Omit<Branch, 'id'>
 
 const withShared = (recipe: Recipe, { adjust, faceDetail }: Recipe): Recipe => ({ ...recipe, adjust, faceDetail })
 
-export const single = (content: Content): Branches => ({ list: [{ ...content, id: 1 }], selected: 1 })
+/** A document's settings as a branch, without what it holds of the photo, which all branches share. */
+const branchOf = (id: number, { recipe, source, strength }: Content): Branch => ({ id, recipe, source, ...(strength && { strength }) })
+
+export const single = (content: Content): Branches => ({ list: [branchOf(1, content)], selected: 1 })
 
 export const selectedBranch = ({ list, selected }: Branches): Branch => list.find(({ id }) => id === selected)!
 
@@ -34,7 +37,7 @@ export function changed({ list, selected }: Branches, content: Content): Branche
   return {
     selected,
     list: list.map((branch) => {
-      if (branch.id === selected) return { ...content, id: selected }
+      if (branch.id === selected) return branchOf(selected, content)
       const { adjust, faceDetail } = branch.recipe
       const same = adjust === content.recipe.adjust && faceDetail === content.recipe.faceDetail
       return same ? branch : { ...branch, recipe: withShared(branch.recipe, content.recipe) }
@@ -54,7 +57,7 @@ export function added(branches: Branches, content: Content): Branches {
   if (list.length >= mostBranches) return branches
   const id = Math.max(...list.map((branch) => branch.id)) + 1
   const recipe = withShared(content.recipe, selectedBranch(branches).recipe)
-  return { list: [...list, { ...content, recipe, id }], selected: id }
+  return { list: [...list, branchOf(id, { ...content, recipe })], selected: id }
 }
 
 /** Without a branch; the last one stays. */
@@ -87,7 +90,8 @@ export function readBranches(saved: { branches?: unknown; selected?: unknown }, 
     throw new Error(`A project holds from 1 to ${mostBranches} branches.`)
   }
   if (!Number.isInteger(selected) || !branches[selected as number]) throw new Error('The selected branch is not in the project.')
-  const recipes = branches.map(parseRecipe)
+  // A hole in the list is no look either, and `map` would pass over it.
+  const recipes = Array.from(branches, (branch) => parseRecipe(branch))
   const shared = recipes[selected as number]!
   return {
     list: recipes.map((recipe, i) => {

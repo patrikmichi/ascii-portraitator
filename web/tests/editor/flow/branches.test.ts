@@ -41,6 +41,15 @@ describe('branches', () => {
     expect(developed(next)).toEqual([[0.2, 0.9], [0.2, 0.9]])
   })
 
+  it('take nothing of the document but what is their own', () => {
+    const doc = { ...content('braille'), strength: { value: 50, full: {} }, frame: { aspect: 'original' }, turn: { rotate: 90 }, strokes: [] }
+    for (const branches of [single(doc), changed(two, doc), applied(two, doc), added(two, doc)]) {
+      const { id: _, ...own } = selectedBranch(branches)
+      expect(Object.keys(own).sort()).toEqual(['recipe', 'source', 'strength'])
+      expect(own.strength).toBe(doc.strength)
+    }
+  })
+
   it('takes a look whole while there is one branch', () => {
     const next = applied(single(content('ascii')), content('braille', { adjust: { contrast: -1 }, faceDetail: 0 }))
     expect(developed(next)).toEqual([[-1, 0]])
@@ -68,6 +77,7 @@ describe('branches', () => {
     { branches: [], selected: 0 },
     { branches: Array.from({ length: 5 }, () => recipe('ascii')), selected: 0 },
     { branches: [recipe('ascii')], selected: 1 },
+    { branches: Object.assign(new Array(2), { 0: recipe('ascii') }), selected: 0 },
     { branches: [recipe('ascii')], selected: '0' },
     { branches: [{ version: 1, style: { id: 'none' } }], selected: 0 },
     {},
