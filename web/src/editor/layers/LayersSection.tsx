@@ -163,6 +163,7 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
                         if (event.key === 'Escape') event.currentTarget.value = status.layer.name ?? ''
                         if (event.key !== 'Enter' && event.key !== 'Escape') return
                         event.preventDefault()
+                        event.currentTarget.blur()
                         setFocus(index)
                       }}
                     />

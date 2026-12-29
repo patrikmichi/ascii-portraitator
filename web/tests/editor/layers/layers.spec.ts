@@ -1,0 +1,200 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect as baseExpect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+
+// Software WebGL draws slowly, and the gallery draws beside the preview.
+const expect = baseExpect.configure({ timeout: 60_000 })
+
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'off')))
+
+const artwork = (page: Page) => page.getByTestId('artwork')
+const pixels = (page: Page) => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const section = (page: Page, name: string) => page.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
+const rows = (page: Page) => page.getByRole('list', { name: 'Layers' }).locator('button[aria-keyshortcuts]')
+const names = (page: Page) => rows(page).locator('[title]').allInnerTexts()
+const look = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
+
+/** The picture once nothing is being drawn. */
+async function settled(page: Page) {
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  return pixels(page)
+}
+
+async function redrawn(page: Page, before: string) {
+  await expect.poll(() => pixels(page)).not.toBe(before)
+  return settled(page)
+}
+
+async function open(page: Page) {
+  await page.goto('/')
+  await expect(artwork(page)).toBeVisible()
+  await expect(page.locator('[data-thumbnail="look:a-classic"]')).toBeAttached()
+  await settled(page)
+  await button(page, 'Close').click()
+  await section(page, 'Layers')
+}
+
+/** Adds a layer and draws it as another look, which tells it from the one below. */
+async function addAs(page: Page, name: string) {
+  const before = await settled(page)
+  await button(page, 'Add layer').click()
+  await look(page, name).click()
+  await redrawn(page, before)
+}
+
+async function menu(page: Page, layer: string, item: string) {
+  await button(page, `${layer} menu`).first().click()
+  await page.getByRole('menuitem', { name: item }).click()
+}
+
+test('asks for the look of a new layer, and gives it to that layer alone', async ({ page }) => {
+  await open(page)
+  const [first] = await names(page)
+  const one = await settled(page)
+  await button(page, 'Add layer').click()
+  await expect(rows(page)).toHaveCount(2)
+  await expect(page.getByText('Choose a look for this layer')).toBeVisible()
+  expect(await names(page)).toEqual([`${first} 2`, first])
+  await look(page, 'Braille cyan').click()
+  await redrawn(page, one)
+  await expect(page.getByText('Choose a look for this layer')).toHaveCount(0)
+  await expect(page.getByText('Changed layer 2')).toBeVisible()
+  expect((await names(page))[1]).toBe(first)
+  const two = await pixels(page)
+  await button(page, 'Undo').last().click()
+  await redrawn(page, two)
+  expect(await names(page)).toEqual([`${first} 2`, first])
+})
+
+test('takes the whole of a look after all, in one step', async ({ page }) => {
+  await open(page)
+  await button(page, 'Add layer').click()
+  await look(page, 'Braille cyan').click()
+  await expect(rows(page)).toHaveCount(2)
+  await page.getByRole('button', { name: 'Use whole look' }).click()
+  await expect(rows(page)).toHaveCount(1)
+  await button(page, 'Undo').first().click()
+  await expect(rows(page)).toHaveCount(2)
+})
+
+test('moves layers by key, menu and handle, each move a step that undo takes back', async ({ page }) => {
+  await open(page)
+  await addAs(page, 'Braille cyan')
+  const before = await names(page)
+  const picture = await settled(page)
+  await rows(page).first().focus()
+  await page.keyboard.press('Alt+ArrowDown')
+  await expect(rows(page).nth(1)).toBeFocused()
+  expect(await names(page)).toEqual([before[1], before[0]])
+  await redrawn(page, picture)
+  await page.keyboard.press('Alt+ArrowUp')
+  await expect(rows(page).first()).toBeFocused()
+  await expect.poll(() => pixels(page)).toBe(picture)
+
+  await menu(page, before[1]!, 'Move up')
+  expect(await names(page)).toEqual([before[1], before[0]])
+  await button(page, 'Undo').first().click()
+  await expect.poll(() => names(page)).toEqual(before)
+
+  const handle = (await page.getByTestId('handle').first().boundingBox())!
+  const row = (await page.getByRole('listitem').filter({ has: page.getByTestId('handle') }).first().boundingBox())!
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2 + row.height, { steps: 5 })
+  await page.mouse.up()
+  await expect.poll(() => names(page)).toEqual([before[1], before[0]])
+  await button(page, 'Undo').first().click()
+  await expect.poll(() => names(page)).toEqual(before)
+})
+
+test('leaves the picture as it was when a hidden bottom layer is deleted', async ({ page }) => {
+  await open(page)
+  await addAs(page, 'Braille cyan')
+  const [top, bottom] = await names(page)
+  const both = await settled(page)
+  await button(page, `Hide ${bottom}`).click()
+  const hidden = await redrawn(page, both)
+  await expect(rows(page).nth(1)).toContainText('Hidden')
+  await menu(page, bottom!, 'Delete')
+  await expect(rows(page)).toHaveCount(1)
+  expect(await names(page)).toEqual([top])
+  expect(await settled(page)).toBe(hidden)
+})
+
+test('renames, duplicates up to four layers and keeps the last', async ({ page }) => {
+  await open(page)
+  const [first] = await names(page)
+  await button(page, `${first} menu`).click()
+  await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeDisabled()
+  await page.getByRole('menuitem', { name: 'Rename' }).click()
+  const name = page.getByRole('textbox', { name: 'Layer name' })
+  await expect(name).toBeFocused()
+  await name.fill('Outline')
+  await name.press('Enter')
+  await expect(rows(page).first()).toBeFocused()
+  for (let count = 1; count < 4; count++) await menu(page, (await names(page))[0]!, 'Duplicate')
+  await expect(rows(page)).toHaveCount(4)
+  expect(await names(page)).toEqual(['Outline', 'Outline', 'Outline', 'Outline'])
+  await expect(button(page, 'Add layer')).toBeDisabled()
+  await expect(button(page, 'Add layer')).toHaveAccessibleDescription('Four at most')
+})
+
+test('keeps the background in one place, which Style links to', async ({ page }) => {
+  // A background of its own shows behind a cutout alone.
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await open(page)
+  await section(page, 'Style')
+  await page.getByRole('button', { name: /^Background/ }).click()
+  await expect(page.getByRole('tab', { name: 'Layers' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toBeVisible()
+  const before = await settled(page)
+  await page.getByRole('combobox', { name: 'Mode', exact: true }).click()
+  await page.getByRole('option', { name: 'Color', exact: true }).click()
+  await page.getByRole('button', { name: /^Background color: / }).click()
+  const picker = page.getByRole('dialog', { name: 'Background color' }).getByRole('textbox')
+  await picker.fill('#FFFFFF')
+  await picker.press('Enter')
+  await page.keyboard.press('Escape')
+  await redrawn(page, before)
+  await section(page, 'Style')
+  await expect(page.getByRole('button', { name: /^Background.*Color/ })).toBeVisible()
+})
+
+test('writes the text of the layer that is chosen for it', async ({ page }) => {
+  await open(page)
+  await addAs(page, 'Braille cyan')
+  await button(page, 'Export').click()
+  await button(page, 'Text').click()
+  const download = async () => {
+    const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Download').click()])
+    return { name: file.suggestedFilename(), text: await readFile(await file.path(), 'utf8') }
+  }
+  const top = await download()
+  expect(top.name).toContain('braille')
+  expect(top.text).toMatch(/[⠁-⣿]/)
+  await page.getByRole('radio', { name: /^1 · / }).or(page.getByRole('button', { name: /^1 · / })).click()
+  const bottom = await download()
+  expect(bottom.name).not.toContain('braille')
+  expect(bottom.text).not.toMatch(/[⠁-⣿]/)
+})
+
+for (const [width, height] of [
+  [1440, 900],
+  [900, 700],
+  [390, 844],
+] as const) {
+  test(`has no serious accessibility problem with layers at ${width}×${height}, in both themes`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await open(page)
+    await button(page, 'Add layer').click()
+    for (let theme = 0; theme < 2; theme++) {
+      await page.evaluate(() => Promise.all(document.getAnimations().map((each) => each.finished.catch(() => {}))))
+      const { violations } = await new AxeBuilder({ page }).analyze()
+      expect(violations.filter(({ impact }) => impact === 'serious' || impact === 'critical').map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([])
+      // The theme's button leaves the top bar of a phone, whose settings the browser's keeps.
+      if (width < 500) break
+      await page.getByRole('button', { name: /^Switch to (light|dark) theme$/ }).click()
+    }
+  })
+}
