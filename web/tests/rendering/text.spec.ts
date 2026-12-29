@@ -97,3 +97,37 @@ test('only a text under a moving effect on a transparent picture costs passes', 
   // The letters' coverage is drawn, moved by the wave and copied to where the picture is clipped.
   expect(result).toEqual({ none: 0, hidden: 0, over: 0, opaque: 0, under: 3 })
 })
+
+/** A half-opaque title over a photo whose mask is three quarters everywhere covers seven eighths. */
+const halves = { content: 'MMMM', font: 'bebas', size: 0.3, y: 0.5, color: '#00FF00', opacity: 0.5 }
+
+for (const [name, changes, post] of [
+  ['under an effect that moves nothing', { effects: true }, 'vignette'],
+  ['under an effect that moves the picture', { effects: true }, 'wave'],
+] as const) {
+  test(`a half-opaque title over a half-opaque edge keeps its alpha ${name}`, async ({ page }) => {
+    const result = await page.evaluate(
+      async ({ text, post }) => {
+        const { effects, engine, portrait, recipe } = window.studio
+        const renderer = engine.createRenderer(effects.registry)
+        const given = portrait()
+        const photo = { ...given, mask: { ...given.mask, data: new Uint8Array(given.mask.data.length).fill(192) } }
+        const drawn = async (steps: object[]) => {
+          const look = recipe('full-block', { backdrop: 'transparent', texts: [text], post: steps })
+          return (await renderer.render(photo, look, { size: 600 })).image
+        }
+        const [plain, under] = [await drawn([]), await drawn([{ id: post, params: { amount: 0 } }])]
+        renderer.dispose()
+        let [apart, most] = [0, 0]
+        for (let i = 3; i < plain.data.length; i += 4) {
+          apart = Math.max(apart, Math.abs(plain.data[i]! - under.data[i]!))
+          most = Math.max(most, under.data[i]!)
+        }
+        return { apart, most }
+      },
+      { text: { ...halves, ...changes }, post },
+    )
+    expect(result.apart).toBeLessThanOrEqual(1)
+    expect(result.most).toBeGreaterThanOrEqual(221)
+  })
+}

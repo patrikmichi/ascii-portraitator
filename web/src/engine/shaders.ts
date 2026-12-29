@@ -285,7 +285,9 @@ export const clipShader = `
 vec4 effect(vec2 position) {
   vec4 color = pixel(position);
   // A limit, not a factor, so the mask's soft edge is not applied a second time.
-  color.a = min(color.a, max(maskAt(position), sourcePixel(position).a));
+  // Letters past the mask are laid over its edge, so the two cover more together than either.
+  float mask = maskAt(position);
+  color.a = min(color.a, mask + sourcePixel(position).a * (1.0 - mask));
   return color.a > 0.0 ? color : vec4(0.0);
 }`
 
