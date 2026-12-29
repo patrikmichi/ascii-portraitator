@@ -1,5 +1,5 @@
-import { resample, type Bitmap } from '../engine'
-import type { Mask } from './types'
+import { fitSize, resample, resampleValues, type Bitmap } from '../engine'
+import type { CutMask, Mask } from './types'
 
 /** Opacity from which a mask pixel counts as subject. */
 const subject = 105
@@ -14,6 +14,29 @@ export function hasTransparency(image: Bitmap): boolean {
 }
 
 export type Size = Pick<Bitmap, 'width' | 'height'>
+
+/** The longest edge of the small copy of a photo, which the looks are shown on. */
+const smallEdge = 480
+
+export const smallSize = (image: Size): Size => fitSize(image, Math.min(smallEdge, Math.max(image.width, image.height)))
+
+/** Whether a mask marks too little of the photo to be a subject. */
+export function isEmpty({ data }: Pick<Mask, 'data'>): boolean {
+  // Stops at the first pixels that are enough, which a large mask with a subject soon has.
+  const enough = data.length / 1000
+  let marked = 0
+  for (let i = 0; i < data.length && marked < enough; i++) if (data[i]! >= subject) marked++
+  return marked < enough
+}
+
+/** The mask with its small copy and what else the editor asks of it, made where the mask is. */
+export function handed(mask: Mask): CutMask {
+  const { width, height } = smallSize(mask)
+  return { ...mask, small: { width, height, data: resampleValues(mask, width, height) }, empty: isEmpty(mask) }
+}
+
+/** The buffers of a mask and of its copy, which move to the page rather than being copied. */
+export const buffers = ({ data, small }: CutMask): Transferable[] => [data.buffer as ArrayBuffer, small.data.buffer as ArrayBuffer]
 
 /** A supplied mask: white is subject, black is background, and transparent counts as black. */
 export function importMask(image: Size, mask: Bitmap): Mask {

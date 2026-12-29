@@ -1,5 +1,6 @@
 import type { Bitmap, Recipe, Turn } from '../../engine'
-import { editedMask, type Stroke } from '../cutout/mask'
+import type { Mask } from '../../masking/types'
+import { foundMask } from '../cutout/mask'
 import type { CutResult } from '../cutout/useCutout'
 import type { Frame } from '../frame/crop'
 import type { Project } from './file'
@@ -8,9 +9,10 @@ import type { Project } from './file'
 export const snapshot = (
   name: string,
   cutout: { on: boolean; kept: CutResult | undefined },
-  strokes: readonly Stroke[] | undefined,
+  /** The kept mask with what was brushed over it, if anything was. */
+  brushed: Mask | undefined,
   frame: Frame | undefined,
   recipe: Recipe,
   turn?: Turn,
   picture?: Bitmap,
-): Project => ({ name, mask: editedMask(cutout.kept, strokes), cutout: cutout.on, frame, recipe, turn, picture })
+): Project => ({ name, mask: brushed ?? foundMask(cutout.kept), cutout: cutout.on, frame, recipe, turn, picture })

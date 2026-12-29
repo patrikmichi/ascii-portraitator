@@ -6,7 +6,7 @@ import { useMedia } from '@/lib/media'
 import { useTheme } from '@/lib/theme'
 import { fonts, loadFont, type Recipe } from '../engine'
 import { looks as allLooks, shuffle } from '../looks'
-import type { Mask } from '../masking/types'
+import type { CutMask, Mask } from '../masking/types'
 import { cutDoc, initialDoc, lookDoc, looksFor, styleById } from './catalog'
 import type { Brush } from './cutout/BrushBar'
 import { CutoutSettings } from './cutout/CutoutSettings'
@@ -14,7 +14,8 @@ import { CutoutStatus } from './cutout/CutoutStatus'
 import { ExportDialog } from './export/ExportDialog'
 import { download } from './export/files'
 import { baseName } from './export/formats'
-import { editedMask, resizeMask, type Stroke } from './cutout/mask'
+import { paintOver, useBrushed } from './cutout/useBrushed'
+import type { Stroke } from './cutout/mask'
 import { useModels } from './cutout/models'
 import { replaces } from './cutout/stale'
 import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
@@ -60,11 +61,11 @@ const typing = (target: EventTarget | null) =>
 /** The small copies with their masks, so that each pair is one object and its thumbnails are drawn once. */
 const cutCopies = new WeakMap<EditorPhoto, WeakMap<Mask, EditorPhoto>>()
 
-function cutCopy(small: EditorPhoto, mask: Mask): EditorPhoto {
+function cutCopy(small: EditorPhoto, mask: CutMask): EditorPhoto {
   let copies = cutCopies.get(small)
   if (!copies) cutCopies.set(small, (copies = new WeakMap()))
   let copy = copies.get(mask)
-  if (!copy) copies.set(mask, (copy = { ...small, mask: resizeMask(mask, small.image.width, small.image.height) }))
+  if (!copy) copies.set(mask, (copy = { ...small, mask: mask.small }))
   return copy
 }
 
@@ -147,7 +148,7 @@ export function App() {
   const undo = useCallback(() => travel('undo'), [travel])
   const redo = useCallback(() => travel('redo'), [travel])
   const { result } = cutout
-  const mask = useMemo(() => editedMask(result, strokes), [result, strokes])
+  const { mask, painting } = useBrushed(result, strokes)
   const hasCutout = cutout.transparent || mask !== undefined
   // The photo is shown as it is until its first cutout, unless the user wants a picture sooner.
   const waiting =
@@ -159,7 +160,7 @@ export function App() {
   // What is still being made of the photo, which an export waits for.
   const pending =
     current !== undefined &&
-    (decoding || current.seeking ||
+    (decoding || painting || current.seeking ||
       (cutout.on && !cutout.transparent && (cutout.run.status === 'running' || (!result && cutout.run.status === 'idle'))))
   // While the photo is still shown as it is, a file would not match what is on screen.
   /** Keeps the crop being set, if one is, before anything that takes the picture as it stands. */
@@ -361,7 +362,8 @@ export function App() {
     const { image } = current.photo
     // A picture that has just come back may still be decoding.
     const own = held && (decoding ? await decodePicture(held.file, held) : picture)
-    const project = snapshot(current.name, cutout, strokes, frame, settled.recipe, turn, own)
+    const brushed = strokes && cutout.kept ? await paintOver(cutout.kept, strokes) : undefined
+    const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own)
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
 

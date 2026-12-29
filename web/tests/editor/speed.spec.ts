@@ -2,10 +2,10 @@
  * What keeps the editor quick, checked on a production build. Apart from the longest task, none
  * of it depends on how fast the machine is.
  */
-import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
+import { expect as baseExpect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import { build, preview, type PreviewServer } from 'vite'
-import { measured, onWindowsRunner, traced } from './trace'
+import { measured, onWindowsRunner } from './trace'
 
 // Software WebGL draws slowly, and the gallery draws beside the preview.
 const expect = baseExpect.configure({ timeout: 60_000 })
@@ -39,6 +39,15 @@ async function open(page: Page) {
   // Each look pulses until its preview is drawn, one after another, which a small machine takes long over.
   await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0, { timeout: 180_000 })
   await still(page)
+}
+
+/** Runs `what`, prints the longest task of the page meanwhile, and holds it to the limit. */
+async function judge(browser: Browser, page: Page, action: string, what: () => Promise<unknown>) {
+  const task = await measured(browser, page, what)
+  console.log(`longest task, ms, ${action}`, task.longest)
+  if (onWindowsRunner) console.log(`its whole length, ms, ${action}`, task.whole)
+  if (task.told.length) console.log(task.told.slice(0, 8).join('\n'))
+  expect(task.longest, action).toBeLessThan(limit)
 }
 
 /** Drags a slider across a good part of its track; `held` and `arrived` run while it is still held. */
@@ -366,14 +375,11 @@ test('holds the page up for no long task while a large background picture is cho
       context.fillRect((i * 613) % 4096, (i * 977) % 4096, 700, 500)
     }
     const file = new File([await canvas.convertToBlob({ type: 'image/jpeg' })], 'large.jpg', { type: 'image/jpeg' })
-    const tasks: number[] = []
-    Object.assign(window, { file, tasks })
-    new PerformanceObserver((list) => tasks.push(...list.getEntries().map((each) => each.duration))).observe({ type: 'longtask' })
+    Object.assign(window, { file })
   })
   await page.waitForTimeout(500)
-  await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
   const before = await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
-  const traces = await traced(browser, page, async () => {
+  await judge(browser, page, 'choosing a picture', async () => {
     await page.evaluate(() => {
       const input = document.querySelector<HTMLInputElement>('input[aria-label="Background picture"]')!
       const held = new DataTransfer()
@@ -384,10 +390,6 @@ test('holds the page up for no long task while a large background picture is cho
     await expect.poll(() => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(before)
     await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   })
-  const longest = await page.evaluate(() => Math.max(0, ...(window as unknown as { tasks: number[] }).tasks))
-  console.log('longest task, ms, choosing a picture', longest)
-  if (traces.length) console.log(traces.slice(0, 8).join('\n'))
-  expect(longest).toBeLessThan(limit)
 })
 
 /** Opens the sample, enlarged to a photograph's size, and leaves it to be cut out. */
@@ -412,19 +414,26 @@ test('holds the page up for no long task while the cutout of a large photo arriv
   await openLarge(page)
   await expect(page.getByRole('status').filter({ hasText: 'Photo opened' })).toBeVisible()
   await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
-  await page.evaluate(() => {
-    const tasks: number[] = []
-    Object.assign(window, { tasks })
-    new PerformanceObserver((list) => tasks.push(...list.getEntries().map((each) => each.duration))).observe({ type: 'longtask' })
-  })
-  const traces = await traced(browser, page, async () => {
+  await judge(browser, page, 'cutting out', async () => {
     await expect(cutoutReady(page)).toBeVisible({ timeout: 90_000 })
     await page.waitForTimeout(1500)
   })
-  const longest = await page.evaluate(() => Math.max(0, ...(window as unknown as { tasks: number[] }).tasks))
-  console.log('longest task, ms, cutting out', longest)
-  if (traces.length) console.log(traces.slice(0, 8).join('\n'))
-  expect(longest).toBeLessThan(limit)
+  // Every stroke is painted over a mask as large as the photo.
+  await page.getByRole('tab', { name: /^Cutout/ }).click()
+  await page.getByRole('button', { name: 'Refine edges', exact: true }).click()
+  await page.getByRole('button', { name: 'Erase', exact: true }).click()
+  await page.getByRole('slider', { name: 'Brush size' }).press('End')
+  await still(page)
+  const box = (await page.getByTestId('brush').boundingBox())!
+  const before = await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  await judge(browser, page, 'brushing', async () => {
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.6)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.65, { steps: 30 })
+    await page.mouse.up()
+    await expect.poll(() => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(before)
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  })
 })
 
 test('holds the page up for no long task while the crop is fitted to a large turned photo', async ({ page, browser }) => {

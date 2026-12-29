@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { latest, modnetProvider, type MaskProvider } from '../../masking'
-import type { Mask } from '../../masking/types'
+import type { CutMask } from '../../masking/types'
 import type { LoadedPhoto } from '../photo'
 import type { OpenPhoto } from '../usePhotos'
-import { isEmpty } from './mask'
 import { createClaims, keptChoice, type Opening } from './stale'
 
 const key = 'portraitator-cutout'
@@ -30,7 +29,7 @@ export type Run =
 /** A model's mask of one photo. */
 export interface CutResult {
   image: ImageData
-  mask: Mask
+  mask: CutMask
   /** Whether the model found no subject. */
   empty: boolean
 }
@@ -49,7 +48,7 @@ export function useCutout(photo: OpenPhoto | undefined, providers: readonly Mask
   const [result, setResult] = useState<CutResult>()
   const [run, setRun] = useState<Run>({ status: 'idle' })
   const [attempt, setAttempt] = useState(0)
-  const [queue] = useState(() => latest<Mask | undefined>())
+  const [queue] = useState(() => latest<CutMask | undefined>())
   const [made] = useState(() => new WeakMap<ImageData, Map<string, CutResult>>())
   const turn = useRef(0)
 
@@ -104,7 +103,7 @@ export function useCutout(photo: OpenPhoto | undefined, providers: readonly Mask
     queue((signal) => provider.mask(image, signal)).then(
       (mask) => {
         if (current !== turn.current || !mask) return
-        keep(model, { image, mask, empty: isEmpty(mask) })
+        keep(model, { image, mask, empty: mask.empty })
         setRun({ status: 'idle' })
         announce('Cutout ready')
       },
@@ -152,7 +151,7 @@ export function useCutout(photo: OpenPhoto | undefined, providers: readonly Mask
    * photo or a choice that has changed, is dropped, its failure included.
    */
   const supply = useCallback(
-    async (read: (image: ImageData) => Promise<Mask>) => {
+    async (read: (image: ImageData) => Promise<CutMask>) => {
       if (!image) return
       const current = imports.claim()
       try {
