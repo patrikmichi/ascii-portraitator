@@ -159,10 +159,9 @@ export function App() {
   const looks = looksFor(cutout.on || cutout.transparent)
   const photo = current && { ...current.photo, mask, crop: frame?.crop, turn: drawnTurn, picture }
   // What is still being made of the photo, which an export waits for.
-  const pending =
-    current !== undefined &&
-    (decoding || painting || current.seeking ||
-      (cutout.on && !cutout.transparent && (cutout.run.status === 'running' || (!result && cutout.run.status === 'idle'))))
+  const cutting =
+    current !== undefined && cutout.on && !cutout.transparent && (cutout.run.status === 'running' || (!result && cutout.run.status === 'idle'))
+  const pending = current !== undefined && (decoding || painting || current.seeking || cutting)
   // While the photo is still shown as it is, a file would not match what is on screen.
   /** Keeps the crop being set, if one is, before anything that takes the picture as it stands. */
   const finishCrop = useCallback(() => dispatch({ type: 'cropped' }), [])
@@ -868,6 +867,7 @@ export function App() {
         photo={photo}
         opening={current?.opening}
         pending={pending}
+        cutting={cutting}
         name={current?.name}
         recipe={present.recipe}
         onClose={closeExport}

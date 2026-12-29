@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect as baseExpect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 
 // Software WebGL draws slowly, and the gallery draws beside the preview.
 const expect = baseExpect.configure({ timeout: 60_000 })
@@ -223,6 +224,29 @@ test('draws the layer added over a photo with transparency of its own', async ({
   await button(page, 'Add layer').click()
   await look(page, 'Braille cyan').click()
   await redrawn(page, before)
+})
+
+test('does not offer SVG that the cutout on its way will take back', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await open(page)
+  // Text has an SVG form, which the halftone behind the person does not.
+  await look(page, 'Classic ASCII').click()
+  await button(page, 'Add layer').click()
+  await look(page, 'Halftone sunshine').click()
+  await expect(rows(page).first()).toContainText('Background')
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/models/modnet-fp16-*.onnx', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.getByLabel('Photo file').setInputFiles(fileURLToPath(new URL('../../../public/samples/studio-suit.jpg', import.meta.url)))
+  await expect(page.getByRole('group', { name: 'Canvas, studio-suit.jpg' })).toBeVisible()
+  // A choice of look is asking for a picture before the cutout is there.
+  await look(page, 'Halftone sunshine').click()
+  await button(page, 'Export').click()
+  await expect(button(page, 'SVG')).toBeDisabled()
+  release()
 })
 
 for (const [width, height] of [

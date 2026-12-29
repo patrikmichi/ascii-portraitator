@@ -23,6 +23,8 @@ export interface ExportDialogProps {
   opening: symbol | undefined
   /** Whether faces or a cutout are still to come, without which a file would not hold what is shown next. */
   pending: boolean
+  /** A cutout is on its way, with which the layers behind the person are drawn too. */
+  cutting: boolean
   name: string | undefined
   recipe: Recipe
   onClose(): void
@@ -35,7 +37,7 @@ const sizes = [
   { value: 'original', label: 'Original' },
 ]
 
-function Form({ photo, pending, name, recipe, announce, onClose }: Required<Omit<ExportDialogProps, 'open' | 'photo' | 'name' | 'opening'>> & { photo: Photo; name: string }) {
+function Form({ photo, pending, cutting, name, recipe, announce, onClose }: Required<Omit<ExportDialogProps, 'open' | 'photo' | 'name' | 'opening'>> & { photo: Photo; name: string }) {
   const [chosen, setFormat] = useState<Format>('png')
   const [size, setSize] = useState<PngSize>('4k')
   const [transparent, setTransparent] = useState(recipe.backdrop === 'transparent')
@@ -49,8 +51,10 @@ function Form({ photo, pending, name, recipe, announce, onClose }: Required<Omit
   useEffect(() => void writesType('image/webp').then(setWebp), [])
   useEffect(() => () => work.current?.abort(), [])
 
-  const format = unavailable(chosen, recipe, photo) ? 'png' : chosen
-  const reason = unavailable('text', recipe, photo) ?? unavailable('svg', recipe, photo)
+  // A format is not offered that the cutout on its way would take back.
+  const refused = (format: Format) => unavailable(format, recipe, cutting ? { mask: true } : photo)
+  const format = refused(chosen) ? 'png' : chosen
+  const reason = refused('text') ?? refused('svg')
   // The layers a text can be made of, one of which it holds.
   const layers = layersOf(recipe, photo)
   const textual = layers.filter(({ omitted, layer }) => !omitted && isTextStyle(layer.style.id, layer.style.params))
@@ -123,7 +127,7 @@ function Form({ photo, pending, name, recipe, announce, onClose }: Required<Omit
                 <ToggleGroupItem
                   key={each.value}
                   value={each.value}
-                  disabled={unavailable(each.value, recipe, photo) !== undefined}
+                  disabled={refused(each.value) !== undefined}
                   className="text-muted-foreground aria-pressed:border-foreground"
                 >
                   {each.label}
