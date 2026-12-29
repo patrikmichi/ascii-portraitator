@@ -19,20 +19,21 @@ var resultName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}\.(png|svg|text)$`)
 // guessed. The page has another origin, which alone is let in.
 type jobHandler struct {
 	*http.ServeMux
-	photoPath, maskPath, resultPath string
+	photoPath, maskPath, picturePath, resultPath string
 
 	mu      sync.Mutex
 	results map[string][]byte
 }
 
-func newJobHandler(origin string, photo, mask []byte) *jobHandler {
+func newJobHandler(origin string, photo, mask, picture []byte) *jobHandler {
 	job := "/job/" + rand.Text()
 	h := &jobHandler{
-		ServeMux:   http.NewServeMux(),
-		photoPath:  job + "/photo",
-		maskPath:   job + "/mask",
-		resultPath: job + "/result",
-		results:    map[string][]byte{},
+		ServeMux:    http.NewServeMux(),
+		photoPath:   job + "/photo",
+		maskPath:    job + "/mask",
+		picturePath: job + "/picture",
+		resultPath:  job + "/result",
+		results:     map[string][]byte{},
 	}
 	handle := func(pattern string, serve http.HandlerFunc) {
 		h.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -58,6 +59,9 @@ func newJobHandler(origin string, photo, mask []byte) *jobHandler {
 	input(h.photoPath, photo)
 	if mask != nil {
 		input(h.maskPath, mask)
+	}
+	if picture != nil {
+		input(h.picturePath, picture)
 	}
 	handle("OPTIONS "+h.resultPath+"/{file}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")

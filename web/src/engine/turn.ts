@@ -2,7 +2,7 @@
 import type { Mask } from '../masking/types'
 import type { Face } from '../portrait/types'
 import type { Bitmap } from './bitmap'
-import { fitSize, orientation, type Orientation, type Point } from './geometry'
+import { fitSize, orientation, type Orientation, type Point, type Turn } from './geometry'
 import { cutout, type Photo } from './renderer'
 import { resample } from './sample'
 
@@ -104,6 +104,12 @@ function turnedFace({ box, eyes, mouth, score }: Face, turned: Orientation): Fac
     mouth: move(mouth),
     score,
   }
+}
+
+/** The faces alone as a turn shows them, without making the turned picture. */
+export function turnedFaces(faces: readonly Face[], photo: { width: number; height: number }, turn: Turn | undefined): Face[] {
+  const turned = orientation(photo, turn)
+  return faces.map((face) => turnedFace(face, turned))
 }
 
 function turnedMask(image: Bitmap, mask: Mask, turned: Orientation, straightened: boolean): Mask {

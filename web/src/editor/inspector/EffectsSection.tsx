@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import { Switch } from '@/components/ui/switch'
 import type { ParamValue, PostEffect, PostStep } from '../../engine'
 import { parseRecipe, registry } from '../../effects'
@@ -11,12 +12,26 @@ import { colorFilterId, withoutStep, withStep } from './steps'
 
 function EffectRow({ effect, recipe, cutout, disabled, change, commit }: SectionProps & { effect: PostEffect }) {
   const step = recipe.post.find(({ id }) => id === effect.id)
-  const toggle = (on: boolean) =>
+  const row = useRef<HTMLLIElement>(null)
+  /** Switched on by hand here, which undo, a look or a project do not. */
+  const asked = useRef(false)
+  const on = step !== undefined
+  // The settings open below the switch, which can be below what is in sight.
+  useLayoutEffect(() => {
+    if (!on || !asked.current) return
+    asked.current = false
+    const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+    // Moves nothing that is in sight already, and otherwise as little as shows the most.
+    row.current!.scrollIntoView({ block: 'nearest', behavior })
+  }, [on])
+  const toggle = (next: boolean) => {
+    asked.current = next
     change((now) =>
-      on
+      next
         ? withStep(now, parseRecipe({ ...now, post: [{ id: effect.id }] }).post[0]!)
         : withoutStep(now, effect.id),
     )
+  }
   const update = (part: (step: PostStep) => Partial<PostStep>, transient?: boolean) =>
     change((now) => {
       const current = now.post.find(({ id }) => id === effect.id)
@@ -26,7 +41,7 @@ function EffectRow({ effect, recipe, cutout, disabled, change, commit }: Section
     update((now) => ({ params: { ...now.params, [id]: value } }), transient)
 
   return (
-    <li>
+    <li ref={row}>
       <label className="group flex h-10 cursor-pointer items-center justify-between gap-3 pointer-coarse:h-11">
         <span className={`text-xs font-medium ${step ? 'text-foreground' : 'text-muted-foreground group-hover:text-foreground'}`}>{effect.label}</span>
         <Switch aria-label={effect.label} checked={step !== undefined} disabled={disabled} onCheckedChange={toggle} />

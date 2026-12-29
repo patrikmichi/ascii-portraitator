@@ -20,5 +20,8 @@ export function unitOf(param: { id: string; min: number; max: number; integer?: 
   return plain
 }
 
+/** Where a setting changes nothing, for those whose zero is no such place. */
+export const neutralOf = (id: string): number | undefined => ({ gamma: 1, saturation: 1, zoom: 100 })[id]
+
 /** For numbers that are percentages already. */
 export const percent: Unit = { suffix: '%', scale: 1 }

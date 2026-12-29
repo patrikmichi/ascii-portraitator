@@ -5,7 +5,7 @@
 import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import { build, preview, type PreviewServer } from 'vite'
-import { traced } from './trace'
+import { measured, onWindowsRunner, traced } from './trace'
 
 // Software WebGL draws slowly, and the gallery draws beside the preview.
 const expect = baseExpect.configure({ timeout: 60_000 })
@@ -243,23 +243,22 @@ test('moves panels, switches, revealed settings and menus by transform, opacity 
   }
 })
 
-test('holds the page up for no long task during a drag, a toggle and opening the looks', async ({ page, browser }) => {
+test('holds the page up for no long task during a drag, a straightening, a toggle and opening the looks', async ({ page, browser }) => {
   await open(page)
   await page.getByRole('tab', { name: /^Effects/ }).click()
   await still(page)
-  await page.evaluate(() => {
-    const tasks: number[] = []
-    Object.assign(window, { tasks })
-    new PerformanceObserver((list) => tasks.push(...list.getEntries().map((each) => each.duration))).observe({ type: 'longtask' })
-  })
   /** What Chrome ran, or waited for, in the long tasks of each action, to say why one failed. */
   const traces: string[] = []
+  const whole: Record<string, number> = {}
   const longest = async (action: string, what: () => Promise<unknown>) => {
-    const tasks = await traced(browser, page, what)
-    if (tasks.length) traces.push(`${action}:`, ...tasks.slice(0, 6))
-    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
-    await still(page)
-    return page.evaluate(() => Math.max(0, ...(window as unknown as { tasks: number[] }).tasks.splice(0)))
+    const settled = async () => {
+      await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+      await still(page)
+    }
+    const task = await measured(browser, page, what, { settled })
+    if (task.told.length) traces.push(`${action}:`, ...task.told.slice(0, 6))
+    whole[action] = task.whole
+    return task.longest
   }
   const times = {
     drag: await longest('drag', () => drag(page)),
@@ -267,12 +266,155 @@ test('holds the page up for no long task during a drag, a toggle and opening the
     hide: await longest('hide', () => page.getByRole('button', { name: 'Hide looks' }).click()),
     show: await longest('show', () => page.getByRole('button', { name: 'Show looks' }).click()),
     curve: 0,
+    straighten: 0,
   }
   // Switching it on counts the histogram, which is not the drag.
   await openCurves(page)
-  await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
   times.curve = await longest('curve', () => bend(page))
+  await page.getByRole('tab', { name: /^Crop/ }).click()
+  // The section before stays in the page for a frame, and its slider would be dragged instead.
+  await expect(page.locator('#settings [role="tabpanel"]')).toHaveCount(1)
+  await still(page)
+  times.straighten = await longest('straighten', () => drag(page))
   console.log('longest tasks, ms', JSON.stringify(times))
+  if (onWindowsRunner) console.log('their whole length, ms', JSON.stringify(whole))
   if (traces.length) console.log(traces.join('\n'))
   for (const [what, time] of Object.entries(times)) expect(time, what).toBeLessThan(limit)
+})
+
+test('holds the page up for no long task while a large background picture is chosen', async ({ page, browser }) => {
+  await open(page)
+  await page.getByRole('combobox', { name: 'Mode', exact: true }).click()
+  await page.getByRole('option', { name: 'Your picture' }).click()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await still(page)
+  // A photograph's worth of pixels, made in the page before anything is timed.
+  await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(4096, 4096)
+    const context = canvas.getContext('2d')!
+    for (let i = 0; i < 400; i++) {
+      context.fillStyle = `hsl(${i * 37} 60% ${20 + (i % 60)}%)`
+      context.fillRect((i * 613) % 4096, (i * 977) % 4096, 700, 500)
+    }
+    const file = new File([await canvas.convertToBlob({ type: 'image/jpeg' })], 'large.jpg', { type: 'image/jpeg' })
+    const tasks: number[] = []
+    Object.assign(window, { file, tasks })
+    new PerformanceObserver((list) => tasks.push(...list.getEntries().map((each) => each.duration))).observe({ type: 'longtask' })
+  })
+  await page.waitForTimeout(500)
+  await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
+  const before = await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  const traces = await traced(browser, page, async () => {
+    await page.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>('input[aria-label="Background picture"]')!
+      const held = new DataTransfer()
+      held.items.add((window as unknown as { file: File }).file)
+      input.files = held.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await expect.poll(() => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(before)
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  })
+  const longest = await page.evaluate(() => Math.max(0, ...(window as unknown as { tasks: number[] }).tasks))
+  console.log('longest task, ms, choosing a picture', longest)
+  if (traces.length) console.log(traces.slice(0, 8).join('\n'))
+  expect(longest).toBeLessThan(limit)
+})
+
+/** Opens the sample, enlarged to a photograph's size, and leaves it to be cut out. */
+async function openLarge(page: Page) {
+  await page.evaluate(async () => {
+    const bitmap = await createImageBitmap(await (await fetch('samples/grey-studio.jpg')).blob())
+    const scale = 4096 / Math.max(bitmap.width, bitmap.height)
+    const canvas = new OffscreenCanvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale))
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const held = new DataTransfer()
+    held.items.add(new File([await canvas.convertToBlob({ type: 'image/jpeg' })], 'large.jpg', { type: 'image/jpeg' }))
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Photo file"]')!
+    input.files = held.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
+const cutoutReady = (page: Page) => page.getByRole('status').filter({ hasText: 'Cutout ready' })
+
+test('holds the page up for no long task while the cutout of a large photo arrives', async ({ page, browser }) => {
+  await open(page)
+  await openLarge(page)
+  await expect(page.getByRole('status').filter({ hasText: 'Photo opened' })).toBeVisible()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await page.evaluate(() => {
+    const tasks: number[] = []
+    Object.assign(window, { tasks })
+    new PerformanceObserver((list) => tasks.push(...list.getEntries().map((each) => each.duration))).observe({ type: 'longtask' })
+  })
+  const traces = await traced(browser, page, async () => {
+    await expect(cutoutReady(page)).toBeVisible({ timeout: 90_000 })
+    await page.waitForTimeout(1500)
+  })
+  const longest = await page.evaluate(() => Math.max(0, ...(window as unknown as { tasks: number[] }).tasks))
+  console.log('longest task, ms, cutting out', longest)
+  if (traces.length) console.log(traces.slice(0, 8).join('\n'))
+  expect(longest).toBeLessThan(limit)
+})
+
+test('holds the page up for no long task while the crop is fitted to a large turned photo', async ({ page, browser }) => {
+  await open(page)
+  await openLarge(page)
+  // Until then the page still shows the sample, whose cutout would offer the fits.
+  await expect(cutoutReady(page)).toBeVisible({ timeout: 90_000 })
+  await page.getByRole('tab', { name: /^Crop/ }).click()
+  const fits = [page.getByRole('button', { name: 'Fit to face' }), page.getByRole('button', { name: 'Fit to subject' })]
+  // The faces of a photo this large take a while.
+  for (const fit of fits) await expect(fit).toBeEnabled({ timeout: 90_000 })
+  await page.getByRole('button', { name: 'Rotate right' }).click()
+  const angle = page.getByRole('textbox', { name: 'Straighten value' })
+  await angle.fill('8')
+  await angle.press('Enter')
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await page.waitForTimeout(1500)
+  const longest: Record<string, number> = {}
+  const whole: Record<string, number> = {}
+  for (const [name, fit] of [['face', fits[0]!], ['subject', fits[1]!]] as const) {
+    const zoom = page.getByRole('textbox', { name: 'Zoom value' })
+    const before = await zoom.inputValue()
+    const task = await measured(browser, page, async () => {
+      await fit.click()
+      await expect(zoom).not.toHaveValue(before)
+      await page.waitForTimeout(1500)
+    })
+    if (task.told.length) console.log(name, task.told.slice(0, 8).join('\n'))
+    // The observer can tell of a task from before the trace, which only its time then shows.
+    if (task.whole >= limit) console.log(name, 'long tasks, each with its ms after the trace began', JSON.stringify(task.counted))
+    longest[name] = task.longest
+    whole[name] = task.whole
+  }
+  console.log('longest tasks, ms, fitting', JSON.stringify(longest))
+  if (onWindowsRunner) console.log('their whole length, ms, fitting', JSON.stringify(whole))
+  expect(Math.max(...Object.values(longest))).toBeLessThan(limit)
+})
+
+// What the tests above judge by on the Windows runner, on every system.
+test('counts against the limit a task that keeps the thread busy, by the time it ran too', async ({ page, browser }) => {
+  await page.goto(address)
+  const task = await measured(
+    browser,
+    page,
+    async () => {
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            setTimeout(() => {
+              const end = performance.now() + 3 * 100
+              while (performance.now() < end);
+              done()
+            }),
+          ),
+      )
+    },
+    { byRun: true, settled: () => page.waitForTimeout(500) },
+  )
+  expect(task.longest).toBeGreaterThan(limit)
+  // And that was what it ran, not the whole of a task the trace did not hold.
+  expect(task.told.length).toBeGreaterThan(0)
 })

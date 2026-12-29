@@ -42,11 +42,23 @@ type Setting struct {
 	Value  string `json:"value"`
 }
 
+// Turn sets the photo upright before it is cropped: quarter turns clockwise,
+// then mirrored, then straightened, clockwise.
+type Turn struct {
+	Rotate     int     `json:"rotate,omitempty"`
+	FlipX      bool    `json:"flipX,omitempty"`
+	FlipY      bool    `json:"flipY,omitempty"`
+	Straighten float64 `json:"straighten,omitempty"`
+}
+
 // Job is one photo to draw. Zero values leave a choice to the app.
 type Job struct {
 	Photo []byte `json:"-"`
 	// Mask is a white on black picture of the size of the photo.
 	Mask []byte `json:"-"`
+	// Picture is put behind the subject, whatever the recipe has there.
+	Picture []byte `json:"-"`
+	Turn    Turn   `json:"turn,omitzero"`
 
 	// Recipe is a JSON recipe, or the id of a look as a JSON string.
 	Recipe json.RawMessage `json:"recipe,omitempty"`
@@ -118,6 +130,12 @@ func (j Job) check() (Job, error) {
 	}
 	if j.Tolerance != nil && !(*j.Tolerance >= 1 && *j.Tolerance <= 150) {
 		return j, invalid("the tolerance must be 1 to 150")
+	}
+	if !slices.Contains([]int{0, 90, 180, 270}, j.Turn.Rotate) {
+		return j, invalid("the rotation must be 0, 90, 180 or 270")
+	}
+	if !(j.Turn.Straighten >= -45 && j.Turn.Straighten <= 45) {
+		return j, invalid("the straightening must be -45 to 45 degrees")
 	}
 	for _, field := range []struct {
 		name, value string

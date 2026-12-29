@@ -1,5 +1,6 @@
 /** The photo of a job: its subject cut out, its faces found and the part to draw chosen. */
-import { framing, subjectCrop, type Aspect, type Mask, type Photo } from '../engine'
+import { cutout, framing, subjectCrop, turnedPhoto, type Aspect, type Bitmap, type Mask, type Photo, type Turn } from '../engine'
+import { decodePicture } from '../editor/background/picture'
 import {
   falProvider,
   hasTransparency,
@@ -24,6 +25,9 @@ export interface Cutting {
   tolerance?: number
   padding?: number
   aspect?: Aspect
+  turn?: Turn
+  /** URL of the user's own background picture. */
+  picture?: string
   /** A model the user asked for: `modnet`, `folder:<id>` or `fal:<endpoint>`. */
   model?: string
   falOutput?: 'cutout' | 'mask'
@@ -95,16 +99,19 @@ async function cutOut(image: ImageData, job: Cutting): Promise<Mask | undefined>
   return (await modelNamed(job)).mask(image, signal)
 }
 
-/** The crop of the photo that the subject fills, at the asked ratio. */
-function crop(image: ImageData, mask: Mask | undefined, { matte, aspect, padding, mask: supplied }: Cutting) {
-  let subject = image
-  if (mask) {
-    const data = new Uint8ClampedArray(image.data)
-    for (let i = 0; i < mask.data.length; i++) data[i * 4 + 3] = (data[i * 4 + 3]! * mask.data[i]!) / 255
-    subject = new ImageData(data, image.width, image.height)
-  }
+/** The crop of the photo that the subject, cut out of it, fills at the asked ratio. */
+function crop(subject: Bitmap, { matte, aspect, padding, mask: supplied }: Cutting) {
   const keep = matte === 'keep' && !supplied && aspect !== undefined
   return keep ? framing(subject, aspect, true) : subjectCrop(subject, aspect ?? '1:1', padding)
+}
+
+async function background(url: string): Promise<ImageData> {
+  const file = await fetchBlob('picture', url)
+  try {
+    return await decodePicture(file)
+  } catch (error) {
+    throw new Refusal(`The background picture cannot be used: ${(error as Error).message}`)
+  }
 }
 
 export const readPhoto = async (url: string): Promise<ImageData> => decodeImage(await fetchBlob('photo', url))
@@ -112,8 +119,21 @@ export const readPhoto = async (url: string): Promise<ImageData> => decodeImage(
 /** `read` is the photo where it had to be read before this: each input can be read only once. */
 export async function preparePhoto(url: string, job: Cutting, read?: ImageData): Promise<Photo> {
   const image = read ?? (await readPhoto(url))
+  // Read before the cutout: a picture that cannot be used is refused before anything is paid for.
+  const picture = job.picture ? await background(job.picture) : undefined
   const mask = await cutOut(image, job)
-  return { image, mask, crop: crop(image, mask, job) }
+  if (picture && !mask && !hasTransparency(image)) {
+    throw new Refusal('A background picture needs a subject that is cut out from the photo.')
+  }
+  // The crop is in the turned picture; all else stays in the photo's own pixels.
+  const upright = turnedPhoto({ image, mask, turn: job.turn })
+  return {
+    image,
+    mask,
+    turn: job.turn,
+    crop: crop(cutout(upright), job),
+    ...(picture && { picture }),
+  }
 }
 
 /** Faces only refine the portrait, so a photo is drawn without them when they cannot be looked for. */

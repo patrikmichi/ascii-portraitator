@@ -30,6 +30,8 @@ func TestJobCheck(t *testing.T) {
 		"five styles":       func(j *Job) { j.Grid = styles("a", "b", "c", "d", "e") },
 		"a grid of SVG":     func(j *Job) { j.Grid, j.Format = styles(), SVG },
 		"a grid with style": func(j *Job) { j.Grid, j.Style = styles(), "ascii" },
+		"a third of a turn": func(j *Job) { j.Turn.Rotate = 45 },
+		"straighten":        func(j *Job) { j.Turn.Straighten = -45.5 },
 	} {
 		job := valid()
 		change(&job)

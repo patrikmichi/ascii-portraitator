@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import type { Rect } from '../../engine'
+import type { Rect, Turn } from '../../engine'
+import { onPhoto } from '../frame/turn'
 import type { Brush } from './BrushBar'
 import type { Stroke } from './mask'
 
 interface Props {
   brush: Brush
-  /** The part of the photo the artwork shows. */
+  /** The part of the turned picture the artwork shows. */
   crop: Rect
+  /** The photo and how it is turned, whose own pixels the strokes are in. */
+  image: { width: number; height: number }
+  turn: Turn | undefined
   onStroke(stroke: Stroke): void
 }
 
 /** Takes brush strokes over the artwork, in the photo's pixels, so that they stay put at every zoom. */
-export function BrushLayer({ brush, crop, onStroke }: Props) {
+export function BrushLayer({ brush, crop, image, turn, onStroke }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const stroke = useRef<{ points: number[]; screen: [number, number][] }>(undefined)
   const [at, setAt] = useState<[number, number]>()
@@ -55,7 +59,7 @@ export function BrushLayer({ brush, crop, onStroke }: Props) {
     const scale = crop.width / event.currentTarget.getBoundingClientRect().width
     stroke.current = undefined
     draw()
-    onStroke({ erase: brush.erase, radius: (brush.size / 2) * scale, points: done.points })
+    onStroke({ erase: brush.erase, ...onPhoto(image, turn, done.points, (brush.size / 2) * scale) })
   }
 
   return (

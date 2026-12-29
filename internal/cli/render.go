@@ -21,6 +21,8 @@ type drawing struct {
 	model, falOutput, recipe, look, out       string
 	paletteSize, columns                      int
 	tolerance, padding                        float64
+	picture                                   string
+	turn                                      renderhost.Turn
 	sets, gridStyles                          []string
 }
 
@@ -44,6 +46,11 @@ func (d *drawing) flags(flags *pflag.FlagSet) {
 	flags.StringVar(&d.look, "look", "", "id of a curated look to start from")
 	flags.StringVar(&d.recipe, "recipe", "", "recipe file, or the id of a look, to start from")
 	flags.StringArrayVar(&d.sets, "set", nil, "change one setting, as <effect>.<param>=<value>; can be repeated")
+	flags.IntVar(&d.turn.Rotate, "rotate", 0, "turn the photo clockwise by 90, 180 or 270 degrees")
+	flags.BoolVar(&d.turn.FlipX, "flip-x", false, "mirror the photo left to right")
+	flags.BoolVar(&d.turn.FlipY, "flip-y", false, "mirror the photo top to bottom")
+	flags.Float64Var(&d.turn.Straighten, "straighten", 0, "degrees to straighten the photo by, -45 to 45, clockwise")
+	flags.StringVar(&d.picture, "picture", "", "PNG, JPEG or WebP picture to put behind the subject")
 	flags.StringVar(&d.out, "out", "portraits", "folder for the results")
 }
 
@@ -79,7 +86,7 @@ func (d *drawing) job(cmd *cobra.Command, photo string) (renderhost.Job, error) 
 	job := renderhost.Job{
 		Preset: d.preset, Background: d.background, Ink: d.ink, Accent: d.accent,
 		Matte: d.matte, Key: d.key, Aspect: d.aspect, Model: d.model, FalOutput: d.falOutput,
-		Tolerance: &d.tolerance, Padding: &d.padding,
+		Tolerance: &d.tolerance, Padding: &d.padding, Turn: d.turn,
 	}
 	changed := cmd.Flags().Changed
 	if changed("color-mode") {
@@ -118,6 +125,11 @@ func (d *drawing) job(cmd *cobra.Command, photo string) (renderhost.Job, error) 
 	}
 	if d.mask != "" {
 		if job.Mask, err = os.ReadFile(d.mask); err != nil {
+			return job, err
+		}
+	}
+	if d.picture != "" {
+		if job.Picture, err = os.ReadFile(d.picture); err != nil {
 			return job, err
 		}
 	}

@@ -1,4 +1,4 @@
-import type { Recipe } from '../../engine'
+import type { Bitmap, Recipe, Turn } from '../../engine'
 import { editedMask, type Stroke } from '../cutout/mask'
 import type { CutResult } from '../cutout/useCutout'
 import type { Frame } from '../frame/crop'
@@ -11,4 +11,6 @@ export const snapshot = (
   strokes: readonly Stroke[] | undefined,
   frame: Frame | undefined,
   recipe: Recipe,
-): Project => ({ name, mask: editedMask(cutout.kept, strokes), cutout: cutout.on, frame, recipe })
+  turn?: Turn,
+  picture?: Bitmap,
+): Project => ({ name, mask: editedMask(cutout.kept, strokes), cutout: cutout.on, frame, recipe, turn, picture })

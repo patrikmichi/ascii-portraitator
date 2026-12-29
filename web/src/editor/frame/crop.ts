@@ -1,5 +1,5 @@
 /** The part of the photo to draw: an aspect ratio, fitted, zoomed and moved. */
-import { checkCrop, framing, subjectCrop, type Bitmap, type Rect } from '../../engine'
+import { checkCrop, cropAround, framing, orientation, type Bitmap, type Rect, type Seen, type Turn } from '../../engine'
 import type { Mask } from '../../masking/types'
 import type { Face } from '../../portrait/types'
 
@@ -49,12 +49,90 @@ function ratioOf(aspect: FrameAspect, photo: Size, crop: Size = photo): number {
 /** The longest side the renderer draws a crop with: four times the photo's longest. */
 const longest = (photo: Size) => 4 * Math.max(photo.width, photo.height)
 
-/** The crop around the subject, or nothing where the cutout holds none or the renderer would refuse it. */
-export function fitSubject(image: Bitmap, mask: Mask | undefined, aspect: FrameAspect, now?: Rect): Frame | undefined {
-  const photo = masked(image, mask)
+/** How long the search for the subject holds up the page at a time, in ms. */
+const slice = 8
+
+/** Gives the page a turn before the first piece of work, and after every `slice` of it. */
+function sharing() {
+  let since = -Infinity
+  return async () => {
+    if (performance.now() - since < slice) return
+    await new Promise((resume) => setTimeout(resume))
+    since = performance.now()
+  }
+}
+
+/**
+ * What can be seen of the subject in the turned picture, read from the photo's own pixels: making
+ * the turned picture of a large photo would hold up the page.
+ */
+async function seen(image: Bitmap, mask: Mask | undefined, turn: Turn | undefined): Promise<Seen & Size> {
+  const share = sharing()
+  const turned = orientation(image, turn)
+  const { width, height } = turned
+  // The turn is affine, so three points give it, without an object for every pixel looked at.
+  const origin = turned.toPhoto({ x: 0.5, y: 0.5 })
+  const right = turned.toPhoto({ x: 1.5, y: 0.5 })
+  const down = turned.toPhoto({ x: 0.5, y: 1.5 })
+  const [xx, xy, yx, yy] = [right.x - origin.x, right.y - origin.y, down.x - origin.x, down.y - origin.y]
+  const shows = (x: number, y: number) => {
+    const column = Math.min(image.width - 1, Math.max(0, Math.floor(origin.x + x * xx + y * yx)))
+    const row = Math.min(image.height - 1, Math.max(0, Math.floor(origin.y + x * xy + y * yy)))
+    const at = row * image.width + column
+    return (image.data[at * 4 + 3]! * (mask ? mask.data[at]! : 255)) / 255 >= 24
+  }
+  const box = { left: width, top: height, right: 0, bottom: 0, hidden: false }
+  const found = (x: number, y: number) => {
+    if (!shows(x, y)) {
+      box.hidden = true
+      return false
+    }
+    box.left = Math.min(box.left, x)
+    box.top = Math.min(box.top, y)
+    box.right = Math.max(box.right, x + 1)
+    box.bottom = Math.max(box.bottom, y + 1)
+    return true
+  }
+  /** The first of a row, from the left or the right, short of `until`. */
+  const scan = (y: number, from: 'left' | 'right', until: number) => {
+    if (from === 'left') {
+      for (let x = 0; x < until; x++) if (found(x, y)) return true
+    } else {
+      for (let x = width - 1; x >= until; x--) if (found(x, y)) return true
+    }
+    return false
+  }
+  // Every pixel outside the box may widen it, and none inside: the rows are read from their ends.
+  for (let y = 0; y < height && box.bottom === 0; y++) {
+    await share()
+    scan(y, 'left', width)
+  }
+  for (let y = height - 1; y >= box.bottom; y--) {
+    await share()
+    if (scan(y, 'left', width)) break
+  }
+  for (let y = box.top; y < box.bottom; y++) {
+    await share()
+    scan(y, 'left', box.left)
+    scan(y, 'right', box.right)
+  }
+  // A subject seen at every end of every row can still have holes, which alone make it a cutout.
+  for (let y = 0; y < height && !box.hidden; y++) {
+    await share()
+    for (let x = 0; x < width && !box.hidden; x++) box.hidden = !shows(x, y)
+  }
+  return { ...box, width, height }
+}
+
+/**
+ * The crop around the subject in the turned picture, or nothing where the cutout holds none or the
+ * renderer would refuse it.
+ */
+export async function fitSubject(image: Bitmap, mask: Mask | undefined, aspect: FrameAspect, now?: Rect, turn?: Turn): Promise<Frame | undefined> {
+  const subject = await seen(image, mask, turn)
   try {
-    const crop = subjectCrop(photo, ratioOf(aspect, image, now))
-    checkCrop(crop, image)
+    const crop = cropAround(subject, subject, ratioOf(aspect, subject, now))
+    checkCrop(crop, subject)
     return { aspect, crop }
   } catch {
     return

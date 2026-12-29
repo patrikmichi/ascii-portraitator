@@ -35,6 +35,8 @@ export interface Choices {
   columns?: number
   sets?: Setting[]
   palettes?: PaletteFile
+  /** URL of the user's own background picture. */
+  picture?: string
 }
 
 type Fields = Record<string, unknown>
@@ -184,6 +186,7 @@ export function buildRecipe(choices: Choices, style: string | undefined, size: n
   }
   // The photo's own colors are wanted as they are, which automatic exposure would change.
   if (!started && choices.colorMode !== undefined && choices.colorMode !== 'palette') draft.adjust = { auto: false }
+  if (choices.picture !== undefined) draft.backdrop = 'picture'
   // A background set on the job is meant to be what is seen, also where the recipe keeps a ground.
   if (choices.background !== undefined || choices.preset !== undefined || choices.palettes) delete draft.ground
   if (choices.columns !== undefined) draft.style!.params = { ...draft.style!.params, columns: choices.columns }

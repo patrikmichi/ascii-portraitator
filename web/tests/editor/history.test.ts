@@ -207,3 +207,36 @@ it('keeps the settings saved right after a reset that turned the cutout on, and 
   expect(saved.past).toHaveLength(1)
   expect(reduce(saved, { type: 'undo' }).cutout).toEqual({ on: false })
 })
+
+it('keeps the turn as it keeps the crop: through looks and pasted settings, undone with them, gone with the photo', () => {
+  const frame = { aspect: 'original' as const, crop: { x: 0, y: 0, width: 30, height: 40 } }
+  const turned = after({ type: 'turn', turn: { rotate: 90 }, frame })
+  expect(turned.present).toMatchObject({ turn: { rotate: 90 }, frame })
+  expect(turned.past).toHaveLength(1)
+  expect(reduce(turned, { type: 'undo' }).present.turn).toBeUndefined()
+  const applied = reduce(turned, { type: 'apply', doc: openedDoc('Pasted settings', initialDoc.recipe) })
+  expect(applied.present.turn).toEqual({ rotate: 90 })
+  expect(reduce(turned, { type: 'photo' }).present.turn).toBeUndefined()
+  expect(reduce(turned, { type: 'reset', recipe: initialDoc.recipe }).present.turn).toBeUndefined()
+})
+
+it('takes a straightening drag in one step, and gives it back with a crop that is cancelled', () => {
+  const angle = (straighten: number) => ({ type: 'turn' as const, turn: { straighten }, frame: undefined, transient: true })
+  const dragged = after(angle(3), angle(7), { type: 'commit' })
+  expect(dragged.past).toHaveLength(1)
+  expect(dragged.present.turn).toEqual({ straighten: 7 })
+  const cancelled = after({ type: 'crop' }, angle(5), { type: 'cancel' })
+  expect(cancelled.present.turn).toBeUndefined()
+  expect(cancelled.past).toHaveLength(0)
+})
+
+it('takes a background picture as a step, keeps it through looks and the next photo, and drops it at a reset', () => {
+  const picture = { file: new Blob(), tone: undefined }
+  const chosen = after({ type: 'picture', picture })
+  expect(chosen.present.picture).toBe(picture)
+  expect(reduce(chosen, { type: 'undo' }).present.picture).toBeUndefined()
+  const applied = reduce(chosen, { type: 'apply', doc: openedDoc('Pasted settings', initialDoc.recipe) })
+  expect(applied.present.picture).toBe(picture)
+  expect(reduce(chosen, { type: 'photo' }).present.picture).toBe(picture)
+  expect(reduce(chosen, { type: 'reset', recipe: initialDoc.recipe }).present.picture).toBeUndefined()
+})

@@ -10,7 +10,7 @@ import (
 
 func TestJobURLs(t *testing.T) {
 	const page = "http://127.0.0.1:1234"
-	handler := newJobHandler(page, []byte("photo"), []byte("mask"))
+	handler := newJobHandler(page, []byte("photo"), []byte("mask"), nil)
 	server := httptest.NewServer(handler)
 	defer server.Close()
 
@@ -62,7 +62,7 @@ func TestJobURLs(t *testing.T) {
 	if got, ok := handler.take("ascii.png"); !ok || string(got) != "image" {
 		t.Errorf("stored result: %q, %v", got, ok)
 	}
-	other := newJobHandler(page, nil, nil)
+	other := newJobHandler(page, nil, nil, nil)
 	if other.photoPath == handler.photoPath {
 		t.Error("two jobs share a URL")
 	}
