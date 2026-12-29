@@ -84,7 +84,8 @@ bool inPhoto(vec2 uv) { return all(greaterThanEqual(uv, vec2(0.0))) && all(lessT
 float maskAt(vec2 position) {
   vec2 uv = photoCoordinate(position);
   float subject = inPhoto(uv) ? textureLod(u_mask, uv, photoLevel(u_mask)).r : 0.0;
-  return max(subject, textureLod(u_letters, position / u_size, 0.0).r);
+  // Laid over the subject, as the letters are laid into the photo.
+  return subject + textureLod(u_letters, position / u_size, 0.0).r * (1.0 - subject);
 }
 /** maskAt for the alpha of a style's layer. A transparent image applies the mask to the layer itself. */
 float subjectAt(vec2 position) {

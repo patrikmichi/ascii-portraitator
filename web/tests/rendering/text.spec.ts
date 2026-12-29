@@ -131,3 +131,25 @@ for (const [name, changes, post] of [
     expect(result.most).toBeGreaterThanOrEqual(221)
   })
 }
+
+test('half-opaque lettering in the photo over a half-opaque edge covers both, in the PNG and the SVG', async ({ page }) => {
+  const result = await page.evaluate(
+    async (text) => {
+      const { rasterized } = await import('/tests/export/layers.ts' as string)
+      const { effects, engine, output, portrait, recipe } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const given = portrait()
+      const photo = { ...given, mask: { ...given.mask, data: new Uint8Array(given.mask.data.length).fill(192) } }
+      const look = recipe('full-block', { backdrop: 'transparent', texts: [{ ...text, into: true }] })
+      const { image } = await renderer.render(photo, look, { size: 600 })
+      const { svg } = await output.toSvg(renderer, photo, look, { size: 600 })
+      const drawn = (await rasterized(svg, image.width, image.height)) as ImageData
+      renderer.dispose()
+      const most = (data: Uint8ClampedArray) => data.reduce((max, value, i) => (i % 4 === 3 && value > max ? value : max), 0)
+      return { png: most(image.data), svg: most(drawn.data) }
+    },
+    halves,
+  )
+  expect(Math.abs(result.png - 223)).toBeLessThanOrEqual(2)
+  expect(Math.abs(result.svg - 223)).toBeLessThanOrEqual(2)
+})

@@ -534,7 +534,8 @@ export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { 
     for (const mask of [subject, photoAlpha]) {
       if (!mask) continue
       coverage.forEach((covered, i) => {
-        if (covered > mask.data[i * 4]!) mask.data.fill(covered, i * 4, i * 4 + 3)
+        const under = mask.data[i * 4]!
+        if (covered) mask.data.fill(under + Math.round((covered * (255 - under)) / 255), i * 4, i * 4 + 3)
       })
     }
   }
