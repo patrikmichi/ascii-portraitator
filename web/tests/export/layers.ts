@@ -3,7 +3,7 @@ import type {} from '../rendering/harness'
 
 const size = 600
 
-async function rasterized(svg: string, width: number, height: number): Promise<ImageData> {
+export async function rasterized(svg: string, width: number, height: number): Promise<ImageData> {
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
   const image = new Image()
   image.src = url

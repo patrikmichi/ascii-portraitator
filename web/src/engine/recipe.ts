@@ -19,6 +19,33 @@ export interface PostStep {
   params: Params
 }
 
+/** How many layers a recipe holds above its own style. */
+export const maxLayers = 3
+const longestName = 40
+
+/** A style drawn over what is below it. Between its marks the layers below show. */
+export interface Layer {
+  name?: string
+  style: { id: string; params: Params }
+  font: FontId
+  intensity: Intensity
+  /**
+   * The colors of the style's marks. `background` is not painted behind them: a style uses it
+   * only inside its marks and to choose their colors.
+   */
+  color: Colors & { count: number }
+  /**
+   * `subject` draws the subject alone and may reach past its edge. `background` and `all` take
+   * the whole photo. Without a cutout, `subject` and `all` cover everything and `background`
+   * is not drawn.
+   */
+  area: Scope
+  opacity: number
+  /** How the layer mixes with what is below it. */
+  blend: Blend
+  hidden: boolean
+}
+
 /** A look without a photo. */
 export interface Recipe {
   version: 1
@@ -30,6 +57,11 @@ export interface Recipe {
   /** How strongly the style takes the picture. */
   intensity: Intensity
   color: Colors & { count: number }
+  /**
+   * The color under every backdrop: the look color backdrop itself, and what shows through the
+   * others. Left out when it is `color.background`, which the bottom layer's marks are made for.
+   */
+  ground?: string
   backdrop: Backdrop
   /** How blurred the blurred backdrop is, 1 being the usual. */
   backdropSoftness: number
@@ -47,6 +79,17 @@ export interface Recipe {
   blend: Blend
   post: readonly PostStep[]
   seed: number
+  /**
+   * Layers above the recipe's own style, which is the bottom one and has its opacity and blend
+   * mode in `styleOpacity` and `blend`. Left out, like the three below, at its default.
+   */
+  layers?: readonly Layer[]
+  /** The bottom layer's `area`, `subject` by default. */
+  area?: Scope
+  /** Whether the bottom layer is left out of the picture. */
+  hidden?: boolean
+  /** The bottom layer's name. */
+  name?: string
 }
 
 export class RecipeError extends Error {
@@ -148,9 +191,9 @@ function params(schema: readonly Param[], value: unknown, field: string): Params
   return Object.fromEntries(schema.map((param) => [param.id, paramValue(param, given[param.id], `${field}.${param.id}`)]))
 }
 
-function colors(value: unknown): Recipe['color'] {
-  const given = object(value, 'color', ['mode', 'background', 'ink', 'accent', 'count'])
-  const mode = choice(or(given.mode, 'palette'), 'color.mode', colorModes)
+function colors(value: unknown, field = 'color'): Recipe['color'] {
+  const given = object(value, field, ['mode', 'background', 'ink', 'accent', 'count'])
+  const mode = choice(or(given.mode, 'palette'), `${field}.mode`, colorModes)
   const preset =
     mode === 'palette' ? palettes['white-on-purple'] : { background: '#18181B', ink: '#FFFFFF', accent: undefined }
   // A preset's accent belongs to its own background and ink.
@@ -158,10 +201,10 @@ function colors(value: unknown): Recipe['color'] {
   const accent = or(given.accent, own ? undefined : preset.accent)
   return {
     mode,
-    background: color(or(given.background, preset.background), 'color.background'),
-    ink: color(or(given.ink, preset.ink), 'color.ink'),
-    ...(accent === undefined ? {} : { accent: color(accent, 'color.accent') }),
-    count: number(or(given.count, 8), 'color.count', 2, 16, true),
+    background: color(or(given.background, preset.background), `${field}.background`),
+    ink: color(or(given.ink, preset.ink), `${field}.ink`),
+    ...(accent === undefined ? {} : { accent: color(accent, `${field}.accent`) }),
+    count: number(or(given.count, 8), `${field}.count`, 2, 16, true),
   }
 }
 
@@ -183,12 +226,12 @@ function picture(value: unknown): Recipe['backdropPicture'] {
   }
 }
 
-function intensity(value: unknown): Intensity {
-  const given = object(value, 'intensity', ['brightness', 'contrast', 'coverage'])
+function intensity(value: unknown, field = 'intensity'): Intensity {
+  const given = object(value, field, ['brightness', 'contrast', 'coverage'])
   return {
-    brightness: number(or(given.brightness, usualIntensity.brightness), 'intensity.brightness', -1, 1),
-    contrast: number(or(given.contrast, usualIntensity.contrast), 'intensity.contrast', -1, 1),
-    coverage: number(or(given.coverage, usualIntensity.coverage), 'intensity.coverage', 0, 1),
+    brightness: number(or(given.brightness, usualIntensity.brightness), `${field}.brightness`, -1, 1),
+    contrast: number(or(given.contrast, usualIntensity.contrast), `${field}.contrast`, -1, 1),
+    coverage: number(or(given.coverage, usualIntensity.coverage), `${field}.coverage`, 0, 1),
   }
 }
 
@@ -208,6 +251,91 @@ function postSteps(value: unknown, registry: Registry): PostStep[] {
   return registry.post.flatMap((effect) => steps.get(effect.id) ?? [])
 }
 
+function style(value: unknown, field: string, registry: Registry): Recipe['style'] {
+  const given = object(value, field, ['id', 'params'])
+  const effect = registry.styles.find((each) => each.id === given.id)
+  if (!effect) throw new RecipeError(`${field}.id`, `unknown style ${JSON.stringify(given.id)}`)
+  return { id: effect.id, params: params(effect.params, given.params, `${field}.params`) }
+}
+
+const font = (value: unknown, field: string): FontId =>
+  choice(
+    or(value, fonts[0].id),
+    field,
+    fonts.map((each) => each.id),
+  )
+
+function name(value: unknown, field: string): string | undefined {
+  if (value === undefined) return
+  if (typeof value !== 'string' || [...value].length > longestName) {
+    throw new RecipeError(field, `must be text of at most ${longestName} characters`)
+  }
+  return value
+}
+
+function flag(value: unknown, field: string): boolean {
+  if (typeof value !== 'boolean') throw new RecipeError(field, 'must be true or false')
+  return value
+}
+
+function layer(value: unknown, field: string, registry: Registry): Layer {
+  const keys = ['name', 'style', 'font', 'intensity', 'color', 'area', 'opacity', 'blend', 'hidden']
+  const given = object(value, field, keys)
+  const named = name(given.name, `${field}.name`)
+  return {
+    ...(named !== undefined && { name: named }),
+    style: style(given.style, `${field}.style`, registry),
+    font: font(given.font, `${field}.font`),
+    intensity: intensity(given.intensity, `${field}.intensity`),
+    color: colors(given.color, `${field}.color`),
+    area: choice(or(given.area, 'subject'), `${field}.area`, scopes),
+    opacity: number(or(given.opacity, 1), `${field}.opacity`, 0, 1),
+    blend: choice(or(given.blend, 'normal'), `${field}.blend`, blends),
+    hidden: flag(or(given.hidden, false), `${field}.hidden`),
+  }
+}
+
+/** The fields of layers that a recipe holds: those away from their defaults. */
+function layered(recipe: Fields, registry: Registry): Pick<Recipe, 'layers' | 'area' | 'hidden' | 'name'> {
+  const list = or(recipe.layers, [])
+  if (!Array.isArray(list) || list.length > maxLayers) {
+    throw new RecipeError('layers', `must be a list of at most ${maxLayers} layers`)
+  }
+  const layers = Array.from(list, (each: unknown, i) => layer(each, `layers[${i}]`, registry))
+  const area = choice(or(recipe.area, 'subject'), 'area', scopes)
+  const named = name(recipe.name, 'name')
+  return {
+    ...(layers.length && { layers }),
+    ...(area !== 'subject' && { area }),
+    ...(flag(or(recipe.hidden, false), 'hidden') && { hidden: true }),
+    ...(named !== undefined && { name: named }),
+  }
+}
+
+export interface LayerStatus {
+  /** 0 for the recipe's own style, then the place in `layers` counted from 1. */
+  index: number
+  layer: Layer
+  /** Why the layer is not drawn. */
+  omitted?: 'hidden' | 'no cutout'
+}
+
+/** The color under the backdrops. */
+export const groundOf = ({ ground, color }: Recipe): string => ground ?? color.background
+
+/** Whether a layer shows in the picture: it is drawn, and not at opacity 0. */
+export const shows = ({ omitted, layer }: LayerStatus): boolean => !omitted && layer.opacity > 0
+
+/** Every layer of a recipe from the bottom up, and whether it is drawn with this photo. */
+export function layersOf(recipe: Recipe, { mask }: { mask?: unknown }): LayerStatus[] {
+  const { name, style, font, intensity, color, area = 'subject', styleOpacity, blend, hidden = false } = recipe
+  const own = { ...(name !== undefined && { name }), style, font, intensity, color, area, opacity: styleOpacity, blend, hidden }
+  return [own, ...(recipe.layers ?? [])].map((layer, index) => {
+    const omitted = layer.hidden ? 'hidden' : layer.area === 'background' && !mask ? 'no cutout' : undefined
+    return { index, layer, ...(omitted && { omitted }) }
+  })
+}
+
 /** Checks a recipe from outside and fills in everything it leaves out, except the style. */
 export function parseRecipe(input: unknown, registry: Registry): Recipe {
   if (input === undefined) throw new RecipeError('recipe', 'is missing')
@@ -219,6 +347,7 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
     'style',
     'intensity',
     'color',
+    'ground',
     'backdrop',
     'backdropSoftness',
     'backdropOpacity',
@@ -229,11 +358,15 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
     'blend',
     'post',
     'seed',
+    'layers',
+    'area',
+    'hidden',
+    'name',
   ])
   if (recipe.version !== 1) throw new RecipeError('version', 'must be 1')
-  const style = object(recipe.style, 'style', ['id', 'params'])
-  const effect = registry.styles.find((each) => each.id === style.id)
-  if (!effect) throw new RecipeError('style.id', `unknown style ${JSON.stringify(style.id)}`)
+  const own = style(recipe.style, 'style', registry)
+  const painted = colors(recipe.color)
+  const ground = recipe.ground === undefined ? painted.background : color(recipe.ground, 'ground')
   return {
     version: 1,
     adjust: params(
@@ -242,14 +375,11 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
       'adjust',
     ),
     faceDetail: number(or(recipe.faceDetail, 0.5), 'faceDetail', 0, 1),
-    font: choice(
-      or(recipe.font, fonts[0].id),
-      'font',
-      fonts.map((each) => each.id),
-    ),
-    style: { id: effect.id, params: params(effect.params, style.params, 'style.params') },
+    font: font(recipe.font, 'font'),
+    style: own,
     intensity: intensity(recipe.intensity),
-    color: colors(recipe.color),
+    color: painted,
+    ...(ground !== painted.background && { ground }),
     backdrop: choice(or(recipe.backdrop, 'palette'), 'backdrop', backdrops),
     backdropSoftness: number(or(recipe.backdropSoftness, 1), 'backdropSoftness', 0.25, 4),
     backdropOpacity: number(or(recipe.backdropOpacity, 1), 'backdropOpacity', 0, 1),
@@ -260,5 +390,6 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
     blend: choice(or(recipe.blend, 'normal'), 'blend', blends),
     post: postSteps(recipe.post, registry),
     seed: number(or(recipe.seed, 1), 'seed', 0, 0xffffffff, true),
+    ...layered(recipe, registry),
   }
 }

@@ -17,14 +17,21 @@ export const styleAliases: Readonly<Record<string, { id: string; params: Record<
 
 type Fields = Record<string, unknown>
 
-/** `parseRecipe` for the shipped effects, which also takes the style aliases. */
-export function parseRecipe(input: unknown): Recipe {
-  const style = (input as { style?: Fields } | null | undefined)?.style
+/** A recipe or layer with an alias of its style written out. */
+function writtenOut(holder: unknown): unknown {
+  const style = (holder as { style?: Fields } | null | undefined)?.style
   const alias = styleAliases[style?.id as string]
-  if (!alias) return parse(input, registry)
+  if (!alias) return holder
   const { params = {} } = style!
   // Anything that is not an object of params goes through as it is, for the checks to refuse.
   const valid = typeof params === 'object' && params !== null && !Array.isArray(params)
   const merged = valid ? { ...alias.params, ...params } : params
-  return parse({ ...(input as Fields), style: { ...style, id: alias.id, params: merged } }, registry)
+  return { ...(holder as Fields), style: { ...style, id: alias.id, params: merged } }
+}
+
+/** `parseRecipe` for the shipped effects, which also takes the style aliases. */
+export function parseRecipe(input: unknown): Recipe {
+  const written = writtenOut(input)
+  const layers = (written as Fields | null | undefined)?.layers
+  return parse(Array.isArray(layers) ? { ...(written as Fields), layers: layers.map(writtenOut) } : written, registry)
 }

@@ -37,6 +37,10 @@ uniform ivec2 u_grid;
 uniform float u_backdrop;
 /** The recipe's intensity.coverage. */
 uniform float u_coverage;
+/** 1 where the finished layers are cut along the mask, so that none of them is cut before. */
+uniform float u_open;
+/** 1 where a transparent image is cut along the mask once the layers lie together. */
+uniform float u_unmasked;
 
 uniform sampler2D u_input;
 uniform sampler2D u_source;
@@ -80,6 +84,7 @@ float maskAt(vec2 position) {
 }
 /** maskAt for the alpha of a style's layer. A transparent image applies the mask to the layer itself. */
 float subjectAt(vec2 position) {
+  if (u_open == 1.0) return 1.0;
   float subject = maskAt(position);
   return u_backdrop == 1.0 ? step(0.5 / 255.0, subject) : subject;
 }
@@ -122,6 +127,21 @@ export function fragmentShader(body: string): string {
 void main() { outColor = effect(u_origin + gl_FragCoord.xy); }`
 }
 
+/** One channel of the blend mode numbered `u_blend`, as the CSS compositing specification has it. */
+const blendFunction = `
+float blendChannel(float under, float over_) {
+  if (u_blend == 1.0) return under * over_;
+  if (u_blend == 2.0) return under + over_ - under * over_;
+  if (u_blend == 3.0) return under <= 0.5 ? 2.0 * under * over_ : 1.0 - 2.0 * (1.0 - under) * (1.0 - over_);
+  if (u_blend == 4.0) {
+    if (over_ <= 0.5) return under - (1.0 - 2.0 * over_) * under * (1.0 - under);
+    float lifted = under <= 0.25 ? ((16.0 * under - 12.0) * under + 4.0) * under : sqrt(under);
+    return under + (2.0 * over_ - 1.0) * (lifted - under);
+  }
+  if (u_blend == 5.0) return under == 0.0 ? 0.0 : over_ >= 1.0 ? 1.0 : min(1.0, under / (1.0 - over_));
+  return abs(under - over_);
+}`
+
 /** The compose pass, with what a mixed one adds: to each photo backdrop, and to the layer. */
 const compose = (declarations: string, fade: string, mix: string) => `
 uniform vec3 u_background;
@@ -139,7 +159,7 @@ vec4 effect(vec2 position) {
   if (u_backdrop == 1.0) {
     back = vec4(0.0);
     // Cells overlap the subject's edge; a transparent image ends at the mask.
-    layer.a *= maskAt(position);
+    if (u_open != 1.0 && u_unmasked != 1.0) layer.a *= maskAt(position);
   } else if (u_backdrop == 2.0) {
     vec2 uv = photoCoordinate(position);
     if (inPhoto(uv)) {
@@ -183,19 +203,7 @@ export const mixShader = compose(
 uniform float u_backdropOpacity;
 uniform float u_styleOpacity;
 uniform float u_blend;
-
-float blendChannel(float under, float over_) {
-  if (u_blend == 1.0) return under * over_;
-  if (u_blend == 2.0) return under + over_ - under * over_;
-  if (u_blend == 3.0) return under <= 0.5 ? 2.0 * under * over_ : 1.0 - 2.0 * (1.0 - under) * (1.0 - over_);
-  if (u_blend == 4.0) {
-    if (over_ <= 0.5) return under - (1.0 - 2.0 * over_) * under * (1.0 - under);
-    float lifted = under <= 0.25 ? ((16.0 * under - 12.0) * under + 4.0) * under : sqrt(under);
-    return under + (2.0 * over_ - 1.0) * (lifted - under);
-  }
-  if (u_blend == 5.0) return under == 0.0 ? 0.0 : over_ >= 1.0 ? 1.0 : min(1.0, under / (1.0 - over_));
-  return abs(under - over_);
-}`,
+${blendFunction}`,
   `
       photo *= u_backdropOpacity;`,
   `
@@ -204,6 +212,29 @@ float blendChannel(float under, float over_) {
     layer.rgb = vec3(blendChannel(back.r, layer.r), blendChannel(back.g, layer.g), blendChannel(back.b, layer.b));
   }`,
 )
+
+/**
+ * Lays a layer's marks, the input, over the layers below, the source. The blend mode takes hold
+ * only as far as there is something below to mix with.
+ */
+export const overShader = `
+uniform float u_opacity;
+uniform float u_blend;
+${blendFunction}
+vec4 effect(vec2 position) {
+  vec4 layer = pixel(position);
+  vec4 under = sourcePixel(position);
+  layer.a *= u_opacity;
+  // A transparent image ends at the mask.
+  if (u_backdrop == 1.0 && u_open != 1.0 && u_unmasked != 1.0) layer.a *= maskAt(position);
+  if (u_blend != 0.0 && under.a > 0.0) {
+    vec3 mixed = vec3(blendChannel(under.r, layer.r), blendChannel(under.g, layer.g), blendChannel(under.b, layer.b));
+    layer.rgb = mix(layer.rgb, mixed, under.a);
+  }
+  float alpha = layer.a + under.a * (1.0 - layer.a);
+  if (alpha < 0.5 / 255.0) return vec4(0.0);
+  return vec4((layer.rgb * layer.a + under.rgb * under.a * (1.0 - layer.a)) / alpha, alpha);
+}`
 
 /** Keeps a post effect's result only inside its scope. */
 export const scopeShader = `

@@ -19,14 +19,15 @@ const copy = (grid: CellGrid): CellGrid => ({
 })
 
 /**
- * A style's cells, which keeps the last grid of each style for a frame in the store. Many
+ * A style's cells, which keeps the last grid of each style and layer for a frame in the store. Many
  * settings are read only by the passes, so a grid holds until a setting that `cells` read, or
  * the characters of the style, change. `key` names everything else the context takes from
  * outside the frame.
  */
 export function createCellCache(store: Store) {
-  return (style: StyleEffect, context: CellContext, frame: Bitmap, key: readonly unknown[]): CellGrid => {
-    const slot = `cells ${style.id}`
+  return (style: StyleEffect, context: CellContext, frame: Bitmap, key: readonly unknown[], layer: number | string = 0): CellGrid => {
+    // Layers of one style would otherwise take each other's place.
+    const slot = `cells ${layer} ${style.id}`
     // `shapes` draws the characters, whichever settings `cells` itself reads.
     const characters = style.characters?.(context.params)
     const name = JSON.stringify([key, characters, context.columns, context.rows, context.seed])

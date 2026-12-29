@@ -1,4 +1,4 @@
-import { font, loadFont, type Photo, type Recipe, type Renderer } from '../engine'
+import { font, groundOf, loadFont, type Photo, type Recipe, type Renderer } from '../engine'
 import { parseRecipe, registry } from '../effects'
 
 export const gridStyles = ['ascii', 'dither', 'voxel', 'pixel', 'half-block', 'full-block']
@@ -28,7 +28,7 @@ export async function renderGrid(
     const { image } = await renderer.render(photo, look, { size: tile })
     const x = layout.left + (i % 3) * layout.across
     const y = layout.top + Math.floor(i / 3) * layout.down
-    context.fillStyle = look.color.background
+    context.fillStyle = groundOf(look)
     context.fillRect(x, y, tile, tile)
     const bitmap = await createImageBitmap(image)
     context.drawImage(bitmap, x + Math.floor((tile - image.width) / 2), y + Math.floor((tile - image.height) / 2))
