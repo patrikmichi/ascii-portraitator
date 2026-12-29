@@ -14,7 +14,8 @@ import { CutoutStatus } from './cutout/CutoutStatus'
 import { ExportDialog } from './export/ExportDialog'
 import { download } from './export/files'
 import { baseName } from './export/formats'
-import { paintOver, useBrushed } from './cutout/useBrushed'
+import { paintOver } from './cutout/painter'
+import { useBrushed } from './cutout/useBrushed'
 import type { Stroke } from './cutout/mask'
 import { useModels } from './cutout/models'
 import { replaces } from './cutout/stale'
@@ -826,6 +827,7 @@ export function App() {
                   <FrameSettings
                     image={image}
                     mask={mask}
+                    painting={painting}
                     cutout={hasCutout}
                     faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
                     turn={turn}
