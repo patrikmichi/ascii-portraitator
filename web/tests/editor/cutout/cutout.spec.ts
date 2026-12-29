@@ -173,6 +173,69 @@ test('brushes the cutout, and takes a stroke back with Undo', async ({ page }) =
   await expect.poll(() => pixels(page)).toBe(before)
 })
 
+/** Keeps brush strokes on their way to the worker that paints them; `release(count)` lets that many go on. */
+const holdPainting = (page: Page) =>
+  page.evaluate(() => {
+    const held: (() => void)[] = []
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: { strokes?: unknown }, options?: StructuredSerializeOptions) {
+      const send = () => post.call(this, message, options)
+      if (!message.strokes) return send()
+      held.push(send)
+    } as typeof post
+    Object.assign(window, { release: (count: number) => held.splice(0, count).forEach((send) => send()) })
+  })
+
+const release = (page: Page, count = 1) =>
+  page.evaluate((count) => (window as unknown as { release(count: number): void }).release(count), count)
+
+/** Brushes a line across the lower part of the artwork, which is where the person is. */
+async function brushAcross(page: Page) {
+  await section(page, 'Cutout')
+  await button(page, 'Refine edges').click()
+  await button(page, 'Erase').click()
+  const box = (await page.getByTestId('brush').boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.6)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.6, { steps: 8 })
+  await page.mouse.up()
+}
+
+test('drops a painting of strokes over a photo that another has taken the place of', async ({ page }) => {
+  await opened(page)
+  await holdPainting(page)
+  await brushAcross(page)
+  await button(page, 'Done').click()
+  await button(page, 'Samples').click()
+  await button(page, 'Sample portrait: Man with glasses').click()
+  await expect(page.getByRole('group', { name: 'Canvas, Grey studio' })).toBeVisible()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await teal(page)
+  await brushAcross(page)
+  await page.mouse.move(0, 0)
+  const before = await pixels(page)
+  await release(page)
+  await page.waitForTimeout(1000)
+  expect(await pixels(page)).toBe(before)
+  await release(page)
+  await expect.poll(() => pixels(page)).not.toBe(before)
+})
+
+test('makes an export with the strokes on it, however early it is asked for', async ({ page }) => {
+  const files = downloads(page)
+  await opened(page)
+  await holdPainting(page)
+  await brushAcross(page)
+  await button(page, 'Done').click()
+  await exporting(page)
+  await release(page)
+  await expect(button(page, 'Download')).toBeEnabled()
+  await button(page, 'Download').click()
+  await expect.poll(() => files.length).toBe(2)
+  const [early, late] = await Promise.all(files)
+  expect(early!.equals(late!)).toBe(true)
+})
+
 const shape = (page: Page) => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height)
 
 test('frames the portrait by face and by subject', async ({ page }) => {

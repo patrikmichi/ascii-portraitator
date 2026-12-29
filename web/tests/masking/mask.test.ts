@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { resample, resampleValues } from '../../src/engine'
 import { latest } from '../../src/masking/latest'
-import { hasTransparency, importMask, mainSubject, matteSize, refine, screenMask } from '../../src/masking/mask'
+import { handed, hasTransparency, importMask, mainSubject, matteSize, refine, screenMask } from '../../src/masking/mask'
 
 type Color = [number, number, number, number?]
 
@@ -22,6 +23,36 @@ describe('existing transparency', () => {
   it('is found only where the photo lets something through', () => {
     expect(hasTransparency(picture(4, 4, () => [0, 0, 0]))).toBe(false)
     expect(hasTransparency(picture(4, 4, (x) => [0, 0, 0, x ? 255 : 0]))).toBe(true)
+  })
+})
+
+describe('a mask handed to the page', () => {
+  const blank = (width: number, height: number, value = 0) => ({ width, height, data: new Uint8Array(width * height).fill(value) })
+
+  it('comes with a copy at the size of the small photo, with its subject', () => {
+    const mask = blank(960, 640)
+    for (let y = 0; y < 640; y++) mask.data.fill(255, y * 960, y * 960 + 480)
+    const { small, data } = handed(mask)
+    expect(data).toBe(mask.data)
+    expect([small.width, small.height, small.data.length]).toEqual([480, 320, 480 * 320])
+    expect([small.data[0], small.data[479]]).toEqual([255, 0])
+    expect(handed(blank(40, 20)).small).toMatchObject({ width: 40, height: 20 })
+  })
+
+  it('says when too little of it is marked to be a subject', () => {
+    expect(handed(blank(40, 20)).empty).toBe(true)
+    expect(handed(blank(40, 20, 255)).empty).toBe(false)
+  })
+
+  it('averages the area each pixel covers, as a picture is resized', () => {
+    const [width, height] = [37, 23]
+    const data = Uint8Array.from({ length: width * height }, (_, i) => (i * 7919) % 256)
+    const gray = new Uint8ClampedArray(width * height * 4).fill(255)
+    for (let i = 0; i < data.length; i++) gray[i * 4] = data[i]!
+    for (const [across, down] of [[10, 7], [37, 23], [50, 31]] as const) {
+      const picture = resample({ width, height, data: gray }, across, down).data
+      expect(resampleValues({ width, height, data }, across, down)).toEqual(Uint8Array.from({ length: across * down }, (_, i) => picture[i * 4]!))
+    }
   })
 })
 

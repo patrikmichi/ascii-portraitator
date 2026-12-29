@@ -9,6 +9,8 @@ const linear = (channel: number) => {
   const value = channel / 255
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
 }
+/** `linear` of every value a pixel can have, which a picture's every pixel is looked up in. */
+const lights = Float64Array.from({ length: 256 }, (_, channel) => linear(channel))
 const encoded = (light: number) => 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055)
 
 /** How bright a color looks, 0 to 1, from channels of 0 to 255. */
@@ -22,7 +24,7 @@ export function meanLuminance({ data }: { data: Uint8ClampedArray }, weight?: Ui
   let total = 0
   for (let i = 0; i < data.length; i += 4) {
     const share = data[i + 3]! * (weight ? weight[i / 4]! : 255)
-    sum += luminance(data[i]!, data[i + 1]!, data[i + 2]!) * share
+    sum += (0.2126 * lights[data[i]!]! + 0.7152 * lights[data[i + 1]!]! + 0.0722 * lights[data[i + 2]!]!) * share
     total += share
   }
   return total ? sum / total : undefined
