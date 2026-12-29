@@ -354,3 +354,18 @@ test('shuffles the look of a layer again and again, wherever the layer is', asyn
     expect((await names(page))[1]).toBe(style)
   }
 })
+
+test('lets a background layer go back to everything where there is no mask', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await open(page)
+  await button(page, 'Add layer').click()
+  await expect(rows(page).first()).toContainText('Background')
+  await section(page, 'Cutout')
+  await page.getByRole('switch', { name: 'Cut out person' }).click()
+  await section(page, 'Layers')
+  await expect(rows(page).first()).toContainText('Needs a cutout')
+  await page.getByRole('combobox', { name: 'Area' }).click()
+  await expect(page.getByRole('option', { name: 'Subject' })).toHaveAttribute('aria-disabled', 'true')
+  await page.getByRole('option', { name: 'Everything' }).click()
+  await expect(rows(page).first()).toContainText('Everything')
+})

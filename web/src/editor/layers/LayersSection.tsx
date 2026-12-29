@@ -272,7 +272,7 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
             label="Area"
             value={area}
             options={scopes.map((value) => ({ value, label: areaName[value], disabled: !cutout && value !== 'all' }))}
-            disabled={disabled || !cutout}
+            disabled={disabled}
             onChange={(next) => change((now) => setLayer(now, chosen.index, { area: next as Scope }))}
           />
           {!disabled && !cutout && (
