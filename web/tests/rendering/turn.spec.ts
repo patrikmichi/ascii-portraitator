@@ -3,7 +3,7 @@ import { open } from './support'
 
 test.beforeEach(({ page }) => open(page))
 
-test('a turned photo draws as the same picture turned beforehand, on every backdrop', async ({ page }) => {
+test('a turned photo draws as the same picture turned beforehand, with its texts, on every backdrop', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { effects, engine, output, portrait, recipe } = window.studio
     const renderer = engine.createRenderer(effects.registry)
@@ -25,8 +25,13 @@ test('a turned photo draws as the same picture turned beforehand, on every backd
     // The user's own picture is no part of the photo, and lies as it did however the photo is turned.
     const picture = new ImageData(200, 100)
     for (let i = 0; i < 200 * 100; i++) picture.data.set(i % 200 < 60 ? [255, 0, 0, 255] : [0, 255, 0, 255], i * 4)
+    // Letters are set in the finished picture, so turning the photo neither turns nor moves them.
+    const texts = [
+      { content: 'Fg', size: 0.2, y: 0.15, into: true },
+      { content: 'Fg', size: 0.15, y: 0.8 },
+    ]
     for (const backdrop of ['palette', 'transparent', 'original', 'blurred', 'picture'] as const) {
-      const look = recipe('ascii', { backdrop })
+      const look = recipe('ascii', { backdrop, texts })
       const turned = await renderer.render({ image, mask, crop, turn: { flipX: true }, picture }, look, { size: 500 })
       const made = await renderer.render({ ...mirrored, crop, picture }, look, { size: 500 })
       if (String(turned.image.data) !== String(made.image.data)) differ.push(backdrop)
