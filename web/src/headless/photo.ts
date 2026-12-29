@@ -1,5 +1,5 @@
 /** The photo of a job: its subject cut out, its faces found and the part to draw chosen. */
-import { framing, subjectCrop, turnedPhoto, type Aspect, type Bitmap, type Mask, type Photo, type Turn } from '../engine'
+import { cutout, framing, subjectCrop, turnedPhoto, type Aspect, type Bitmap, type Mask, type Photo, type Turn } from '../engine'
 import { decodePicture } from '../editor/background/picture'
 import {
   falProvider,
@@ -99,14 +99,8 @@ async function cutOut(image: ImageData, job: Cutting): Promise<Mask | undefined>
   return (await modelNamed(job)).mask(image, signal)
 }
 
-/** The crop of the photo that the subject fills, at the asked ratio. */
-function crop(image: Bitmap, mask: Mask | undefined, { matte, aspect, padding, mask: supplied }: Cutting) {
-  let subject = image
-  if (mask) {
-    const data = new Uint8ClampedArray(image.data)
-    for (let i = 0; i < mask.data.length; i++) data[i * 4 + 3] = (data[i * 4 + 3]! * mask.data[i]!) / 255
-    subject = { width: image.width, height: image.height, data }
-  }
+/** The crop of the photo that the subject, cut out of it, fills at the asked ratio. */
+function crop(subject: Bitmap, { matte, aspect, padding, mask: supplied }: Cutting) {
   const keep = matte === 'keep' && !supplied && aspect !== undefined
   return keep ? framing(subject, aspect, true) : subjectCrop(subject, aspect ?? '1:1', padding)
 }
@@ -134,7 +128,7 @@ export async function preparePhoto(url: string, job: Cutting): Promise<Photo> {
     image,
     mask,
     turn: job.turn,
-    crop: crop(upright.image, upright.mask, job),
+    crop: crop(cutout(upright), job),
     ...(picture && { picture }),
   }
 }
