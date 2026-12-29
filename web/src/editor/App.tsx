@@ -149,7 +149,7 @@ export function App() {
   const undo = useCallback(() => travel('undo'), [travel])
   const redo = useCallback(() => travel('redo'), [travel])
   const { result } = cutout
-  const { mask, painting } = useBrushed(result, strokes)
+  const { mask, painting, failed: unpainted } = useBrushed(result, strokes)
   const hasCutout = cutout.transparent || mask !== undefined
   // The photo is shown as it is until its first cutout, unless the user wants a picture sooner.
   const waiting =
@@ -747,6 +747,8 @@ export function App() {
               brush={brush}
               onBrush={setBrush}
               onStroke={stroke}
+              strokes={strokes}
+              unpainted={unpainted}
               view={view}
               onView={setView}
               onZoom={setZoom}

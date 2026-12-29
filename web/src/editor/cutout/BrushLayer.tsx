@@ -3,6 +3,7 @@ import type { Rect, Turn } from '../../engine'
 import { onPhoto } from '../frame/turn'
 import type { Brush } from './BrushBar'
 import type { Stroke } from './mask'
+import { strokeColor, type Released } from './PendingStrokes'
 
 interface Props {
   brush: Brush
@@ -11,7 +12,7 @@ interface Props {
   /** The photo and how it is turned, whose own pixels the strokes are in. */
   image: { width: number; height: number }
   turn: Turn | undefined
-  onStroke(stroke: Stroke): void
+  onStroke(stroke: Stroke, drawn: Pick<Released, 'points' | 'radius'>): void
 }
 
 /** Takes brush strokes over the artwork, in the photo's pixels, so that they stay put at every zoom. */
@@ -38,7 +39,7 @@ export function BrushLayer({ brush, crop, image, turn, onStroke }: Props) {
     const context = target.getContext('2d')!
     context.lineCap = context.lineJoin = 'round'
     context.lineWidth = brush.size
-    context.strokeStyle = brush.erase ? 'rgb(239 68 68 / 0.55)' : 'rgb(34 197 94 / 0.55)'
+    context.strokeStyle = strokeColor(brush.erase)
     context.beginPath()
     context.moveTo(...screen[0]!)
     for (const point of screen) context.lineTo(...point)
@@ -59,7 +60,8 @@ export function BrushLayer({ brush, crop, image, turn, onStroke }: Props) {
     const scale = crop.width / event.currentTarget.getBoundingClientRect().width
     stroke.current = undefined
     draw()
-    onStroke({ erase: brush.erase, ...onPhoto(image, turn, done.points, (brush.size / 2) * scale) })
+    const radius = (brush.size / 2) * scale
+    onStroke({ erase: brush.erase, ...onPhoto(image, turn, done.points, radius) }, { points: done.points, radius })
   }
 
   return (
