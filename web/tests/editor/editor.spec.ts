@@ -559,6 +559,26 @@ test('looks for faces again once a photo that was stored upside down is turned u
   await expect(page.getByText('No face found')).toBeHidden()
 })
 
+test('keeps Fit to face usable with the face it has while a turned photo is looked at again', async ({ page }) => {
+  await openSample(page)
+  await section(page, 'Crop')
+  const fit = button(page, 'Fit to face')
+  await expect(fit).toBeEnabled()
+  // Every time the button is turned off from here on, however shortly.
+  await fit.evaluate((found) => {
+    const record = { off: 0 }
+    Object.assign(window, { record })
+    new MutationObserver(() => {
+      if ((found as HTMLButtonElement).disabled) record.off++
+    }).observe(found, { attributes: true })
+  })
+  await button(page, 'Rotate right').click()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await page.waitForTimeout(1500)
+  expect(await page.evaluate(() => (window as unknown as { record: { off: number } }).record.off)).toBe(0)
+  await expect(fit).toBeEnabled()
+})
+
 test('says when the browser cannot draw the preview', async ({ page }) => {
   await page.addInitScript(() => {
     const original = OffscreenCanvas.prototype.getContext

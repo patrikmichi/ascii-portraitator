@@ -596,7 +596,9 @@ export function App() {
     },
   }
 
-  const faces = current && !current.seeking && !looking ? (current.photo.faces?.length ?? 0) : undefined
+  // The faces that are known stay usable while a turned photo is looked at again.
+  const sought = !current || current.seeking || (looking && !current.photo.faces?.length)
+  const faces = sought ? undefined : (current.photo.faces?.length ?? 0)
   // Thumbnails wait for the faces, so that they are drawn once. They show the model's cutout,
   // not what is brushed over it, which would draw them all again at every stroke.
   const pictured = current ?? sample
@@ -777,7 +779,7 @@ export function App() {
                     image={image}
                     mask={mask}
                     cutout={hasCutout}
-                    faces={current && !current.seeking && !looking ? (current.photo.faces ?? []) : undefined}
+                    faces={sought ? undefined : (current.photo.faces ?? [])}
                     turn={turn}
                     frame={draft ?? frame}
                     onChange={reframe}
