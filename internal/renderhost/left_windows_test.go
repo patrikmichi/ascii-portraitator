@@ -1,6 +1,7 @@
 package renderhost
 
 import (
+	"errors"
 	"strconv"
 	"testing"
 	"unsafe"
@@ -12,12 +13,17 @@ import (
 // listed, which its exit code and wait state tell apart from one that runs.
 func describeLeft(t *testing.T, left map[string]string) {
 	parents, threads := map[uint32]uint32{}, map[uint32]uint32{}
-	if snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0); err == nil {
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err == nil {
 		entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
 		for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
 			parents[entry.ProcessID], threads[entry.ProcessID] = entry.ParentProcessID, entry.Threads
 		}
 		_ = windows.CloseHandle(snapshot)
+	}
+	// The list ends with this error; any other leaves processes out of it.
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		t.Logf("the list of processes is not whole, so one not listed may still be there: %v", err)
 	}
 	for id := range left {
 		n, _ := strconv.Atoi(id)
