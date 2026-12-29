@@ -9,6 +9,8 @@ interface Option {
   label: string
   /** Shown before the label. */
   icon?: ReactNode
+  /** Offered but not open to choice. */
+  disabled?: boolean
 }
 
 interface Props {
@@ -43,6 +45,7 @@ export function SelectSetting({ label, value, initial, options, disabled, onChan
               <ToggleGroupItem
                 key={option.value}
                 value={option.value}
+                disabled={option.disabled ?? false}
                 className="h-7 flex-1 rounded-md! text-xs text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground pointer-coarse:h-10"
               >
                 {option.label}
@@ -75,7 +78,7 @@ export function SelectSetting({ label, value, initial, options, disabled, onChan
           </SelectTrigger>
           <SelectContent alignItemWithTrigger={false} align="end" className="w-auto">
             {options.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
+              <SelectItem key={option.value} value={option.value} disabled={option.disabled ?? false}>
                 {option.icon}
                 {option.label}
               </SelectItem>

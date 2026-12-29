@@ -4,11 +4,12 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import type { Photo, Recipe } from '../../engine'
-import { exportSize, postNotice, writesType, type PngSize } from '../../export'
+import { layersOf, type Photo, type Recipe } from '../../engine'
+import { exportSize, isTextStyle, postNotice, textLayer, writesType, type PngSize } from '../../export'
 import { SelectSetting } from '../inspector/SelectSetting'
 import { SwitchSetting } from '../inspector/SwitchSetting'
 import { shortName } from '../catalog'
+import { stackOf, titles } from '../layers/stack'
 import { copiesPictures, copyBlob, download } from './files'
 import { fileName, formats, isPicture, unavailable, type Format } from './formats'
 import { produce, type Settings } from './produce'
@@ -22,6 +23,8 @@ export interface ExportDialogProps {
   opening: symbol | undefined
   /** Whether faces or a cutout are still to come, without which a file would not hold what is shown next. */
   pending: boolean
+  /** A cutout is on its way, with which the layers behind the person are drawn too. */
+  cutting: boolean
   name: string | undefined
   recipe: Recipe
   onClose(): void
@@ -34,7 +37,7 @@ const sizes = [
   { value: 'original', label: 'Original' },
 ]
 
-function Form({ photo, pending, name, recipe, announce, onClose }: Required<Omit<ExportDialogProps, 'open' | 'photo' | 'name' | 'opening'>> & { photo: Photo; name: string }) {
+function Form({ photo, pending, cutting, name, recipe, announce, onClose }: Required<Omit<ExportDialogProps, 'open' | 'photo' | 'name' | 'opening'>> & { photo: Photo; name: string }) {
   const [chosen, setFormat] = useState<Format>('png')
   const [size, setSize] = useState<PngSize>('4k')
   const [transparent, setTransparent] = useState(recipe.backdrop === 'transparent')
@@ -48,12 +51,21 @@ function Form({ photo, pending, name, recipe, announce, onClose }: Required<Omit
   useEffect(() => void writesType('image/webp').then(setWebp), [])
   useEffect(() => () => work.current?.abort(), [])
 
-  const format = unavailable(chosen, recipe.style) ? 'png' : chosen
-  const reason = unavailable('text', recipe.style)
+  // What the file will be made of, with the cutout that is on its way: it is waited for.
+  const awaited = cutting ? { mask: true } : photo
+  const refused = (format: Format) => unavailable(format, recipe, awaited)
+  const format = refused(chosen) ? 'png' : chosen
+  const reason = refused('text') ?? refused('svg')
+  // The layers a text can be made of, one of which it holds.
+  const layers = layersOf(recipe, awaited)
+  const textual = layers.filter(({ omitted, layer }) => !omitted && isTextStyle(layer.style.id, layer.style.params))
+  const [picked, setLayer] = useState<number>()
+  const written = format === 'text' ? textLayer(layers, textual.some(({ index }) => index === picked) ? picked : undefined) : undefined
+  const names = titles(stackOf(recipe))
   const clearable = format === 'png' || format === 'webp' || format === 'svg'
-  const settings: Settings = { format, size, transparent: clearable && transparent }
+  const settings: Settings = { format, size, transparent: clearable && transparent, layer: written?.index }
   const pixels = exportSize(size, photo)
-  const file = fileName(name, recipe.style.id, format)
+  const file = fileName(name, written?.layer.style.id ?? recipe.style.id, format)
   const sized = isPicture(format) || format === 'svg'
   const copy = format === 'text' ? 'Copy text' : isPicture(format) && copiesPictures() ? 'Copy picture' : undefined
 
@@ -116,7 +128,7 @@ function Form({ photo, pending, name, recipe, announce, onClose }: Required<Omit
                 <ToggleGroupItem
                   key={each.value}
                   value={each.value}
-                  disabled={unavailable(each.value, recipe.style) !== undefined}
+                  disabled={refused(each.value) !== undefined}
                   className="text-muted-foreground aria-pressed:border-foreground"
                 >
                   {each.label}
@@ -125,6 +137,15 @@ function Form({ photo, pending, name, recipe, announce, onClose }: Required<Omit
           </ToggleGroup>
           {reason && <p className="text-xs text-muted-foreground">{reason}</p>}
         </div>
+        {written && textual.length > 1 && (
+          <SelectSetting
+            label="Layer"
+            value={String(written.index)}
+            options={textual.toReversed().map(({ index }) => ({ value: String(index), label: `${index + 1} · ${names[index]}` }))}
+            disabled={running !== undefined}
+            onChange={(next) => setLayer(Number(next))}
+          />
+        )}
         {sized && (
           <div className="flex flex-col gap-1.5">
             <SelectSetting label="Size" value={size} options={sizes} disabled={running !== undefined} onChange={(next) => setSize(next as PngSize)} />

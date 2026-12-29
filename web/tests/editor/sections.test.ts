@@ -10,7 +10,8 @@ it('offers to give a section back its settings only when they differ from the lo
   const changed = { ...own, faceDetail: 0.1, backdrop: 'transparent' as const }
   expect(sectionReset('colors', changed, own)).toBeUndefined()
   expect(sectionReset('photo', changed, own)!(changed)).toEqual({ ...changed, faceDetail: own.faceDetail })
-  expect(sectionReset('style', changed, own)!(changed)).toEqual({ ...changed, backdrop: own.backdrop })
+  expect(sectionReset('style', changed, own)).toBeUndefined()
+  expect(sectionReset('layers', changed, own)!(changed)).toEqual({ ...changed, backdrop: own.backdrop })
 })
 
 const recipe = (post: { id: string; params?: Record<string, unknown> }[]) => parseRecipe({ version: 1, style: { id: 'ascii' }, post })

@@ -6,7 +6,7 @@ import { useMedia } from '@/lib/media'
 import { useTheme } from '@/lib/theme'
 import { fonts, loadFont, type Recipe } from '../engine'
 import { looks as allLooks, shuffle } from '../looks'
-import type { Mask } from '../masking/types'
+import type { CutMask, Mask } from '../masking/types'
 import { cutDoc, initialDoc, lookDoc, looksFor, styleById } from './catalog'
 import type { Brush } from './cutout/BrushBar'
 import { CutoutSettings } from './cutout/CutoutSettings'
@@ -14,18 +14,21 @@ import { CutoutStatus } from './cutout/CutoutStatus'
 import { ExportDialog } from './export/ExportDialog'
 import { download } from './export/files'
 import { baseName } from './export/formats'
-import { editedMask, resizeMask, type Stroke } from './cutout/mask'
+import { paintOver } from './cutout/painter'
+import { useBrushed } from './cutout/useBrushed'
+import type { Stroke } from './cutout/mask'
 import { useModels } from './cutout/models'
 import { replaces } from './cutout/stale'
 import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
-import { committed, openedDoc, reduce, start, type Source } from './history'
+import { committed, openedDoc, reduce, start, type Doc, type Source } from './history'
 import { HistogramPhoto } from './inspector/histogram'
 import { Inspector } from './inspector/Inspector'
 import { onDragsEnd, settleDrags } from './inspector/useDragged'
 import type { Section } from './inspector/sections'
 import { moveFocus, shortScreen } from './layout'
+import { looked, stackOf, withLook, withStack } from './layers/stack'
 import { Looks } from './Looks'
 import { acceptedTypes, type EditorPhoto } from './photo'
 import { arrived, type Arrival } from './project/arrival'
@@ -37,7 +40,7 @@ import { readLink, readLook } from './project/share'
 import { SavePreset } from './SavePreset'
 import { samples } from './samples'
 import { ShortcutsDialog } from './ShortcutsDialog'
-import { Stage } from './Stage'
+import { Stage, type StyleError } from './Stage'
 import { TopBar } from './TopBar'
 import { usePhotos } from './usePhotos'
 import { fitted, stepped } from './view'
@@ -59,17 +62,20 @@ const typing = (target: EventTarget | null) =>
 /** The small copies with their masks, so that each pair is one object and its thumbnails are drawn once. */
 const cutCopies = new WeakMap<EditorPhoto, WeakMap<Mask, EditorPhoto>>()
 
-function cutCopy(small: EditorPhoto, mask: Mask): EditorPhoto {
+function cutCopy(small: EditorPhoto, mask: CutMask): EditorPhoto {
   let copies = cutCopies.get(small)
   if (!copies) cutCopies.set(small, (copies = new WeakMap()))
   let copy = copies.get(mask)
-  if (!copy) copies.set(mask, (copy = { ...small, mask: resizeMask(mask, small.image.width, small.image.height) }))
+  if (!copy) copies.set(mask, (copy = { ...small, mask: mask.small }))
   return copy
 }
 
 const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
 
 const pictureLost = () => void toast.error('The background picture could not be opened again. Choose it once more.')
+
+/** The one toast that offers the whole of a look. */
+const offerId = 'layer-look'
 
 export function App() {
   const { theme, toggle } = useTheme()
@@ -83,7 +89,7 @@ export function App() {
   /** The name dialog: for the look in use, or for a saved one. */
   const [naming, setNaming] = useState<'new' | Preset>()
   const [dragging, setDragging] = useState(false)
-  const [styleError, setStyleError] = useState<string>()
+  const [styleError, setStyleError] = useState<StyleError>()
   const depth = useRef(0)
   const input = useRef<HTMLInputElement>(null)
 
@@ -103,6 +109,9 @@ export function App() {
   const [holding, setHolding] = useState(false)
   const projectInput = useRef<HTMLInputElement>(null)
   const [section, setSection] = useState<Section>('style')
+  /** The layer that the settings edit, and whether the background's row is chosen instead. */
+  const [layer, setLayer] = useState(0)
+  const [behind, setBehind] = useState(false)
   const [view, setView] = useState(fitted)
   /** The zoom the stage shows the picture at, once it has drawn it. */
   const [zoom, setZoom] = useState<number>()
@@ -142,7 +151,7 @@ export function App() {
   const undo = useCallback(() => travel('undo'), [travel])
   const redo = useCallback(() => travel('redo'), [travel])
   const { result } = cutout
-  const mask = useMemo(() => editedMask(result, strokes), [result, strokes])
+  const { mask, painting, failed: unpainted } = useBrushed(result, strokes)
   const hasCutout = cutout.transparent || mask !== undefined
   // The photo is shown as it is until its first cutout, unless the user wants a picture sooner.
   const waiting =
@@ -152,10 +161,9 @@ export function App() {
   const looks = looksFor(cutout.on || cutout.transparent)
   const photo = current && { ...current.photo, mask, crop: frame?.crop, turn: drawnTurn, picture }
   // What is still being made of the photo, which an export waits for.
-  const pending =
-    current !== undefined &&
-    (decoding || current.seeking || looking ||
-      (cutout.on && !cutout.transparent && (cutout.run.status === 'running' || (!result && cutout.run.status === 'idle'))))
+  const cutting =
+    current !== undefined && cutout.on && !cutout.transparent && (cutout.run.status === 'running' || (!result && cutout.run.status === 'idle'))
+  const pending = current !== undefined && (decoding || painting || current.seeking || looking || cutting)
   // While the photo is still shown as it is, a file would not match what is on screen.
   /** Keeps the crop being set, if one is, before anything that takes the picture as it stands. */
   const finishCrop = useCallback(() => dispatch({ type: 'cropped' }), [])
@@ -241,6 +249,10 @@ export function App() {
     if (off) setOn(true)
     dispatch({ type: 'erase', turnsCutoutOn: off })
   }, [act, off, setOn])
+  const cutOut = useCallback(() => {
+    act()
+    setOn(true)
+  }, [act, setOn])
   const resetAll = useCallback(() => {
     act()
     setBrush(undefined)
@@ -252,28 +264,75 @@ export function App() {
     if (history.cutout) setOn(history.cutout.on)
   }, [history.cutout, setOn])
 
+  // With layers, a look is chosen for one of them.
+  const count = 1 + (present.recipe.layers?.length ?? 0)
+  const layered = count > 1
+  const edited = Math.min(layer, count - 1)
+  /** The offer to take the whole of a look after all, and the step it was made at. */
+  const offer = useRef<{ after?: Doc }>(undefined)
+  const settings = useRef(present.recipe)
+  useEffect(() => {
+    settings.current = present.recipe
+    if (!offer.current) return
+    if (!offer.current.after) offer.current.after = present
+    else if (offer.current.after !== present) {
+      toast.dismiss(offerId)
+      offer.current = undefined
+    }
+  }, [present])
   const select = useCallback(
     ({ kind, id }: Source) => {
       ensurePhoto()
       act()
-      if (kind === 'look') {
-        dispatch({ type: 'apply', doc: lookDoc(looks.find((each) => each.id === id)!) })
-      } else {
-        dispatch({ type: 'apply', doc: { recipe: presets.find((each) => each.id === id)!.recipe, source: { kind, id } } })
-      }
+      const doc =
+        kind === 'look'
+          ? lookDoc(looks.find((each) => each.id === id)!)
+          : { recipe: presets.find((each) => each.id === id)!.recipe, source: { kind, id } }
+      if (!layered) return dispatch({ type: 'apply', doc })
+      const whole = doc.recipe.layers !== undefined
+      const update = (now: Recipe) => (whole ? withStack(now, doc.recipe) : withLook(now, edited, doc.recipe))
+      // A look the layers have already makes no step, and an Undo would take back the one before.
+      const changes = JSON.stringify(update(settings.current)) !== JSON.stringify(settings.current)
+      dispatch({ type: 'edit', update })
+      offer.current = {}
+      const made = whole ? 'Changed the layers' : `Changed layer ${edited + 1}`
+      toast(changes ? made : whole ? 'The layers have this look' : `Layer ${edited + 1} has this look`, {
+        id: offerId,
+        action: { label: 'Use whole look', onClick: () => dispatch({ type: 'apply', doc }) },
+        cancel: changes ? { label: 'Undo', onClick: () => travel('undo') } : undefined,
+      })
     },
-    [ensurePhoto, act, looks, presets],
+    [ensurePhoto, act, looks, presets, layered, edited, travel],
   )
+  /** The look the gallery marks: of layers, the one that the chosen layer is drawn as. */
+  const marked = useMemo(() => {
+    if (!layered) return present.source
+    const drawn = JSON.stringify(looked(stackOf(present.recipe)[edited]!))
+    return { kind: 'look' as const, id: looks.find((each) => JSON.stringify(looked(each.recipe)) === drawn)?.id ?? '' }
+  }, [layered, edited, present.recipe, present.source, looks])
 
+  /** The look each shuffled layer was made from, by what it draws, so that it is kept with the layer wherever it goes. */
+  const shuffled = useRef(new Map<string, string>())
   const shuffleNow = useCallback(() => {
     ensurePhoto()
     act()
     const [seed, pick] = crypto.getRandomValues(new Uint32Array(2))
     // Shuffling again varies the same look, not the last variation of it.
-    const base = look ?? looks[pick! % looks.length]!
-    dispatch({ type: 'apply', doc: { recipe: shuffle(base, seed!, hasCutout), source: { kind: 'look', id: base.id } } })
-    announce(`Shuffled ${base.name}`)
-  }, [ensurePhoto, act, look, looks, hasCutout])
+    let own = look
+    if (layered) {
+      const layer = stackOf(settings.current)[edited]!
+      const from = marked.id || shuffled.current.get(JSON.stringify(looked(layer)))
+      // A layer changed by hand since keeps to its style.
+      own = looks.find((each) => each.id === from) ?? looks.find((each) => each.recipe.style.id === layer.style.id)
+    }
+    const base = own ?? looks[pick! % looks.length]!
+    const next = shuffle(base, seed!, hasCutout)
+    if (layered) {
+      shuffled.current.set(JSON.stringify(looked(stackOf(withLook(settings.current, edited, next))[edited]!)), base.id)
+      dispatch({ type: 'edit', update: (now) => withLook(now, edited, next) })
+    } else dispatch({ type: 'apply', doc: { recipe: next, source: { kind: 'look', id: base.id } } })
+    announce(layered ? `Shuffled layer ${edited + 1}` : `Shuffled ${base.name}`)
+  }, [ensurePhoto, act, look, looks, hasCutout, layered, marked, edited])
 
   const keep = useCallback((next: Preset[]) => {
     setPresets(next)
@@ -322,7 +381,8 @@ export function App() {
     const { image } = current.photo
     // A picture that has just come back may still be decoding.
     const own = held && (decoding ? await decodePicture(held.file, held) : picture)
-    const project = snapshot(current.name, cutout, strokes, frame, settled.recipe, turn, own)
+    const brushed = strokes && cutout.kept ? await paintOver(cutout.kept, strokes) : undefined
+    const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own)
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
 
@@ -606,7 +666,10 @@ export function App() {
   const cut = !pictured || pictured.seeking ? undefined : shownMask ? cutCopy(pictured.small, shownMask) : pictured.small
   // The person's brightness, from the small copy, which is where the artwork's colors come from.
   const subject = useMemo(() => cut && meanLuminance(cut.image, cut.mask?.data), [cut])
-  const tones = { subject, picture: held?.tone }
+  // A picture of the artwork's shape covers it also when it is shown whole.
+  const drawnShape = photo && (photo.crop ?? turnedSize(photo.image, drawnTurn))
+  const bands = held && drawnShape && Math.abs((held.shape * drawnShape.height) / drawnShape.width - 1) > 0.005
+  const tones = { subject, picture: held?.tone, bands }
   // The looks are shown on the photo as it is turned.
   const small = cut && upright(cut, current ? drawnTurn : undefined)
 
@@ -687,7 +750,7 @@ export function App() {
               looks={looks}
               saved={presets}
               favorites={favorites}
-              source={present.source}
+              source={marked}
               onSelect={select}
               onPick={closeLooks}
               onFavorite={favorite}
@@ -704,6 +767,8 @@ export function App() {
               brush={brush}
               onBrush={setBrush}
               onStroke={stroke}
+              strokes={strokes}
+              unpainted={unpainted}
               view={view}
               onView={setView}
               onZoom={setZoom}
@@ -750,11 +815,19 @@ export function App() {
                 own={own}
                 strength={present.strength?.value ?? 100}
                 onStrength={strength}
+                photo={small}
+                layer={layer}
+                onLayer={setLayer}
+                behind={behind}
+                onBehind={setBehind}
+                onCutOut={off ? cutOut : undefined}
                 recipe={present.recipe}
                 cutout={hasCutout}
+                masked={mask !== undefined}
                 disabled={!current}
                 faces={faces}
-                styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
+                styleError={styleError && styleById(stackOf(present.recipe)[styleError.layer]?.style.id ?? '')?.characters ? styleError : undefined}
+                look={layered ? looks.find((each) => each.id === marked.id)?.recipe : undefined}
                 picture={{ chosen: held !== undefined, onChoose: choosePicture, onRemove: removePicture }}
                 tones={tones}
                 change={change}
@@ -778,6 +851,7 @@ export function App() {
                   <FrameSettings
                     image={image}
                     mask={mask}
+                    painting={painting}
                     cutout={hasCutout}
                     faces={sought ? undefined : (current.photo.faces ?? [])}
                     turn={turn}
@@ -809,6 +883,7 @@ export function App() {
         photo={photo}
         opening={current?.opening}
         pending={pending}
+        cutting={cutting}
         name={current?.name}
         recipe={present.recipe}
         onClose={closeExport}

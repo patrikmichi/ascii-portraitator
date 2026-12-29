@@ -1,14 +1,12 @@
 import { PanelLeftCloseIcon, PanelLeftOpenIcon, PencilIcon, SearchIcon, StarIcon, Trash2Icon, XIcon } from 'lucide-react'
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useMedia } from '@/lib/media'
 import { RadioGroup, RadioGroupCard } from '@/components/ui/radio-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import type { Recipe } from '../engine'
 import type { Look } from '../looks'
 import { categories, listing, shortName, tabs, type Category, type Listed, type Tab } from './catalog'
 import type { Source } from './history'
@@ -18,30 +16,7 @@ import { looksElsewhere, moveFocus } from './layout'
 import { slide } from './slide'
 import type { EditorPhoto } from './photo'
 import { loadCollapsed, storeCollapsed, type Preset } from './presets'
-import { paint } from './bitmaps'
-import { useThumbnail, type Thumbnail } from './thumbnails'
-
-function Picture({ photo, slot, recipe }: { photo: EditorPhoto | undefined; slot: string; recipe: Recipe }) {
-  const drawn = useThumbnail(photo, slot, recipe)
-  // While the same photo is drawn anew, for example once it is cut out, the last picture stays.
-  const [last, setLast] = useState<{ image: ImageData; thumbnail: Thumbnail }>()
-  if (photo && drawn && (last?.thumbnail !== drawn || last.image !== photo.image)) setLast({ image: photo.image, thumbnail: drawn })
-  const same = last && photo && last.image === photo.image
-  const thumbnail = drawn ?? (same ? last.thumbnail : undefined)
-  const canvas = useRef<HTMLCanvasElement>(null)
-
-  useEffect(() => {
-    const target = canvas.current
-    if (target && thumbnail && thumbnail !== 'failed') paint(target, thumbnail)
-  }, [thumbnail])
-
-  if (thumbnail === 'failed') {
-    return <span className="flex size-full items-center justify-center p-1 text-center text-xs">Could not render</span>
-  }
-  if (!thumbnail) return <Skeleton className="size-full rounded-none" />
-  // A portrait's face is above the middle.
-  return <canvas ref={canvas} aria-hidden="true" data-thumbnail={slot} className="size-full object-cover object-[50%_30%]" />
-}
+import { LookPicture } from './LookPicture'
 
 /** A button over a card's picture, shown on hover, on keyboard focus and on touch screens. */
 const overlay =
@@ -122,7 +97,7 @@ export const Looks = memo(function Looks(props: Props) {
           // A radio takes Space only, and Enter picks a look too.
           onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.click()}
         >
-          <Picture photo={photo} slot={slot} recipe={recipe} />
+          <LookPicture photo={photo} slot={slot} recipe={recipe} />
         </RadioGroupCard>
         <div className="absolute top-2 right-2 flex gap-1">
           {preset ? (

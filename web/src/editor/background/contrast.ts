@@ -1,5 +1,5 @@
 /** Whether the artwork stands out from the background chosen for it, and what would make it. */
-import { rgb, type Recipe } from '../../engine'
+import { groundOf, rgb, type Recipe } from '../../engine'
 
 /** Contrast as WCAG counts it, below which the artwork is hard to make out. */
 const least = 2
@@ -9,6 +9,8 @@ const linear = (channel: number) => {
   const value = channel / 255
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
 }
+/** `linear` of every value a pixel can have, which a picture's every pixel is looked up in. */
+const lights = Float64Array.from({ length: 256 }, (_, channel) => linear(channel))
 const encoded = (light: number) => 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055)
 
 /** How bright a color looks, 0 to 1, from channels of 0 to 255. */
@@ -22,7 +24,7 @@ export function meanLuminance({ data }: { data: Uint8ClampedArray }, weight?: Ui
   let total = 0
   for (let i = 0; i < data.length; i += 4) {
     const share = data[i + 3]! * (weight ? weight[i / 4]! : 255)
-    sum += luminance(data[i]!, data[i + 1]!, data[i + 2]!) * share
+    sum += (0.2126 * lights[data[i]!]! + 0.7152 * lights[data[i + 1]!]! + 0.0722 * lights[data[i + 2]!]!) * share
     total += share
   }
   return total ? sum / total : undefined
@@ -66,16 +68,19 @@ export interface Tones {
   subject?: number | undefined
   /** How bright the user's own background picture is. */
   picture?: number | undefined
+  /** Whether that picture, shown whole, leaves bands beside it: its shape is not the artwork's. */
+  bands?: boolean | undefined
 }
 
 /** The steps a gradient is looked at in. */
 const stops = 20
 
 /** The background's colors behind the artwork, none where it is not judged. */
-function groundsOf({ backdrop, color, backdropColor, backdropGradient, backdropOpacity, backdropPicture }: Recipe, { picture }: Tones): Tint[] {
-  const under = tint(color.background)
+function groundsOf(recipe: Recipe, { picture, bands }: Tones): Tint[] {
+  const { backdrop, color, backdropColor, backdropGradient, backdropOpacity, backdropPicture } = recipe
+  const under = tint(groundOf(recipe))
   const mixed = (from: Tint, to: Tint, share: number) => from.map((each, i) => each + (to[i]! - each) * share) as unknown as Tint
-  // A backdrop that is faded shows the look's color through it.
+  // A backdrop that is faded shows the ground through it.
   const faded = (ground: Tint) => mixed(under, ground, backdropOpacity)
   if (backdrop === 'color') return [faded(tint(backdropColor))]
   if (backdrop === 'gradient') {
@@ -83,8 +88,8 @@ function groundsOf({ backdrop, color, backdropColor, backdropGradient, backdropO
     const [from, to] = [tint(backdropGradient.from), tint(backdropGradient.to)]
     return Array.from({ length: stops + 1 }, (_, i) => faded(mixed(from, to, i / stops)))
   }
-  // A picture shown whole leaves the look's color in the bands beside it.
-  if (backdrop === 'picture' && picture !== undefined) return [faded(gray(picture)), ...(backdropPicture.fit === 'contain' ? [under] : [])]
+  // A picture shown whole leaves the ground in the bands beside it.
+  if (backdrop === 'picture' && picture !== undefined) return [faded(gray(picture)), ...(backdropPicture.fit === 'contain' && bands !== false ? [under] : [])]
   // Colors taken from the photo over the look's own color are as the look was made.
   return (backdrop === 'palette' || backdrop === 'picture') && color.mode === 'palette' ? [under] : []
 }
@@ -106,6 +111,10 @@ const towards = (color: string, end: number, share: number) =>
     .toUpperCase()}`
 
 type Change = (now: Recipe) => Recipe
+
+/** With another color under the backdrop: the look's own, unless one was kept apart from it. */
+const grounded = (now: Recipe, ground: string): Recipe =>
+  now.ground === undefined ? { ...now, color: { ...now.color, background: ground } } : { ...now, ground }
 
 /**
  * Where the artwork is hard to make out against its background, says so, with the change that
@@ -132,15 +141,14 @@ export function contrastProblem(recipe: Recipe, tones: Tones): { fix?: Change } 
     if (now.backdrop === 'picture') {
       // Faded, the picture shows the look's color, which is black or white for that.
       const opacity = Math.round(now.backdropOpacity * (1 - share) * 100) / 100
-      return { ...now, color: { ...now.color, background: behind }, backdropOpacity: opacity }
+      return { ...grounded(now, behind), backdropOpacity: opacity }
     }
     if (now.backdrop === 'palette') {
-      return { ...now, color: { ...now.color, background: towards(now.color.background, end, share) } }
+      return grounded(now, towards(groundOf(now), end, share))
     }
     const { from, to } = now.backdropGradient
     return {
-      ...now,
-      ...(now.backdropOpacity < 1 && { color: { ...now.color, background: behind } }),
+      ...(now.backdropOpacity < 1 ? grounded(now, behind) : now),
       ...(now.backdrop === 'color' && { backdropColor: towards(now.backdropColor, end, share) }),
       ...(now.backdrop === 'gradient' && {
         backdropGradient: { ...now.backdropGradient, from: towards(from, end, share), to: towards(to, end, share) },

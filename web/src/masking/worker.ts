@@ -8,10 +8,10 @@ import * as plain from 'onnxruntime-web/wasm'
 import { resample, unturnedFaces } from '../engine'
 import { findFaces, inputSize as faceInputSize, type Quarter } from '../portrait/blazeface'
 import type { Face } from '../portrait/types'
-import { finishMask, matteSize } from './mask'
+import { buffers, finishMask, handed, matteSize } from './mask'
 import { looksLikeLogits, readMask } from './output'
 import type { Output } from './store'
-import type { Mask } from './types'
+import type { CutMask } from './types'
 
 export type Backend = 'webgpu' | 'wasm'
 
@@ -44,7 +44,7 @@ export interface FaceRequest extends Loading {
 }
 
 export interface Result {
-  mask: Mask
+  mask: CutMask
   /** Whether the values the model returned look like logits. */
   logits: boolean
 }
@@ -134,7 +134,7 @@ async function run(request: Request): Promise<Result> {
   const output = outputs[session.outputNames[0]!]!
   const mask = readMask(output, kind)
   if (!mask) throw unsuitable(session, `[${output.dims.join(', ')}] ${output.type}`)
-  return { mask: finishMask(mask, image, matte), logits: looksLikeLogits(output.data as Float32Array) }
+  return { mask: handed(finishMask(mask, image, matte)), logits: looksLikeLogits(output.data as Float32Array) }
 }
 
 self.onmessage = async ({ data }: MessageEvent<Request | FaceRequest>) => {
@@ -142,7 +142,7 @@ self.onmessage = async ({ data }: MessageEvent<Request | FaceRequest>) => {
     if (data.task === 'faces') self.postMessage((await detect(data)) satisfies Reply)
     else {
       const result = await run(data)
-      self.postMessage(result satisfies Reply, { transfer: [result.mask.data.buffer as ArrayBuffer] })
+      self.postMessage(result satisfies Reply, { transfer: buffers(result.mask) })
     }
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : String(error) } satisfies Reply)

@@ -37,6 +37,17 @@ async function choose(page: Page, field: string, option: string) {
   await page.getByRole('option', { name: option, exact: true }).click()
 }
 
+/** The settings of the background, which its row of the layers opens. */
+async function background(page: Page) {
+  await section(page, 'Layers')
+  await page.getByRole('list', { name: 'Layers' }).getByRole('button', { name: /^Background/ }).click()
+}
+
+async function chooseMode(page: Page, mode: string) {
+  await background(page)
+  await choose(page, 'Mode', mode)
+}
+
 async function saveLook(page: Page, name: string) {
   await button(page, 'Save look').click()
   await page.getByRole('textbox', { name: 'Name' }).fill(name)
@@ -498,6 +509,7 @@ test('weakens the effects with one drag of Effect strength', async ({ page }) =>
 
 test('offers a background behind the person of a transparent photo', async ({ page }) => {
   await openSample(page)
+  await background(page)
   const mode = page.getByRole('combobox', { name: 'Mode', exact: true })
   await expect(mode).toBeDisabled()
   await expect(page.getByText('Cut out the person first.')).toBeVisible()
@@ -509,7 +521,7 @@ test('offers a background behind the person of a transparent photo', async ({ pa
   })
   await page.getByLabel('Photo file').setInputFiles({ name: 'cut.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1]!, 'base64') })
   await expect(stage(page, 'cut.png')).toBeVisible()
-  await choose(page, 'Mode', 'Transparent')
+  await chooseMode(page, 'Transparent')
   await expect(mode).toContainText('Transparent')
 })
 
@@ -830,7 +842,7 @@ for (const [width, orientation, key] of [
     await expect.poll(async () => (await tabs.getAttribute('aria-orientation')) ?? 'horizontal').toBe(orientation)
     await tabs.getByRole('tab', { name: /^Style/ }).focus()
     await page.keyboard.press(key)
-    await expect(tabs.getByRole('tab', { name: /^Colors/ })).toBeFocused()
+    await expect(tabs.getByRole('tab', { name: /^Layers/ })).toBeFocused()
   })
 }
 
@@ -852,7 +864,7 @@ test('has no serious accessibility problem in either theme', async ({ page }) =>
   await check('first screen')
 
   await button(page, 'Close').click()
-  for (const name of ['Style', 'Colors', 'Effects', 'Photo', 'Cutout', 'Crop']) {
+  for (const name of ['Style', 'Layers', 'Colors', 'Effects', 'Photo', 'Cutout', 'Crop']) {
     await section(page, name)
     await check(`${name} settings`)
   }
@@ -1211,10 +1223,11 @@ test('sets what lies behind the style, how the style mixes with it and how stron
   await openSample(page)
   await card(page, 'Classic ASCII').click()
   const blend = page.getByRole('combobox', { name: 'Blend mode' })
+  await background(page)
   // Softness is of the blurred photo, and opacity of either photo.
   await expect(setting(page, 'Softness')).toHaveCount(0)
   await expect(setting(page, 'Background opacity')).toHaveCount(0)
-  await choose(page, 'Mode', 'Original photo')
+  await chooseMode(page, 'Original photo')
   await expect(setting(page, 'Background opacity')).toHaveValue('100')
   await expect(setting(page, 'Softness')).toHaveCount(0)
   await choose(page, 'Mode', 'Blurred photo')
@@ -1222,6 +1235,7 @@ test('sets what lies behind the style, how the style mixes with it and how stron
   await enter(page, 'Softness', '300')
   await enter(page, 'Background opacity', '50')
 
+  await section(page, 'Style')
   await enter(page, 'Style opacity', '60')
   let before = await pixels(page)
   await choose(page, 'Blend mode', 'Difference')
@@ -1230,7 +1244,8 @@ test('sets what lies behind the style, how the style mixes with it and how stron
   await enter(page, 'Contrast', '30')
   await enter(page, 'Coverage', '70')
 
-  await choose(page, 'Mode', 'Transparent')
+  await chooseMode(page, 'Transparent')
+  await section(page, 'Style')
   await expect(blend).toBeDisabled()
   before = await pixels(page)
   await button(page, 'Reset style settings').click()
@@ -1637,10 +1652,10 @@ test('sets the photo behind the style while it is drawn, also with the cutout sw
   await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
   await openSample(page)
   await card(page, 'Classic ASCII').click()
-  await choose(page, 'Mode', 'Blurred photo')
+  await chooseMode(page, 'Blurred photo')
   await section(page, 'Cutout')
   await page.getByRole('switch', { name: 'Cut out person' }).click()
-  await section(page, 'Style')
+  await section(page, 'Layers')
   const before = await pixels(page)
   await expect(setting(page, 'Softness')).toBeEnabled()
   await enter(page, 'Background opacity', '30')
@@ -1854,7 +1869,7 @@ test('puts a color, a gradient and the user’s own picture behind the person', 
   await openSample(page)
   await card(page, 'Classic ASCII').click()
   let before = await pixels(page)
-  await choose(page, 'Mode', 'Color')
+  await chooseMode(page, 'Color')
   await button(page, 'Background color: #000000').click()
   await page.getByRole('dialog', { name: 'Background color' }).getByRole('textbox').fill('#204080')
   await page.keyboard.press('Enter')
@@ -1885,7 +1900,7 @@ test('says so when the artwork is lost in its background, and puts that right at
   await card(page, 'Classic ASCII').click()
   const notice = page.getByText('The artwork is hard to see against this background.')
   await expect(notice).toHaveCount(0)
-  await choose(page, 'Mode', 'Color')
+  await chooseMode(page, 'Color')
   await expect(notice).toHaveCount(0)
   await button(page, 'Background color: #000000').click()
   await page.getByRole('dialog', { name: 'Background color' }).getByRole('textbox').fill('#FFFFFF')
@@ -1901,7 +1916,7 @@ test('says so when the artwork is lost in its background, and puts that right at
 test('asks for a picture when a shared look uses one, and says in the dialog that the link has none', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
   await openSample(page)
-  await choose(page, 'Mode', 'Your picture')
+  await chooseMode(page, 'Your picture')
   await button(page, 'Share').click()
   await expect(page.getByRole('dialog')).toContainText('Your background picture is not in it')
   await page.keyboard.press('Escape')
@@ -1989,14 +2004,13 @@ for (const width of [1440, 900, 390]) {
     await page.setViewportSize({ width, height: 900 })
     await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
     await openSample(page)
-    await section(page, 'Style')
     for (const theme of ['dark', 'light']) {
       await page.evaluate((dark) => document.documentElement.classList.toggle('dark', dark), theme === 'dark')
       await section(page, 'Photo')
       expect(await seriousProblems(page), `photo, ${theme}`).toEqual([])
       await section(page, 'Crop')
       expect(await seriousProblems(page), `crop, ${theme}`).toEqual([])
-      await section(page, 'Style')
+      await background(page)
       for (const mode of ['Gradient', 'Your picture']) {
         await choose(page, 'Mode', mode)
         await expect(page.getByRole('listbox')).toHaveCount(0)
@@ -2009,6 +2023,7 @@ for (const width of [1440, 900, 390]) {
 test('chooses the background and turns the photo by keyboard alone', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
   await openSample(page)
+  await background(page)
   const mode = page.getByRole('combobox', { name: 'Mode', exact: true })
   await mode.focus()
   await page.keyboard.press('Enter')
@@ -2056,7 +2071,7 @@ async function choosePictureOf(page: Page, edge: number, color: string): Promise
 test('keeps the pixels of one background picture, however many were tried, and brings each back', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
   await openSample(page)
-  await choose(page, 'Mode', 'Your picture')
+  await chooseMode(page, 'Your picture')
   const session = await page.context().newCDPSession(page)
   const held = async () => {
     await session.send('HeapProfiler.collectGarbage')
@@ -2079,7 +2094,7 @@ test('keeps the pixels of one background picture, however many were tried, and b
 async function withPictures(page: Page) {
   await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
   await openSample(page)
-  await choose(page, 'Mode', 'Your picture')
+  await chooseMode(page, 'Your picture')
   await choosePictureOf(page, 64, '#ff0000')
   await page.evaluate(async () => {
     const file = async (edge: number, color: string) => {
@@ -2198,7 +2213,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     const viewport = page.locator('#settings [role="tabpanel"] [data-slot="scroll-area-viewport"]').filter({ visible: true })
     await viewport.evaluate((element) => (element.scrollTop = element.scrollHeight))
     await section(page, 'Style')
-    for (const name of ['Colors', 'Effects', 'Photo', 'Cutout', 'Crop', 'Style']) {
+    for (const name of ['Layers', 'Colors', 'Effects', 'Photo', 'Cutout', 'Crop', 'Style']) {
       const frames = await page.getByRole('tab', { name: new RegExp(`^${name}`) }).evaluate(async (tab) => {
         const seen: { widths: number[]; focused: boolean }[] = []
         const look = () =>
@@ -2246,7 +2261,7 @@ test('asks for the background picture again, and holds no export, when it cannot
     }
   })
   await openSample(page)
-  await choose(page, 'Mode', 'Your picture')
+  await chooseMode(page, 'Your picture')
   await choosePictureOf(page, 64, '#ff0000')
   await choosePictureOf(page, 64, '#00ff00')
   await page.evaluate(() => Object.assign(window, { broken: true }))

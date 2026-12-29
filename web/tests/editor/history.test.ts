@@ -231,7 +231,7 @@ it('takes a straightening drag in one step, and gives it back with a crop that i
 })
 
 it('takes a background picture as a step, keeps it through looks and the next photo, and drops it at a reset', () => {
-  const picture = { file: new Blob(), tone: undefined }
+  const picture = { file: new Blob(), tone: undefined, shape: 1 }
   const chosen = after({ type: 'picture', picture })
   expect(chosen.present.picture).toBe(picture)
   expect(reduce(chosen, { type: 'undo' }).present.picture).toBeUndefined()

@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button'
 import { paint } from './bitmaps'
 import { BrushBar, type Brush } from './cutout/BrushBar'
 import { BrushLayer } from './cutout/BrushLayer'
+import { PendingStrokes, type Released } from './cutout/PendingStrokes'
+import { paintedWith } from './cutout/useBrushed'
 import { CompareDivider } from './CompareDivider'
 import type { Frame } from './frame/crop'
 import { dragging as controlDragged, onDragsEnd } from './inspector/useDragged'
@@ -90,6 +92,12 @@ function useBox() {
 /** Why there is no current rendering: it failed, the style's settings cannot be drawn, or the context is gone. */
 type Problem = { failure: string } | 'refused' | 'lost'
 
+/** Why the settings of a layer's style cannot be drawn. */
+export interface StyleError {
+  layer: number
+  message: string
+}
+
 interface Props extends DropProps, DockProps {
   photo: EditorPhoto | undefined
   /** Whether the photo is the sample the editor opened with, not yet acknowledged. */
@@ -97,11 +105,15 @@ interface Props extends DropProps, DockProps {
   onDismissIntro(): void
   recipe: Recipe
   /** Why the style's settings cannot be drawn, or undefined once they can. */
-  onStyleError(message: string | undefined): void
+  onStyleError(error: StyleError | undefined): void
   /** The brush, while edges are refined. */
   brush: Brush | undefined
   onBrush(brush: Brush | undefined): void
   onStroke(stroke: Stroke): void
+  /** What is brushed over the cutout. */
+  strokes: readonly Stroke[] | undefined
+  /** They could not be painted, and no picture will show them. */
+  unpainted: boolean
   view: View
   onView(update: (view: View) => View): void
   /** Told the screen pixels of each picture pixel as the picture is shown. */
@@ -126,7 +138,7 @@ interface Props extends DropProps, DockProps {
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling } = props
+  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling } = props
   const [viewport, box] = useBox()
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
@@ -161,8 +173,10 @@ export const Stage = memo(function Stage(props: Props) {
       failed: (error) => {
         asked.current = undefined
         console.warn('The preview could not be drawn', error)
-        if (error instanceof RecipeError && error.field === 'style.params') {
-          onStyleError(`${error.message.replace(/^style\.params: the/, 'The')}.`)
+        // `style.params` is the bottom layer's, `layers[n].style.params` that of the one `n + 1` up.
+        const at = error instanceof RecipeError ? /^(?:layers\[(\d+)\]\.)?style\.params$/.exec(error.field) : null
+        if (at) {
+          onStyleError({ layer: at[1] === undefined ? 0 : Number(at[1]) + 1, message: `${error.message.replace(/^.*style\.params: the/, 'The')}.` })
           setProblem('refused')
         } else {
           setProblem({ failure: error.message })
@@ -357,6 +371,21 @@ export const Stage = memo(function Stage(props: Props) {
     return { x: crop.x + seen.x * scale, y: crop.y + seen.y * scale, width: seen.width * scale, height: seen.height * scale }
   }, [crop?.x, crop?.y, crop?.width, placed?.width, seen?.x, seen?.y, seen?.width, seen?.height])
 
+  // A released stroke stays on screen until the artwork drawn with it is there, or it is taken back.
+  const [released, setReleased] = useState<readonly Released[]>([])
+  const onArtwork = drawn?.mask && paintedWith.get(drawn.mask)
+  const pending = released.filter(
+    (each) => !unpainted && each.image === image && each.turn === drawnTurn && strokes?.includes(each.stroke) && !onArtwork?.includes(each.stroke),
+  )
+  if (pending.length !== released.length) setReleased(pending)
+  const keep = useCallback(
+    (stroke: Stroke, shape: Pick<Released, 'points' | 'radius'>) => {
+      setReleased((now) => [...now, { stroke, image: image!, turn: drawnTurn, ...shape }])
+      onStroke(stroke)
+    },
+    [image, drawnTurn, onStroke],
+  )
+
   const sides = compared && seen ? compareClips(onPixels(seen.x + split * seen.width, devicePixelRatio)) : undefined
 
   if (!supported) {
@@ -456,9 +485,10 @@ export const Stage = memo(function Stage(props: Props) {
                 />
               </div>
               {angling && <Level />}
+              {pending.length > 0 && <PendingStrokes released={pending} crop={crop!} />}
               {brush && brushed && (
                 <div className="absolute" style={{ left: seen!.x, top: seen!.y, width: seen!.width, height: seen!.height }}>
-                  <BrushLayer brush={brush} crop={brushed} image={image!} turn={drawnTurn} onStroke={onStroke} />
+                  <BrushLayer brush={brush} crop={brushed} image={image!} turn={drawnTurn} onStroke={keep} />
                 </div>
               )}
             </div>

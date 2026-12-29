@@ -1,12 +1,14 @@
 import { createRenderer, type Photo, type Recipe } from '../../engine'
 import { registry } from '../../effects'
-import { backed, encodePicture, encodePng, longestEdge, renderGrid, renderPicture, toSvg, toText, type PngSize, type TextStyle } from '../../export'
+import { backed, encodePicture, encodePng, longestEdge, renderGrid, renderPicture, toSvg, renderText, type PngSize } from '../../export'
 import { isPicture, type Format } from './formats'
 
 export interface Settings {
   format: Format
   size: PngSize
   transparent: boolean
+  /** The layer a text holds, the topmost that is text by default. */
+  layer?: number | undefined
 }
 
 /** Lets the dialog paint what it says before drawing holds the page. */
@@ -19,7 +21,7 @@ const painted = () => new Promise<void>((done) => requestAnimationFrame(() => se
 export async function produce(
   photo: Photo,
   recipe: Recipe,
-  { format, size, transparent }: Settings,
+  { format, size, transparent, layer }: Settings,
   signal: AbortSignal,
   copy = false,
 ): Promise<Blob> {
@@ -41,8 +43,7 @@ export async function produce(
       const { svg } = await toSvg(renderer, photo, backed(recipe, transparent), { size: longestEdge(size, photo) })
       blob = new Blob([svg], { type: 'image/svg+xml' })
     } else {
-      const cells = await renderer.cells(photo, recipe)
-      blob = new Blob([toText(cells, recipe.style.id as TextStyle)], { type: 'text/plain' })
+      blob = new Blob([await renderText(renderer, photo, recipe, layer)], { type: 'text/plain' })
     }
     signal.throwIfAborted()
     return blob

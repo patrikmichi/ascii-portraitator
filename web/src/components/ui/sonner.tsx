@@ -32,7 +32,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       toastOptions={{
         classNames: {
-          toast: "cn-toast",
+          toast: "cn-toast !font-sans",
+          actionButton: "!rounded-md",
+          // A second action, which the usual grey would show as one that is not open.
+          cancelButton: "!rounded-md !border !border-input !bg-transparent !text-foreground",
         },
       }}
       {...props}

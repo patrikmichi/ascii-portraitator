@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Turn } from '../engine'
 import { importedProvider } from '../masking'
+import { runJob } from '../masking/background'
 import { faceQuarter, type Quarter } from '../portrait'
 import type { Opening } from './cutout/stale'
 import { acceptedTypes, decodePhoto, withFaces, type LoadedPhoto } from './photo'
@@ -90,7 +91,8 @@ export function usePhotos(announce: (message: string) => void) {
         if (!acceptedTypes.includes(blob.type)) throw new Error(`The type ${blob.type} is not accepted`)
         const decoded = await decodePhoto(blob, name)
         const ready = await readyMask(mask, decoded.photo.image, signal)
-        const loaded = { ...decoded, ready, saved: project?.mask }
+        const saved = project?.mask && (await runJob({ kind: 'take', mask: project.mask }, signal))
+        const loaded = { ...decoded, ready, saved }
         signal.throwIfAborted()
         // Only a photo that has decoded replaces the one whose faces are being looked for.
         detecting.current?.abort()

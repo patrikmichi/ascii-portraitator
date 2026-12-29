@@ -8,7 +8,7 @@ import { factor } from '../inspector/units'
 import type { contrastProblem } from './contrast'
 import { ContrastNotice } from './ContrastNotice'
 
-const backgrounds: readonly { value: Backdrop; label: string }[] = [
+export const backgrounds: readonly { value: Backdrop; label: string }[] = [
   { value: 'palette', label: 'Look color' },
   { value: 'color', label: 'Color' },
   { value: 'gradient', label: 'Gradient' },

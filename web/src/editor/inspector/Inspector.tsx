@@ -1,17 +1,23 @@
-import { RotateCcwIcon } from 'lucide-react'
-import { memo, useEffect, type ReactNode } from 'react'
+import { PlusIcon, RotateCcwIcon } from 'lucide-react'
+import { memo, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
 import { RadioGroup, RadioGroupSwatch } from '@/components/ui/radio-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useMedia } from '@/lib/media'
-import type { PictureProps } from '../background/BackgroundSettings'
-import { contrastProblem, type Tones } from '../background/contrast'
+import { BackgroundSettings, type PictureProps } from '../background/BackgroundSettings'
+import type { Tones } from '../background/contrast'
 import { ContrastNotice } from '../background/ContrastNotice'
-import { styleGroups } from '../../effects'
+import { parseRecipe, styleGroups } from '../../effects'
 import type { Recipe } from '../../engine'
 import { styleById, swatches, swatchOf, withStyle, withSwatch } from '../catalog'
 import { IconButton } from '../IconButton'
+import { backdropName, LayersSection, untouched } from '../layers/LayersSection'
+import { added, drawnProblem, mostLayers, nextLayer, stackOf, titles, viewOf, within } from '../layers/stack'
 import { stackedScreen } from '../layout'
+import type { StyleError } from '../Stage'
+import type { EditorPhoto } from '../photo'
+import { layersOf } from '../../engine'
 import { AdjustSection } from './AdjustSection'
 import { ColorFilter } from './ColorFilter'
 import { ColorSection } from './ColorSection'
@@ -23,6 +29,7 @@ import { Group } from './Group'
 import { NumberSetting } from './NumberSetting'
 import { Rail, sectionName } from './Rail'
 import { SearchSelect } from './SearchSelect'
+import { SelectSetting } from './SelectSetting'
 import { sectionReset, sections, type Section } from './sections'
 import { colorFilterId } from './steps'
 import { StyleSection } from './StyleSection'
@@ -38,6 +45,16 @@ const styles = styleGroups.map((group) => ({
 interface Props extends SectionProps {
   section: Section
   onSection(section: Section): void
+  /** The photo as the looks are shown on it, which the layers' previews are drawn from. */
+  photo: EditorPhoto | undefined
+  /** The layer that Style and Colors edit, 0 at the bottom. */
+  layer: number
+  onLayer(index: number): void
+  /** The background's row of the layers is the chosen one. */
+  behind: boolean
+  onBehind(behind: boolean): void
+  /** Cuts the person out. Absent while that is on. */
+  onCutOut: (() => void) | undefined
   /** The name of the look the settings started from. */
   name: string
   /** That look as made. */
@@ -46,8 +63,12 @@ interface Props extends SectionProps {
   strength: number
   onStrength(value: number, transient?: boolean): void
   faces: number | undefined
+  /** There is a mask, which a layer drawn on the background needs: transparency of the photo's own gives none. */
+  masked: boolean
   /** Why the style's settings cannot be drawn. */
-  styleError: string | undefined
+  styleError: StyleError | undefined
+  /** The look the gallery marks for the chosen one of several layers, which a new layer starts with. */
+  look: Recipe | undefined
   picture: PictureProps
   tones: Tones
   cutoutSettings: ReactNode
@@ -68,16 +89,21 @@ interface HeaderProps {
   change: SectionProps['change']
   /** Resets a section of the photo, which the look has no settings for. */
   onPhotoReset: (() => void) | undefined
+  /** Adds a layer, in the header of the layers. */
+  onAdd: (() => void) | undefined
+  /** The picture has all the layers it can have. */
+  full: boolean
 }
 
 /** A section's name and what goes for all of it, which the drag of one of its settings leaves as it is. */
-const SectionHeader = memo(function SectionHeader({ section, modified, style, own, disabled, change, onPhotoReset }: HeaderProps) {
+const SectionHeader = memo(function SectionHeader({ section, modified, style, own, disabled, change, onPhotoReset, onAdd, full }: HeaderProps) {
   return (
     <div className="flex h-12 shrink-0 items-center gap-1 border-b pr-3 pl-4 short:h-10">
       <h3 className="text-[0.9375rem] font-semibold">{sectionName[section]}</h3>
       {modified && (
         <IconButton
-          label={`Reset ${sectionName[section].toLowerCase()} settings`}
+          // Of the layers section, a look sets the background alone.
+          label={`Reset ${section === 'layers' ? 'background' : sectionName[section].toLowerCase()} settings`}
           hint="Back to the look's settings"
           size="icon-xs"
           disabled={disabled}
@@ -85,6 +111,19 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
         >
           <RotateCcwIcon />
         </IconButton>
+      )}
+      {onAdd && (
+        <div className="ml-auto flex items-center gap-2">
+          {full && (
+            <span id="full" className="text-xs text-muted-foreground">
+              Four at most
+            </span>
+          )}
+          <Button variant="outline" className="h-8 gap-1 px-2.5" aria-label="Add layer" aria-describedby={full ? 'full' : undefined} disabled={disabled || full} onClick={onAdd}>
+            <PlusIcon />
+            Add
+          </Button>
+        </div>
       )}
       {section === 'style' && (
         <SearchSelect
@@ -101,17 +140,76 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
 })
 
 export const Inspector = memo(function Inspector(props: Props) {
-  const { section, onSection, name, own, strength, onStrength, faces, styleError, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, ...shared } = props
-  const { recipe, disabled, change, commit } = shared
+  const { section, onSection, name, own, strength, onStrength, faces, styleError, look, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, masked, ...rest } = props
+  const { photo, layer: chosen, onLayer, behind, onBehind, onCutOut, ...shared } = rest
+  const { recipe, cutout, disabled, change, commit } = shared
+  const layers = layersOf(recipe, { mask: masked ? true : undefined })
+  const layer = Math.min(chosen, layers.length - 1)
+  /** The chosen layer as a recipe of its own, which Style and Colors edit. */
+  const view = viewOf(recipe, layer)
+  const changeLayer = useCallback<SectionProps['change']>(
+    (update, transient) => change((now) => within(now, layer, update), transient),
+    [change, layer],
+  )
+  const onView = { ...shared, recipe: view, change: changeLayer }
+  // A layer above the bottom one has its style's own settings to go back to, and the look's colors.
+  const ownView = layer
+    ? { ...view, style: parseRecipe({ version: 1, style: { id: view.style.id } }).style, intensity: own.intensity, color: own.color, styleOpacity: 1, blend: 'normal' as const }
+    : own
 
   // An explanation of why nothing is drawn has to be in sight.
   useEffect(() => {
-    if (styleError) onSection('style')
-  }, [styleError, onSection])
+    if (!styleError) return
+    onSection('style')
+    onLayer(styleError.layer)
+  }, [styleError?.layer, styleError?.message, onSection])
 
-  const problem = contrastProblem(recipe, tones)
+  const problem = drawnProblem(recipe, tones, masked)
+  const names = titles(stackOf(recipe))
+  const [fresh, setFresh] = useState<{ index: number; as: string }>()
+  const add = useCallback(() => {
+    // Made here as well as in the change, to know what the new layer looks like as added.
+    const layer = nextLayer(recipe, look ?? own, masked)
+    change((now) => added(now, layer))
+    const index = stackOf(recipe).length
+    setFresh({ index, as: untouched({ index, layer }) })
+    onBehind(false)
+    onLayer(index)
+  }, [recipe, own, look, masked, change, onBehind, onLayer])
+  const unchosen = !disabled && recipe.backdrop === 'picture' && !picture.chosen
+  const uncut = !disabled && !cutout && recipe.backdrop !== 'palette'
+  const openBackground = useCallback(() => {
+    onBehind(true)
+    onSection('layers')
+  }, [onBehind, onSection])
   const body: Record<Section, ReactNode> = {
-    style: <StyleSection {...shared} own={own} error={styleError} picture={picture} problem={problem} />,
+    style: (
+      <StyleSection
+        {...onView}
+        own={ownView}
+        error={styleError?.layer === layer ? styleError.message : undefined}
+        bottom={layer === 0}
+        background={{ name: backdropName(recipe), waiting: !disabled && (problem !== undefined || unchosen || uncut), onOpen: openBackground }}
+      />
+    ),
+    layers: (
+      <LayersSection
+        {...shared}
+        cutout={masked}
+        transparent={cutout && !masked}
+        photo={photo}
+        layer={layer}
+        onLayer={(index) => {
+          onBehind(false)
+          onLayer(index)
+        }}
+        behind={behind}
+        onBehind={() => onBehind(true)}
+        added={fresh}
+        onCutOut={onCutOut}
+        background={<BackgroundSettings {...{ recipe, own, cutout, disabled, change, commit, picture, problem }} />}
+      />
+    ),
     colors: (
       <>
         <Group>
@@ -121,8 +219,8 @@ export const Inspector = memo(function Inspector(props: Props) {
                 aria-labelledby={ids.label}
                 className="flex w-full justify-between gap-1 pt-1"
                 disabled={disabled}
-                value={swatchOf(recipe, own)}
-                onValueChange={(id) => change((now) => withSwatch(now, own, id as string))}
+                value={swatchOf(view, own)}
+                onValueChange={(id) => changeLayer((now) => withSwatch(now, own, id as string))}
               >
                 <RadioGroupSwatch value="look" label="Look colors" color={lookColors} className="size-8" />
                 {swatches.map(({ id, label, color }) => (
@@ -133,10 +231,10 @@ export const Inspector = memo(function Inspector(props: Props) {
           </Field>
         </Group>
         <Group title="Custom colors">
-          <ColorSection {...shared} />
-          {!disabled && <ContrastNotice problem={problem} change={change} />}
+          <ColorSection {...onView} />
+          {!disabled && layer === problem?.layer && <ContrastNotice problem={problem} change={change} />}
         </Group>
-        <Group title="Color filter">
+        <Group title={layers.length > 1 ? 'Color filter, whole picture' : 'Color filter'}>
           <ColorFilter {...shared} />
         </Group>
       </>
@@ -172,7 +270,7 @@ export const Inspector = memo(function Inspector(props: Props) {
 
   const effects = recipe.post.filter((step) => step.id !== colorFilterId).length
   const stacked = useMedia(stackedScreen)
-  const { background, ink, accent } = recipe.color
+  const { background, ink, accent } = view.color
   return (
     <LookColors value={accent ? [background, ink, accent] : [background, ink]}>
       <Tabs
@@ -186,7 +284,8 @@ export const Inspector = memo(function Inspector(props: Props) {
         <Rail effects={effects} />
         {sections.map((each) => {
           const photoReset = each === 'crop' ? onUncrop : each === 'cutout' ? onResetCutout : undefined
-          const reset = photoReset ?? sectionReset(each, recipe, own)
+          const edited = each === 'style' || each === 'colors'
+          const reset = photoReset ?? (edited ? sectionReset(each, view, ownView) : sectionReset(each, recipe, own))
           return (
             // The section before is kept for a frame, inert, and would share the room. Tailwind's
             // `inert:` would hide this one too under anything inert.
@@ -194,12 +293,25 @@ export const Inspector = memo(function Inspector(props: Props) {
               <SectionHeader
                 section={each}
                 modified={reset !== undefined}
-                style={recipe.style.id}
-                own={own}
+                style={view.style.id}
+                own={edited ? ownView : own}
                 disabled={disabled}
-                change={change}
+                change={edited ? changeLayer : change}
                 onPhotoReset={photoReset}
+                onAdd={each === 'layers' ? add : undefined}
+                full={layers.length >= mostLayers}
               />
+              {edited && layers.length > 1 && (
+                <div className="shrink-0 border-b px-4 py-2">
+                  <SelectSetting
+                    label="Editing layer"
+                    value={String(layer)}
+                    options={layers.toReversed().map((status) => ({ value: String(status.index), label: `${status.index + 1} · ${names[status.index]}` }))}
+                    disabled={disabled}
+                    onChange={(next) => onLayer(Number(next))}
+                  />
+                </div>
+              )}
               <ScrollArea className="min-h-0 flex-1">{body[each]}</ScrollArea>
             </TabsContent>
           )

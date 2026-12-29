@@ -1,8 +1,8 @@
 import type { Job, JobReply } from './jobs'
-import type { Mask } from './types'
+import type { CutMask } from './types'
 
 /** Runs a job in a worker of its own, which ending it cancels. */
-export function runJob(job: Job, signal: AbortSignal): Promise<Mask> {
+export function runJob(job: Job, signal: AbortSignal): Promise<CutMask> {
   signal.throwIfAborted()
   const worker = new Worker(new URL('./jobs.ts', import.meta.url), { type: 'module' })
   return new Promise((resolve, reject) => {

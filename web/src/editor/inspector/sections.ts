@@ -1,14 +1,16 @@
-import type { Recipe } from '../../engine'
+import { groundOf, type Recipe } from '../../engine'
 import { colorFilterId, ordered } from './steps'
 
 /** The settings of the rail, in its order. */
-export const sections = ['style', 'colors', 'effects', 'photo', 'cutout', 'crop'] as const
+export const sections = ['style', 'layers', 'colors', 'effects', 'photo', 'cutout', 'crop'] as const
 
 export type Section = (typeof sections)[number]
 
 /** The parts of a recipe each section sets. Cutout and crop belong to the photo, not to the look. */
 const parts: Record<Section, readonly (keyof Recipe)[]> = {
-  style: ['style', 'font', 'intensity', 'backdrop', 'backdropSoftness', 'backdropOpacity', 'backdropColor', 'backdropGradient', 'backdropPicture', 'blend', 'styleOpacity'],
+  style: ['style', 'font', 'intensity', 'blend', 'styleOpacity'],
+  // The background, which is all of the layers that a look sets, with the color under it.
+  layers: ['backdrop', 'backdropSoftness', 'backdropOpacity', 'backdropColor', 'backdropGradient', 'backdropPicture'],
   colors: ['color'],
   effects: [],
   photo: ['adjust', 'faceDetail'],
@@ -25,10 +27,14 @@ export function sectionReset(section: Section, recipe: Recipe, own: Recipe): ((n
   const keys = parts[section]
   const post = section === 'colors' || section === 'effects' ? section : undefined
   const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other)
-  if (keys.every((key) => same(recipe[key], own[key])) && (!post || same(steps(post, recipe), steps(post, own)))) return
+  // The color under the backdrops can be kept apart from the bottom layer's or be it, so the one in
+  // effect counts. Without one kept apart on either side, it is the Colors section's to reset.
+  const ground = section === 'layers' && (recipe.ground ?? own.ground) !== undefined && groundOf(recipe) !== groundOf(own)
+  if (keys.every((key) => same(recipe[key], own[key])) && !ground && (!post || same(steps(post, recipe), steps(post, own)))) return
   return (now) => ({
     ...now,
     ...Object.fromEntries(keys.map((key) => [key, own[key]])),
+    ...(ground && { ground: groundOf(own) }),
     ...(post && { post: ordered([...steps(post, own), ...steps(post === 'colors' ? 'effects' : 'colors', now)]) }),
   })
 }

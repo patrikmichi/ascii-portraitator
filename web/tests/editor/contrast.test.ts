@@ -102,6 +102,25 @@ it('judges the look’s color too where a picture shown whole leaves it in sight
   expect(contrastProblem(recipe({ color: black, backdrop: 'picture' }), { picture: 0.02 })).toBeUndefined()
 })
 
+it('judges the artwork by the color under the backdrop, and writes its change there', () => {
+  // Another layer's color stayed under the picture when this one became the bottom.
+  const lost = recipe({ color: white, ground: '#EEEEEE' })
+  const inked = fixed(lost)
+  expect(inked).toMatchObject({ ground: '#EEEEEE', color: { ink: '#000000', background: '#000000' } })
+})
+
+it('moves the ground that was kept, not the colors inside the marks', () => {
+  const photo = { mode: 'photo', background: '#101010', ink: '#FFFFFF' }
+  const next = fixed(recipe({ color: photo, ground: '#303030', backdrop: 'picture' }), { picture: 0.03, subject: 0.02 })
+  expect(next).toMatchObject({ ground: '#FFFFFF', color: { background: '#101010' } })
+})
+
+it('leaves out the look’s color where a picture shown whole leaves none of it in sight', () => {
+  const whole = recipe({ color: { ...white, background: '#FFFFFF' }, backdrop: 'picture', backdropPicture: { fit: 'contain' } })
+  expect(contrastProblem(whole, { picture: 0.02, bands: false })).toBeUndefined()
+  expect(contrastProblem(whole, { picture: 0.02, bands: true })).toBeDefined()
+})
+
 it('averages what shows of a picture alone', () => {
   const data = Uint8ClampedArray.from([255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 0])
   expect(meanLuminance({ data })).toBeCloseTo(0.5)

@@ -1,10 +1,11 @@
-import { ContrastIcon, CropIcon, PaletteIcon, ScissorsIcon, ShapesIcon, SparklesIcon, type LucideIcon } from 'lucide-react'
+import { ContrastIcon, CropIcon, LayersIcon, PaletteIcon, ScissorsIcon, ShapesIcon, SparklesIcon, type LucideIcon } from 'lucide-react'
 import { TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { sections, type Section } from './sections'
 
 export const sectionName: Record<Section, string> = {
   style: 'Style',
+  layers: 'Layers',
   colors: 'Colors',
   effects: 'Effects',
   photo: 'Photo',
@@ -14,6 +15,7 @@ export const sectionName: Record<Section, string> = {
 
 const icons: Record<Section, LucideIcon> = {
   style: ShapesIcon,
+  layers: LayersIcon,
   colors: PaletteIcon,
   effects: SparklesIcon,
   photo: ContrastIcon,
