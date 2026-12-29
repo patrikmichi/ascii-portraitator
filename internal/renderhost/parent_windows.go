@@ -23,11 +23,16 @@ func endWithParent(cmd *exec.Cmd) {
 
 // contain puts a suspended process in a job object and lets it run. What it
 // starts belongs to the job too, and ends with it. A process that no job takes
-// runs without one.
+// runs without one. One that has been waited for is left alone: its ID may be
+// another program's by now.
 func contain(process *os.Process) {
-	pid := uint32(process.Pid)
-	_ = holdInJob(pid)
-	if resume(pid) != nil {
+	var stuck error
+	// The ID stays the process's while the handle is held.
+	_ = process.WithHandle(func(handle uintptr) {
+		_ = holdInJob(windows.Handle(handle))
+		stuck = resume(uint32(process.Pid))
+	})
+	if stuck != nil {
 		_ = process.Kill() // it would stay suspended
 	}
 }
@@ -35,7 +40,7 @@ func contain(process *os.Process) {
 // holdInJob puts the process in a new job object, and closes the job when the
 // process has exited. Windows then ends what the process started, as it does
 // when this program dies and its handles close.
-func holdInJob(pid uint32) (err error) {
+func holdInJob(process windows.Handle) (err error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return err
@@ -55,18 +60,20 @@ func holdInJob(pid uint32) (err error) {
 		uintptr(unsafe.Pointer(limits)), uint32(unsafe.Sizeof(*limits))); err != nil {
 		return err
 	}
-	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, pid)
-	if err != nil {
+	// The waiter keeps a handle of its own, past the one the caller lends.
+	var waited windows.Handle
+	self := windows.CurrentProcess()
+	if err := windows.DuplicateHandle(self, process, self, &waited, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
 		return err
 	}
 	if err := windows.AssignProcessToJobObject(job, process); err != nil {
-		_ = windows.CloseHandle(process)
+		_ = windows.CloseHandle(waited)
 		return err
 	}
 	go func() {
-		_, _ = windows.WaitForSingleObject(process, windows.INFINITE)
+		_, _ = windows.WaitForSingleObject(waited, windows.INFINITE)
 		_ = windows.CloseHandle(job)
-		_ = windows.CloseHandle(process)
+		_ = windows.CloseHandle(waited)
 	}()
 	return nil
 }

@@ -29,6 +29,8 @@ const (
 // pipes, and "orphan-once" does so the first time only.
 func standIn(kind string) {
 	switch kind {
+	case "exits":
+		os.Exit(0)
 	case "helper":
 		time.Sleep(20 * time.Second)
 		os.Exit(0)

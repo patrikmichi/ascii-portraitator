@@ -80,3 +80,39 @@ func TestProfileGoesWithWhatChromeStarted(t *testing.T) {
 		t.Fatalf("profiles left: %v %v", left, err)
 	}
 }
+
+// The number of a process that has been waited for may be another's by now.
+func TestContainLeavesAloneAProcessThatIsGone(t *testing.T) {
+	gone := exec.Command(os.Args[0], "--helper")
+	gone.Env = append(os.Environ(), standInKind+"=exits")
+	if err := gone.Run(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Another, held suspended: it says nothing unless something lets it run.
+	other := exec.Command(os.Args[0], "--parent")
+	other.Env = append(os.Environ(), standInKind+"=parent")
+	output, err := other.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	endWithParent(other)
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	said := make(chan string, 1)
+	go func() {
+		line, _ := bufio.NewReader(output).ReadString('\n')
+		said <- line
+	}()
+	defer func() { _ = other.Process.Kill(); <-said; _ = other.Wait() }()
+
+	gone.Process.Pid = other.Process.Pid
+	contain(gone.Process)
+	select {
+	case line := <-said:
+		said <- line
+		t.Fatalf("the other process was let run, and said %q", line)
+	case <-time.After(2 * time.Second):
+	}
+}
