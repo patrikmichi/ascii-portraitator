@@ -6,14 +6,14 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useMedia } from '@/lib/media'
 import { BackgroundSettings, type PictureProps } from '../background/BackgroundSettings'
-import { contrastProblem, type Tones } from '../background/contrast'
+import type { Tones } from '../background/contrast'
 import { ContrastNotice } from '../background/ContrastNotice'
 import { parseRecipe, styleGroups } from '../../effects'
 import type { Recipe } from '../../engine'
 import { styleById, swatches, swatchOf, withStyle, withSwatch } from '../catalog'
 import { IconButton } from '../IconButton'
 import { backdropName, LayersSection, untouched } from '../layers/LayersSection'
-import { added, mostLayers, nextLayer, stackOf, titles, viewOf, within } from '../layers/stack'
+import { added, drawnProblem, mostLayers, nextLayer, stackOf, titles, viewOf, within } from '../layers/stack'
 import { stackedScreen } from '../layout'
 import type { EditorPhoto } from '../photo'
 import { layersOf } from '../../engine'
@@ -159,7 +159,7 @@ export const Inspector = memo(function Inspector(props: Props) {
     if (styleError) onSection('style')
   }, [styleError, onSection])
 
-  const problem = contrastProblem(recipe, tones)
+  const problem = drawnProblem(recipe, tones, masked)
   const names = titles(stackOf(recipe))
   const [fresh, setFresh] = useState<{ index: number; as: string }>()
   const add = useCallback(() => {
@@ -227,7 +227,7 @@ export const Inspector = memo(function Inspector(props: Props) {
         </Group>
         <Group title="Custom colors">
           <ColorSection {...onView} />
-          {!disabled && layer === 0 && <ContrastNotice problem={problem} change={change} />}
+          {!disabled && layer === problem?.layer && <ContrastNotice problem={problem} change={change} />}
         </Group>
         <Group title={layers.length > 1 ? 'Color filter, whole picture' : 'Color filter'}>
           <ColorFilter {...shared} />

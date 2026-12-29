@@ -249,6 +249,29 @@ test('does not offer SVG that the cutout on its way will take back', async ({ pa
   release()
 })
 
+test('judges the contrast by the layers that are drawn', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await open(page)
+  // Light marks, which a white background hides.
+  await look(page, 'Classic ASCII').click()
+  const [first] = await names(page)
+  await page.getByRole('button', { name: /^Background/ }).click()
+  await page.getByRole('combobox', { name: 'Mode', exact: true }).click()
+  await page.getByRole('option', { name: 'Color', exact: true }).click()
+  await page.getByRole('button', { name: /^Background color: / }).click()
+  const picker = page.getByRole('dialog', { name: 'Background color' }).getByRole('textbox')
+  await picker.fill('#FFFFFF')
+  await picker.press('Enter')
+  await page.keyboard.press('Escape')
+  const notice = page.getByText('The artwork is hard to see against this background.')
+  await expect(notice).toBeVisible()
+  await button(page, 'Add layer').click()
+  await look(page, 'Braille on white').click()
+  await button(page, `Hide ${first}`).click()
+  await page.getByRole('button', { name: /^Background/ }).click()
+  await expect(notice).toHaveCount(0)
+})
+
 for (const [width, height] of [
   [1440, 900],
   [900, 700],

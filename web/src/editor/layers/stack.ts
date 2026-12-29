@@ -4,6 +4,7 @@
  */
 import { parseRecipe } from '../../effects'
 import { groundOf, layersOf, maxLayers, type Layer, type Recipe } from '../../engine'
+import { contrastProblem, type Tones } from '../background/contrast'
 import { styleById } from '../catalog'
 
 /** How many layers a picture can have. */
@@ -140,3 +141,30 @@ export function within(recipe: Recipe, index: number, update: (view: Recipe) => 
 /** A look's style and colors on one layer, the rest of the picture as it is. */
 export const withLook = (recipe: Recipe, index: number, look: Recipe): Recipe =>
   within(recipe, index, (view) => ({ ...view, ...looked(look) }))
+
+/**
+ * Whether the artwork is hard to make out, judged by the lowest layer that is drawn, with the
+ * change to that layer that makes it clear when there is one.
+ */
+export function drawnProblem(recipe: Recipe, tones: Tones, masked: boolean): { layer: number; fix?: (now: Recipe) => Recipe } | undefined {
+  const drawn = layersOf(recipe, { mask: masked ? true : undefined }).find((each) => !each.omitted)
+  if (!drawn) return
+  const { index } = drawn
+  // The layer as it lies on the background, which is not of its own color where it is above.
+  const judged = (now: Recipe): Recipe => (index ? { ...viewOf(now, index), ground: groundOf(now) } : now)
+  const problem = contrastProblem(judged(recipe), tones)
+  if (!problem) return
+  const { fix } = problem
+  if (!fix) return { layer: index }
+  return {
+    layer: index,
+    fix: index
+      ? (now) => {
+          const before = judged(now)
+          const fixed = fix(before)
+          const next = within(now, index, () => fixed)
+          return fixed.ground === before.ground ? next : { ...next, ground: fixed.ground! }
+        }
+      : fix,
+  }
+}
