@@ -153,3 +153,47 @@ test('half-opaque lettering in the photo over a half-opaque edge covers both, in
   expect(Math.abs(result.png - 223)).toBeLessThanOrEqual(2)
   expect(Math.abs(result.svg - 223)).toBeLessThanOrEqual(2)
 })
+
+test('a title past the effects stays sharp when the last effect is drawn smaller', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { effects, engine, portrait, recipe } = window.studio
+    const title = { content: 'MMMM', font: 'bebas', size: 0.2, y: 0.3, color: '#00FF00' }
+    const under = { ...title, y: 0.7, color: '#FF00FF', effects: true }
+    const look = recipe('ascii', {
+      texts: [title, under],
+      post: [{ id: 'pixel-sort', params: { length: 0.18, lines: 1 } }],
+    })
+    /** Pixels of the title's own color, in a picture drawn with textures of at most `largest`. */
+    const solid = async (largest: number, drawn = look) => {
+      const gl = WebGL2RenderingContext.prototype
+      const parameter = gl.getParameter
+      gl.getParameter = function (name: number) {
+        return name === this.MAX_TEXTURE_SIZE ? largest : parameter.call(this, name)
+      }
+      try {
+        const renderer = engine.createRenderer(effects.registry)
+        const { image } = await renderer.render(portrait(), drawn, { size: 1500 })
+        renderer.dispose()
+        const found: number[] = []
+        for (let i = 0; i < image.data.length; i += 4) {
+          if (image.data[i] === 0 && image.data[i + 1] === 255 && image.data[i + 2] === 0) found.push(i)
+        }
+        return { found, image }
+      } finally {
+        gl.getParameter = parameter
+      }
+    }
+    const [whole, small] = [await solid(8192), await solid(512)]
+    const alone = await solid(512, recipe('ascii', { texts: [title], post: look.post }))
+    const kept = new Set(small.found)
+    return {
+      solid: whole.found.length,
+      lost: whole.found.filter((i) => !kept.has(i)).length,
+      // A title under the effects is drawn with them, at the smaller size.
+      under: small.image.data.some((value, i) => value !== alone.image.data[i]),
+    }
+  })
+  expect(result.solid).toBeGreaterThan(5000)
+  expect(result.lost).toBe(0)
+  expect(result.under).toBe(true)
+})

@@ -817,7 +817,8 @@ function drawImage(
         image = run(clipShader, { input: image, layer }, {})
         gpu.release(carried ? [carried] : [], letters ? [letters] : [])
       }
-      if (finished && !scene.covering && postCount === recipe.post.length) image = lettered(image, over)
+      // Also where no step is left to draw, over a picture that had to be drawn smaller.
+      if (to === steps.length && !scene.covering && postCount === recipe.post.length) image = lettered(image, over)
 
       take(image, tile, [tile.x - origin[0], tile.y - origin[1]], [planned.x, planned.y])
     }
@@ -851,7 +852,9 @@ function drawImage(
     const longest = Math.floor((unit * (room - 2 * steps[far]!.length)) / margin(steps[far]!, unit))
     const small = fitSize({ width, height }, longest)
     const image = new ImageData(small.width, small.height)
-    drawImage(registry, scene, small.width, small.height, far, tileSize, { x: 0, y: 0, ...small }, readInto(gpu, image))
+    // The titles over the picture wait for its full size, where they are sharp.
+    const early = { ...scene, texts: scene.texts.filter(({ text }) => !laidLast(text)) }
+    drawImage(registry, early, small.width, small.height, far, tileSize, { x: 0, y: 0, ...small }, readInto(gpu, image))
     drawn = { area: areas[0]!, image: enlarged(image, width, height, areas[0]!) }
   }
   areas.forEach((area, i) => {
@@ -1055,8 +1058,10 @@ export function createRenderer(registry: Registry) {
     return texture
   }
 
-  /** Runs `work`, and again on a new context when the graphics context is lost during it. */
-  /** `inPhoto` leaves out the texts laid over the picture, for output that has no use for them. */
+  /**
+   * Runs `work`, and again on a new context when the graphics context is lost during it. `inPhoto`
+   * leaves out the texts laid over the picture, for output that has no use for them.
+   */
   async function draw<T>(
     given: Photo,
     input: Recipe,
