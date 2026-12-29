@@ -114,6 +114,11 @@ interface Scene {
   apart: boolean
   /** Without a cutout, the stacked layers then end where the photo's own alpha does, once. */
   faded: boolean
+  /**
+   * For a layer of the whole photo over a photo with a cutout and alpha of its own: the two apart,
+   * so that the mask divides the layers and the photo's alpha then ends all of them.
+   */
+  ends?: { photo: WebGLTexture; mask: WebGLTexture }
   /** A layer takes the whole photo, so the mask is not where the picture ends. */
   uncut: boolean
   /** The cells and the developed frame of the recipe's own style. */
@@ -373,13 +378,23 @@ export function hasAlpha(image: Bitmap): boolean {
   return found
 }
 
-/** The subject in the whole photo, for `maskAt`. */
-function maskTexture(gpu: Gpu, photo: Photo): WebGLTexture {
-  const { width, height, fit } = textureSize(gpu, photo.image)
-  const alpha = fit(cutout(photo)).data
+/** The alpha of an image the size of the photo, as `maskAt` reads it. */
+function alphaTexture(gpu: Gpu, image: Bitmap): WebGLTexture {
+  const { width, height, fit } = textureSize(gpu, image)
+  const alpha = fit(image).data
   const mask = new Uint8Array(width * height)
   for (let i = 0; i < mask.length; i++) mask[i] = alpha[i * 4 + 3]!
   return gpu.texture('R8', width, height, mask, { filter: gpu.gl.LINEAR, mipmaps: true })
+}
+
+/** The subject in the whole photo, for `maskAt`. */
+const maskTexture = (gpu: Gpu, photo: Photo): WebGLTexture => alphaTexture(gpu, cutout(photo))
+
+/** The mask of a photo as the alpha of an image, without the photo's own, which the cutout holds. */
+export function maskAlpha({ image, mask }: Photo): Bitmap {
+  const data = new Uint8ClampedArray(4 * mask!.data.length)
+  for (let i = 0; i < mask!.data.length; i++) data[i * 4 + 3] = mask!.data[i]!
+  return { width: image.width, height: image.height, data }
 }
 
 /** The whole photo, premultiplied, for the original backdrop. */
@@ -396,6 +411,7 @@ interface Upload {
   mask: WebGLTexture
   /** Made when a backdrop first needs it: it is the largest of the textures. */
   original?: WebGLTexture
+  ends?: Scene['ends']
 }
 
 /** What a stage drew of `area`: on the graphics processor where a texture holds it, else read back. */
@@ -646,12 +662,15 @@ function drawImage(
       const drawnLayers = () => {
         if (!apart) return stack(layers)
         // The pass reads nothing before it, so it multiplies the alpha by the photo's.
-        if (scene.faded) return run(scopeShader, { input: stack(layers) }, { u_scope: scopes.indexOf('subject') })
+        const subject = { u_scope: scopes.indexOf('subject') }
+        if (scene.faded) return run(scopeShader, { input: stack(layers) }, subject)
         const outside = stack(layers.filter(({ layer }) => layer.area !== 'subject'))
         held.add(outside)
         const inside = stack(layers.filter(({ layer }) => layer.area !== 'background'))
         held.delete(outside)
-        return run(scopeShader, { input: inside, source: outside }, { u_scope: scopes.indexOf('subject') })
+        const { ends } = scene
+        const mixed = run(scopeShader, { input: inside, source: outside, layer: ends && { u_mask: ends.mask } }, subject)
+        return ends ? run(scopeShader, { input: mixed, layer: { u_mask: ends.photo } }, subject) : mixed
       }
       /** The tile and what is around it, out of what the rendering before this one drew. */
       const taken = (below: Drawn) => {
@@ -893,7 +912,9 @@ export function createRenderer(registry: Registry) {
 
   function upload(current: Gpu, photo: Photo): Upload {
     if (uploaded?.gpu !== current || uploaded.photo.image !== photo.image || uploaded.photo.mask !== photo.mask) {
-      if (uploaded?.gpu === current) current.release([], [uploaded.mask, uploaded.original])
+      if (uploaded?.gpu === current) {
+        current.release([], [uploaded.mask, uploaded.original, uploaded.ends?.photo, uploaded.ends?.mask])
+      }
       uploaded = { gpu: current, photo, mask: maskTexture(current, photo) }
     }
     return uploaded
@@ -993,11 +1014,18 @@ export function createRenderer(registry: Registry) {
         const subjects = sheets.filter(({ layer }) => layer.area === 'subject').length
         // A photo's own alpha is its mask without a cutout, which must not cut each layer alone.
         const faded = !masked && recipe.backdrop === 'transparent' && sheets.length > 1 && hasAlpha(ready.photo.image)
-        const apart = split || faded || (masked && recipe.backdrop === 'transparent' && subjects > 1)
+        const whole = sheets.some(({ layer }) => layer.area === 'all')
+        const ends =
+          masked && whole && recipe.backdrop === 'transparent' && hasAlpha(ready.photo.image)
+            ? (upload.ends ??= { photo: alphaTexture(gpu, ready.photo.image), mask: alphaTexture(gpu, maskAlpha(ready.photo)) })
+            : undefined
+        const apart =
+          split || faded || (masked && recipe.backdrop === 'transparent' && (subjects > 1 || (!!ends && sheets.length > 1)))
         const own: Textures = {}
         const made: Textures[] = []
         // A style that takes the whole photo sees no mask.
-        const open = uncut ? { u_mask: (own.u_mask = gpu.texture('R8', 1, 1, new Uint8Array([255]))) } : undefined
+        // Such a layer still ends where the photo's own alpha does.
+        const open = uncut ? { u_mask: ends?.photo ?? (own.u_mask = gpu.texture('R8', 1, 1, new Uint8Array([255]))) } : undefined
         const drawable = sheets.map((each): Drawable => {
           const { cells, layer, index } = each
           const textures = cellTextures(gpu, cells, height / width, fontById(layer.font))
@@ -1032,6 +1060,8 @@ export function createRenderer(registry: Registry) {
           split,
           apart,
           faded,
+          // One layer alone is ended as it is drawn.
+          ...(ends && apart && { ends }),
           uncut,
           cells,
           frame,

@@ -247,3 +247,31 @@ test('layers over a photo that is transparent itself end where it does, once', a
   )
   expect(result).toBe(0)
 })
+
+for (const [name, above] of [
+  ['alone', []],
+  ['under a subject layer', [solid('#0000FF')]],
+  ['under a background layer', [solid('#0000FF', { area: 'background' })]],
+] as const) {
+  test(`a layer of the whole photo keeps the photo's own alpha with a cutout, ${name}`, async ({ page }) => {
+    const result = await page.evaluate(
+      async ({ whole, above }) => {
+        const { engine, registry, recipe, portrait } = window.harness
+        const renderer = engine.createRenderer(registry)
+        const given = portrait()
+        const data = new Uint8ClampedArray(given.image.data)
+        for (let i = 3; i < data.length; i += 4) data[i] = 192
+        const photo = { ...given, image: { ...given.image, data } }
+        const look = recipe({ ...whole, layers: above, backdrop: 'transparent' })
+        const { image } = await renderer.render(photo, look, { size: 600 })
+        renderer.dispose()
+        const alphas = image.data.filter((_, i) => i % 4 === 3)
+        return { low: alphas.reduce((a, b) => Math.min(a, b)), high: alphas.reduce((a, b) => Math.max(a, b)) }
+      },
+      { whole: solid('#FF0000', { area: 'all' }), above: [...above] },
+    )
+    expect(result.high).toBeLessThanOrEqual(193)
+    // A background layer alone leaves the edge between the two to add up.
+    expect(result.low).toBeGreaterThanOrEqual(191)
+  })
+}
