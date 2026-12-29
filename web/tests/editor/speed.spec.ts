@@ -282,6 +282,74 @@ test('holds the page up for no long task during a drag, a straightening, a toggl
   for (const [what, time] of Object.entries(times)) expect(time, what).toBeLessThan(limit)
 })
 
+/** The time until the page has drawn its answer to a key or a press, in ms. */
+const answered = (control: Locator, event: { key: string; altKey: boolean } | 'press') =>
+  control.evaluate(async (element: HTMLElement, event) => {
+    const from = performance.now()
+    const changed = new Promise<void>((done) => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect()
+        done()
+      })
+      observer.observe(document.querySelector('[aria-label="Settings"]')!, { subtree: true, childList: true, attributes: true, characterData: true })
+    })
+    if (event === 'press') {
+      const at = element.getBoundingClientRect()
+      const held = { bubbles: true, button: 0, pointerId: 1, pointerType: 'mouse', clientX: at.x + at.width / 4, clientY: at.y + at.height / 2 }
+      element.dispatchEvent(new PointerEvent('pointerdown', held))
+      element.dispatchEvent(new PointerEvent('pointerup', held))
+    } else element.dispatchEvent(new KeyboardEvent('keydown', { ...event, bubbles: true }))
+    await changed
+    await new Promise(requestAnimationFrame)
+    return performance.now() - from
+  }, event)
+
+test('answers an opacity drag and a reorder of four layers at once, and holds the page up for no long task', async ({ page, browser }) => {
+  await open(page)
+  await page.getByRole('tab', { name: 'Layers' }).click()
+  for (const look of ['Braille cyan', 'Classic ASCII', 'Green terminal']) {
+    await page.getByRole('button', { name: 'Add layer' }).click()
+    await page.getByRole('radio', { name: look, exact: true }).click()
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  }
+  const rows = page.getByRole('list', { name: 'Layers' }).locator('button[aria-keyshortcuts]')
+  await expect(rows).toHaveCount(4)
+  // The previews of the rows are drawn when there is nothing else to do.
+  await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0, { timeout: 180_000 })
+  await still(page)
+  const settled = async () => {
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+    await still(page)
+  }
+  const drawn = () => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+
+  const before = await drawn()
+  const opacity = await measured(browser, page, () => drag(page), { settled })
+  // The drag did change the picture.
+  expect(await drawn()).not.toBe(before)
+  const slider = await answered(page.locator('[data-slot="slider-track"]').first(), 'press')
+  await settled()
+
+  await rows.first().focus()
+  const order = await rows.allInnerTexts()
+  const reorder = await measured(
+    browser,
+    page,
+    async () => {
+      await page.keyboard.press('Alt+ArrowDown')
+      await page.keyboard.press('Alt+ArrowDown')
+    },
+    { settled },
+  )
+  expect(await rows.allInnerTexts()).not.toEqual(order)
+  const key = await answered(rows.nth(2), { key: 'ArrowUp', altKey: true })
+
+  const times = { opacity: opacity.longest, reorder: reorder.longest, 'answer to a press': Math.round(slider), 'answer to a key': Math.round(key) }
+  console.log('longest tasks and first answers, ms, layers', JSON.stringify(times))
+  for (const task of [opacity, reorder]) if (task.told.length) console.log(task.told.slice(0, 6).join('\n'))
+  for (const [what, time] of Object.entries(times)) expect(time, what).toBeLessThan(limit)
+})
+
 test('holds the page up for no long task while a large background picture is chosen', async ({ page, browser }) => {
   await open(page)
   await page.getByRole('button', { name: /^Background/ }).click()
