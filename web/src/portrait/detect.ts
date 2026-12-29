@@ -20,15 +20,25 @@ export const faceModel: ModelFile = {
  */
 export const faceQuarter = ({ rotate = 0, flipY = false }: Turn = {}) => ((rotate + (flipY ? 180 : 0)) % 360) as Quarter
 
+const surest = (faces: readonly Face[]) => Math.max(0, ...faces.map(({ score }) => score))
+
 /**
- * The faces of the photo, the largest first, found off the page's thread. They are looked for with
- * the photo stood as `turn` shows it, and given in the photo's own pixels.
+ * The faces of the photo in its own pixels, the largest first, found off the page's thread. A photo
+ * that `turn` shows on its side or upside down may be stored that way, or be upright and turned
+ * for effect. So it is looked at both ways, and the surer answer is taken: a face scores higher
+ * upright than turned. `stored` is what was found before with the photo as it is stored.
  */
-export async function detectFaces(image: ImageData, signal: AbortSignal, turn?: Turn): Promise<Face[]> {
+export async function detectFaces(image: ImageData, signal: AbortSignal, turn?: Turn, stored?: readonly Face[]): Promise<Face[]> {
   const model = {
     key: faceModel.url,
     backends: await anyBackend(),
     bytes: (abort: AbortSignal) => loadModelFile(faceModel, abort),
   }
-  return (await runFaceDetector(model, image, signal, faceQuarter(turn))).faces
+  const at = async (quarter: Quarter) => (await runFaceDetector(model, image, signal, quarter)).faces
+  const asStored = async () => (stored ? [...stored] : at(0))
+  const quarter = faceQuarter(turn)
+  if (!quarter) return asStored()
+  const shown = await at(quarter)
+  const other = await asStored()
+  return surest(other) > surest(shown) ? other : shown
 }

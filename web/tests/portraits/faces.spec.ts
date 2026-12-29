@@ -94,3 +94,32 @@ test('the faces of a photo that is stored sideways or upside down are found once
   expect(results).toHaveLength(8)
   for (const distance of results) expect(distance).toBeLessThan(0.15)
 })
+
+test('an upright photo that is turned for effect keeps the faces it has', async ({ page }) => {
+  await open(page)
+  const results = await page.evaluate(async () => {
+    const { decode, detectFaces, headless } = window.studio
+    const { withFaces } = await headless()
+    const editor = await import('/src/editor/photo.ts' as string)
+    const signal = new AbortController().signal
+    const results: { found: number; asked: number[] }[] = []
+    for (const name of ['grey-studio', 'crew']) {
+      const blob = await (await fetch(`/tests/portraits/${name}.jpg`)).blob()
+      const image = await decode(blob)
+      const upright = JSON.stringify(await detectFaces(image, signal))
+      const opened = await editor.withFaces(await editor.decodePhoto(blob, name), signal)
+      const stored = JSON.stringify(opened.photo.faces)
+      for (const quarter of [90, 180, 270] as const) {
+        const turn = { rotate: quarter }
+        const asked = [
+          JSON.stringify(await detectFaces(image, signal, turn)) === upright,
+          JSON.stringify((await withFaces({ image, turn })).faces) === upright,
+          JSON.stringify((await editor.withFaces(opened, signal, quarter)).photo.faces) === stored,
+        ]
+        results.push({ found: JSON.parse(upright).length, asked: asked.map(Number) })
+      }
+    }
+    return results
+  })
+  expect(results).toEqual([1, 1, 1, 2, 2, 2].map((found) => ({ found, asked: [1, 1, 1] })))
+})

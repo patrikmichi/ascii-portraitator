@@ -2,6 +2,7 @@ import { fitSize, maxSize, type Photo } from '../engine'
 import type { Mask } from '../masking/types'
 import { hasTransparency } from '../masking/mask'
 import { detectFaces, type Quarter } from '../portrait'
+import type { Face } from '../portrait/types'
 
 /** A photo as the engine draws it. The renderer keeps work on these objects: replace them, never change them. */
 export type EditorPhoto = Photo & { image: ImageData }
@@ -21,6 +22,8 @@ export interface LoadedPhoto {
   seeking: boolean
   /** The quarter turns the photo was stood at when its faces were looked for. Left out: none. */
   facesAt?: Quarter
+  /** The faces found with the photo as it is stored, which every turn is compared with. */
+  storedFaces?: readonly Face[]
 }
 
 export const acceptedTypes = ['image/png', 'image/jpeg', 'image/webp']
@@ -52,7 +55,7 @@ export async function decodePhoto(blob: Blob, name: string): Promise<LoadedPhoto
 export async function withFaces<T extends LoadedPhoto>(loaded: T, signal: AbortSignal, quarter: Quarter = 0): Promise<T> {
   const { photo, small } = loaded
   try {
-    const faces = await detectFaces(photo.image, signal, { rotate: quarter })
+    const faces = await detectFaces(photo.image, signal, { rotate: quarter }, loaded.storedFaces)
     const scale = small.image.width / photo.image.width
     const at = ({ x, y }: { x: number; y: number }) => ({ x: x * scale, y: y * scale })
     const smaller = faces.map(({ box, eyes: [left, right], mouth, score }) => ({
@@ -61,7 +64,14 @@ export async function withFaces<T extends LoadedPhoto>(loaded: T, signal: AbortS
       mouth: at(mouth),
       score,
     }))
-    return { ...loaded, photo: { ...photo, faces }, small: { ...small, faces: smaller }, seeking: false, facesAt: quarter }
+    return {
+      ...loaded,
+      photo: { ...photo, faces },
+      small: { ...small, faces: smaller },
+      seeking: false,
+      facesAt: quarter,
+      ...(!quarter && { storedFaces: faces }),
+    }
   } catch (error) {
     signal.throwIfAborted()
     console.warn('Faces could not be looked for', error)
