@@ -47,6 +47,8 @@ async function addAs(page: Page, name: string) {
 async function menu(page: Page, layer: string, item: string) {
   await button(page, `${layer} menu`).first().click()
   await page.getByRole('menuitem', { name: item }).click()
+  // The next menu is opened only once this one has left, whose items would be found beside its own.
+  await expect(page.getByRole('menu')).toHaveCount(0)
 }
 
 test('asks for the look of a new layer, and gives it to that layer alone', async ({ page }) => {
@@ -134,8 +136,10 @@ test('renames, duplicates up to four layers and keeps the last', async ({ page }
   await name.fill('Outline')
   await name.press('Enter')
   await expect(rows(page).first()).toBeFocused()
-  for (let count = 1; count < 4; count++) await menu(page, (await names(page))[0]!, 'Duplicate')
-  await expect(rows(page)).toHaveCount(4)
+  for (let count = 1; count < 4; count++) {
+    await menu(page, (await names(page))[0]!, 'Duplicate')
+    await expect(rows(page)).toHaveCount(count + 1)
+  }
   expect(await names(page)).toEqual(['Outline', 'Outline', 'Outline', 'Outline'])
   await expect(button(page, 'Add layer')).toBeDisabled()
   await expect(button(page, 'Add layer')).toHaveAccessibleDescription('Four at most')
