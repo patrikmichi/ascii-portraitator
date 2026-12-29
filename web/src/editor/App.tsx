@@ -602,7 +602,10 @@ export function App() {
   const cut = !pictured || pictured.seeking ? undefined : shownMask ? cutCopy(pictured.small, shownMask) : pictured.small
   // The person's brightness, from the small copy, which is where the artwork's colors come from.
   const subject = useMemo(() => cut && meanLuminance(cut.image, cut.mask?.data), [cut])
-  const tones = { subject, picture: held?.tone }
+  // A picture of the artwork's shape covers it also when it is shown whole.
+  const drawnShape = photo && (photo.crop ?? turnedSize(photo.image, drawnTurn))
+  const bands = held && drawnShape && Math.abs((held.shape * drawnShape.height) / drawnShape.width - 1) > 0.005
+  const tones = { subject, picture: held?.tone, bands }
   // The looks are shown on the photo as it is turned.
   const small = cut && upright(cut, current ? drawnTurn : undefined)
 

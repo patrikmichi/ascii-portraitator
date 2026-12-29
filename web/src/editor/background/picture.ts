@@ -9,6 +9,8 @@ export interface Picture {
   readonly file: Blob
   /** How bright it is on the whole, 0 to 1. */
   readonly tone: number | undefined
+  /** Its width over its height. */
+  readonly shape: number
 }
 
 const sources = new WeakMap<object, Picture>()
@@ -35,7 +37,7 @@ export async function decodePicture(file: Blob, of?: Picture, signal?: AbortSign
     if ('error' in decoded) throw new Error(decoded.error)
     const pixels = new ImageData(new Uint8ClampedArray(decoded.data), decoded.width, decoded.height)
     // Its own copy of the bytes: the file on disk may change or go.
-    sources.set(pixels, of ?? { file: new Blob([await file.arrayBuffer()], { type: file.type }), tone: decoded.tone })
+    sources.set(pixels, of ?? { file: new Blob([await file.arrayBuffer()], { type: file.type }), tone: decoded.tone, shape: decoded.width / decoded.height })
     return pixels
   } finally {
     worker.terminate()
