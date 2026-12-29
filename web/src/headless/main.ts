@@ -142,7 +142,9 @@ async function check(job: Job, styles: readonly (string | undefined)[], mask: bo
     }
     // A text takes its layer's characters whatever the layer's opacity.
     const written = job.format === 'text' || job.text ? states.findLast(holdsText) : undefined
-    for (const { index, layer } of states.filter((each) => shows(each) || each === written)) {
+    // A text file without a preview holds that one layer and draws no other.
+    const alone = job.format === 'text' && !job.preview
+    for (const { index, layer } of states.filter((each) => (!alone && shows(each)) || each === written)) {
       await checkFont(layer, index ? `layers[${index - 1}].style.params` : 'style.params')
     }
   }

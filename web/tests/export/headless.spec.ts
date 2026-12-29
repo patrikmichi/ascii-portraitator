@@ -77,3 +77,9 @@ test('a transparent photo is not refused for a background layer that would be le
   // An opaque photo is cut out, so the layer counts, and the job is refused before that.
   expect((await run(page, job)).refused).toContain('no SVG form')
 })
+
+test('a text file alone is not refused for a character of a layer it does not write', async ({ page }) => {
+  const lacking = { style: { id: 'ascii', params: { custom: ' 漢' } } }
+  const report = await run(page, { recipe: recipe(lacking, ascii), format: 'text', matte: 'keep' })
+  expect(report).toEqual({ outputs: ['text ascii'] })
+})
