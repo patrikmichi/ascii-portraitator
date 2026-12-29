@@ -71,7 +71,8 @@ export async function layerChanges() {
   const color = { mode: 'photo' }
 
   for (const backdrop of engine.backdrops) {
-    const base = { backdrop, color }
+    // Screen and difference leave a style over black as it is, which the default color is.
+    const base = { backdrop, color, backdropColor: '#336699' }
     const plain = await draw(style, base)
     same[`${backdrop}: the defaults written out`] = differing(
       plain,
@@ -95,7 +96,9 @@ export async function layerChanges() {
       ['softness down', { backdropSoftness: 0.25 }],
     ] as const) {
       const image = await draw(style, { ...base, ...changes })
-      const applies = name === 'opacity' ? backdrop === 'original' || backdrop === 'blurred' : backdrop === 'blurred'
+      // Without its picture, the picture backdrop is the look's color.
+      const applies =
+        name === 'opacity' ? !['palette', 'transparent', 'picture'].includes(backdrop) : backdrop === 'blurred'
       if (applies) {
         changed[`${backdrop}: ${name}`] = differing(plain, image)
         same[`${backdrop}: ${name} in tiles`] = differing(image, await draw(style, { ...base, ...changes }, 256))

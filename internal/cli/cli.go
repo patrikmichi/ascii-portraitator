@@ -48,7 +48,7 @@ func exitCode(err error) int {
 	var usage usageError
 	var job *renderhost.InvalidJobError
 	switch {
-	case errors.Is(err, renderhost.ErrNoChrome), errors.Is(err, renderhost.ErrNoWebGL):
+	case errors.Is(err, renderhost.ErrNoChrome), errors.Is(err, renderhost.ErrChromeStart), errors.Is(err, renderhost.ErrNoWebGL):
 		return 3
 	case errors.As(err, &usage), errors.As(err, &job):
 		return 2

@@ -1,6 +1,10 @@
-import { createRenderer, RecipeError, type Recipe, type Rect } from '../engine'
-import { registry } from '../effects'
+import { RecipeError, type Recipe, type Rect } from '../engine'
+import type { Picture } from './bitmaps'
 import type { EditorPhoto } from './photo'
+import { createPreviewScale } from './previewScale'
+import { createDrawer } from './render'
+
+export { supportsWebGl2 } from './bitmaps'
 
 export interface PreviewJob {
   photo: EditorPhoto
@@ -14,24 +18,23 @@ export interface PreviewJob {
 export interface PreviewEvents {
   /** A request is waiting or being drawn. */
   busy(busy: boolean): void
-  drawn(image: ImageData, job: PreviewJob): void
+  drawn(picture: Picture, job: PreviewJob): void
   failed(error: Error): void
   /** The graphics context was lost twice within a minute, and nothing is drawn until `reset`. */
   lost(): void
+  /** Whether a setting is being dragged, and nothing on screen needs every pixel. */
+  mayShrink?(): boolean
 }
 
 const lossWindow = 60_000
-
-export function supportsWebGl2(): boolean {
-  if (typeof OffscreenCanvas === 'undefined') return false
-  const gl = new OffscreenCanvas(1, 1).getContext('webgl2')
-  gl?.getExtension('WEBGL_lose_context')?.loseContext()
-  return gl !== null
-}
+/** How long a small picture stays before the full one is drawn, when nothing more is asked. */
+const rest = 200
+/** The longest edge of the smallest picture, unless less is asked for. */
+const smallest = 320
 
 /** Draws the newest request, at most once per frame. */
 export function createPreview(events: PreviewEvents) {
-  let renderer = createRenderer(registry)
+  let renderer = createDrawer('preview')
   let next: PreviewJob | undefined
   /** The newest request for a part, drawn once the whole picture is. */
   let part: PreviewJob | undefined
@@ -41,7 +44,21 @@ export function createPreview(events: PreviewEvents) {
   let drawing = false
   let losses: number[] = []
   let gaveUp = false
-  let watched: { canvas: HTMLCanvasElement | OffscreenCanvas; restore: () => void } | undefined
+  let watched: { canvas: EventTarget; restore: () => void } | undefined
+  const scale = createPreviewScale()
+  /** The picture on screen, or being drawn, has fewer pixels than was asked for. */
+  let small = false
+  /** The request that is now to be drawn in full. */
+  let full: PreviewJob | undefined
+  let resting: ReturnType<typeof setTimeout> | undefined
+
+  /** Draws in full what was drawn small. */
+  const sharpen = () => {
+    clearTimeout(resting)
+    if (!small || drawing || next || !latest) return
+    next = full = latest
+    schedule()
+  }
 
   const lose = () => {
     losses = [...losses.filter((at) => Date.now() - at < lossWindow), Date.now()]
@@ -77,18 +94,26 @@ export function createPreview(events: PreviewEvents) {
     if (job === next) next = undefined
     else part = undefined
     drawing = true
+    let size = job.size
+    if (!job.region && job !== full && events.mayShrink?.()) {
+      size = Math.max(Math.min(smallest, size), Math.round(size * scale.value))
+    }
+    if (!job.region) small = size < job.size
     try {
       watch()
-      const { image } = await renderer.render(job.photo, job.recipe, {
-        size: job.size,
-        ...(job.region && { region: job.region }),
-      })
-      events.drawn(image, job)
+      const picture = await renderer.draw(
+        job.photo,
+        job.recipe,
+        { size, preview: true, ...(job.region && { region: job.region }) },
+        job.region ? undefined : (ms) => scale.note(ms, size / job.size),
+      )
+      events.drawn(picture, job)
       // The renderer replaces a context that was lost while it drew.
       watch()
     } catch (error) {
       // A rendering that failed discards its context, which is no loss of its own.
       unwatch()
+      if (!job.region) small = false
       // The whole picture still stands where only the sharp part of it could not be drawn.
       if (job.region) return console.warn('The part in sight could not be drawn sharp', error)
       if (!(error instanceof RecipeError)) lose()
@@ -96,7 +121,10 @@ export function createPreview(events: PreviewEvents) {
     } finally {
       drawing = false
       if (next || part) schedule()
-      else events.busy(false)
+      // Busy until the full picture is there.
+      else if (!small) events.busy(false)
+      else if (events.mayShrink?.()) resting = setTimeout(sharpen, rest)
+      else sharpen()
     }
   }
 
@@ -107,6 +135,7 @@ export function createPreview(events: PreviewEvents) {
   function request(job: PreviewJob) {
     if (job.region) part = job
     else {
+      clearTimeout(resting)
       next = latest = job
       // A part of what was asked for before is of no use now.
       part = undefined
@@ -118,15 +147,18 @@ export function createPreview(events: PreviewEvents) {
 
   return {
     request,
+    /** Draws in full at once what was drawn small, when a drag ends. */
+    settle: sharpen,
     reset() {
       unwatch()
       renderer.dispose()
-      renderer = createRenderer(registry)
+      renderer = createDrawer('preview')
       losses = []
       gaveUp = false
       if (latest) request(latest)
     },
     dispose() {
+      clearTimeout(resting)
       cancelAnimationFrame(frame)
       frame = 0
       next = part = undefined

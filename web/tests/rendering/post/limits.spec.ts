@@ -153,6 +153,33 @@ test('an effect that reads farther than a texture holds still exports at the lar
   expect(result.sorted).toBeLessThan(6)
 })
 
+test('a chain drawn in stages for the screen reads nothing back and is the picture of the file', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { effects, engine, portrait, recipe, compare } = window.studio
+    const photo = portrait()
+    const post = [
+      { id: 'pixel-sort', params: { length: 0.18, lines: 1, direction: 'right' } },
+      { id: 'fluted-glass', params: { amount: 1, width: 0.08 } },
+      { id: 'liquid', params: { amount: 0.1, swirl: 0.5 } },
+    ]
+    const look = recipe('ascii', { post })
+    const renderer = engine.createRenderer(effects.registry)
+    const file = (await renderer.render(photo, look, { size: 2048 })).image
+    const read = WebGL2RenderingContext.prototype.readPixels
+    let reads = 0
+    WebGL2RenderingContext.prototype.readPixels = function (...args: unknown[]) {
+      reads++
+      return (read as (...all: unknown[]) => void).apply(this, args)
+    }
+    const bitmap = await renderer.renderBitmap(photo, look, { size: 2048, preview: true })
+    WebGL2RenderingContext.prototype.readPixels = read
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!
+    canvas.drawImage(bitmap, 0, 0)
+    return { reads, differing: compare(file, canvas.getImageData(0, 0, bitmap.width, bitmap.height)).differing }
+  })
+  expect(result).toEqual({ reads: 0, differing: 0 })
+})
+
 test('all the post effects in small tiles are identical to one piece', async ({ page }) => {
   const differing = await page.evaluate(async (settings) => {
     const { effects, engine, portrait, recipe, compare } = window.studio

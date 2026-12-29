@@ -14,6 +14,7 @@ export const units = {
   u_atlas: 6,
   u_photo: 7,
   u_blurred: 8,
+  u_picture: 9,
 } as const
 
 // Positions are in pixels of the whole image, row 0 at the top, so a tile draws what the
@@ -125,7 +126,13 @@ void main() { outColor = effect(u_origin + gl_FragCoord.xy); }`
 const compose = (declarations: string, fade: string, mix: string) => `
 uniform vec3 u_background;
 uniform sampler2D u_photo;
-uniform sampler2D u_blurred;${declarations}
+uniform sampler2D u_blurred;
+uniform vec3 u_from;
+uniform vec3 u_to;
+uniform vec4 u_line;
+uniform float u_radial;
+uniform sampler2D u_picture;
+uniform vec2 u_drawn;${declarations}
 vec4 effect(vec2 position) {
   vec4 layer = pixel(position);
   vec4 back = vec4(u_background, 1.0);
@@ -142,6 +149,20 @@ vec4 effect(vec2 position) {
   } else if (u_backdrop == 3.0) {
     vec4 photo = textureLod(u_blurred, position / u_size, 0.0);${fade}
     back.rgb = back.rgb * (1.0 - photo.a) + photo.rgb;
+  } else if (u_backdrop == 4.0 || u_backdrop == 5.0) {
+    // A color is a gradient between two of the same.
+    vec2 along = u_line.zw - u_line.xy;
+    vec2 from = position - u_line.xy;
+    float t = u_radial == 1.0 ? length(from) / length(along) : dot(from, along) / dot(along, along);
+    vec4 photo = vec4(mix(u_from, u_to, clamp(t, 0.0, 1.0)), 1.0);${fade}
+    back.rgb = back.rgb * (1.0 - photo.a) + photo.rgb;
+  } else if (u_backdrop == 6.0) {
+    vec2 uv = (position - u_size / 2.0) / u_drawn + 0.5;
+    if (inPhoto(uv)) {
+      float level = max(0.0, log2(float(textureSize(u_picture, 0).x) / u_drawn.x));
+      vec4 photo = textureLod(u_picture, uv, level);${fade}
+      back.rgb = back.rgb * (1.0 - photo.a) + photo.rgb;
+    }
   }${mix}
   float alpha = layer.a + back.a * (1.0 - layer.a);
   // What rounds to clear has no color either, so that a later pass that empties it changes nothing.
@@ -211,4 +232,33 @@ vec4 effect(vec2 position) {
 export const alphaShader = `
 vec4 effect(vec2 position) {
   return vec4(pixel(position).rgb, sourcePixel(position).a);
+}`
+
+/**
+ * Puts a tile of the finished image on the canvas, premultiplied as a canvas holds it. The
+ * canvas has row 0 at the bottom, so the rows are read from `u_from.y` down.
+ */
+export const presentShader = `
+uniform vec2 u_from;
+vec4 effect(vec2 position) {
+  vec4 color = texelFetch(u_input, ivec2(gl_FragCoord.x + u_from.x, u_from.y - gl_FragCoord.y), 0);
+  return vec4(color.rgb * color.a, color.a);
+}`
+
+/**
+ * Copies a tile of a finished image into a texture, premultiplied and rounded as `premultiply`
+ * does it. `u_from` is what is added to a place in the texture to find it in the tile.
+ */
+export const premultiplyShader = `
+uniform vec2 u_from;
+vec4 effect(vec2 position) {
+  vec4 color = texelFetch(u_input, ivec2(gl_FragCoord.xy + u_from), 0);
+  return vec4(color.rgb * color.a, color.a);
+}`
+
+/** A part of a finished image as it is. `u_from` is what is added to a place to find it in the image. */
+export const cropShader = `
+uniform vec2 u_from;
+vec4 effect(vec2 position) {
+  return texelFetch(u_input, ivec2(gl_FragCoord.xy + u_from), 0);
 }`

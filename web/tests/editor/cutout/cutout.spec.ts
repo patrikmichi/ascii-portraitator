@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect as baseExpect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 // The model and software WebGL both take their time.
@@ -49,7 +50,7 @@ async function opened(page: Page) {
 }
 
 async function choose(page: Page, field: string, option: string) {
-  await page.getByRole('combobox', { name: field }).click()
+  await page.getByRole('combobox', { name: field, exact: true }).click()
   await page.getByRole('option', { name: option, exact: true }).click()
 }
 
@@ -94,7 +95,7 @@ test('cuts out an opened photo by itself and shows the photo meanwhile', async (
   await expect(status(page)).toContainText('Cutting out the person…')
   await expect(lookName(page)).toHaveText('Poster sticker')
   await expect(looks(page)).toHaveCount(53)
-  await expect(page.getByRole('combobox', { name: 'Mode' })).toBeDisabled()
+  await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toBeDisabled()
   release()
   await expect(artwork(page)).toBeVisible()
   await expect(original(page)).toBeHidden()
@@ -144,7 +145,7 @@ test('shows the whole photo when the cutout is off, and remembers that', async (
   await section(page, 'Cutout')
   await cutOut(page).click()
   await section(page, 'Style')
-  await expect(page.getByRole('combobox', { name: 'Mode' })).toBeDisabled()
+  await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toBeDisabled()
   await expect(looks(page)).toHaveCount(48)
   await page.reload()
   await expect(lookName(page)).toHaveText('Classic ASCII')
@@ -240,7 +241,7 @@ test('drops a mask still being read once its photo has been left, even for the s
       Object.assign(window, { release: send })
     } as typeof post
   })
-  const model = page.getByRole('combobox', { name: 'Model' })
+  const model = page.getByRole('combobox', { name: 'Cutout model' })
   const chosen = await model.textContent()
   // The same size as the first sample, so that it is a mask that fits it.
   await page.getByLabel('Mask file').setInputFiles(portrait)
@@ -341,3 +342,147 @@ test('asks before the first photo goes to fal.ai, and never sends one by itself'
   await choose()
   await expect(question).toContainText('Send this photo to fal.ai?')
 })
+
+/** The bytes of every file the page hands over, in order. */
+function downloads(page: Page) {
+  const files: Promise<Buffer>[] = []
+  page.on('download', (download) => files.push(download.path().then((path) => readFile(path))))
+  return files
+}
+
+const exporting = async (page: Page) => {
+  await button(page, 'Export').click()
+  await button(page, 'Download').click()
+  await expect(button(page, 'Download')).toBeDisabled()
+}
+
+test('makes an export of the photo with its faces, however early it is asked for', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(
+    (url) => url.pathname.includes('blaze-face') && !url.searchParams.has('url'),
+    async (route) => {
+      await held
+      await route.continue()
+    },
+  )
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'off'))
+  const files = downloads(page)
+  await page.goto('/')
+  await openFile(page)
+
+  // Given up while it waits, an export hands over nothing when the faces do arrive.
+  await exporting(page)
+  await button(page, 'Cancel').click()
+  await expect(button(page, 'Download')).toBeEnabled()
+
+  await button(page, 'Download').click()
+  await expect(button(page, 'Download')).toBeDisabled()
+  release()
+  await expect(button(page, 'Download')).toBeEnabled()
+  // By now the faces are known, so this one is what the first had to be.
+  await button(page, 'Download').click()
+  await expect.poll(() => files.length).toBe(2)
+  const [early, late] = await Promise.all(files)
+  expect(early!.equals(late!)).toBe(true)
+})
+
+test('makes an export of the photo cut out, however early it is asked for', async ({ page }) => {
+  const release = await holdModel(page)
+  const files = downloads(page)
+  await page.goto('/')
+  await page.getByLabel('Photo file').setInputFiles(portrait)
+  await expect(page.getByRole('group', { name: 'Canvas, grey-studio.jpg' })).toBeVisible()
+  // A choice of look is asking for a picture before the cutout is there.
+  await page.getByRole('radio', { name: 'Classic ASCII', exact: true }).click()
+  await exporting(page)
+  release()
+  await expect(button(page, 'Download')).toBeEnabled()
+  await button(page, 'Download').click()
+  await expect.poll(() => files.length).toBe(2)
+  const [early, late] = await Promise.all(files)
+  expect(early!.equals(late!)).toBe(true)
+})
+
+test('does not wait for a cutout that failed', async ({ page }) => {
+  await page.route(modelUrl, (route) => route.abort())
+  const files = downloads(page)
+  await page.goto('/')
+  await openFile(page)
+  await expect(status(page)).toContainText('could not')
+  await button(page, 'Export').click()
+  await button(page, 'Download').click()
+  await expect.poll(() => files.length).toBe(1)
+  // Read before the test ends, which would call the download off.
+  await Promise.all(files)
+})
+
+test('gives up an export that waits for its photo when another photo takes its place', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(
+    (url) => url.pathname.includes('blaze-face') && !url.searchParams.has('url'),
+    async (route) => {
+      await held
+      await route.continue()
+    },
+  )
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'off'))
+  const names: string[] = []
+  page.on('download', (download) => names.push(download.suggestedFilename()))
+  await page.goto('/')
+  await openFile(page)
+  await exporting(page)
+  // A paste or a drop opens a photo from under the dialog.
+  await page.getByLabel('Photo file').setInputFiles(otherSize)
+  await expect(button(page, 'Download')).toBeEnabled()
+  release()
+  await button(page, 'Download').click()
+  await expect.poll(() => names.length).toBeGreaterThan(0)
+  expect(names).toEqual([expect.stringMatching(/^studio-suit-/)])
+})
+
+for (const [what, reset] of [
+  ['the cutout', (page: Page) => button(page, 'Reset cutout settings').click()],
+  [
+    'everything',
+    async (page: Page) => {
+      await button(page, 'Main menu').click()
+      await page.getByRole('menuitem', { name: 'Reset everything' }).click()
+    },
+  ],
+] as const) {
+  test(`keeps the chosen fal.ai cutout when resetting ${what} takes the brush strokes back`, async ({ page }) => {
+    await served(page, [])
+    // The photo itself serves as its mask.
+    const mask = await readFile(portrait)
+    await page.route('**/api/fal/mask', (route) => route.fulfill({ body: mask, contentType: 'image/jpeg' }))
+    await opened(page)
+    await section(page, 'Cutout')
+    const select = page.getByRole('combobox', { name: 'Cutout model' })
+    const shipped = await pixels(page)
+    await select.click()
+    await page.getByRole('option', { name: 'BiRefNet (fal.ai)' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Send photo' }).click()
+    await expect.poll(() => pixels(page)).not.toBe(shipped)
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+    const sent = await pixels(page)
+
+    await button(page, 'Refine edges').click()
+    const box = (await page.getByTestId('brush').boundingBox())!
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.6)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(() => pixels(page)).not.toBe(sent)
+    await button(page, 'Done').click()
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+    const brushed = await pixels(page)
+
+    await reset(page)
+    await expect.poll(() => pixels(page)).toBe(sent)
+    await expect(select).toContainText('BiRefNet')
+    await button(page, 'Undo').click()
+    await expect.poll(() => pixels(page)).toBe(brushed)
+  })
+}

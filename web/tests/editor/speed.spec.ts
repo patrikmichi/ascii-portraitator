@@ -1,0 +1,278 @@
+/**
+ * What keeps the editor quick, checked on a production build. Apart from the longest task, none
+ * of it depends on how fast the machine is.
+ */
+import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
+import { build, preview, type PreviewServer } from 'vite'
+import { traced } from './trace'
+
+// Software WebGL draws slowly, and the gallery draws beside the preview.
+const expect = baseExpect.configure({ timeout: 60_000 })
+
+const root = fileURLToPath(new URL('../..', import.meta.url))
+const outDir = fileURLToPath(new URL('../../node_modules/.cache/speed-build', import.meta.url))
+/**
+ * The longest task in ms. A task is noted from 50 on, and none is where the editor is developed or
+ * on the hosted machines. Those share their cores, so there one pause may reach the 100 within which
+ * an answer still feels immediate. Each run prints what it measured.
+ */
+const limit = process.env.CI ? 100 : 50
+let server: PreviewServer
+let address: string
+
+test.beforeAll(async () => {
+  await build({ root, logLevel: 'warn', build: { outDir, emptyOutDir: true } })
+  server = await preview({ root, logLevel: 'warn', build: { outDir }, preview: { host: '127.0.0.1', port: 5198 } })
+  address = server.resolvedUrls!.local[0]!
+})
+test.afterAll(() => server.close())
+
+const artwork = (page: Page) => page.getByTestId('artwork')
+const still = (page: Page) => expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
+
+/** The editor on its sample, once it has nothing left to draw or to move. */
+async function open(page: Page) {
+  await page.goto(address)
+  await expect(artwork(page)).toBeVisible()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  // Each look pulses until its preview is drawn, one after another, which a small machine takes long over.
+  await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0, { timeout: 180_000 })
+  await still(page)
+}
+
+/** Drags a slider across a good part of its track; `held` and `arrived` run while it is still held. */
+async function drag(page: Page, held = async () => {}, arrived = async () => {}) {
+  const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+  const y = track.y + track.height / 2
+  await page.mouse.move(track.x + track.width * 0.2, y)
+  await page.mouse.down()
+  await held()
+  for (let step = 1; step <= 40; step++) await page.mouse.move(track.x + track.width * (0.2 + step / 60), y)
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await arrived()
+  await page.mouse.up()
+}
+
+const graph = (page: Page) => page.getByTestId('curve-graph')
+
+/** Switches the curves on and waits for their graph, its histogram and the picture. */
+async function openCurves(page: Page) {
+  await page.getByRole('tab', { name: /^Effects/ }).click()
+  await page.getByRole('switch', { name: 'Curves' }).click()
+  await expect(page.getByTestId('histogram')).toBeAttached()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await graph(page).scrollIntoViewIfNeeded()
+  await still(page)
+}
+
+/** Takes the curve in the middle and bends it up and down; `held` and `arrived` run while it is held. */
+async function bend(page: Page, held = async () => {}, arrived = async () => {}) {
+  const box = (await graph(page).boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await held()
+  for (let step = 1; step <= 40; step++) await page.mouse.move(box.x + box.width / 2, box.y + box.height * (0.5 - Math.sin(step / 6) / 4))
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await arrived()
+  await page.mouse.up()
+}
+
+const chooseLook = (page: Page) => page.getByRole('radio', { name: 'Braille cyan', exact: true }).click()
+
+test('draws nothing with WebGL in the page while a slider is dragged or a look is chosen', async ({ page }) => {
+  await page.addInitScript(() => {
+    const calls: string[] = []
+    Object.assign(window, { calls })
+    const prototype = WebGL2RenderingContext.prototype as unknown as Record<string, (...args: unknown[]) => unknown>
+    for (const name of ['drawArrays', 'drawElements', 'readPixels']) {
+      const real = prototype[name]!
+      prototype[name] = function (this: unknown, ...args) {
+        calls.push(name)
+        return real.apply(this, args)
+      }
+    }
+  })
+  await open(page)
+  const calls = () => page.evaluate(() => (window as unknown as { calls: string[] }).calls.splice(0))
+  await calls()
+  const before = await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  await drag(page)
+  await chooseLook(page)
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  // Both did change the picture.
+  expect(await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(before)
+  expect(await calls()).toEqual([])
+})
+
+interface Fiber {
+  tag: number
+  child: Fiber | null
+  sibling: Fiber | null
+  alternate: Fiber | null
+  memoizedProps: unknown
+  stateNode: Element
+}
+
+/** Notes every element React renders again, as its developer tools would be told of them. */
+const noteRenders = (page: Page) =>
+  page.addInitScript(() => {
+    const rendered = new Set<Element>()
+    const element = 5
+    const walk = (first: Fiber | null) => {
+      for (let fiber = first; fiber; fiber = fiber.sibling) {
+        const before = fiber.alternate
+        if (fiber.tag === element && fiber.memoizedProps !== before?.memoizedProps) rendered.add(fiber.stateNode)
+        // Children left as they were have not been rendered.
+        if (!before || fiber.child !== before.child) walk(fiber.child)
+      }
+    }
+    Object.assign(window, {
+      rendered,
+      __REACT_DEVTOOLS_GLOBAL_HOOK__: {
+        supportsFiber: true,
+        inject: () => 1,
+        onCommitFiberRoot: (_: number, root: { current: Fiber }) => walk(root.current.child),
+        onCommitFiberUnmount: () => {},
+        onPostCommitFiberRoot: () => {},
+        checkDCE: () => {},
+      },
+    })
+  })
+
+test('renders no look card and no other setting while a slider is dragged', async ({ page }) => {
+  await noteRenders(page)
+  await open(page)
+  let found = { dragged: 0, others: ['not looked'] }
+  await drag(
+    page,
+    async () => {
+      // The first move of a drag also offers Undo and Reset; what follows is the drag itself.
+      const track = (await page.locator('[data-slot="slider-track"]').first().boundingBox())!
+      await page.mouse.move(track.x + track.width * 0.21, track.y + track.height / 2)
+      await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
+      await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+      await page.evaluate(() => (window as unknown as { rendered: Set<Element> }).rendered.clear())
+    },
+    async () => {
+      found = await page.evaluate(() => {
+        const rendered = (window as unknown as { rendered: Set<Element> }).rendered
+        const panel = document.querySelector('[aria-label="Settings"]')!
+        const row = panel.querySelector('[data-slot="slider"]')!.parentElement!
+        // The top bar, every look card and every control of the other settings.
+        const others = [
+          ...document.querySelectorAll('header, header *, [aria-label="Looks"] [role="radio"], [aria-label="Looks"] [role="radio"] *'),
+          ...[...panel.querySelectorAll('button, input, [role="slider"], [role="switch"], [role="combobox"]')].filter((each) => !row.contains(each)),
+        ]
+        return {
+          dragged: [...rendered].filter((each) => row.contains(each)).length,
+          others: others.filter((each) => rendered.has(each)).map((each) => each.outerHTML.slice(0, 120)),
+        }
+      })
+    },
+  )
+  // The hook does see renders.
+  expect(found.dragged).toBeGreaterThan(0)
+  expect(found.others).toEqual([])
+})
+
+test('renders no look card and no other setting while a curve is bent', async ({ page }) => {
+  await noteRenders(page)
+  await open(page)
+  await openCurves(page)
+  let others = ['not looked']
+  await bend(
+    page,
+    async () => {
+      // The press adds the point, which also offers Undo; what follows is the drag itself.
+      await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
+      await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+      await page.evaluate(() => (window as unknown as { rendered: Set<Element> }).rendered.clear())
+    },
+    async () => {
+      others = await page.evaluate(() => {
+        const rendered = (window as unknown as { rendered: Set<Element> }).rendered
+        const row = document.querySelector('[data-testid="curve-graph"]')!.closest('li')!
+        return [
+          ...document.querySelectorAll('header, header *, [aria-label="Looks"] [role="radio"], [aria-label="Looks"] [role="radio"] *'),
+          ...[...document.querySelectorAll('[aria-label="Settings"] :is(button, input, [role="slider"], [role="switch"], [role="combobox"])')].filter((each) => !row.contains(each)),
+        ]
+          .filter((each) => rendered.has(each))
+          .map((each) => each.outerHTML.slice(0, 120))
+      })
+    },
+  )
+  expect(others).toEqual([])
+})
+
+/**
+ * Presses as a mouse does and reads what moves in the same round trip, before any of it is over:
+ * the animated properties.
+ */
+const moved = (control: Locator) =>
+  control.evaluate(async (element: HTMLElement) => {
+    const held = { bubbles: true, detail: 1, button: 0 }
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+      element.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, held))
+    }
+    element.dispatchEvent(new PointerEvent('click', { ...held, pointerType: 'mouse' }))
+    await new Promise(requestAnimationFrame)
+    const timing = ['offset', 'computedOffset', 'easing', 'composite']
+    const animated = document.getAnimations().flatMap((each) => (each.effect as KeyframeEffect).getKeyframes().flatMap(Object.keys))
+    return [...new Set(animated)].filter((property) => !timing.includes(property))
+  })
+
+// `filter` is the menus' blur of nothing, which the compositor runs as it does the rest.
+const cheap = /^(transform(Origin)?|translate|scale|rotate|opacity|filter|visibility|.*[cC]olor)$/
+
+test('moves panels, switches, revealed settings and menus by transform, opacity and color alone', async ({ page }) => {
+  await open(page)
+  await page.getByRole('tab', { name: /^Effects/ }).click()
+  const controls = [
+    page.getByRole('button', { name: 'Hide looks' }),
+    page.getByRole('button', { name: 'Show looks' }),
+    page.getByRole('switch', { name: 'Duotone' }),
+    page.getByRole('switch', { name: 'Duotone' }),
+    page.getByRole('button', { name: 'Main menu' }),
+  ]
+  for (const control of controls) {
+    await still(page)
+    const properties = await moved(control)
+    expect(properties, `${control}`).not.toEqual([])
+    expect(properties.filter((property) => !cheap.test(property)), `${control}`).toEqual([])
+  }
+})
+
+test('holds the page up for no long task during a drag, a toggle and opening the looks', async ({ page, browser }) => {
+  await open(page)
+  await page.getByRole('tab', { name: /^Effects/ }).click()
+  await still(page)
+  await page.evaluate(() => {
+    const tasks: number[] = []
+    Object.assign(window, { tasks })
+    new PerformanceObserver((list) => tasks.push(...list.getEntries().map((each) => each.duration))).observe({ type: 'longtask' })
+  })
+  /** What Chrome ran, or waited for, in the long tasks of each action, to say why one failed. */
+  const traces: string[] = []
+  const longest = async (action: string, what: () => Promise<unknown>) => {
+    const tasks = await traced(browser, page, what)
+    if (tasks.length) traces.push(`${action}:`, ...tasks.slice(0, 6))
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+    await still(page)
+    return page.evaluate(() => Math.max(0, ...(window as unknown as { tasks: number[] }).tasks.splice(0)))
+  }
+  const times = {
+    drag: await longest('drag', () => drag(page)),
+    toggle: await longest('toggle', () => page.getByRole('switch', { name: 'Duotone' }).click()),
+    hide: await longest('hide', () => page.getByRole('button', { name: 'Hide looks' }).click()),
+    show: await longest('show', () => page.getByRole('button', { name: 'Show looks' }).click()),
+    curve: 0,
+  }
+  // Switching it on counts the histogram, which is not the drag.
+  await openCurves(page)
+  await page.evaluate(() => (window as unknown as { tasks: number[] }).tasks.splice(0))
+  times.curve = await longest('curve', () => bend(page))
+  console.log('longest tasks, ms', JSON.stringify(times))
+  if (traces.length) console.log(traces.join('\n'))
+  for (const [what, time] of Object.entries(times)) expect(time, what).toBeLessThan(limit)
+})

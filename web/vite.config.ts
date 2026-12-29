@@ -1,11 +1,14 @@
+import babel from '@rolldown/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
-import react from '@vitejs/plugin-react'
+import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [
     react(),
+    // Memoizes by what is read, so that a drag renders its own row and not the editor around it.
+    babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),
     {
       // Emptying the output folder removes the tracked file that lets the Go binary build without a web build.

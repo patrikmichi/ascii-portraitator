@@ -28,6 +28,9 @@ describe('recipes', () => {
       backdrop: 'palette',
       backdropSoftness: 1,
       backdropOpacity: 1,
+      backdropColor: '#000000',
+      backdropGradient: { from: '#000000', to: '#FFFFFF', angle: 180, shape: 'linear' },
+      backdropPicture: { fit: 'cover', softness: 0 },
       styleOpacity: 1,
       blend: 'normal',
       post: [],
@@ -53,6 +56,34 @@ describe('recipes', () => {
   it('keeps the layer settings it is given', () => {
     const layers = { backdrop: 'blurred', backdropSoftness: 2.5, backdropOpacity: 0, styleOpacity: 0.3, blend: 'color-dodge' }
     expect(parseRecipe({ ...base, ...layers }, registry)).toMatchObject(layers)
+  })
+
+  it('keeps a background of its own, and fills in what it leaves out', () => {
+    const recipe = parseRecipe(
+      { ...base, backdrop: 'gradient', backdropColor: 'f00', backdropGradient: { to: 'soft blue', shape: 'radial' }, backdropPicture: { softness: 0.5 } },
+      registry,
+    )
+    expect(recipe).toMatchObject({
+      backdrop: 'gradient',
+      backdropColor: '#FF0000',
+      backdropGradient: { from: '#000000', to: '#DFECFF', angle: 180, shape: 'radial' },
+      backdropPicture: { fit: 'cover', softness: 0.5 },
+    })
+    expect(parseRecipe(JSON.parse(JSON.stringify(recipe)), registry)).toEqual(recipe)
+  })
+
+  it.each([
+    ['backdropColor', { backdropColor: 'mud' }],
+    ['backdropGradient', { backdropGradient: 'red' }],
+    ['backdropGradient.from', { backdropGradient: { from: 1 } }],
+    ['backdropGradient.angle', { backdropGradient: { angle: 361 } }],
+    ['backdropGradient.shape', { backdropGradient: { shape: 'cone' } }],
+    ['backdropGradient.stops', { backdropGradient: { stops: [] } }],
+    ['backdropPicture.fit', { backdropPicture: { fit: 'fill' } }],
+    ['backdropPicture.softness', { backdropPicture: { softness: 2 } }],
+    ['backdropPicture.href', { backdropPicture: { href: 'data:' } }],
+  ])('names %s when it refuses it', (field, changes) => {
+    expect(rejected(changes).field).toBe(field)
   })
 
   it('takes photo colors without a preset', () => {

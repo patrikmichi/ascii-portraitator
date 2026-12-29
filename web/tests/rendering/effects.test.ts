@@ -111,3 +111,24 @@ describe('pixel sort', () => {
     expect(moves({ amount: 0 })).toEqual({ spills: false, reach: 0 })
   })
 })
+
+describe('photo adjustments', () => {
+  it('run noise reduction first and clarity on the tones as graded', () => {
+    expect(registry.adjustments.map((each) => each.id)).toEqual([
+      'noise', 'auto', 'exposure', 'highlights', 'shadows', 'brightness', 'contrast', 'gamma', 'clarity', 'saturation', 'blur',
+      'sharpen',
+    ])
+  })
+
+  it.each([
+    ['noise', 0, 0, 1],
+    ['exposure', 0, -2, 2],
+    ['highlights', 0, -1, 1],
+    ['shadows', 0, -1, 1],
+    ['clarity', 0, -1, 1],
+  ])('has %s off by default and refuses it out of range', (id, initial, min, max) => {
+    const recipe = (adjust: object) => parseRecipe({ version: 1, style: { id: 'ascii' }, adjust })
+    expect(recipe({}).adjust[id]).toBe(initial)
+    expect(() => recipe({ [id]: max + 0.1 })).toThrow(`adjust.${id}: must be a number from ${min} to ${max}`)
+  })
+})

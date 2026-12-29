@@ -7,3 +7,8 @@ it('reads a direction in degrees, a fraction as a percentage, and a count as it 
   expect(unitOf({ id: 'columns', min: 20, max: 300, integer: true })).toEqual({ suffix: '', scale: 1 })
   expect(unitOf({ id: 'coarseness', min: 0.5, max: 4 })).toEqual({ suffix: '', scale: 1 })
 })
+
+it('reads a turn of the hues in degrees and a saturation as a percentage', () => {
+  expect(unitOf({ id: 'hue', min: -180, max: 180 })).toEqual({ suffix: '°', scale: 1 })
+  expect(unitOf({ id: 'saturation', min: 0, max: 2 })).toEqual({ suffix: '%', scale: 100 })
+})
