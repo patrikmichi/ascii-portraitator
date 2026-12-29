@@ -1,6 +1,7 @@
 import { PlusIcon, RotateCcwIcon } from 'lucide-react'
 import { memo, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { RadioGroup, RadioGroupSwatch } from '@/components/ui/radio-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
@@ -17,7 +18,9 @@ import { added, drawnProblem, mostLayers, nextLayer, stackOf, titles, viewOf, wi
 import { stackedScreen } from '../layout'
 import type { StyleError } from '../Stage'
 import type { EditorPhoto } from '../photo'
-import { layersOf } from '../../engine'
+import { layersOf, maxTexts } from '../../engine'
+import { TextSettings } from '../text/TextSettings'
+import { textLabel, textsOf } from '../text/texts'
 import { AdjustSection } from './AdjustSection'
 import { ColorFilter } from './ColorFilter'
 import { ColorSection } from './ColorSection'
@@ -77,6 +80,13 @@ interface Props extends SectionProps {
   onUncrop: (() => void) | undefined
   /** Cuts the person out again, as found. Absent while that is how it is. */
   onResetCutout: (() => void) | undefined
+  /** The text chosen, whose settings stand in the style's place. */
+  chosenText: number | undefined
+  /** The picture's width over its height, which the size of a text in it goes by. */
+  shape: number
+  onText(index: number | undefined): void
+  onAddText(): void
+  onDeleteText(index: number): void
 }
 
 interface HeaderProps {
@@ -93,10 +103,13 @@ interface HeaderProps {
   onAdd: (() => void) | undefined
   /** The picture has all the layers it can have. */
   full: boolean
+  onAddText: () => void
+  /** It has all the texts it can have. */
+  textsFull: boolean
 }
 
 /** A section's name and what goes for all of it, which the drag of one of its settings leaves as it is. */
-const SectionHeader = memo(function SectionHeader({ section, modified, style, own, disabled, change, onPhotoReset, onAdd, full }: HeaderProps) {
+const SectionHeader = memo(function SectionHeader({ section, modified, style, own, disabled, change, onPhotoReset, onAdd, full, onAddText, textsFull }: HeaderProps) {
   return (
     <div className="flex h-12 shrink-0 items-center gap-1 border-b pr-3 pl-4 short:h-10">
       <h3 className="text-[0.9375rem] font-semibold">{sectionName[section]}</h3>
@@ -114,15 +127,28 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
       )}
       {onAdd && (
         <div className="ml-auto flex items-center gap-2">
-          {full && (
+          {full && textsFull && (
             <span id="full" className="text-xs text-muted-foreground">
-              Four at most
+              Four of each at most
             </span>
           )}
-          <Button variant="outline" className="h-8 gap-1 px-2.5" aria-label="Add layer" aria-describedby={full ? 'full' : undefined} disabled={disabled || full} onClick={onAdd}>
-            <PlusIcon />
-            Add
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="outline" className="h-8 gap-1 px-2.5" aria-label="Add layer" aria-describedby={full && textsFull ? 'full' : undefined} />}
+              disabled={disabled || (full && textsFull)}
+            >
+              <PlusIcon />
+              Add
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem disabled={full} onClick={onAdd}>
+                Style{full && <span className="ml-auto text-xs text-muted-foreground">Four at most</span>}
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={textsFull} onClick={onAddText}>
+                Text{textsFull && <span className="ml-auto text-xs text-muted-foreground">Four at most</span>}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       )}
       {section === 'style' && (
@@ -140,7 +166,7 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
 })
 
 export const Inspector = memo(function Inspector(props: Props) {
-  const { section, onSection, name, own, strength, onStrength, faces, styleError, look, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, masked, ...rest } = props
+  const { section, onSection, name, own, strength, onStrength, faces, styleError, look, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, masked, shape, chosenText, onText, onAddText, onDeleteText, ...rest } = props
   const { photo, layer: chosen, onLayer, behind, onBehind, onCutOut, ...shared } = rest
   const { recipe, cutout, disabled, change, commit } = shared
   const layers = layersOf(recipe, { mask: masked ? true : undefined })
@@ -200,11 +226,19 @@ export const Inspector = memo(function Inspector(props: Props) {
         photo={photo}
         layer={layer}
         onLayer={(index) => {
+          onText(undefined)
           onBehind(false)
           onLayer(index)
         }}
         behind={behind}
-        onBehind={() => onBehind(true)}
+        onBehind={() => {
+          onText(undefined)
+          onBehind(true)
+        }}
+        chosenText={chosenText}
+        onText={onText}
+        onDeleteText={onDeleteText}
+        onEditText={() => onSection('style')}
         added={fresh}
         onCutOut={onCutOut}
         background={<BackgroundSettings {...{ recipe, own, cutout, disabled, change, commit, picture, problem }} />}
@@ -268,6 +302,9 @@ export const Inspector = memo(function Inspector(props: Props) {
     crop: <Group>{cropSettings}</Group>,
   }
 
+  const text = chosenText === undefined ? undefined : textsOf(recipe)[chosenText]
+  if (text) body.style = <TextSettings key={chosenText} index={chosenText!} text={text} shape={shape} recipe={recipe} cutout={masked} disabled={disabled} change={change} commit={commit} />
+
   const effects = recipe.post.filter((step) => step.id !== colorFilterId).length
   const stacked = useMedia(stackedScreen)
   const { background, ink, accent } = view.color
@@ -290,6 +327,16 @@ export const Inspector = memo(function Inspector(props: Props) {
             // The section before is kept for a frame, inert, and would share the room. Tailwind's
             // `inert:` would hide this one too under anything inert.
             <TabsContent key={each} value={each} className="flex min-w-0 flex-col [&[inert]]:hidden">
+              {each === 'style' && text ? (
+                <div className="flex h-12 shrink-0 items-center gap-1.5 border-b px-4 short:h-10">
+                  <h3 className="truncate text-[0.9375rem] font-semibold" title={textLabel(text)}>
+                    Text: {textLabel(text)}
+                  </h3>
+                  <Button variant="outline" className="ml-auto h-8 px-2.5" onClick={() => onText(undefined)}>
+                    Done
+                  </Button>
+                </div>
+              ) : (
               <SectionHeader
                 section={each}
                 modified={reset !== undefined}
@@ -300,8 +347,11 @@ export const Inspector = memo(function Inspector(props: Props) {
                 onPhotoReset={photoReset}
                 onAdd={each === 'layers' ? add : undefined}
                 full={layers.length >= mostLayers}
+                onAddText={onAddText}
+                textsFull={textsOf(recipe).length >= maxTexts}
               />
-              {edited && layers.length > 1 && (
+              )}
+              {edited && !(each === 'style' && text) && layers.length > 1 && (
                 <div className="shrink-0 border-b px-4 py-2">
                   <SelectSetting
                     label="Editing layer"

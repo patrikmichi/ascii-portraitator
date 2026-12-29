@@ -21,6 +21,7 @@ import { Dock, type DockProps } from './Dock'
 import { DropArea, type DropProps } from './DropArea'
 import type { EditorPhoto } from './photo'
 import { whenStill } from './slide'
+import { TextFrames, type TextActions } from './text/TextFrames'
 import { createPreview, supportsWebGl2, type PreviewJob } from './preview'
 import { compareClips, drawnEnough, onPixels, panned, place, sharpPlace, visiblePart, zoomedAt, type Placement, type Point, type Drawn, type Size, type View } from './view'
 
@@ -98,7 +99,11 @@ export interface StyleError {
   message: string
 }
 
-interface Props extends DropProps, DockProps {
+interface Props extends DropProps, DockProps, TextActions {
+  /** The text whose frame is marked. */
+  chosenText: number | undefined
+  /** Told the middle of what is in sight, as shares of the picture, where a new text goes. */
+  onSight(x: number, y: number): void
   photo: EditorPhoto | undefined
   /** Whether the photo is the sample the editor opened with, not yet acknowledged. */
   introducing: boolean
@@ -138,7 +143,7 @@ interface Props extends DropProps, DockProps {
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling } = props
+  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling } = props
   const [viewport, box] = useBox()
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
@@ -386,6 +391,13 @@ export const Stage = memo(function Stage(props: Props) {
     [image, drawnTurn, onStroke],
   )
 
+  const sight = seen && placed ? [(seen.x + seen.width / 2) / placed.width, (seen.y + seen.height / 2) / placed.height] : undefined
+  useEffect(() => {
+    if (sight) onSight(sight[0]!, sight[1]!)
+  }, [sight?.[0], sight?.[1], onSight])
+  /** Where the pointer went down on the picture's surroundings: a press that does not move lets the text go. */
+  const pressed = useRef<Point>(undefined)
+
   const sides = compared && seen ? compareClips(onPixels(seen.x + split * seen.width, devicePixelRatio)) : undefined
 
   if (!supported) {
@@ -439,11 +451,18 @@ export const Stage = memo(function Stage(props: Props) {
             onKeyDown={movable ? nudge : undefined}
             onPointerDown={(event) => {
               if (brush || event.button !== 0) return
+              pressed.current = local(event)
               event.currentTarget.setPointerCapture(event.pointerId)
               pointers.current.set(event.pointerId, local(event))
             }}
             onPointerMove={drag}
-            onPointerUp={release}
+            onPointerUp={(event) => {
+              release(event)
+              const from = pressed.current
+              pressed.current = undefined
+              const at = from && local(event)
+              if (at && Math.hypot(at.x - from.x, at.y - from.y) < 4) onPick(undefined)
+            }}
             onPointerCancel={release}
             className={`relative size-full overflow-hidden ${movable ? 'cursor-grab touch-none active:cursor-grabbing' : 'touch-none'}`}
           >
@@ -485,6 +504,18 @@ export const Stage = memo(function Stage(props: Props) {
                 />
               </div>
               {angling && <Level />}
+              {recipe.texts && crop && !cropping && !brush && !compared && !bare && (
+                <TextFrames
+                  texts={recipe.texts}
+                  chosen={chosenText}
+                  picture={crop}
+                  onPick={onPick}
+                  onPlace={onPlace}
+                  onCommit={onCommit}
+                  onDelete={onDelete}
+                  onEdit={onEdit}
+                />
+              )}
               {pending.length > 0 && <PendingStrokes released={pending} crop={crop!} />}
               {brush && brushed && (
                 <div className="absolute" style={{ left: seen!.x, top: seen!.y, width: seen!.width, height: seen!.height }}>

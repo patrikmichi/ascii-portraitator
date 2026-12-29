@@ -36,10 +36,16 @@ async function open(page: Page) {
   await section(page, 'Layers')
 }
 
+async function addLayer(page: Page) {
+  await button(page, 'Add layer').click()
+  await page.getByRole('menuitem', { name: 'Style' }).click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+}
+
 /** Adds a layer and draws it as another look, which tells it from the one below. */
 async function addAs(page: Page, name: string) {
   const before = await settled(page)
-  await button(page, 'Add layer').click()
+  await addLayer(page)
   await look(page, name).click()
   await redrawn(page, before)
 }
@@ -55,7 +61,7 @@ test('asks for the look of a new layer, and gives it to that layer alone', async
   await open(page)
   const [first] = await names(page)
   const one = await settled(page)
-  await button(page, 'Add layer').click()
+  await addLayer(page)
   await expect(rows(page)).toHaveCount(2)
   await expect(page.getByText('Choose a look for this layer')).toBeVisible()
   expect(await names(page)).toEqual([`${first} 2`, first])
@@ -72,7 +78,7 @@ test('asks for the look of a new layer, and gives it to that layer alone', async
 
 test('takes the whole of a look after all, in one step', async ({ page }) => {
   await open(page)
-  await button(page, 'Add layer').click()
+  await addLayer(page)
   await look(page, 'Braille cyan').click()
   await expect(rows(page)).toHaveCount(2)
   await page.getByRole('button', { name: 'Use whole look' }).click()
@@ -141,8 +147,10 @@ test('renames, duplicates up to four layers and keeps the last', async ({ page }
     await expect(rows(page)).toHaveCount(count + 1)
   }
   expect(await names(page)).toEqual(['Outline', 'Outline', 'Outline', 'Outline'])
-  await expect(button(page, 'Add layer')).toBeDisabled()
-  await expect(button(page, 'Add layer')).toHaveAccessibleDescription('Four at most')
+  await button(page, 'Add layer').click()
+  await expect(page.getByRole('menuitem', { name: /^Style/ })).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByRole('menuitem', { name: /^Style/ })).toContainText('Four at most')
+  await expect(page.getByRole('menuitem', { name: /^Text/ })).not.toHaveAttribute('aria-disabled', 'true')
 })
 
 test('keeps the background in one place, which Style links to', async ({ page }) => {
@@ -186,7 +194,7 @@ test('writes the text of the layer that is chosen for it', async ({ page }) => {
 
 test('comes back to the layers while the background is chosen for a new one', async ({ page }) => {
   await open(page)
-  await button(page, 'Add layer').click()
+  await addLayer(page)
   await page.getByRole('button', { name: /^Background/ }).click()
   await section(page, 'Style')
   await section(page, 'Layers')
@@ -199,7 +207,7 @@ const toasted = (page: Page) => page.locator('[data-sonner-toast]')
 
 test('offers to undo a look only where it made a step, and only until the next one', async ({ page }) => {
   await open(page)
-  await button(page, 'Add layer').click()
+  await addLayer(page)
   // The new layer is drawn as the look below it already.
   await look(page, 'Classic ASCII').click()
   await expect(toasted(page)).toContainText('Layer 2 has this look')
@@ -225,7 +233,7 @@ test('draws the layer added over a photo with transparency of its own', async ({
   await page.getByLabel('Photo file').setInputFiles({ name: 'cut.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1]!, 'base64') })
   await expect(page.getByRole('group', { name: 'Canvas, cut.png' })).toBeVisible()
   const before = await settled(page)
-  await button(page, 'Add layer').click()
+  await addLayer(page)
   await look(page, 'Braille cyan').click()
   await redrawn(page, before)
 })
@@ -235,7 +243,7 @@ test('does not offer SVG that the cutout on its way will take back', async ({ pa
   await open(page)
   // Text has an SVG form, which the halftone behind the person does not.
   await look(page, 'Classic ASCII').click()
-  await button(page, 'Add layer').click()
+  await addLayer(page)
   await look(page, 'Halftone sunshine').click()
   await expect(rows(page).first()).toContainText('Background')
   let release = () => {}
@@ -269,7 +277,7 @@ test('judges the contrast by the layers that are drawn', async ({ page }) => {
   await page.keyboard.press('Escape')
   const notice = page.getByText('The artwork is hard to see against this background.')
   await expect(notice).toBeVisible()
-  await button(page, 'Add layer').click()
+  await addLayer(page)
   await look(page, 'Braille on white').click()
   await button(page, `Hide ${first}`).click()
   await page.getByRole('button', { name: /^Background/ }).click()
@@ -284,7 +292,7 @@ for (const [width, height] of [
   test(`has no serious accessibility problem with layers at ${width}×${height}, in both themes`, async ({ page }) => {
     await page.setViewportSize({ width, height })
     await open(page)
-    await button(page, 'Add layer').click()
+    await addLayer(page)
     for (let theme = 0; theme < 2; theme++) {
       await page.evaluate(() => Promise.all(document.getAnimations().map((each) => each.finished.catch(() => {}))))
       const { violations } = await new AxeBuilder({ page }).analyze()
@@ -304,7 +312,7 @@ test('brings the note about a new layer into sight on a phone, and nothing else 
   const note = page.getByRole('note')
   const top = (await note.boundingBox())!.y
   await section(page, 'Layers')
-  await button(page, 'Add layer').click()
+  await addLayer(page)
   await expect(page.getByText('Choose a look for this layer')).toBeInViewport({ ratio: 1 })
   expect((await note.boundingBox())!.y).toBe(top)
 })
