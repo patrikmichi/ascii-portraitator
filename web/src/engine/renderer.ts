@@ -62,6 +62,11 @@ export interface RenderOptions {
    * than can be drawn whole.
    */
   region?: Rect
+  /**
+   * Names whose picture this is, where one renderer draws several of one photo in turn: each then
+   * keeps its own work beside the others', until `forget` lets go of it.
+   */
+  owner?: string
 }
 
 export interface Rendering {
@@ -275,6 +280,9 @@ interface Kept {
   cellsOf: ReturnType<typeof createCellCache>
 }
 
+/** What the store calls the cells of an owner start with, which no other name does. */
+const cellsNamed = (owner: string) => `cells ${JSON.stringify(owner)} `
+
 function styleCells(
   style: StyleEffect,
   recipe: Recipe,
@@ -291,6 +299,7 @@ function styleCells(
   layer: number,
   /** The layer is cut along the mask afterwards, so its marks reach past the subject's edge. */
   meets: boolean,
+  owner: string | undefined,
 ): CellGrid {
   const { params } = recipe.style
   const characters = [...(style.characters?.(params) ?? '')]
@@ -323,7 +332,8 @@ function styleCells(
       },
     }
     const key = [face.id, recipe.color, brightness, contrast, detected]
-    return leaveOut(cellsOf(style, context, frame, key, past ? `${layer} past` : layer), coverage)
+    const slot = past ? `${layer} past` : `${layer}`
+    return leaveOut(cellsOf(style, context, frame, key, owner === undefined ? slot : `${JSON.stringify(owner)} ${slot}`), coverage)
   }
   // Only the cells the style leaves empty are taken from past the edge: many styles lay their
   // marks one after another, which would otherwise move those of the subject too.
@@ -924,7 +934,9 @@ function checkRegion({ x, y, width, height }: Rect, imageWidth: number, imageHei
  */
 function createFrames(registry: Registry, store: Store) {
   let prepared: Prepared | undefined
-  let developed: Developed | undefined
+  // By owner. Owners whose settings make the same frame share it.
+  const developments = new Map<string | undefined, Developed>()
+  const letterings = new Map<string | undefined, Lettered & { from: Bitmap; texts: string }>()
   let unlit: { ready: Prepared; key: string; faces: Photo['faces']; frame: Bitmap } | undefined
 
   // Preparing the frame is the slow part, and most changes keep the photo and crop.
@@ -937,6 +949,7 @@ function createFrames(registry: Registry, store: Store) {
       JSON.stringify(last.crop) === JSON.stringify(photo.crop)
     // The background picture is no part of the portrait, which is kept while the photo is.
     const { picture: _, ...portrait } = photo
+    if (!same) release()
     prepared = same ? prepared! : prepare({ ...portrait, ...(photo.crop && { crop: { ...photo.crop } }) })
     // What was kept of the photo before would otherwise stay until a light setting is used again.
     if (unlit && unlit.ready !== prepared) {
@@ -948,18 +961,47 @@ function createFrames(registry: Registry, store: Store) {
 
   // Reading the adjusted frame back and bringing out the faces is slow, and a change of style,
   // color or effect needs neither.
-  function develop(current: Gpu, ready: Prepared, recipe: Recipe, faces: Photo['faces'], mask: WebGLTexture): Developed {
+  function develop(
+    current: Gpu,
+    ready: Prepared,
+    recipe: Recipe,
+    faces: Photo['faces'],
+    mask: WebGLTexture,
+    owner: string | undefined,
+  ): Developed {
     const { faceDetail } = recipe
     const settings = JSON.stringify([recipe.adjust, recipe.seed])
-    const last = developed?.ready === ready && developed.settings === settings ? developed : undefined
-    if (last && last.faces === faces && last.faceDetail === faceDetail) return last
+    const made = [developments.get(owner), ...developments.values()].filter(
+      (each): each is Developed => each?.ready === ready && each.settings === settings,
+    )
+    const shared = made.find((each) => each.faces === faces && each.faceDetail === faceDetail)
+    if (shared) {
+      keep(owner, shared)
+      return shared
+    }
+    const last = made[0]
     const adjusted = last?.adjusted ?? adjust(current, registry, recipe, ready, mask)
     const frame = enhanceFaces(adjusted, faces ?? [], ready.crop, faceDetail)
     const tonesOf = withoutLight(current, ready, recipe, faces, mask)
-    // What was kept for the frame this one replaces would only take up room.
-    if (developed && developed.frame !== frame) store.release(developed.frame)
-    developed = { ready, settings, adjusted, faces, faceDetail, frame, tonesOf }
+    const developed = { ready, settings, adjusted, faces, faceDetail, frame, tonesOf }
+    keep(owner, developed)
     return developed
+  }
+
+  /** Lets go of what was kept for a frame that no owner has any more. */
+  function keep(owner: string | undefined, developed: Developed | undefined): void {
+    const last = developments.get(owner)
+    if (developed) developments.set(owner, developed)
+    else developments.delete(owner)
+    if (!last || [...developments.values()].some((each) => each.frame === last.frame)) return
+    store.release(last.frame)
+    for (const [each, { from }] of letterings) if (from === last.frame) unletter(each)
+  }
+
+  function unletter(owner: string | undefined): void {
+    const last = letterings.get(owner)
+    letterings.delete(owner)
+    if (last && ![...letterings.values()].includes(last)) store.release(last.frame)
   }
 
   // A slider of light leaves this frame as it is, so it is kept while one is dragged.
@@ -982,27 +1024,38 @@ function createFrames(registry: Registry, store: Store) {
     return unlit.frame
   }
 
-  let lettered: (Lettered & { from: Bitmap; texts: string }) | undefined
   /** A developed frame with the texts that are part of the photo painted on it. */
-  function letter(from: Bitmap, texts: readonly Lettering[]): Lettered {
+  function letter(from: Bitmap, texts: readonly Lettering[], owner: string | undefined): Lettered {
     const written = JSON.stringify(texts.map(({ text }) => text))
-    if (lettered?.from === from && lettered.texts === written) return lettered
+    const shared = [...letterings.values()].find((each) => each.from === from && each.texts === written)
+    if (shared && letterings.get(owner) === shared) return shared
     // The cells kept for the frame this one replaces would only take up room.
-    if (lettered) store.release(lettered.frame)
-    lettered = { from, texts: written, ...letterInto(from, texts) }
+    unletter(owner)
+    const lettered = shared ?? { from, texts: written, ...letterInto(from, texts) }
+    letterings.set(owner, lettered)
     return lettered
+  }
+
+  function release(): void {
+    for (const owner of [...letterings.keys()]) unletter(owner)
+    for (const owner of [...developments.keys()]) keep(owner, undefined)
   }
 
   return {
     letter,
     reuse,
     develop,
+    /** Lets go of the frames that this owner alone had. */
+    disown(owner: string): void {
+      unletter(owner)
+      keep(owner, undefined)
+    },
     /** Drops the frames of a photo other than this one, which would otherwise stay. */
     forget(image: Bitmap): void {
       if (!prepared || prepared.photo.image === image) return
-      for (const frame of [developed?.frame, unlit?.frame, lettered?.frame]) if (frame) store.release(frame)
-      lettered = undefined
-      prepared = developed = unlit = undefined
+      release()
+      if (unlit) store.release(unlit.frame)
+      prepared = unlit = undefined
     },
   }
 }
@@ -1066,7 +1119,7 @@ export function createRenderer(registry: Registry) {
     given: Photo,
     input: Recipe,
     work: (drawing: Drawing) => T,
-    { longest, inPhoto = false }: { longest?: number | undefined; inPhoto?: boolean } = {},
+    { longest, inPhoto = false, owner }: { longest?: number | undefined; inPhoto?: boolean; owner?: string | undefined } = {},
   ): Promise<T> {
     const photo = turnedPhoto(given, longest)
     forgetPicture(photo.picture)
@@ -1090,9 +1143,9 @@ export function createRenderer(registry: Registry) {
           const uncut = photo.mask !== undefined && layer.area !== 'subject'
           const from = uncut ? whole : cut
           const own = uncut ? whole.reuse({ ...photo, mask: undefined, foreground: undefined }) : ready
-          const developed = from.develop(current, own, recipe, photo.faces, held.mask)
+          const developed = from.develop(current, own, recipe, photo.faces, held.mask, owner)
           const { adjusted } = developed
-          const inked = into.length ? from.letter(developed.frame, into) : undefined
+          const inked = into.length ? from.letter(developed.frame, into, owner) : undefined
           const frame = inked?.frame ?? developed.frame
           // The tones are stretched over the photo, so that a text does not change its look.
           const tonesOf = developed.tonesOf ?? (inked && developed.frame)
@@ -1103,7 +1156,7 @@ export function createRenderer(registry: Registry) {
           const meets = cutLater && !uncut && splits(layers, photo)
           let cells: CellGrid
           if (marked) {
-            cells = styleCells(style, view, own.crop, frame, adjusted, tonesOf, font, face, current.maxTexture, kept, index, meets)
+            cells = styleCells(style, view, own.crop, frame, adjusted, tonesOf, font, face, current.maxTexture, kept, index, meets, owner)
           } else {
             const { columns, rows } = style.grid(layer.style.params, own.crop.height / own.crop.width, current.maxTexture)
             cells = createCellGrid(columns, rows)
@@ -1112,7 +1165,7 @@ export function createRenderer(registry: Registry) {
         }
         const subject = () => {
           if (!into.length) return ready.frame
-          return cut.letter(cut.develop(current, ready, recipe, photo.faces, held.mask).frame, into).frame
+          return cut.letter(cut.develop(current, ready, recipe, photo.faces, held.mask, owner).frame, into, owner).frame
         }
         return work({ gpu: current, recipe, layers, sheet, subject, ready, upload: held, picture: photo.picture, texts })
       } catch (error) {
@@ -1128,7 +1181,7 @@ export function createRenderer(registry: Registry) {
   async function paint<T>(
     photo: Photo,
     input: Recipe,
-    { size, tileSize = 1024, region, preview }: RenderOptions,
+    { size, tileSize = 1024, region, preview, owner }: RenderOptions,
     output: (scene: Scene, region: Rect, run: (take: Take) => void) => T,
   ): Promise<T> {
     const largest = region ? 8 * maxSize : maxSize
@@ -1223,7 +1276,7 @@ export function createRenderer(registry: Registry) {
         gpu.release([], [own, ...made].flatMap((each) => Object.values(each)))
         return result
       },
-      { longest: preview ? size : undefined },
+      { longest: preview ? size : undefined, owner },
     )
   }
 
@@ -1352,6 +1405,18 @@ export function createRenderer(registry: Registry) {
         gl.deleteSync(sync)
       }
       return performance.now() - began
+    },
+
+    /** The bytes of samples and cells that are kept for the next rendering. */
+    get keptBytes(): number {
+      return store.bytes
+    },
+
+    /** Lets go of what was kept for an owner's picture, which will not be drawn again. */
+    forget(owner: string): void {
+      cut.disown(owner)
+      whole.disown(owner)
+      store.discard((name) => name.startsWith(cellsNamed(owner)))
     },
 
     dispose(): void {
