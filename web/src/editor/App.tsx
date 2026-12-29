@@ -242,6 +242,7 @@ export function App() {
   const resetAll = useCallback(() => {
     act()
     setBrush(undefined)
+    picked.current++
     if (off) setOn(true)
     dispatch({ type: 'reset', recipe: own, turnsCutoutOn: off })
   }, [act, off, setOn, own])

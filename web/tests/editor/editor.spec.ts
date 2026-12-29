@@ -2077,6 +2077,38 @@ test('does not bring back a background picture that was removed while another wa
   await expect(noPicture(page)).toBeVisible()
 })
 
+/** Holds back the pictures sent off to be decoded, until `release`. */
+const holdDecoding = (page: Page) =>
+  page.evaluate(() => {
+    const held: (() => void)[] = []
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, options?: StructuredSerializeOptions) {
+      if (message instanceof Blob) held.push(() => post.call(this, message, options))
+      else post.call(this, message, options)
+    } as typeof post
+    Object.assign(window, {
+      held,
+      release: () => {
+        Worker.prototype.postMessage = post
+        held.splice(0).forEach((send) => send())
+      },
+    })
+  })
+
+test('gives up a background picture that was on its way when everything is reset', async ({ page }) => {
+  const give = await withPictures(page)
+  await button(page, 'Remove').click()
+  await holdDecoding(page)
+  await give('large')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { held: unknown[] }).held.length)).toBe(1)
+  await button(page, 'Main menu').click()
+  await page.getByRole('menuitem', { name: 'Reset everything' }).click()
+  await page.evaluate(() => (window as unknown as { release(): void }).release())
+  await page.waitForTimeout(4000)
+  await choose(page, 'Mode', 'Your picture')
+  await expect(noPicture(page)).toBeVisible()
+})
+
 test('gives up a background picture that was on its way when another photo is opened', async ({ page }) => {
   const give = await withPictures(page)
   await button(page, 'Remove').click()
