@@ -179,6 +179,17 @@ test('writes the text of the layer that is chosen for it', async ({ page }) => {
   expect(bottom.text).not.toMatch(/[⠁-⣿]/)
 })
 
+test('comes back to the layers while the background is chosen for a new one', async ({ page }) => {
+  await open(page)
+  await button(page, 'Add layer').click()
+  await page.getByRole('button', { name: /^Background/ }).click()
+  await section(page, 'Style')
+  await section(page, 'Layers')
+  await expect(rows(page)).toHaveCount(2)
+  await rows(page).first().click()
+  await expect(page.getByText('Choose a look for this layer')).toBeInViewport()
+})
+
 for (const [width, height] of [
   [1440, 900],
   [900, 700],
