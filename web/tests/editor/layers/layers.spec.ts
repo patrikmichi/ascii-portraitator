@@ -369,3 +369,21 @@ test('lets a background layer go back to everything where there is no mask', asy
   await page.getByRole('option', { name: 'Everything' }).click()
   await expect(rows(page).first()).toContainText('Everything')
 })
+
+test('says what a layer’s characters lack at the field of that layer', async ({ page }) => {
+  await open(page)
+  await button(page, 'Add layer').click()
+  await section(page, 'Style')
+  const characters = page.getByRole('textbox', { name: 'Custom characters, light to dense' })
+  await characters.fill(' .漢')
+  await characters.press('Enter')
+  await expect(characters).toHaveAttribute('aria-invalid', 'true')
+  const edited = async (layer: number) => {
+    await page.getByRole('combobox', { name: 'Editing layer' }).or(page.getByRole('button', { name: /^\d · / })).first().click()
+    await page.getByRole('option', { name: new RegExp(`^${layer} · `) }).or(page.getByRole('button', { name: new RegExp(`^${layer} · `) })).first().click()
+  }
+  await edited(1)
+  await expect(characters).toHaveAttribute('aria-invalid', 'false')
+  await edited(2)
+  await expect(characters).toHaveAttribute('aria-invalid', 'true')
+})

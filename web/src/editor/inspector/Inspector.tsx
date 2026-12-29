@@ -15,6 +15,7 @@ import { IconButton } from '../IconButton'
 import { backdropName, LayersSection, untouched } from '../layers/LayersSection'
 import { added, drawnProblem, mostLayers, nextLayer, stackOf, titles, viewOf, within } from '../layers/stack'
 import { stackedScreen } from '../layout'
+import type { StyleError } from '../Stage'
 import type { EditorPhoto } from '../photo'
 import { layersOf } from '../../engine'
 import { AdjustSection } from './AdjustSection'
@@ -65,7 +66,7 @@ interface Props extends SectionProps {
   /** There is a mask, which a layer drawn on the background needs: transparency of the photo's own gives none. */
   masked: boolean
   /** Why the style's settings cannot be drawn. */
-  styleError: string | undefined
+  styleError: StyleError | undefined
   picture: PictureProps
   tones: Tones
   cutoutSettings: ReactNode
@@ -156,8 +157,10 @@ export const Inspector = memo(function Inspector(props: Props) {
 
   // An explanation of why nothing is drawn has to be in sight.
   useEffect(() => {
-    if (styleError) onSection('style')
-  }, [styleError, onSection])
+    if (!styleError) return
+    onSection('style')
+    onLayer(styleError.layer)
+  }, [styleError?.layer, styleError?.message, onSection])
 
   const problem = drawnProblem(recipe, tones, masked)
   const names = titles(stackOf(recipe))
@@ -182,7 +185,7 @@ export const Inspector = memo(function Inspector(props: Props) {
       <StyleSection
         {...onView}
         own={ownView}
-        error={styleError}
+        error={styleError?.layer === layer ? styleError.message : undefined}
         bottom={layer === 0}
         background={{ name: backdropName(recipe), waiting: !disabled && (problem !== undefined || unchosen || uncut), onOpen: openBackground }}
       />

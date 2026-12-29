@@ -40,7 +40,7 @@ import { readLink, readLook } from './project/share'
 import { SavePreset } from './SavePreset'
 import { samples } from './samples'
 import { ShortcutsDialog } from './ShortcutsDialog'
-import { Stage } from './Stage'
+import { Stage, type StyleError } from './Stage'
 import { TopBar } from './TopBar'
 import { usePhotos } from './usePhotos'
 import { fitted, stepped } from './view'
@@ -89,7 +89,7 @@ export function App() {
   /** The name dialog: for the look in use, or for a saved one. */
   const [naming, setNaming] = useState<'new' | Preset>()
   const [dragging, setDragging] = useState(false)
-  const [styleError, setStyleError] = useState<string>()
+  const [styleError, setStyleError] = useState<StyleError>()
   const depth = useRef(0)
   const input = useRef<HTMLInputElement>(null)
 
@@ -822,7 +822,7 @@ export function App() {
                 masked={mask !== undefined}
                 disabled={!current}
                 faces={faces}
-                styleError={styleById(present.recipe.style.id).characters ? styleError : undefined}
+                styleError={styleError && styleById(stackOf(present.recipe)[styleError.layer]?.style.id ?? '')?.characters ? styleError : undefined}
                 picture={{ chosen: held !== undefined, onChoose: choosePicture, onRemove: removePicture }}
                 tones={tones}
                 change={change}

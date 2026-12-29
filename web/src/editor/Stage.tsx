@@ -92,6 +92,12 @@ function useBox() {
 /** Why there is no current rendering: it failed, the style's settings cannot be drawn, or the context is gone. */
 type Problem = { failure: string } | 'refused' | 'lost'
 
+/** Why the settings of a layer's style cannot be drawn. */
+export interface StyleError {
+  layer: number
+  message: string
+}
+
 interface Props extends DropProps, DockProps {
   photo: EditorPhoto | undefined
   /** Whether the photo is the sample the editor opened with, not yet acknowledged. */
@@ -99,7 +105,7 @@ interface Props extends DropProps, DockProps {
   onDismissIntro(): void
   recipe: Recipe
   /** Why the style's settings cannot be drawn, or undefined once they can. */
-  onStyleError(message: string | undefined): void
+  onStyleError(error: StyleError | undefined): void
   /** The brush, while edges are refined. */
   brush: Brush | undefined
   onBrush(brush: Brush | undefined): void
@@ -167,8 +173,10 @@ export const Stage = memo(function Stage(props: Props) {
       failed: (error) => {
         asked.current = undefined
         console.warn('The preview could not be drawn', error)
-        if (error instanceof RecipeError && error.field === 'style.params') {
-          onStyleError(`${error.message.replace(/^style\.params: the/, 'The')}.`)
+        // `style.params` is the bottom layer's, `layers[n].style.params` that of the one `n + 1` up.
+        const at = error instanceof RecipeError ? /^(?:layers\[(\d+)\]\.)?style\.params$/.exec(error.field) : null
+        if (at) {
+          onStyleError({ layer: at[1] === undefined ? 0 : Number(at[1]) + 1, message: `${error.message.replace(/^.*style\.params: the/, 'The')}.` })
           setProblem('refused')
         } else {
           setProblem({ failure: error.message })
