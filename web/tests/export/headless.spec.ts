@@ -27,7 +27,9 @@ function run(page: Page, changes: object, left: number | 'none' = 1) {
       try {
         const job = { photo, result: 'result:', size: 200, format: 'png', ...(changes as object) }
         const report = await window.portraitator.run(job as never)
-        return { refused: report.refused, outputs: report.outputs.map(({ format }) => format) }
+        // A text is told with the style that wrote it.
+        const outputs = report.outputs.map(({ format, style }) => (format === 'text' ? `${format} ${style}` : format))
+        return { refused: report.refused, outputs }
       } finally {
         window.fetch = real
       }
@@ -83,7 +85,7 @@ const overTitle = { content: 'Nine lives 漢', font: 'bebas' }
 
 test('a text file leaves out a title over the picture, so a letter it lacks does not refuse the job', async ({ page }) => {
   const report = await run(page, { recipe: { version: 1, ...ascii, texts: [overTitle] }, format: 'text', matte: 'keep' })
-  expect(report).toEqual({ outputs: ['text'] })
+  expect(report).toEqual({ outputs: ['text ascii'] })
 })
 
 test('a letter refuses a text file from a title in the photo, and one with a preview from any title', async ({ page }) => {
@@ -94,4 +96,22 @@ test('a letter refuses a text file from a title in the photo, and one with a pre
     const report = await run(page, { recipe: { version: 1, ...ascii, texts }, format: 'text', preview }, 'none')
     expect(report.refused).toContain('"Nine lives 漢"')
   }
+})
+
+test('a transparent photo is not refused for a background layer that would be left out', async ({ page }) => {
+  const job = { recipe: recipe(ascii, { ...dither, area: 'background' }), format: 'svg' }
+  expect(await run(page, job, 0)).toEqual({ outputs: ['svg'] })
+  // An opaque photo is cut out, so the layer counts, and the job is refused before that.
+  expect((await run(page, job)).refused).toContain('no SVG form')
+})
+
+test('a text file alone is not refused for a character of a layer it does not write', async ({ page }) => {
+  const lacking = { style: { id: 'ascii', params: { custom: ' 漢' } } }
+  const report = await run(page, { recipe: recipe(lacking, ascii), format: 'text', matte: 'keep' })
+  expect(report).toEqual({ outputs: ['text ascii'] })
+})
+
+test('a text is told with the style of the layer that wrote it', async ({ page }) => {
+  const report = await run(page, { recipe: recipe(ascii, { style: { id: 'braille' } }), format: 'text', matte: 'keep' })
+  expect(report).toEqual({ outputs: ['text braille'] })
 })

@@ -20,7 +20,8 @@ import {
 } from '../engine'
 import { encodePng, gridStyles, isTextStyle, renderGrid, toSvg, renderText, textNotice } from '../export'
 import { looks } from '../looks'
-import { preparePhoto, Refusal, request, withFaces, type Cutting } from './photo'
+import { hasTransparency } from '../masking'
+import { preparePhoto, readPhoto, Refusal, request, withFaces, type Cutting } from './photo'
 import { buildRecipe, styleIds, type Choices } from './recipe'
 
 type Format = 'png' | 'svg' | 'text'
@@ -143,7 +144,9 @@ async function check(job: Job, styles: readonly (string | undefined)[], mask: bo
     }
     // A text takes its layer's characters whatever the layer's opacity.
     const written = job.format === 'text' || job.text ? states.findLast(holdsText) : undefined
-    for (const { index, layer } of states.filter((each) => shows(each) || each === written)) {
+    // A text file without a preview holds that one layer and draws no other.
+    const alone = job.format === 'text' && !job.preview
+    for (const { index, layer } of states.filter((each) => (!alone && shows(each)) || each === written)) {
       await checkFont(layer, index ? `layers[${index - 1}].style.params` : 'style.params')
     }
     // Also refuses a letter that a text's font lacks. A text file alone leaves out the titles over
@@ -170,16 +173,24 @@ async function run(job: Job): Promise<Report> {
 
   const styles = stylesOf(job)
   let recipes: Recipe[]
+  let read: ImageData | undefined
   try {
     // A cutout that may or may not be made is taken as made, which draws the most.
-    recipes = await check(job, styles, hasMask(job) ?? true)
+    recipes = await check(job, styles, hasMask(job) ?? true).catch(async (error: Error) => {
+      // By itself a transparent photo is not cut out, which the photo alone can tell. Its
+      // background layers are then not drawn, and what they were refused for does not count.
+      if (job.mask || (job.matte ?? 'auto') !== 'auto') throw error
+      read = await readPhoto(job.photo).catch(() => undefined)
+      if (!read || !hasTransparency(read)) throw error
+      return check(job, styles, false)
+    })
   } catch (error) {
     return report([], undefined, (error as Error).message)
   }
 
   let photo: Photo
   try {
-    photo = await preparePhoto(job.photo, job)
+    photo = await preparePhoto(job.photo, job, read)
     // A photo that turned out transparent is not cut out, so its background layers are not drawn.
     if (!photo.mask && hasMask(job) === undefined) {
       recipes = await check(job, styles, false).catch((error: Error) => {
@@ -204,12 +215,14 @@ async function run(job: Job): Promise<Report> {
       outputs.push({ name, format, style: style ?? recipe.style.id, ...size })
     }
     const text = async () => {
-      if (!layersOf(recipe, photo).some(holdsText)) return
+      const source = layersOf(recipe, photo).findLast(holdsText)
+      if (!source) return
       const written = await renderText(renderer, photo, recipe)
       if (recipe.texts?.some((each) => !each.into && leavesMark(each))) notices.add(textNotice)
       // Every line has the full width and ends in a newline.
       const lines = written.split('\n')
-      await add('text', written, { columns: [...lines[0]!].length, lines: lines.length - 1 })
+      const columns = [...lines[0]!].length
+      await add('text', written, { style: source.layer.style.id, columns, lines: lines.length - 1 })
     }
     if (job.format === 'png') {
       await add('png', await encodePng((await renderer.render(photo, recipe, { size: job.size })).image))

@@ -13,6 +13,8 @@ import {
   type Renderer,
   turnedPhoto,
   cutout,
+  hasAlpha,
+  maskAlpha,
   gradientLine,
   createCellGrid,
   groundOf,
@@ -119,6 +121,8 @@ export interface SvgInput extends SvgMarks {
   photo?: { href: string; blur: number; bleed: readonly [number, number]; opacity?: number }
   /** Grayscale data URL over the whole image; the marks show where it is white. */
   mask?: string
+  /** The photo's own alpha, which ends everything where it lies apart from the mask. */
+  ends?: string
   /**
    * The mask's negative. With it the layers meet along the mask: those of the background show
    * where the mask is black, those of the subject where it is white, those of all in both.
@@ -322,6 +326,8 @@ export function buildSvg(input: SvgInput): string {
     else body = [...ground, `<g${subject}>`, ...layers.map((each) => each.group()), '</g>']
   }
 
+  if (input.ends) body = ['<g mask="url(#ends)">', ...body, '</g>']
+
   const linked = body.some((part) => part.includes('xlink:href')) ? ' xmlns:xlink="http://www.w3.org/1999/xlink"' : ''
   return `<svg xmlns="http://www.w3.org/2000/svg"${linked} width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
 <desc>${postNotice}</desc>
@@ -330,6 +336,7 @@ ${layers.map((each) => each.filter).join('')}
 ${photo?.blur ? `<filter id="blur" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${round(photo.blur)}"/></filter>` : ''}
 ${layers.map((each) => each.clips).join('')}
 ${mask ? masking('subject', mask) : ''}
+${input.ends ? masking('ends', input.ends) : ''}
 ${outside ? masking('rest', outside) : ''}
 ${[...body, ...(input.texts ?? []).map(textGroup)].filter(Boolean).join('\n')}
 </svg>
@@ -514,14 +521,22 @@ export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { 
   ]
   const transparent = backdrop === 'transparent'
   const lettering = await loadLettering(look.texts)
-  const subject = transparent || apart ? subjectMask(photo, crop, native.width, native.height) : undefined
+  // As in the renderer: a layer of the whole photo ends where the photo's own alpha does.
+  const ends = transparent && photo.mask !== undefined && drawn.some(({ layer }) => layer.area === 'all') && hasAlpha(photo.image)
+  const masked = ends ? { image: maskAlpha(photo) } : photo
+  const subject = transparent || apart ? subjectMask(masked, crop, native.width, native.height) : undefined
+  const photoAlpha = ends ? subjectMask({ image: photo.image }, crop, native.width, native.height) : undefined
   // Letters in the photo count as subject, as they do in the picture.
   const into = lettering.filter(({ text }) => text.into)
-  if (subject && into.length) {
+  if (into.length) {
     const blank = { width: native.width, height: native.height, data: new Uint8ClampedArray(native.width * native.height * 4) }
-    letterInto(blank, into).coverage.forEach((covered, i) => {
-      if (covered > subject.data[i * 4]!) subject.data.fill(covered, i * 4, i * 4 + 3)
-    })
+    const { coverage } = letterInto(blank, into)
+    for (const mask of [subject, photoAlpha]) {
+      if (!mask) continue
+      coverage.forEach((covered, i) => {
+        if (covered > mask.data[i * 4]!) mask.data.fill(covered, i * 4, i * 4 + 3)
+      })
+    }
   }
   // Those under the effects first, as the picture stacks them.
   const over = lettering.filter(({ text }) => !text.into)
@@ -556,6 +571,7 @@ export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { 
       ...(fill && { fill }),
       ...(picture && { picture }),
       ...(subject && { mask: await dataUrl(subject) }),
+      ...(photoAlpha && { ends: await dataUrl(photoAlpha) }),
       ...(apart && { outside: await dataUrl(negative(subject!)) }),
     }),
     omitted,

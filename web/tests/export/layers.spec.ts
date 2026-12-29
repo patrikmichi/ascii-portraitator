@@ -88,3 +88,31 @@ for (const [backdrop, settings] of [
     expect(result).toEqual([0, 0])
   })
 }
+
+test('the SVG of a layer of the whole photo keeps the alpha of a photo that is transparent itself', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { rasterized } = await import('/tests/export/layers.ts' as string)
+    const { effects, engine, output, portrait, recipe, compare, cellColors } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const given = portrait()
+    const data = new Uint8ClampedArray(given.image.data)
+    for (let i = 3; i < data.length; i += 4) data[i] = 192
+    const photo = { ...given, image: { ...given.image, data } }
+    const block = (color: string) => ({
+      style: { id: 'full-block', params: { columns: 60 } },
+      color: { mode: 'palette', background: color, ink: color },
+    })
+    const differences: number[] = []
+    for (const layers of [[], [block('#0000FF')], [{ ...block('#0000FF'), area: 'background' }]]) {
+      const look = recipe('full-block', { params: { columns: 60 }, backdrop: 'transparent', layers })
+      const whole = { ...look, ...block('#FF0000'), area: 'all' }
+      const { image } = await renderer.render(photo, whole as never, { size: 600 })
+      const { svg } = await output.toSvg(renderer, photo, whole as never, { size: 600 })
+      const drawn = (await rasterized(svg, image.width, image.height)) as ImageData
+      differences.push(compare(cellColors(drawn, 120, 150), cellColors(image, 120, 150)).mean)
+    }
+    renderer.dispose()
+    return differences
+  })
+  for (const difference of result) expect(difference).toBeLessThan(4)
+})
