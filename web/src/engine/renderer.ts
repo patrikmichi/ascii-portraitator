@@ -112,6 +112,8 @@ interface Scene {
   split: boolean
   /** The layers are stacked whole, on either side of the mask, which then mixes the two. */
   apart: boolean
+  /** Without a cutout, the stacked layers then end where the photo's own alpha does, once. */
+  faded: boolean
   /** A layer takes the whole photo, so the mask is not where the picture ends. */
   uncut: boolean
   /** The cells and the developed frame of the recipe's own style. */
@@ -356,6 +358,19 @@ function textureSize(gpu: Gpu, image: Bitmap) {
   const height = Math.max(1, Math.floor(image.height * scale))
   const fit = (pixels: Bitmap) => (scale < 1 ? resample(pixels, width, height) : pixels)
   return { width, height, fit }
+}
+
+const seeThrough = new WeakMap<Bitmap, boolean>()
+
+/** Whether a photo has alpha of its own, so that it is not opaque everywhere. */
+export function hasAlpha(image: Bitmap): boolean {
+  let found = seeThrough.get(image)
+  if (found === undefined) {
+    found = false
+    for (let i = 3; i < image.data.length && !found; i += 4) found = image.data[i]! < 255
+    seeThrough.set(image, found)
+  }
+  return found
 }
 
 /** The subject in the whole photo, for `maskAt`. */
@@ -630,6 +645,8 @@ function drawImage(
       }
       const drawnLayers = () => {
         if (!apart) return stack(layers)
+        // The pass reads nothing before it, so it multiplies the alpha by the photo's.
+        if (scene.faded) return run(scopeShader, { input: stack(layers) }, { u_scope: scopes.indexOf('subject') })
         const outside = stack(layers.filter(({ layer }) => layer.area !== 'subject'))
         held.add(outside)
         const inside = stack(layers.filter(({ layer }) => layer.area !== 'background'))
@@ -974,7 +991,9 @@ export function createRenderer(registry: Registry) {
         const uncut = masked && sheets.some(({ layer }) => layer.area !== 'subject')
         // Masked one by one, subject layers would show through one another along the mask.
         const subjects = sheets.filter(({ layer }) => layer.area === 'subject').length
-        const apart = split || (masked && recipe.backdrop === 'transparent' && subjects > 1)
+        // A photo's own alpha is its mask without a cutout, which must not cut each layer alone.
+        const faded = !masked && recipe.backdrop === 'transparent' && sheets.length > 1 && hasAlpha(ready.photo.image)
+        const apart = split || faded || (masked && recipe.backdrop === 'transparent' && subjects > 1)
         const own: Textures = {}
         const made: Textures[] = []
         // A style that takes the whole photo sees no mask.
@@ -1012,6 +1031,7 @@ export function createRenderer(registry: Registry) {
           layers: drawable,
           split,
           apart,
+          faded,
           uncut,
           cells,
           frame,

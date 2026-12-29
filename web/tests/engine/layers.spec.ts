@@ -228,3 +228,22 @@ for (const backdrop of ['original', 'blurred', 'transparent']) {
     expect(result).toEqual([0, 0])
   })
 }
+
+test('layers over a photo that is transparent itself end where it does, once', async ({ page }) => {
+  const result = await page.evaluate(
+    async ({ red, blue }) => {
+      const { engine, registry, recipe, compare, portrait } = window.harness
+      const renderer = engine.createRenderer(registry)
+      const data = new Uint8ClampedArray(portrait().image.data)
+      for (let i = 3; i < data.length; i += 4) data[i] = 192
+      const photo = { image: { ...portrait().image, data } }
+      const look = (bottom: object, ...layers: object[]) => recipe({ ...bottom, layers, backdrop: 'transparent' })
+      const upper = (await renderer.render(photo, look(blue), { size: 600 })).image
+      const both = (await renderer.render(photo, look(red, blue), { size: 600 })).image
+      renderer.dispose()
+      return compare(upper, both).differing
+    },
+    { red: solid('#FF0000'), blue: solid('#0000FF') },
+  )
+  expect(result).toBe(0)
+})
