@@ -83,3 +83,8 @@ test('a text file alone is not refused for a character of a layer it does not wr
   const report = await run(page, { recipe: recipe(lacking, ascii), format: 'text', matte: 'keep' })
   expect(report).toEqual({ outputs: ['text ascii'] })
 })
+
+test('a text is told with the style of the layer that wrote it', async ({ page }) => {
+  const report = await run(page, { recipe: recipe(ascii, { style: { id: 'braille' } }), format: 'text', matte: 'keep' })
+  expect(report).toEqual({ outputs: ['text braille'] })
+})

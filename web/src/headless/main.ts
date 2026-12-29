@@ -209,11 +209,13 @@ async function run(job: Job): Promise<Report> {
       outputs.push({ name, format, style: style ?? recipe.style.id, ...size })
     }
     const text = async () => {
-      if (!layersOf(recipe, photo).some(holdsText)) return
+      const source = layersOf(recipe, photo).findLast(holdsText)
+      if (!source) return
       const written = await renderText(renderer, photo, recipe)
       // Every line has the full width and ends in a newline.
       const lines = written.split('\n')
-      await add('text', written, { columns: [...lines[0]!].length, lines: lines.length - 1 })
+      const columns = [...lines[0]!].length
+      await add('text', written, { style: source.layer.style.id, columns, lines: lines.length - 1 })
     }
     if (job.format === 'png') {
       await add('png', await encodePng((await renderer.render(photo, recipe, { size: job.size })).image))
