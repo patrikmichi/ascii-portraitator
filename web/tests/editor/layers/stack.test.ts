@@ -84,3 +84,16 @@ it('takes the layers of a look that has its own, and its ground with them', () =
   expect(changed).toMatchObject({ color: blue, backdrop: 'palette' })
   expect(changed.ground).toBeUndefined()
 })
+
+describe('what is under the backdrops', () => {
+  const black = { mode: 'palette', background: '#0D0D0F', ink: '#FFFFFF' } as const
+  const night = { mode: 'palette', background: '#051826', ink: '#62E6FF' } as const
+
+  it('stays where the style of a layer above with that very color changes', () => {
+    const swapped = moved(recipe({ color: black, layers: [{ style: { id: 'braille' }, color: night }] }), 0, 1)
+    expect(groundOf(swapped)).toBe('#0D0D0F')
+    const changed = within(swapped, 1, (view) => parseRecipe({ ...view, style: { id: 'half-block' } }))
+    expect(changed.layers![0]!.style.id).toBe('half-block')
+    expect(groundOf(changed)).toBe('#0D0D0F')
+  })
+})

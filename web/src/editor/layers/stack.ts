@@ -122,8 +122,11 @@ export function within(recipe: Recipe, index: number, update: (view: Recipe) => 
   const { style, font, intensity, color, styleOpacity: opacity, blend } = next
   const layers = recipe.layers!.map((layer, i) => (i === index - 1 ? { ...layer, style, font, intensity, color, opacity, blend } : layer))
   // What is not the layer's own goes for the whole picture.
+  // What is under the backdrops is the document's: a view can lose it by matching its own color.
+  const { ground: _, ...whole } = next
   return {
-    ...next,
+    ...whole,
+    ...(recipe.ground !== undefined && { ground: recipe.ground }),
     style: recipe.style,
     font: recipe.font,
     intensity: recipe.intensity,
