@@ -93,6 +93,15 @@ it('judges a gradient all the way across, not at its two ends alone', () => {
   expect(next.backdropGradient.from).not.toBe(next.backdropGradient.to)
 })
 
+it('judges the look’s color too where a picture shown whole leaves it in sight', () => {
+  const black = { ...white, background: '#FFFFFF' }
+  const whole = recipe({ color: black, backdrop: 'picture', backdropPicture: { fit: 'contain' } })
+  const next = fixed(whole, { picture: 0.02 })
+  // The bands turn black, and the picture, which the ink stood out from, stays as it was.
+  expect(next).toMatchObject({ color: { ink: '#FFFFFF', background: '#000000' }, backdropOpacity: 1 })
+  expect(contrastProblem(recipe({ color: black, backdrop: 'picture' }), { picture: 0.02 })).toBeUndefined()
+})
+
 it('averages what shows of a picture alone', () => {
   const data = Uint8ClampedArray.from([255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 0])
   expect(meanLuminance({ data })).toBeCloseTo(0.5)

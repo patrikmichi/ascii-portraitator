@@ -72,7 +72,7 @@ export interface Tones {
 const stops = 20
 
 /** The background's colors behind the artwork, none where it is not judged. */
-function groundsOf({ backdrop, color, backdropColor, backdropGradient, backdropOpacity }: Recipe, { picture }: Tones): Tint[] {
+function groundsOf({ backdrop, color, backdropColor, backdropGradient, backdropOpacity, backdropPicture }: Recipe, { picture }: Tones): Tint[] {
   const under = tint(color.background)
   const mixed = (from: Tint, to: Tint, share: number) => from.map((each, i) => each + (to[i]! - each) * share) as unknown as Tint
   // A backdrop that is faded shows the look's color through it.
@@ -83,7 +83,8 @@ function groundsOf({ backdrop, color, backdropColor, backdropGradient, backdropO
     const [from, to] = [tint(backdropGradient.from), tint(backdropGradient.to)]
     return Array.from({ length: stops + 1 }, (_, i) => faded(mixed(from, to, i / stops)))
   }
-  if (backdrop === 'picture' && picture !== undefined) return [faded(gray(picture))]
+  // A picture shown whole leaves the look's color in the bands beside it.
+  if (backdrop === 'picture' && picture !== undefined) return [faded(gray(picture)), ...(backdropPicture.fit === 'contain' ? [under] : [])]
   // Colors taken from the photo over the look's own color are as the look was made.
   return (backdrop === 'palette' || backdrop === 'picture') && color.mode === 'palette' ? [under] : []
 }
