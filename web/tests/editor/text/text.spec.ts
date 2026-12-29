@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { devices, expect as baseExpect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 
 // Software WebGL draws slowly, and the gallery draws beside the preview.
 const expect = baseExpect.configure({ timeout: 60_000 })
@@ -201,6 +202,74 @@ test('keeps the texts over another look, until everything is reset', async ({ pa
   await expect(frames(page)).toHaveCount(0)
 })
 
+test('takes its texts into a saved look, a copied one and the files', async ({ page }) => {
+  await open(page)
+  await add(page, 'Carried')
+  await words(page).blur()
+  await button(page, 'Save look').click()
+  await page.getByRole('dialog').getByRole('textbox').fill('With words')
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+  await frames(page).focus()
+  await page.keyboard.press('Delete')
+  await expect(frames(page)).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Saved/ }).click()
+  await page.getByRole('radio', { name: 'With words', exact: true }).click()
+  await expect(frames(page)).toHaveAccessibleName('Text Carried')
+
+  await button(page, 'Export').click()
+  const file = async () => {
+    const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Download').click()])
+    return readFile(await download.path(), 'utf8')
+  }
+  await button(page, 'SVG').click()
+  const written = await file()
+  await page.keyboard.press('Escape')
+  await frames(page).focus()
+  await page.keyboard.press('Delete')
+  await button(page, 'Export').click()
+  await button(page, 'SVG').click()
+  expect((await file()).length).toBeLessThan(written.length)
+  await page.keyboard.press('Escape')
+  await undo(page)
+
+  // Run on this computer, the editor shares the look itself, as a link to it would open nowhere else.
+  await button(page, 'Share').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('words of your texts are in it')
+  const copied = await dialog.getByRole('textbox', { name: 'Look', exact: true }).inputValue()
+  await page.keyboard.press('Escape')
+  await frames(page).focus()
+  await page.keyboard.press('Delete')
+  await expect(frames(page)).toHaveCount(0)
+  await button(page, 'Share').click()
+  await dialog.getByRole('textbox', { name: 'Look to import' }).fill(copied)
+  await dialog.getByRole('button', { name: 'Import look' }).click()
+  await expect(frames(page)).toHaveAccessibleName('Text Carried')
+})
+
+test('leads back to the style by Done, and keeps its handles on the frame and in the picture', async ({ page }) => {
+  await open(page)
+  await add(page, 'Hello')
+  await button(page, 'Done').click()
+  await expect(page.getByRole('textbox', { name: 'Detail value' })).toBeVisible()
+  await expect(frames(page)).toHaveAttribute('aria-pressed', 'false')
+
+  await frames(page).focus()
+  const middle = async (id: string) => {
+    const box = (await page.getByTestId(id).boundingBox())!
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  }
+  const frame = () => frames(page).boundingBox().then((box) => box!)
+  const at = await frame()
+  const size = await middle('size-handle')
+  expect(Math.abs(size.x - at.x - at.width)).toBeLessThan(2)
+  expect(Math.abs(size.y - at.y - at.height)).toBeLessThan(2)
+  expect((await middle('turn-handle')).y).toBeLessThan(at.y)
+  // At the top of the picture there is no room above.
+  for (let step = 0; step < 6; step++) await page.keyboard.press('Shift+ArrowUp')
+  await expect.poll(async () => (await middle('turn-handle')).y > (await frame()).y + (await frame()).height).toBe(true)
+})
+
 test('names the letters a font lacks, and keeps out those no text can hold', async ({ page }) => {
   await open(page)
   await add(page, 'a☃')
@@ -221,8 +290,14 @@ test.describe('by touch on a phone', () => {
     await button(page, 'Add layer').tap()
     await page.getByRole('menuitem', { name: 'Text' }).tap()
     await expect(words(page)).toBeFocused()
+    const field = (await words(page).boundingBox())!
+    expect(field.y + field.height).toBeLessThanOrEqual(page.viewportSize()!.height)
     await words(page).blur()
     await frames(page).scrollIntoViewIfNeeded()
+    const chosen = (await frames(page).boundingBox())!
+    const dot = (await page.getByTestId('size-handle').locator('span').boundingBox())!
+    expect(Math.abs(dot.x + dot.width / 2 - chosen.x - chosen.width)).toBeLessThan(2)
+    expect(Math.abs(dot.y + dot.height / 2 - chosen.y - chosen.height)).toBeLessThan(2)
     for (const handle of ['size-handle', 'turn-handle']) {
       const box = (await page.getByTestId(handle).boundingBox())!
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(43)

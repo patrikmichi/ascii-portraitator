@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Switch } from '@/components/ui/switch'
 import { blends, missingLetters, textFontById, textFonts, type Blend, type Text, type TextFontId, type TextWeight } from '../../engine'
 import { ColorSetting } from '../inspector/ColorSetting'
@@ -7,6 +7,7 @@ import { Field } from '../inspector/Field'
 import { Group } from '../inspector/Group'
 import { NumberSetting } from '../inspector/NumberSetting'
 import { SelectSetting } from '../inspector/SelectSetting'
+import { showInPanel } from '../inspector/showInPanel'
 import { useDragged } from '../inspector/useDragged'
 import { blendOptions } from '../layers/blends'
 import { changedText, typed } from './texts'
@@ -15,11 +16,10 @@ import { useTextFonts } from './useTextFonts'
 /** The id of the field of the words, which Enter on a text leads to. */
 export const contentField = 'text-content'
 
-/** Shares, shown as percentages. */
+/** Shares, shown as percentages: of the picture's shorter side, or of the text's size. */
 const share = { suffix: '%', scale: 100 }
 const degrees = { suffix: '°', scale: 1 }
-const times = { suffix: '×', scale: 1 }
-const ems = { suffix: 'em', scale: 1 }
+const times = { suffix: '', scale: 1 }
 
 interface Props extends Pick<SectionProps, 'change' | 'commit' | 'disabled'> {
   index: number
@@ -31,6 +31,12 @@ export function TextSettings({ index, text, disabled, change, commit }: Props) {
   // Typing is one step, which ends when the field is left.
   const words = useDragged(text.content, (content: string) => set({ content }, true), commit)
   const [refused, setRefused] = useState<string[]>([])
+  const field = useRef<HTMLTextAreaElement>(null)
+  // A panel as low as a phone's would show the field cut off. It is laid out a frame after it is opened.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => showInPanel(field.current!))
+    return () => cancelAnimationFrame(frame)
+  }, [])
   const font = useTextFonts([text])(text)
   const missing = [...new Set([...refused, ...(font ? missingLetters(words.value, font) : [])])]
   const face = textFontById(text.font)
@@ -58,6 +64,7 @@ export function TextSettings({ index, text, disabled, change, commit }: Props) {
         <Field label="Words" disabled={disabled} error={missing.length ? `${face.label} has no ${missing.map((letter) => JSON.stringify(letter)).join(', ')}.` : undefined}>
           {(ids) => (
             <textarea
+              ref={field}
               id={contentField}
               aria-labelledby={ids.label}
               aria-describedby={ids.error}
@@ -83,6 +90,16 @@ export function TextSettings({ index, text, disabled, change, commit }: Props) {
           )}
         </Field>
         <SelectSetting
+          label="Draw as"
+          value={text.into ? 'into' : 'over'}
+          options={[
+            { value: 'over', label: 'Plain' },
+            { value: 'into', label: 'In picture style' },
+          ]}
+          disabled={disabled}
+          onChange={(as) => set({ into: as === 'into' })}
+        />
+        <SelectSetting
           label="Font"
           value={text.font}
           options={textFonts.map(({ id, label }) => ({ value: id, label }))}
@@ -105,18 +122,18 @@ export function TextSettings({ index, text, disabled, change, commit }: Props) {
           value={text.align}
           options={[
             { value: 'left', label: 'Left' },
-            { value: 'center', label: 'Centre' },
+            { value: 'center', label: 'Center' },
             { value: 'right', label: 'Right' },
           ]}
           disabled={disabled}
           onChange={(align) => set({ align: align as Text['align'] })}
         />
+        {color('Text color', text.color, (value) => ({ color: value }))}
         {slider('Line height', 'lineHeight', 1.2, 0.5, 3, times)}
-        {slider('Letter spacing', 'letterSpacing', 0, -0.2, 1, ems)}
+        {slider('Letter spacing', 'letterSpacing', 0, -0.2, 1)}
         {slider('Rotation', 'rotation', 0, -180, 180, degrees)}
       </Group>
       <Group>
-        {color('Text color', text.color, (value) => ({ color: value }))}
         <Field
           label="Outline"
           disabled={disabled}
@@ -134,7 +151,7 @@ export function TextSettings({ index, text, disabled, change, commit }: Props) {
             {color('Outline color', text.outline.color, (value) => ({ outline: { ...text.outline!, color: value } }))}
             <NumberSetting
               label="Outline width"
-              unit={ems}
+              unit={share}
               value={text.outline.width}
               initial={0.04}
               min={0.005}
@@ -150,16 +167,6 @@ export function TextSettings({ index, text, disabled, change, commit }: Props) {
         <SelectSetting label="Blend mode" value={text.blend} options={blendOptions} disabled={disabled} onChange={(blend) => blends.includes(blend as Blend) && set({ blend: blend as Blend })} />
       </Group>
       <Group>
-        <SelectSetting
-          label="Draw as"
-          value={text.into ? 'into' : 'over'}
-          options={[
-            { value: 'over', label: 'Plain' },
-            { value: 'into', label: 'In picture style' },
-          ]}
-          disabled={disabled}
-          onChange={(as) => set({ into: as === 'into' })}
-        />
         <Field
           label="Effects on text"
           disabled={disabled || text.into}

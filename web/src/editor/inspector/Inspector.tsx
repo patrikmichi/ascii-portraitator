@@ -325,6 +325,9 @@ export const Inspector = memo(function Inspector(props: Props) {
                   <h3 className="truncate text-[0.9375rem] font-semibold" title={textLabel(text)}>
                     Text: {textLabel(text)}
                   </h3>
+                  <Button variant="outline" className="ml-auto h-8 px-2.5" onClick={() => onText(undefined)}>
+                    Done
+                  </Button>
                 </div>
               ) : (
               <SectionHeader

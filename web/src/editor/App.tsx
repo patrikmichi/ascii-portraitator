@@ -23,6 +23,7 @@ import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
 import { committed, openedDoc, reduce, start, type Doc, type Source } from './history'
+import { showInPanel } from './inspector/showInPanel'
 import { contentField } from './text/TextSettings'
 import { addedText, changedText, newText, removedText, textsOf, withTexts } from './text/texts'
 import { HistogramPhoto } from './inspector/histogram'
@@ -308,8 +309,9 @@ export function App() {
     const frame = requestAnimationFrame(() => {
       const field = document.getElementById(contentField)
       if (!(field instanceof HTMLTextAreaElement)) return
-      field.focus()
+      field.focus({ preventScroll: true })
       field.select()
+      showInPanel(field)
     })
     return () => cancelAnimationFrame(frame)
   }, [writing])

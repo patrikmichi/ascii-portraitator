@@ -7,6 +7,7 @@ import { backgrounds } from '../background/BackgroundSettings'
 import { styleById } from '../catalog'
 import type { SectionProps } from '../inspector/context'
 import { Group } from '../inspector/Group'
+import { showInPanel } from '../inspector/showInPanel'
 import { NumberSetting } from '../inspector/NumberSetting'
 import { SelectSetting } from '../inspector/SelectSetting'
 import { LookPicture } from '../LookPicture'
@@ -101,12 +102,7 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
   const noted = fresh && !behind
   // Where the list fills the panel, the note would be out of sight below it.
   useEffect(() => {
-    if (!noted) return
-    // The panel alone scrolls: `scrollIntoView` would move the page around it too, and on a phone
-    // the panel can reach below the window.
-    const view = hint.current!.closest('[data-slot="scroll-area-viewport"]')!
-    const below = hint.current!.getBoundingClientRect().bottom - Math.min(view.getBoundingClientRect().bottom, innerHeight)
-    if (below > 0) view.scrollTop += below + 8
+    if (noted) showInPanel(hint.current!)
   }, [noted])
   const area = cutout || chosen.layer.area === 'background' ? chosen.layer.area : 'all'
   const tune = (part: Partial<Recipe>, transient?: boolean) => change((now) => within(now, chosen.index, (view) => ({ ...view, ...part })), transient)

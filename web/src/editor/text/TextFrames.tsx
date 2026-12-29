@@ -1,5 +1,5 @@
 import { RotateCwIcon } from 'lucide-react'
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Font } from 'opentype.js'
 import { textBox, type Text } from '../../engine'
 import { useDragged } from '../inspector/useDragged'
@@ -8,6 +8,10 @@ import { useTextFonts } from './useTextFonts'
 
 /** The share of the picture kept free at its edges, which a text snaps to. */
 const margin = 0.05
+/** How far the turn handle stands off its frame, in screen pixels. */
+const stem = 28
+/** How far outside the picture that handle may reach, over the room around it. */
+const spill = 16
 /** How near a guide, in screen pixels, a text is drawn to it. */
 const pull = 6
 
@@ -71,6 +75,16 @@ function TextFrame({ index, text, font, picture, chosen, onPick, onPlace, onComm
   )
   const placed = { ...text, ...dragged.value }
   const box = textBox(placed, picture, font)
+  const element = useRef<HTMLDivElement>(null)
+  /** Screen pixels for each picture pixel. */
+  const [scale, setScale] = useState(1)
+  useLayoutEffect(() => {
+    const width = element.current!.parentElement!.clientWidth
+    if (width) setScale(width / picture.width)
+  })
+  // The turn handle hangs below where there is no room above.
+  const reach = Math.cos((box.rotation * Math.PI) / 180) * (box.height / 2 + stem / scale)
+  const under = box.y - reach < -spill / scale || box.y - reach > picture.height + spill / scale
   /** The drag under way: what is moved, from where on screen, and the text as it was. */
   const drag = useRef<{ what: 'move' | 'size' | 'turn'; x: number; y: number; from: Placed; area: DOMRect }>(undefined)
 
@@ -131,17 +145,21 @@ function TextFrame({ index, text, font, picture, chosen, onPick, onPlace, onComm
     event.stopPropagation()
   }
 
-  // A finger needs more room than the dot shows, which stands clear of the letters.
-  const handle = 'absolute flex size-4 -translate-1/2 touch-none items-center justify-center pointer-coarse:size-11'
-  const dot = 'pointer-events-none flex size-4 items-center justify-center rounded-full border border-sky-500 bg-white text-sky-700 shadow'
+  // A finger needs more room than a dot shows. The dot stays where it belongs, and on a small text
+  // the room around it lies mostly outside the frame.
+  const target = 'absolute size-4 touch-none [--in-x:8px] [--in-y:8px] pointer-coarse:size-11 pointer-coarse:[--in-x:min(22px,25cqw)] pointer-coarse:[--in-y:min(22px,25cqh)]'
+  const dot = 'pointer-events-none absolute flex size-4 -translate-1/2 items-center justify-center rounded-full border-2 border-white bg-black text-white shadow-[0_0_0_1px_rgb(0_0_0/0.6)]'
+  const edge = under ? 'top-full' : 'bottom-full'
+
   return (
     <div
+      ref={element}
       data-text
       role="button"
       tabIndex={0}
       aria-label={`Text ${textLabel(text)}`}
       aria-pressed={chosen}
-      className={`absolute touch-none cursor-move rounded-xs outline-offset-2 ${chosen ? 'border border-sky-400 shadow-[0_0_0_1px_rgb(0_0_0/0.4)]' : 'hover:border hover:border-sky-400/60'}`}
+      className={`absolute min-h-4 min-w-4 cursor-move touch-none [container-type:size] ${chosen ? 'border border-white outline-1 outline-black/60' : 'hover:border hover:border-white hover:outline-1 hover:outline-black/60'}`}
       style={{
         left: `${((box.x - box.width / 2) / picture.width) * 100}%`,
         top: `${((box.y - box.height / 2) / picture.height) * 100}%`,
@@ -162,12 +180,21 @@ function TextFrame({ index, text, font, picture, chosen, onPick, onPlace, onComm
     >
       {chosen && (
         <>
-          <span data-testid="size-handle" className={`${handle} top-full left-full cursor-nwse-resize pointer-coarse:translate-0`} onPointerDown={start('size')}>
-            <span className={dot} />
+          <span
+            data-testid="size-handle"
+            className={`${target} top-[calc(100%-var(--in-y))] left-[calc(100%-var(--in-x))] cursor-nwse-resize`}
+            onPointerDown={start('size')}
+          >
+            <span className={`${dot} top-(--in-y) left-(--in-x)`} />
           </span>
-          <span data-testid="turn-handle" className={`${handle} -top-6 left-1/2 cursor-grab pointer-coarse:-top-7`} onPointerDown={start('turn')}>
-            <span className={dot}>
-              <RotateCwIcon className="size-3" />
+          <span className={`pointer-events-none absolute left-1/2 h-7 w-px -translate-x-1/2 bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.6)] ${edge}`} />
+          <span
+            data-testid="turn-handle"
+            className={`absolute left-1/2 size-4 -translate-x-1/2 cursor-grab touch-none pointer-coarse:size-11 ${under ? 'top-[calc(100%+20px)] pointer-coarse:top-[calc(100%+6px)]' : 'bottom-[calc(100%+20px)] pointer-coarse:bottom-[calc(100%+6px)]'}`}
+            onPointerDown={start('turn')}
+          >
+            <span className={`${dot} top-1/2 left-1/2`}>
+              <RotateCwIcon className="size-2.5" />
             </span>
           </span>
         </>
