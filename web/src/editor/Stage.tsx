@@ -31,6 +31,9 @@ const quiet = 100
 const patience = 200
 const supported = supportsWebGl2()
 
+/** Whether two turns differ in their angle at most. */
+const sameQuarters = (one: Turn = {}, other: Turn = {}) => one.rotate === other.rotate && one.flipX === other.flipX && one.flipY === other.flipY
+
 /** The part in sight, in the pixels of an image whose longest edge is `size`. */
 function regionOf(placed: Placement, box: Size, crop: Size, size: number): Rect | undefined {
   const image = fitSize(crop, size)
@@ -128,7 +131,8 @@ export const Stage = memo(function Stage(props: Props) {
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
   const [problem, setProblem] = useState<Problem>()
-  const [drawn, setDrawn] = useState<ImageData>()
+  /** The photo on the artwork, as it was given to be drawn. */
+  const [drawn, setDrawn] = useState<EditorPhoto>()
   const canvas = useRef<HTMLCanvasElement>(null)
   const original = useRef<HTMLCanvasElement>(null)
   const detail = useRef<HTMLCanvasElement>(null)
@@ -149,7 +153,8 @@ export const Stage = memo(function Stage(props: Props) {
         paint(target, picture)
         if ('close' in picture) picture.close()
         if (job.region) return setSharp(job)
-        setDrawn(job.photo.image)
+        // In the frame that shows the picture, so that no tilt made for the one before lies on it.
+        flushSync(() => setDrawn(job.photo))
         setProblem(undefined)
         onStyleError(undefined)
       },
@@ -272,11 +277,18 @@ export const Stage = memo(function Stage(props: Props) {
     context.drawImage(source, 0, 0)
   }, [bare, compared, brush, image, drawnTurn, crop?.x, crop?.y, crop?.width, crop?.height, width])
 
-  // While an angle is dragged the picture is only tilted to it, about the turned picture's middle.
-  const tilt = image && crop && upright && turn !== drawnTurn ? {
-    transformOrigin: `${((upright.width / 2 - crop.x) / crop.width) * 100}% ${((upright.height / 2 - crop.y) / crop.height) * 100}%`,
-    transform: `rotate(${(turn?.straighten ?? 0) - (drawnTurn?.straighten ?? 0)}deg) scale(${orientation(image, turn).scale / orientation(image, drawnTurn).scale})`,
-  } : undefined
+  // Until a new angle is drawn, and while it is dragged, what was drawn at another is tilted to it,
+  // about the turned picture's middle.
+  const tiltFrom = (from: Turn | undefined) =>
+    image && crop && upright && turn !== from ? {
+      transformOrigin: `${((upright.width / 2 - crop.x) / crop.width) * 100}% ${((upright.height / 2 - crop.y) / crop.height) * 100}%`,
+      transform: `rotate(${(turn?.straighten ?? 0) - (from?.straighten ?? 0)}deg) scale(${orientation(image, turn).scale / orientation(image, from).scale})`,
+    } : undefined
+  // The artwork on screen can be older than the angle: it was drawn at another, of the same crop and
+  // quarter turns.
+  const behind = drawn && drawn.image === image && drawn.crop === cropped && sameQuarters(drawn.turn, turn)
+  const tilt = tiltFrom(behind ? drawn.turn : drawnTurn)
+  const tiltPhoto = tiltFrom(drawnTurn)
 
   const movable = placed?.movable === true && !brush
   const stage = useRef<HTMLDivElement | null>(null)
@@ -358,7 +370,7 @@ export const Stage = memo(function Stage(props: Props) {
     )
   }
 
-  const shown = drawn !== undefined && drawn === image
+  const shown = drawn !== undefined && drawn.image === image
   const rendering = opening || ((slow || !shown) && !problem)
   return (
     <div className="relative flex size-full min-h-0 flex-col">
@@ -410,36 +422,38 @@ export const Stage = memo(function Stage(props: Props) {
               data-testid="picture"
               data-slide="move"
               // The crop has the photo itself to show, and the artwork would lie behind it.
-              className={`absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px] ${covered ? 'invisible' : ''} ${tilt ? 'overflow-hidden' : ''}`}
+              className={`absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px] ${covered ? 'invisible' : ''} ${tilt || tiltPhoto ? 'overflow-hidden' : ''}`}
               style={laid}
             >
               <div className="absolute inset-0" style={tilt}>
-              <div className="absolute inset-0" style={sides && { clipPath: sides.artwork }}>
-                <canvas
-                  ref={canvas}
-                  data-testid="artwork"
-                  role="img"
-                  aria-label="Artwork"
-                  aria-busy={busy}
-                  className={`size-full ${shown && !bare ? '' : 'invisible'}`}
-                  style={sharpened && !bare ? { clipPath: sharpened.hole } : undefined}
-                />
-                <canvas
-                  ref={detail}
-                  data-testid="sharp"
-                  aria-hidden="true"
-                  className={`absolute ${current && !bare ? '' : 'invisible'}`}
-                  style={sharpened?.style}
-                />
+                <div className="absolute inset-0" style={sides && { clipPath: sides.artwork }}>
+                  <canvas
+                    ref={canvas}
+                    data-testid="artwork"
+                    role="img"
+                    aria-label="Artwork"
+                    aria-busy={busy}
+                    className={`size-full ${shown && !bare ? '' : 'invisible'}`}
+                    style={sharpened && !bare ? { clipPath: sharpened.hole } : undefined}
+                  />
+                  <canvas
+                    ref={detail}
+                    data-testid="sharp"
+                    aria-hidden="true"
+                    className={`absolute ${current && !bare ? '' : 'invisible'}`}
+                    style={sharpened?.style}
+                  />
+                </div>
               </div>
-              <canvas
-                ref={original}
-                data-testid="original"
-                role="img"
-                aria-label="Photo"
-                className={`absolute inset-0 size-full ${bare || compared ? '' : brush ? 'opacity-35' : 'invisible'}`}
-                style={sides && { clipPath: sides.photo }}
-              />
+              <div className="absolute inset-0" style={tiltPhoto}>
+                <canvas
+                  ref={original}
+                  data-testid="original"
+                  role="img"
+                  aria-label="Photo"
+                  className={`absolute inset-0 size-full ${bare || compared ? '' : brush ? 'opacity-35' : 'invisible'}`}
+                  style={sides && { clipPath: sides.photo }}
+                />
               </div>
               {angling && <Level />}
               {brush && brushed && (

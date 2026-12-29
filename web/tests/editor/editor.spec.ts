@@ -1688,6 +1688,42 @@ test('tilts the picture while the angle is dragged, and draws it where the drag 
   await expect.poll(() => pixels(page)).toBe(before)
 })
 
+test('keeps the picture tilted until the angle it was given is drawn', async ({ page }) => {
+  await page.addInitScript(() => {
+    const held: (() => void)[] = []
+    const post = Worker.prototype.postMessage
+    Object.assign(window, {
+      held,
+      release: () => {
+        Worker.prototype.postMessage = post
+        held.splice(0).forEach((send) => send())
+      },
+      hold: () => {
+        Worker.prototype.postMessage = function (this: Worker, message: { type?: string; channel?: string }, options?: StructuredSerializeOptions) {
+          if (message.type === 'draw' && message.channel === 'preview') held.push(() => post.call(this, message, options))
+          else post.call(this, message, options)
+        } as typeof post
+      },
+    })
+  })
+  await openSample(page)
+  await card(page, 'Classic ASCII').click()
+  await section(page, 'Crop')
+  const before = await pixels(page)
+  const tilted = () => artwork(page).evaluate((canvas) => getComputedStyle(canvas.parentElement!.parentElement!).transform)
+  await page.evaluate(() => (window as unknown as { hold(): void }).hold())
+  const angle = page.getByRole('textbox', { name: 'Straighten value' })
+  await angle.fill('8')
+  await angle.press('Enter')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { held: unknown[] }).held.length)).toBeGreaterThan(0)
+  // The angle is taken, and the picture drawn is still the one before it.
+  expect(await tilted()).not.toBe('none')
+  expect(await pixels(page)).toBe(before)
+  await page.evaluate(() => (window as unknown as { release(): void }).release())
+  await redrawn(page, before)
+  await expect.poll(tilted).toBe('none')
+})
+
 test('straightens and turns while cropping, which Cancel gives up', async ({ page }) => {
   await openSample(page)
   const before = await pixels(page)
