@@ -118,6 +118,11 @@ export interface PostEffect extends Definition {
   kind: 'post'
   /** False when the effect cannot be limited to the subject or the background. */
   scoped?: boolean
+  /**
+   * Whether the effect moves or spreads what is in the picture. The coverage of a text under it
+   * then goes through it too, so it must not read the picture to choose where alpha goes.
+   */
+  moves?: boolean
   /** Whether the effect draws around the subject, which a transparent image then keeps. */
   spills?(params: Params): boolean
 }

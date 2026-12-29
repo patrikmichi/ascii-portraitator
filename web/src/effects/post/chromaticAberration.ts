@@ -3,6 +3,7 @@ import type { PostEffect } from '../../engine'
 /** A lens that bends red and blue differently, more toward the corners. */
 export const chromaticAberration: PostEffect = {
   kind: 'post',
+  moves: true,
   id: 'chromatic-aberration',
   label: 'Chromatic aberration',
   params: [{ id: 'amount', label: 'Amount', type: 'number', default: 0.003, min: 0, max: 0.02, primary: true }],

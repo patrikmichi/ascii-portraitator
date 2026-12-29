@@ -4,6 +4,7 @@ import { linear } from './glsl'
 /** Upright ribs of glass in front of the picture, each bending what is behind it. */
 export const flutedGlass: PostEffect = {
   kind: 'post',
+  moves: true,
   id: 'fluted-glass',
   label: 'Fluted glass',
   params: [

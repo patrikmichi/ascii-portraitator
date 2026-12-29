@@ -7,6 +7,7 @@ const bend = 0.3
 /** A wide lens that swells the middle, or with a negative amount pinches it. The corners stay. */
 export const lensDistortion: PostEffect = {
   kind: 'post',
+  moves: true,
   id: 'lens-distortion',
   label: 'Lens distortion',
   params: [{ id: 'amount', label: 'Amount', type: 'number', default: 0.7, min: -0.6, max: 1, primary: true }],

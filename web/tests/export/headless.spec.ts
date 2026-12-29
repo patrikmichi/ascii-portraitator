@@ -71,6 +71,33 @@ for (const [matte, left] of [
   })
 }
 
+test('a letter that the font of a text lacks refuses the job before the photo is read', async ({ page }) => {
+  const report = await run(page, { recipe: { version: 1, ...ascii, texts: [{ content: 'Nine lives 漢', font: 'bebas' }] } }, 'none')
+  expect(report.refused).toContain('"Nine lives 漢"')
+})
+
+test('a text in a script that needs shaping refuses the job before the photo is read', async ({ page }) => {
+  const report = await run(page, { recipe: { version: 1, ...ascii, texts: [{ content: 'سلام', font: 'dejavu' }] } }, 'none')
+  expect(report.refused).toContain('join letters or run right to left')
+})
+
+const overTitle = { content: 'Nine lives 漢', font: 'bebas' }
+
+test('a text file leaves out a title over the picture, so a letter it lacks does not refuse the job', async ({ page }) => {
+  const report = await run(page, { recipe: { version: 1, ...ascii, texts: [overTitle] }, format: 'text', matte: 'keep' })
+  expect(report).toEqual({ outputs: ['text ascii'] })
+})
+
+test('a letter refuses a text file from a title in the photo, and one with a preview from any title', async ({ page }) => {
+  for (const [texts, preview] of [
+    [[{ ...overTitle, into: true }], false],
+    [[overTitle], true],
+  ] as const) {
+    const report = await run(page, { recipe: { version: 1, ...ascii, texts }, format: 'text', preview }, 'none')
+    expect(report.refused).toContain('"Nine lives 漢"')
+  }
+})
+
 test('a transparent photo is not refused for a background layer that would be left out', async ({ page }) => {
   const job = { recipe: recipe(ascii, { ...dither, area: 'background' }), format: 'svg' }
   expect(await run(page, job, 0)).toEqual({ outputs: ['svg'] })

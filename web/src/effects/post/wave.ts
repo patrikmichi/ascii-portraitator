@@ -4,6 +4,7 @@ import { linear } from './glsl'
 /** The image rippling, across and down. The seed sets where the ripples start. */
 export const wave: PostEffect = {
   kind: 'post',
+  moves: true,
   id: 'wave',
   label: 'Wave',
   params: [

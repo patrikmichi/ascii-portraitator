@@ -6,6 +6,8 @@ import {
   fontById,
   fonts,
   layersOf,
+  leavesMark,
+  loadLettering,
   shows,
   type Layer,
   type LayerStatus,
@@ -17,7 +19,7 @@ import {
   type Recipe,
   type Renderer,
 } from '../engine'
-import { encodePng, gridStyles, isTextStyle, renderGrid, toSvg, renderText } from '../export'
+import { encodePng, gridStyles, isTextStyle, renderGrid, toSvg, renderText, textNotice } from '../export'
 import { looks } from '../looks'
 import { hasTransparency } from '../masking'
 import { preparePhoto, readPhoto, Refusal, request, withFaces, type Cutting } from './photo'
@@ -148,6 +150,10 @@ async function check(job: Job, styles: readonly (string | undefined)[], mask: bo
     for (const { index, layer } of states.filter((each) => (!alone && shows(each)) || each === written)) {
       await checkFont(layer, index ? `layers[${index - 1}].style.params` : 'style.params')
     }
+    // Also refuses a letter that a text's font lacks. A text file alone leaves out the titles over
+    // the picture.
+    const inPhoto = job.format === 'text' && !job.preview
+    await loadLettering(inPhoto ? recipe.texts?.filter((each) => each.into) : recipe.texts)
   }
   return recipes
 }
@@ -203,7 +209,7 @@ async function run(job: Job): Promise<Report> {
 
   if (recipes.some((recipe) => recipe.faceDetail > 0)) photo = await withFaces(photo)
   const outputs: Output[] = []
-  let notice = missing
+  const notices = new Set(missing ? [missing] : [])
   for (const [i, recipe] of recipes.entries()) {
     const style = styles[i]
     const name = style ?? (typeof job.recipe === 'string' ? job.recipe : recipe.style.id)
@@ -216,6 +222,7 @@ async function run(job: Job): Promise<Report> {
       const source = layersOf(recipe, photo).findLast(holdsText)
       if (!source) return
       const written = await renderText(renderer, photo, recipe)
+      if (recipe.texts?.some((each) => !each.into && leavesMark(each))) notices.add(textNotice)
       // Every line has the full width and ends in a newline.
       const lines = written.split('\n')
       const columns = [...lines[0]!].length
@@ -229,14 +236,14 @@ async function run(job: Job): Promise<Report> {
     if (job.preview) await add('png', await encodePng((await renderer.render(photo, recipe, { size: job.size })).image))
     if (job.format === 'svg') {
       const svg = await toSvg(renderer, photo, recipe, { size: job.size })
-      notice = [notice, svg.notice].filter(Boolean).join(' ') || undefined
+      if (svg.notice) notices.add(svg.notice)
       await add('svg', svg.svg)
       if (job.text) await text()
     } else {
       await text()
     }
   }
-  return report(outputs, notice)
+  return report(outputs, [...notices].join(' ') || undefined)
 }
 
 /** A failed request that nothing has named, as of a model's download, still says what failed. */
