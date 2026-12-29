@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import type { Turn } from '../engine'
 import { importedProvider } from '../masking'
+import { faceQuarter, type Quarter } from '../portrait'
 import type { Opening } from './cutout/stale'
 import { acceptedTypes, decodePhoto, withFaces, type LoadedPhoto } from './photo'
 import { ProjectError, readProject, type Project } from './project/file'
@@ -34,6 +36,22 @@ export function usePhotos(announce: (message: string) => void) {
   /** The file being opened, and the photo whose faces are being looked for. */
   const reading = useRef<AbortController>(undefined)
   const detecting = useRef<AbortController>(undefined)
+  /** The quarter turns that stand the photo as it is shown. */
+  const [quarter, setQuarter] = useState<Quarter>(0)
+  const lookFor = useCallback((turn: Turn | undefined) => setQuarter(faceQuarter(turn)), [])
+  /** Whether the faces are being looked for again, the photo having been turned. */
+  const looking = current !== undefined && !current.seeking && (current.facesAt ?? 0) !== quarter
+
+  useEffect(() => {
+    if (!looking) return
+    const abort = new AbortController()
+    withFaces(current, abort.signal, quarter).then(
+      // The answer for a photo or a turn that is no longer shown is dropped.
+      (found) => setCurrent((now) => (abort.signal.aborted || now !== current ? now : found)),
+      () => {},
+    )
+    return () => abort.abort()
+  }, [looking, current, quarter])
 
   useEffect(() => {
     const abort = new AbortController()
@@ -143,5 +161,7 @@ export function usePhotos(announce: (message: string) => void) {
     openFile,
     openProject,
     openSample,
+    lookFor,
+    looking,
   }
 }

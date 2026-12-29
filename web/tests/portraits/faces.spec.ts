@@ -56,3 +56,41 @@ test('a small face is found anywhere in a wide photo', async ({ page }) => {
   })
   expect(found).toEqual([1, 1, 1, 1, 1])
 })
+
+test('the faces of a photo that is stored sideways or upside down are found once it is turned upright', async ({ page }) => {
+  await open(page)
+  const results = await page.evaluate(async () => {
+    const { decode, detectFaces, engine, headless } = window.studio
+    const { withFaces } = await headless()
+    const signal = new AbortController().signal
+    const upright = await decode(await (await fetch('/tests/portraits/grey-studio.jpg')).blob())
+    const faces = await detectFaces(upright, signal)
+    const stored = (turn: object) => {
+      const { width, height, data } = engine.turnedPhoto({ image: { width: upright.width, height: upright.height, data: upright.data }, turn }).image
+      return new ImageData(new Uint8ClampedArray(data), width, height)
+    }
+    /** How far the eyes that are found lie from where they are upright, as a share of their distance. */
+    const off = (found: typeof faces, image: ImageData, turn: object) => {
+      const [face] = engine.turnedFaces(found, image, turn)
+      if (!face) return Infinity
+      const [left, right] = faces[0]!.eyes
+      const apart = (i: 0 | 1) => Math.hypot(face.eyes[i].x - faces[0]!.eyes[i].x, face.eyes[i].y - faces[0]!.eyes[i].y)
+      return Math.max(apart(0), apart(1)) / Math.hypot(right.x - left.x, right.y - left.y)
+    }
+    const results: number[] = []
+    // As the file holds the photo, and the turn that puts it right.
+    for (const [file, turn] of [
+      [{ rotate: 270 }, { rotate: 90 }],
+      [{ rotate: 90 }, { rotate: 270 }],
+      [{ rotate: 180 }, { rotate: 180 }],
+      [{ flipY: true }, { flipY: true }],
+    ] as const) {
+      const image = stored(file)
+      results.push(off(await detectFaces(image, signal, turn), image, turn))
+      results.push(off((await withFaces({ image, turn })).faces as typeof faces, image, turn))
+    }
+    return results
+  })
+  expect(results).toHaveLength(8)
+  for (const distance of results) expect(distance).toBeLessThan(0.15)
+})

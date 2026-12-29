@@ -74,7 +74,7 @@ const pictureLost = () => void toast.error('The background picture could not be 
 export function App() {
   const { theme, toggle } = useTheme()
   const [message, announce] = useState('')
-  const { current, sample, opening, problem, introducing, dismissIntro, openFile, openProject, openSample } = usePhotos(announce)
+  const { current, sample, opening, problem, introducing, dismissIntro, openFile, openProject, openSample, lookFor, looking } = usePhotos(announce)
   const [history, dispatch] = useReducer(reduce, undefined, () => start(cutoutWanted() ? cutDoc : initialDoc))
   const [presets, setPresets] = useState(loadPresets)
   const [favorites, setFavorites] = useState(loadFavorites)
@@ -119,6 +119,8 @@ export function App() {
   const held = lost ? undefined : present.picture
   // An angle being dragged tilts the picture, and is drawn once it rests.
   const drawnTurn = useRestedTurn(turn)
+  // A face on its side is hardly found: a turned photo is looked at again.
+  useEffect(() => lookFor(turn), [turn, lookFor])
   /** The turned picture's size, which the crop is in. */
   const size = image && turnedSize(image, turn)
   const change = useCallback(
@@ -152,7 +154,7 @@ export function App() {
   // What is still being made of the photo, which an export waits for.
   const pending =
     current !== undefined &&
-    (decoding || current.seeking ||
+    (decoding || current.seeking || looking ||
       (cutout.on && !cutout.transparent && (cutout.run.status === 'running' || (!result && cutout.run.status === 'idle'))))
   // While the photo is still shown as it is, a file would not match what is on screen.
   /** Keeps the crop being set, if one is, before anything that takes the picture as it stands. */
@@ -594,7 +596,7 @@ export function App() {
     },
   }
 
-  const faces = current && !current.seeking ? (current.photo.faces?.length ?? 0) : undefined
+  const faces = current && !current.seeking && !looking ? (current.photo.faces?.length ?? 0) : undefined
   // Thumbnails wait for the faces, so that they are drawn once. They show the model's cutout,
   // not what is brushed over it, which would draw them all again at every stroke.
   const pictured = current ?? sample
@@ -775,7 +777,7 @@ export function App() {
                     image={image}
                     mask={mask}
                     cutout={hasCutout}
-                    faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
+                    faces={current && !current.seeking && !looking ? (current.photo.faces ?? []) : undefined}
                     turn={turn}
                     frame={draft ?? frame}
                     onChange={reframe}

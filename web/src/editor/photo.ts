@@ -1,7 +1,7 @@
 import { fitSize, maxSize, type Photo } from '../engine'
 import type { Mask } from '../masking/types'
 import { hasTransparency } from '../masking/mask'
-import { detectFaces } from '../portrait'
+import { detectFaces, type Quarter } from '../portrait'
 
 /** A photo as the engine draws it. The renderer keeps work on these objects: replace them, never change them. */
 export type EditorPhoto = Photo & { image: ImageData }
@@ -19,6 +19,8 @@ export interface LoadedPhoto {
   saved?: Mask | undefined
   /** Whether faces are still being looked for. */
   seeking: boolean
+  /** The quarter turns the photo was stood at when its faces were looked for. Left out: none. */
+  facesAt?: Quarter
 }
 
 export const acceptedTypes = ['image/png', 'image/jpeg', 'image/webp']
@@ -43,11 +45,14 @@ export async function decodePhoto(blob: Blob, name: string): Promise<LoadedPhoto
   return { name, photo: { image }, small: { image: small }, cutout: hasTransparency(image), seeking: true, scaled }
 }
 
-/** The photo with its faces. Without them it is returned as it is: rendering needs none. */
-export async function withFaces(loaded: LoadedPhoto, signal: AbortSignal): Promise<LoadedPhoto> {
+/**
+ * The photo with its faces, looked for with it stood `quarter` turns. Without them it is returned
+ * as it is: rendering needs none.
+ */
+export async function withFaces<T extends LoadedPhoto>(loaded: T, signal: AbortSignal, quarter: Quarter = 0): Promise<T> {
   const { photo, small } = loaded
   try {
-    const faces = await detectFaces(photo.image, signal)
+    const faces = await detectFaces(photo.image, signal, { rotate: quarter })
     const scale = small.image.width / photo.image.width
     const at = ({ x, y }: { x: number; y: number }) => ({ x: x * scale, y: y * scale })
     const smaller = faces.map(({ box, eyes: [left, right], mouth, score }) => ({
@@ -56,10 +61,11 @@ export async function withFaces(loaded: LoadedPhoto, signal: AbortSignal): Promi
       mouth: at(mouth),
       score,
     }))
-    return { ...loaded, photo: { ...photo, faces }, small: { ...small, faces: smaller }, seeking: false }
+    return { ...loaded, photo: { ...photo, faces }, small: { ...small, faces: smaller }, seeking: false, facesAt: quarter }
   } catch (error) {
     signal.throwIfAborted()
     console.warn('Faces could not be looked for', error)
-    return { ...loaded, seeking: false }
+    // Noted also where they could not be looked for, so that it is not asked over and over.
+    return { ...loaded, seeking: false, facesAt: quarter }
   }
 }

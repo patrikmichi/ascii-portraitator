@@ -537,6 +537,28 @@ test('disables face detail for a photo without a face', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Face detail value' })).toBeDisabled()
 })
 
+test('looks for faces again once a photo that was stored upside down is turned upright', async ({ page }) => {
+  await openSample(page)
+  const file = await readFile(portrait)
+  const stored = await page.evaluate(async (base64) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${base64}`)).blob())
+    const canvas = document.createElement('canvas')
+    canvas.width = image.width
+    canvas.height = image.height
+    const context = canvas.getContext('2d')!
+    context.rotate(Math.PI)
+    context.drawImage(image, -image.width, -image.height)
+    return canvas.toDataURL('image/jpeg', 0.92).split(',')[1]!
+  }, file.toString('base64'))
+  await page.getByLabel('Photo file').setInputFiles({ name: 'scan.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(stored, 'base64') })
+  await section(page, 'Crop')
+  await expect(page.getByText('No face found')).toBeVisible()
+  await button(page, 'Rotate right').click()
+  await button(page, 'Rotate right').click()
+  await expect(button(page, 'Fit to face')).toBeEnabled()
+  await expect(page.getByText('No face found')).toBeHidden()
+})
+
 test('says when the browser cannot draw the preview', async ({ page }) => {
   await page.addInitScript(() => {
     const original = OffscreenCanvas.prototype.getContext

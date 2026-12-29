@@ -139,7 +139,7 @@ export async function preparePhoto(url: string, job: Cutting, read?: ImageData):
 /** Faces only refine the portrait, so a photo is drawn without them when they cannot be looked for. */
 export async function withFaces(photo: Photo): Promise<Photo> {
   try {
-    const faces = await detectFaces(photo.image as ImageData, new AbortController().signal)
+    const faces = await detectFaces(photo.image as ImageData, new AbortController().signal, photo.turn)
     return { ...photo, faces }
   } catch {
     return photo
