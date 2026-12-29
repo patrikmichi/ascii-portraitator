@@ -2,6 +2,7 @@ import { anyBackend } from '../masking/models'
 import type { Turn } from '../engine'
 import { runFaceDetector } from '../masking/runner'
 import { loadModelFile, type ModelFile } from '../masking/store'
+import { surestFaces } from './blazeface'
 import modelUrl from './blaze-face-short-587fa34c.onnx?url'
 import type { Face } from './types'
 
@@ -20,13 +21,12 @@ export const faceModel: ModelFile = {
  */
 export const faceQuarter = ({ rotate = 0, flipY = false }: Turn = {}) => ((rotate + (flipY ? 180 : 0)) % 360) as Quarter
 
-const surest = (faces: readonly Face[]) => Math.max(0, ...faces.map(({ score }) => score))
-
 /**
  * The faces of the photo in its own pixels, the largest first, found off the page's thread. A photo
  * that `turn` shows on its side or upside down may be stored that way, or be upright and turned
- * for effect. So it is looked at both ways, and the surer answer is taken: a face scores higher
- * upright than turned. `stored` is what was found before with the photo as it is stored.
+ * for effect, and may hold faces that stand differently. So it is looked at both ways, and of each
+ * face the surer answer is taken: a face scores higher upright than turned. `stored` is what was
+ * found before with the photo as it is stored.
  */
 export async function detectFaces(image: ImageData, signal: AbortSignal, turn?: Turn, stored?: readonly Face[]): Promise<Face[]> {
   const model = {
@@ -39,6 +39,5 @@ export async function detectFaces(image: ImageData, signal: AbortSignal, turn?: 
   const quarter = faceQuarter(turn)
   if (!quarter) return asStored()
   const shown = await at(quarter)
-  const other = await asStored()
-  return surest(other) > surest(shown) ? other : shown
+  return surestFaces(shown, await asStored())
 }

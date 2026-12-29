@@ -60,6 +60,9 @@ async function look(model: Model, image: Bitmap, window: Rect): Promise<Face[]> 
   })
 }
 
+/** How much two boxes over one face overlap at least, as `overlap` measures it. */
+const sameFace = 0.4
+
 /** How much of the smaller box lies in the other one. */
 function overlap(a: Rect, b: Rect): number {
   const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
@@ -74,7 +77,7 @@ export function merge(found: readonly Face[]): Face[] {
   const faces: Face[] = []
   while (rest.length) {
     const best = rest[0]!
-    const group = rest.filter((face) => face === best || overlap(face.box, best.box) > 0.4)
+    const group = rest.filter((face) => face === best || overlap(face.box, best.box) > sameFace)
     rest = rest.filter((face) => !group.includes(face))
     const total = group.reduce((sum, face) => sum + face.score, 0)
     const mean = (value: (face: Face) => number) => group.reduce((sum, face) => sum + value(face) * face.score, 0) / total
@@ -136,9 +139,23 @@ export async function findFaces(model: Model, image: Bitmap): Promise<Face[]> {
     // With the face filling the input, patterns that only resemble one score low, and the eyes
     // and mouth are placed more closely.
     const close = merge(await look(model, image, around(candidate.box, 2)))
-    const face = close.find((each) => each.score >= faceScore && overlap(each.box, candidate.box) > 0.4)
+    const face = close.find((each) => each.score >= faceScore && overlap(each.box, candidate.box) > sameFace)
     // Two candidates can turn out to be one face.
-    if (face && !faces.some((each) => overlap(each.box, face.box) > 0.4)) faces.push(face)
+    if (face && !faces.some((each) => overlap(each.box, face.box) > sameFace)) faces.push(face)
   }
-  return faces.sort((a, b) => b.box.width * b.box.height - a.box.width * a.box.height)
+  return faces.sort(largestFirst)
+}
+
+const largestFirst = (a: Face, b: Face) => b.box.width * b.box.height - a.box.width * a.box.height
+
+/**
+ * The faces of two looks at one photo, the largest first: of two over one face the surer, and every
+ * face that only one of the looks has. Of equally sure ones that of the first look is kept.
+ */
+export function surestFaces(first: readonly Face[], second: readonly Face[]): Face[] {
+  const faces: Face[] = []
+  for (const face of [...first, ...second].sort((a, b) => b.score - a.score)) {
+    if (!faces.some((each) => overlap(each.box, face.box) > sameFace)) faces.push(face)
+  }
+  return faces.sort(largestFirst)
 }

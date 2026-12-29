@@ -123,3 +123,35 @@ test('an upright photo that is turned for effect keeps the faces it has', async 
   })
   expect(results).toEqual([1, 1, 1, 2, 2, 2].map((found) => ({ found, asked: [1, 1, 1] })))
 })
+
+test('faces that stand differently in one photo are each kept, when it is turned', async ({ page }) => {
+  await open(page)
+  const result = await page.evaluate(async () => {
+    const { decode, detectFaces } = window.studio
+    const signal = new AbortController().signal
+    const read = async (name: string) => decode(await (await fetch(`/tests/portraits/${name}.jpg`)).blob())
+    const [crew, studio] = [await read('crew'), await read('grey-studio')]
+    // The two beside one another, the second on its head.
+    const canvas = new OffscreenCanvas(crew.width + studio.width, Math.max(crew.height, studio.height))
+    const context = canvas.getContext('2d', { willReadFrequently: true })!
+    context.drawImage(await createImageBitmap(crew), 0, 0)
+    context.translate(crew.width + studio.width, studio.height)
+    context.rotate(Math.PI)
+    context.drawImage(await createImageBitmap(studio), 0, 0)
+    const both = context.getImageData(0, 0, canvas.width, canvas.height)
+    const eyes = [
+      ...(await detectFaces(crew, signal)).map((face) => face.eyes),
+      ...(await detectFaces(studio, signal)).map((face) =>
+        face.eyes.map(({ x, y }) => ({ x: crew.width + studio.width - x, y: studio.height - y })),
+      ),
+    ]
+    const found = await detectFaces(both, signal, { rotate: 180 })
+    const missed = eyes.filter((expected) => {
+      const limit = 0.25 * Math.hypot(expected[0]!.x - expected[1]!.x, expected[0]!.y - expected[1]!.y)
+      return !found.some((face) => expected.every((eye) => face.eyes.some((o) => Math.hypot(o.x - eye.x, o.y - eye.y) <= limit)))
+    })
+    const areas = found.map(({ box }) => box.width * box.height)
+    return { expected: eyes.length, found: found.length, missed: missed.length, largestFirst: String(areas) === String([...areas].sort((a, b) => b - a)) }
+  })
+  expect(result).toEqual({ expected: 3, found: 3, missed: 0, largestFirst: true })
+})
