@@ -54,6 +54,12 @@ async function choose(page: Page, field: string, option: string) {
   await page.getByRole('option', { name: option, exact: true }).click()
 }
 
+/** The settings of the background, which the line in Style opens. */
+const background = async (page: Page) => {
+  await section(page, 'Style')
+  await page.getByRole('button', { name: /^Background/ }).click()
+}
+
 test('shows the first screen cut out without asking for the model', async ({ page }) => {
   const asked: string[] = []
   page.on('request', (request) => request.url().endsWith('.onnx') && request.url().includes('modnet') && asked.push(request.url()))
@@ -95,6 +101,7 @@ test('cuts out an opened photo by itself and shows the photo meanwhile', async (
   await expect(status(page)).toContainText('Cutting out the person…')
   await expect(lookName(page)).toHaveText('Poster sticker')
   await expect(looks(page)).toHaveCount(53)
+  await background(page)
   await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toBeDisabled()
   release()
   await expect(artwork(page)).toBeVisible()
@@ -144,7 +151,7 @@ test('shows the whole photo when the cutout is off, and remembers that', async (
   await opened(page)
   await section(page, 'Cutout')
   await cutOut(page).click()
-  await section(page, 'Style')
+  await background(page)
   await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toBeDisabled()
   await expect(looks(page)).toHaveCount(48)
   await page.reload()

@@ -284,6 +284,7 @@ test('holds the page up for no long task during a drag, a straightening, a toggl
 
 test('holds the page up for no long task while a large background picture is chosen', async ({ page, browser }) => {
   await open(page)
+  await page.getByRole('button', { name: /^Background/ }).click()
   await page.getByRole('combobox', { name: 'Mode', exact: true }).click()
   await page.getByRole('option', { name: 'Your picture' }).click()
   await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
