@@ -336,3 +336,21 @@ test('makes a text on the cutout on its way, without taking the editor down', as
   const [file] = await written
   expect(file.suggestedFilename()).toContain('ascii')
 })
+
+test('shuffles the look of a layer again and again, wherever the layer is', async ({ page }) => {
+  await open(page)
+  await addAs(page, 'Braille cyan')
+  const style = (await names(page))[0]!
+  for (let time = 0; time < 4; time++) {
+    await button(page, 'Shuffle').click()
+    await expect(toasted(page).or(page.getByRole('status').filter({ hasText: 'Shuffled layer 2' })).first()).toBeAttached()
+    await settled(page)
+    expect((await names(page))[0]).toBe(style)
+  }
+  await menu(page, style, 'Move down')
+  for (let time = 0; time < 3; time++) {
+    await button(page, 'Shuffle').click()
+    await settled(page)
+    expect((await names(page))[1]).toBe(style)
+  }
+})

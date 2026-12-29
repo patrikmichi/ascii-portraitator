@@ -309,15 +309,26 @@ export function App() {
     return { kind: 'look' as const, id: looks.find((each) => JSON.stringify(looked(each.recipe)) === drawn)?.id ?? '' }
   }, [layered, edited, present.recipe, present.source, looks])
 
+  /** The look each shuffled layer was made from, by what it draws, so that it is kept with the layer wherever it goes. */
+  const shuffled = useRef(new Map<string, string>())
   const shuffleNow = useCallback(() => {
     ensurePhoto()
     act()
     const [seed, pick] = crypto.getRandomValues(new Uint32Array(2))
     // Shuffling again varies the same look, not the last variation of it.
-    const base = (layered ? looks.find((each) => each.id === marked.id) : look) ?? looks[pick! % looks.length]!
+    let own = look
+    if (layered) {
+      const layer = stackOf(settings.current)[edited]!
+      const from = marked.id || shuffled.current.get(JSON.stringify(looked(layer)))
+      // A layer changed by hand since keeps to its style.
+      own = looks.find((each) => each.id === from) ?? looks.find((each) => each.recipe.style.id === layer.style.id)
+    }
+    const base = own ?? looks[pick! % looks.length]!
     const next = shuffle(base, seed!, hasCutout)
-    if (layered) dispatch({ type: 'edit', update: (now) => withLook(now, edited, next) })
-    else dispatch({ type: 'apply', doc: { recipe: next, source: { kind: 'look', id: base.id } } })
+    if (layered) {
+      shuffled.current.set(JSON.stringify(looked(stackOf(withLook(settings.current, edited, next))[edited]!)), base.id)
+      dispatch({ type: 'edit', update: (now) => withLook(now, edited, next) })
+    } else dispatch({ type: 'apply', doc: { recipe: next, source: { kind: 'look', id: base.id } } })
     announce(layered ? `Shuffled layer ${edited + 1}` : `Shuffled ${base.name}`)
   }, [ensurePhoto, act, look, looks, hasCutout, layered, marked, edited])
 
