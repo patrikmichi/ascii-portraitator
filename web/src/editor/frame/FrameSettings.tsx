@@ -17,6 +17,8 @@ const degrees = { suffix: '°', scale: 1 }
 interface Props {
   image: ImageData | undefined
   mask: Mask | undefined
+  /** Whether `mask` is still being brushed, and so is not yet the one to fit to. */
+  painting: boolean
   /** Whether the subject is cut out, by the mask or by the photo's own transparency. */
   cutout: boolean
   /** Absent while they are looked for. */
@@ -28,7 +30,7 @@ interface Props {
   onCommit(): void
 }
 
-export function FrameSettings({ image, mask, cutout, faces, turn, frame, onTurn, onChange, onCommit }: Props) {
+export function FrameSettings({ image, mask, painting, cutout, faces, turn, frame, onTurn, onChange, onCommit }: Props) {
   const size = image ? turnedSize(image, turn) : { width: 1, height: 1 }
   const aspect = frame?.aspect ?? 'original'
   const zoom = frame ? zoomOf(frame, size) : 100
@@ -44,13 +46,22 @@ export function FrameSettings({ image, mask, cutout, faces, turn, frame, onTurn,
     }
   }, [image, mask, turn, frame])
 
+  // A press that waits for the strokes to be painted, with what it was about.
+  const pressed = useRef<readonly unknown[]>(undefined)
   const toSubject = async () => {
+    if (painting) return void (pressed.current = [image, turn, frame])
     const asked = shown.current
     const fitted = await fitSubject(image!, mask, aspect, frame?.crop, turn)
     if (shown.current !== asked) return
     if (fitted) onChange(fitted)
     else toast.error('The subject cannot be fitted. The cutout holds none, or this shape would be larger than a crop can be.')
   }
+  useEffect(() => {
+    const about = pressed.current
+    if (painting || !about) return
+    pressed.current = undefined
+    if ([image, turn, frame].every((each, i) => each === about[i])) void toSubject()
+  }, [painting])
   const placed = [
     { label: 'Rotate left', Icon: RotateCcwSquareIcon, next: () => rotated(image!, turn, frame, 270) },
     { label: 'Rotate right', Icon: RotateCwSquareIcon, next: () => rotated(image!, turn, frame, 90) },

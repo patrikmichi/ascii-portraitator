@@ -222,6 +222,40 @@ test('drops a painting of strokes over a photo that another has taken the place 
   await expect.poll(() => pixels(page)).not.toBe(before)
 })
 
+test('fits to the subject as brushed, however early it is asked for', async ({ page }) => {
+  await opened(page)
+  await section(page, 'Crop')
+  await choose(page, 'Aspect ratio', 'Square, 1:1')
+  await expect.poll(() => shape(page)).toBeCloseTo(1, 1)
+  await holdPainting(page)
+  await brushAcross(page, 'End')
+  // The upper part of the person goes too, which moves where the subject is.
+  const box = (await page.getByTestId('brush').boundingBox())!
+  for (const height of [0.1, 0.25, 0.4]) {
+    await page.mouse.move(box.x, box.y + box.height * height)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width, box.y + box.height * height, { steps: 8 })
+    await page.mouse.up()
+  }
+  await button(page, 'Done').click()
+  await section(page, 'Crop')
+  await button(page, 'Fit to subject').click()
+  // A search from the mask before the stroke would have framed the picture by now.
+  await page.waitForTimeout(1000)
+  // The strokes are painted one request after another, each held as it is sent.
+  for (let request = 0; request < 4; request++) {
+    await release(page)
+    await page.waitForTimeout(500)
+  }
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await page.waitForTimeout(1000)
+  const early = await pixels(page)
+  await button(page, 'Undo').click()
+  await expect.poll(() => pixels(page)).not.toBe(early)
+  await button(page, 'Fit to subject').click()
+  await expect.poll(() => pixels(page)).toBe(early)
+})
+
 test('gives up the painting worker once another photo is shown', async ({ page }) => {
   await opened(page)
   await page.evaluate(() => {

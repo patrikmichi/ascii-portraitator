@@ -777,6 +777,7 @@ export function App() {
                   <FrameSettings
                     image={image}
                     mask={mask}
+                    painting={painting}
                     cutout={hasCutout}
                     faces={current && !current.seeking ? (current.photo.faces ?? []) : undefined}
                     turn={turn}
