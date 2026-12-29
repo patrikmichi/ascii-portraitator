@@ -2109,6 +2109,32 @@ test('gives up a background picture that was on its way when everything is reset
   await expect(noPicture(page)).toBeVisible()
 })
 
+test('ends the decoding of a background picture that undo has moved past', async ({ page }) => {
+  await page.addInitScript(() => {
+    const terminate = Worker.prototype.terminate
+    Worker.prototype.terminate = function (this: Worker) {
+      Object.assign(this, { ended: true })
+      terminate.call(this)
+    }
+  })
+  await withPictures(page)
+  await choosePictureOf(page, 64, '#0000ff')
+  await page.evaluate(() => {
+    const sent: (Worker & { ended?: boolean })[] = []
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, options?: StructuredSerializeOptions) {
+      if (message instanceof Blob) sent.push(this)
+      else post.call(this, message, options)
+    } as typeof post
+    Object.assign(window, { sent })
+  })
+  const ended = () => page.evaluate(() => (window as unknown as { sent: { ended?: boolean }[] }).sent.map((worker) => worker.ended === true))
+  await undo(page).click()
+  await expect.poll(ended).toEqual([false])
+  await button(page, 'Redo').click()
+  await expect.poll(ended).toEqual([true])
+})
+
 test('gives up a background picture that was on its way when another photo is opened', async ({ page }) => {
   const give = await withPictures(page)
   await button(page, 'Remove').click()

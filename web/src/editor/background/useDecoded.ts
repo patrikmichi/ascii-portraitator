@@ -14,17 +14,17 @@ export function useDecoded(picture: Picture | undefined, onLost: () => void) {
   const waiting = picture !== undefined && !lost && (!pixels || pictureOf(pixels) !== picture)
   useEffect(() => {
     if (!waiting) return
-    let wanted = true
-    decodePicture(picture.file, picture).then(
-      (next) => wanted && show(next),
+    const wanted = new AbortController()
+    decodePicture(picture.file, picture, wanted.signal).then(
+      (next) => !wanted.signal.aborted && show(next),
       (error) => {
-        if (!wanted) return
+        if (wanted.signal.aborted) return
         console.warn('The background picture could not be decoded again', error)
         setFailed(picture)
         onLost()
       },
     )
-    return () => void (wanted = false)
+    return () => wanted.abort()
   }, [picture, waiting, onLost])
   return { pixels: picture && !lost ? pixels : undefined, waiting, lost, show }
 }
