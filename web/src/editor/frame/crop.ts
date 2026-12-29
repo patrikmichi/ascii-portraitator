@@ -49,9 +49,6 @@ function ratioOf(aspect: FrameAspect, photo: Size, crop: Size = photo): number {
 /** The longest side the renderer draws a crop with: four times the photo's longest. */
 const longest = (photo: Size) => 4 * Math.max(photo.width, photo.height)
 
-/** How many pixels a side is looked at to find the subject, before its edges are read to the pixel. */
-const looked = 512
-
 /** How long the search for the subject holds up the page at a time, in ms. */
 const slice = 8
 
@@ -85,37 +82,44 @@ async function seen(image: Bitmap, mask: Mask | undefined, turn: Turn | undefine
     return (image.data[at * 4 + 3]! * (mask ? mask.data[at]! : 255)) / 255 >= 24
   }
   const box = { left: width, top: height, right: 0, bottom: 0, hidden: false }
-  const take = (x: number, y: number) => {
+  const found = (x: number, y: number) => {
     if (!shows(x, y)) {
       box.hidden = true
-      return
+      return false
     }
     box.left = Math.min(box.left, x)
     box.top = Math.min(box.top, y)
     box.right = Math.max(box.right, x + 1)
     box.bottom = Math.max(box.bottom, y + 1)
+    return true
   }
-  const step = Math.max(1, Math.ceil(Math.max(width, height) / looked))
-  for (let y = 0; y < height; y += step) {
+  /** The first of a row, from the left or the right, short of `until`. */
+  const scan = (y: number, from: 'left' | 'right', until: number) => {
+    if (from === 'left') {
+      for (let x = 0; x < until; x++) if (found(x, y)) return true
+    } else {
+      for (let x = width - 1; x >= until; x--) if (found(x, y)) return true
+    }
+    return false
+  }
+  // Every pixel outside the box may widen it, and none inside: the rows are read from their ends.
+  for (let y = 0; y < height && box.bottom === 0; y++) {
     await share()
-    for (let x = 0; x < width; x += step) take(x, y)
+    scan(y, 'left', width)
   }
-  if (step > 1 && box.right > box.left) {
-    // Every pixel of the strips just outside what was found, and along the far edges.
-    const { left, top, right, bottom } = box
-    const strip = (from: number, limit: number) => [Math.max(0, from), Math.min(limit, from + step)] as const
-    for (const [from, to] of [strip(left - step + 1, width), strip(right, width)]) {
-      for (let x = from; x < to; x++) {
-        await share()
-        for (let y = 0; y < height; y++) take(x, y)
-      }
-    }
-    for (const [from, to] of [strip(top - step + 1, height), strip(bottom, height)]) {
-      for (let y = from; y < to; y++) {
-        await share()
-        for (let x = 0; x < width; x++) take(x, y)
-      }
-    }
+  for (let y = height - 1; y >= box.bottom; y--) {
+    await share()
+    if (scan(y, 'left', width)) break
+  }
+  for (let y = box.top; y < box.bottom; y++) {
+    await share()
+    scan(y, 'left', box.left)
+    scan(y, 'right', box.right)
+  }
+  // A subject seen at every end of every row can still have holes, which alone make it a cutout.
+  for (let y = 0; y < height && !box.hidden; y++) {
+    await share()
+    for (let x = 0; x < width && !box.hidden; x++) box.hidden = !shows(x, y)
   }
   return { ...box, width, height }
 }

@@ -219,3 +219,17 @@ it('hands a turned photo to be drawn without turning its pixels on the page', ()
   expect(turned.image).toBe(photo.image)
   expect(upright(photo as never, { rotate: 90 })).toBe(turned)
 })
+
+it('keeps a part of the subject thinner than the steps a large photo is looked at in', async () => {
+  const [width, height] = [2000, 1600]
+  const data = new Uint8ClampedArray(width * height * 4).fill(255)
+  const alpha = new Uint8Array(width * height)
+  for (let y = 600; y < 1000; y++) alpha.fill(255, y * width + 800, y * width + 1200)
+  // One pixel wide and one high, far from the rest.
+  for (let y = 700; y < 900; y++) alpha[y * width + 101] = 255
+  alpha.fill(255, 101 * width + 900, 101 * width + 1100)
+  const image = { width, height, data }
+  const mask = { width, height, data: alpha }
+  const found = (await fitSubject(image, mask, '1:1'))!.crop
+  expect(found).toEqual(subjectCrop(masked(image, mask), '1:1'))
+})
