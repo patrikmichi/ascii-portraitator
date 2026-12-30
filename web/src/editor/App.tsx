@@ -33,6 +33,10 @@ import { showInPanel } from './inspector/showInPanel'
 import { contentField } from './text/TextSettings'
 import { addedText, changedText, newText, removedText, textsOf, withTexts } from './text/texts'
 import { HistogramPhoto } from './inspector/histogram'
+import { KeptNotice } from './keep/KeptNotice'
+import type { State } from './keep/keeper'
+import type { Session } from './keep/session'
+import { useKeeping } from './keep/useKeeping'
 import { Inspector } from './inspector/Inspector'
 import { onDragsEnd, settleDrags } from './inspector/useDragged'
 import type { Section } from './inspector/sections'
@@ -88,11 +92,13 @@ const pictureLost = () => void toast.error('The background picture could not be 
 /** The one toast that offers the whole of a look. */
 const offerId = 'layer-look'
 
-export function App() {
+export function App({ session }: { session: Session }) {
+  /** The work of the visit before, as it was found when the tab was opened. */
+  const [kept] = useState(() => (session.read.kind === 'work' ? session.read.work : undefined))
   const { theme, toggle } = useTheme()
   const [message, announce] = useState('')
-  const { current, sample, opening, problem, introducing, dismissIntro, openFile, openProject, openSample, lookFor, looking } = usePhotos(announce)
-  const [history, dispatch] = useReducer(reduce, undefined, () => start(cutoutWanted() ? cutDoc : initialDoc))
+  const { current, sample, opening, problem, introducing, dismissIntro, openFile, openProject, openSample, openKept, lookFor, looking } = usePhotos(announce)
+  const [history, dispatch] = useReducer(reduce, undefined, () => start(kept?.doc ?? (cutoutWanted() ? cutDoc : initialDoc)))
   const [presets, setPresets] = useState(loadPresets)
   const [favorites, setFavorites] = useState(loadFavorites)
   const [looksOpen, setLooksOpen] = useState(false)
@@ -208,7 +214,7 @@ export function App() {
   const arriving = useRef<Arrival>(undefined)
   const { setOn } = cutout
   /** Where nodes were put by hand. No step of the history, which is one of the settings. */
-  const [positions, setPositions] = useState<Positions>({})
+  const [positions, setPositions] = useState<Positions>(kept?.positions ?? {})
   /** The branches that the positions were last brought up to; none while a project arrives. */
   const placed = useRef<Branches>(undefined)
   useEffect(() => {
@@ -226,6 +232,17 @@ export function App() {
     },
     [setOn],
   )
+  const [unopened, setUnopened] = useState(false)
+  useEffect(() => {
+    if (!kept) return
+    void openKept(kept, (image) => {
+      arriving.current = { image, doc: kept.doc }
+      setPositions(kept.positions)
+      setOn(kept.cutout)
+    }).then((shown) => shown === false && setUnopened(true))
+  }, [kept, openKept, setOn])
+  /** The photo whose settings the history holds. */
+  const [settledOn, setSettledOn] = useState<ImageData>()
   const open = useCallback(
     (file: File) => {
       if (file.name.toLowerCase().endsWith(projectExtension)) openProject(file, restore)
@@ -242,9 +259,19 @@ export function App() {
     // A project brings places for branches of its own, which the ones shown so far say nothing about.
     if (arriving.current?.image === image) placed.current = undefined
     dispatch({ type: 'photo', doc: arrived(arriving, image) })
+    setSettledOn(image)
     setBrush(undefined)
     setView(fitted)
   }, [image])
+  /** Whether the work of the visit before is still on its way. */
+  const restoring = kept !== undefined && !current && !problem
+  // The sample as it came is no work to keep.
+  const untouched = introducing && actedOn !== image && !history.past.length
+  const state: State | undefined =
+    current && settledOn === image && !untouched
+      ? { name: current.name, photo: current.file, mask: cutout.kept?.mask, cutout: cutout.on, doc: settled, positions }
+      : undefined
+  const keeping = useKeeping(session, state, () => state && { ...state, doc: present }, restoring, unopened)
   /** Zooms about the middle of the stage; without a level the picture fits it again. */
   const zoomTo = useCallback(
     (level: number | undefined) => {
@@ -694,6 +721,8 @@ export function App() {
 
   // A shared look is taken from the address once, which then holds it no longer.
   useEffect(() => {
+    // It is applied to the kept photo, which would otherwise replace it.
+    if (restoring) return
     const follow = () => {
       const read = readLink(location.hash)
       if (read === undefined) return
@@ -707,7 +736,7 @@ export function App() {
     follow()
     addEventListener('hashchange', follow)
     return () => removeEventListener('hashchange', follow)
-  }, [bring])
+  }, [bring, restoring])
   const share = useCallback(() => {
     finishCrop()
     setShared(settled.recipe)
@@ -865,6 +894,9 @@ export function App() {
           resetBranch={branches.list.length > 1 ? branches.list.findIndex(({ id }) => id === branches.selected) + 1 : undefined}
           onShortcuts={openShortcuts}
         />
+        {keeping.trouble && (
+          <KeptNotice trouble={keeping.trouble} onTakeOver={keeping.takeOver} onRemove={keeping.remove} onSaveProject={current && save} />
+        )}
         <input
           ref={pictureInput}
           type="file"

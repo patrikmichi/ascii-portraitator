@@ -10,6 +10,8 @@ export type EditorPhoto = Photo & { image: ImageData }
 export interface LoadedPhoto {
   name: string
   photo: EditorPhoto
+  /** The file the photo was decoded from, which is what is kept of it. */
+  file: Blob
   /** A small copy, for the thumbnails. */
   small: EditorPhoto
   /** Whether the subject is cut out, by a mask or by the photo's own transparency. */
@@ -43,7 +45,7 @@ export async function decodePhoto(blob: Blob, name: string): Promise<LoadedPhoto
   const smaller = smallSize(image)
   const small = pixels(bitmap, smaller.width, smaller.height)
   bitmap.close()
-  return { name, photo: { image }, small: { image: small }, cutout: hasTransparency(image), seeking: true, scaled }
+  return { name, file: blob, photo: { image }, small: { image: small }, cutout: hasTransparency(image), seeking: true, scaled }
 }
 
 /**

@@ -136,7 +136,7 @@ function maskOf(picture: Bitmap, photo: Bitmap, channel: 0 | 3): Mask {
   return { width, height, data: Uint8Array.from({ length: width * height }, (_, i) => data[i * 4 + channel]!) }
 }
 
-function checkedFrame(value: unknown): Frame | undefined {
+export function checkedFrame(value: unknown): Frame | undefined {
   if (value === null || value === undefined) return
   const { aspect, crop } = value as Fields
   const { x, y, width, height } = (crop ?? {}) as Fields
@@ -152,7 +152,7 @@ function checkedFrame(value: unknown): Frame | undefined {
   return { aspect: aspect as FrameAspect, crop: { x, y, width, height } as Rect }
 }
 
-function checkedTurn(value: unknown): Turn | undefined {
+export function checkedTurn(value: unknown): Turn | undefined {
   if (value === null || value === undefined) return
   const { rotate, flipX, flipY, straighten } = value as Fields
   const turn = { rotate, flipX, flipY, straighten } as Turn

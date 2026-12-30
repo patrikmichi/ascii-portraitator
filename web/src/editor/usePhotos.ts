@@ -6,6 +6,7 @@ import { runJob } from '../masking/background'
 import { faceQuarter, type Quarter } from '../portrait'
 import type { Opening } from './cutout/stale'
 import { acceptedTypes, decodePhoto, withFaces, type LoadedPhoto } from './photo'
+import type { Mask } from '../masking/types'
 import { ProjectError, readProject, type Project } from './project/file'
 import { readSample, samples, type Sample } from './samples'
 
@@ -76,10 +77,13 @@ export function usePhotos(announce: (message: string) => void) {
   }, [])
 
   const load = useCallback(
-    async (
-      read: (signal: AbortSignal) => Promise<{ blob: Blob; name: string; mask?: Blob; project?: Project }>,
+    /** Resolves to whether the photo is shown; to nothing where another was asked for meanwhile. */
+    async <Saved extends { mask: Mask | undefined }>(
+      read: (signal: AbortSignal) => Promise<{ blob: Blob; name: string; mask?: Blob; project?: Saved }>,
       /** Told of a project's settings before its photo is shown. */
-      restore?: (project: Project, image: ImageData) => void,
+      restore?: (project: Saved, image: ImageData) => void,
+      /** A photo that comes back says nothing about its size, which it said when it was opened. */
+      back = false,
     ) => {
       reading.current?.abort()
       const { signal } = (reading.current = new AbortController())
@@ -103,13 +107,14 @@ export function usePhotos(announce: (message: string) => void) {
         setIntroducing(false)
         setOpening(false)
         announce(`Photo opened: ${name}`)
-        if (decoded.scaled) {
+        if (decoded.scaled && !back) {
           const { width, height } = loaded.photo.image
           toast.info(`Large photo scaled to ${width} × ${height} pixels.`)
         }
         const found = await withFaces(loaded, detection)
         detection.throwIfAborted()
         setCurrent({ ...found, opening })
+        return true
       } catch (error) {
         if ((detection ?? signal).aborted) return
         console.warn('The photo could not be opened', error)
@@ -117,6 +122,7 @@ export function usePhotos(announce: (message: string) => void) {
         const reason = error instanceof ProjectError ? error.message : unreadable
         setProblem(reason)
         toast.error(reason)
+        return false
       }
     },
     [announce],
@@ -130,6 +136,17 @@ export function usePhotos(announce: (message: string) => void) {
         const project = await readProject(file)
         return { blob: project.photo, name: project.name, project }
       }, restore),
+    [load],
+  )
+
+  /** Opens the photo of the kept work, unless another has been asked for by then. */
+  const openKept = useCallback(
+    (work: { name: string; photo: Blob; mask: Mask | undefined }, arrive: (image: ImageData) => void) =>
+      load(
+        async () => ({ blob: work.photo, name: work.name, project: work }),
+        (_, image) => arrive(image),
+        true,
+      ),
     [load],
   )
 
@@ -163,6 +180,7 @@ export function usePhotos(announce: (message: string) => void) {
     openFile,
     openProject,
     openSample,
+    openKept,
     lookFor,
     looking,
   }
