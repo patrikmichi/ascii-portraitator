@@ -35,7 +35,20 @@ test('writes each part only when it is another', async () => {
   await tick()
   keeper.save(first)
   keeper.save({ ...first, doc: { ...first.doc, recipe: recipe(100) } })
-  expect(writes.map(({ entries }) => keys(entries))).toEqual([['mask', 'photo', 'settings'], ['settings']])
+  expect(writes.map(({ entries }) => keys(entries))).toEqual([['mask', 'photo', 'picture', 'settings'], ['settings']])
+})
+
+test('removes the stored background picture once there is none', async () => {
+  const { writes, write } = store()
+  const keeper = createKeeper(write, () => {})
+  const first = state(90)
+  const picture = { file: new Blob(['two']), tone: 0.5, shape: 1 }
+  keeper.save({ ...first, doc: { ...first.doc, picture } })
+  writes[0]!.done()
+  await tick()
+  keeper.save(first)
+  expect('picture' in writes[1]!.entries && writes[1]!.entries.picture).toBeUndefined()
+  expect(keys(writes[1]!.entries)).toEqual(['picture', 'settings'])
 })
 
 test('holds the settings of a photo back until it has arrived, and writes it in full when the tab is left', async () => {
@@ -58,7 +71,7 @@ test('writes everything again after a failure, and says when it is kept once mor
   writes[0]!.fail()
   await tick()
   keeper.save(first)
-  expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'settings'])
+  expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'picture', 'settings'])
   writes[1]!.done()
   await tick()
   expect(told).toEqual([true, false])

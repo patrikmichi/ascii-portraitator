@@ -7,6 +7,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { forgetAttempts } from './attempts'
 import { clearEntries, openStore, readEntries } from './db'
 import { saveKeptAsFile } from './KeptNotice'
+import { own } from './owner'
 
 async function withStore<T>(use: (db: IDBDatabase) => Promise<T>): Promise<T> {
   const db = await openStore()
@@ -35,7 +36,11 @@ export function Recovery({ repeated = false }: { repeated?: boolean }) {
   }
   const startAgain = async () => {
     try {
-      if (kept) await withStore(clearEntries)
+      if (kept) {
+        // Another tab would go on writing beside a photo that is gone.
+        await own(() => {}, true)
+        await withStore(clearEntries)
+      }
       forgetAttempts()
       location.reload()
     } catch (error) {

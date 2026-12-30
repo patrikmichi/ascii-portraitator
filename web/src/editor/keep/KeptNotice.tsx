@@ -27,18 +27,21 @@ export async function saveKeptAsFile() {
 /** What stands above the editor while its work is not being kept. */
 export function KeptNotice({
   trouble,
+  readable,
   onTakeOver,
   onRemove,
   onSaveProject,
 }: {
   trouble: Trouble
+  /** Whether the store can be read at all, which one changed by a newer version cannot. */
+  readable: boolean
   onTakeOver(): void
   onRemove(): Promise<void>
   /** Absent while there is no picture. */
   onSaveProject: (() => void) | undefined
 }) {
   const [asking, setAsking] = useState(false)
-  const unread = trouble === 'newer' || trouble === 'damaged'
+  const unread = readable && (trouble === 'newer' || trouble === 'damaged')
   return (
     <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted px-3 py-1.5 text-xs">
       <p className="min-w-0 flex-1">{words[trouble]}</p>

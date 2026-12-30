@@ -39,13 +39,13 @@ export function createKeeper(write: (entries: Entries) => Promise<void>, told: (
     const picture = state.doc.picture
     if (picture && picture.file !== sent.picture) {
       entries.picture = { file: picture.file, tone: picture.tone, shape: picture.shape }
-    }
+    } else if (!picture && (sent.picture || another)) entries.picture = undefined
     const settings = settingsEntry(state, photo.id)
     const text = JSON.stringify(settings)
     if (text !== sent.settings || another) entries.settings = settings
     if (!Object.keys(entries).length) return
 
-    sent = { photo, mask: mask?.data ?? (another ? undefined : sent.mask), picture: picture?.file ?? sent.picture, settings: text }
+    sent = { photo, mask: mask?.data ?? (another ? undefined : sent.mask), picture: picture?.file, settings: text }
     const carries = 'photo' in entries
     if (carries) sending = true
     write(entries).then(

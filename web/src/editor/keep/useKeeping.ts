@@ -19,13 +19,15 @@ const sound = 5000
 export function useKeeping(session: Session, state: State | undefined, latest: () => State | undefined, restoring: boolean, lost: boolean) {
   const { db, read } = session
   const [owner, setOwner] = useState(session.owner)
-  const [unread, setUnread] = useState(read.kind === 'newer' || read.kind === 'damaged' ? read.kind : undefined)
+  /** What could not be read has been removed, which leaves the store free. */
+  const [removed, setRemoved] = useState(false)
   const [unwritten, setUnwritten] = useState(false)
   const stopped = useRef(false)
   const keeper = useRef<ReturnType<typeof createKeeper>>(undefined)
   /** Counts the keepers, each of which is to be handed the work as it stands. */
   const [keepers, setKeepers] = useState(0)
-  const blocked = unread ?? (lost ? 'damaged' : undefined)
+  const unread = read.kind === 'newer' || read.kind === 'damaged' ? read.kind : lost ? 'damaged' : undefined
+  const blocked = removed ? undefined : unread
   const first = useRef(true)
 
   useEffect(() => {
@@ -95,13 +97,15 @@ export function useKeeping(session: Session, state: State | undefined, latest: (
   /** Removes work that cannot be read, after which this work is kept. */
   const remove = useCallback(async () => {
     if (db) await clearEntries(db)
-    setUnread(undefined)
+    setRemoved(true)
   }, [db])
 
   /** Removes what is kept and starts the editor anew. */
   const clear = useCallback(async () => {
     stopped.current = true
     try {
+      // Another tab would go on writing beside a photo that is gone.
+      if (!session.owner) await own(() => {}, true)
       if (db) await clearEntries(db)
       forgetAttempts()
       location.reload()
@@ -109,9 +113,9 @@ export function useKeeping(session: Session, state: State | undefined, latest: (
       stopped.current = false
       throw error
     }
-  }, [db])
+  }, [db, session])
 
   const trouble: Trouble | undefined =
     blocked ?? (read.kind === 'refused' || !db ? 'refused' : !owner ? 'elsewhere' : unwritten ? 'unwritten' : undefined)
-  return { trouble, takeOver, remove, clear }
+  return { trouble, readable: db !== undefined, takeOver, remove, clear }
 }
