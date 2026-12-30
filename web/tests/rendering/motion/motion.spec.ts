@@ -39,6 +39,9 @@ for (const each of cases) {
         const draw = async (rate: number, phase?: number, tileSize?: number) =>
           (await renderer.render(photo, look(rate), { size: 600, ...(phase !== undefined && { phase }), ...(tileSize && { tileSize }) })).image
         const still = await draw(0)
+        // A motion effect at rest must leave the picture of the recipe that does not have it.
+        const without =
+          kind === 'motion' ? (await renderer.render(photo, recipe('ascii', { params: { columns: 100 } }), { size: 600 })).image : still
         // Out of order, then in order: a frame owes nothing to the one before it.
         const late = await draw(rate, phases[2])
         const frames = []
@@ -50,7 +53,7 @@ for (const each of cases) {
           order: compare(late, frames[2]!).differing,
           loop: compare(first, await draw(rate, 1)).differing,
           tiled: compare(frames[1]!, await draw(rate, phases[1], 170)).differing,
-          rest: atRest.map((image) => compare(still, image).differing),
+          rest: [still, ...atRest].map((image) => compare(without, image).differing),
           changes: [compare(frames[0]!, frames[1]!).differing, compare(frames[1]!, frames[2]!).differing],
           cells: await Promise.all(frames.map((frame) => png(cellColors(frame, small.width, small.height)))),
           full: await png(row(frames, 750)),
@@ -62,7 +65,7 @@ for (const each of cases) {
     expect(drawn.order).toBe(0)
     expect(drawn.loop).toBe(0)
     expect(drawn.tiled).toBe(0)
-    expect(drawn.rest).toEqual([0, 0])
+    expect(drawn.rest).toEqual([0, 0, 0])
     for (const changed of drawn.changes) expect(changed).toBeGreaterThan(200)
     for (const [i, cells] of drawn.cells.entries()) {
       await matches(page, new URL('./references/', import.meta.url), `${each.id}-${i + 1}`, cells, {
