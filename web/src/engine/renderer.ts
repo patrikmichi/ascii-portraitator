@@ -5,6 +5,7 @@ import type { Face } from '../portrait/types'
 import type { Bitmap, Rect } from './bitmap'
 import { createCellCache } from './cellCache'
 import { createPainter, detectSwatches, rgb, type Rgb } from './color'
+import { loopSeconds, timeOf } from './motion'
 import type { AdjustEffect, CellContext, Param, Params, Pass, Registry, StyleEffect } from './effect'
 import { drawAtlas, fontById, loadFont, type Font, type LoadedFont } from './font'
 import { checkCrop, fitSize, maxSize , type Turn } from './geometry'
@@ -67,6 +68,11 @@ export interface RenderOptions {
    * keeps its own work beside the others', until `forget` lets go of it.
    */
   owner?: string
+  /**
+   * Draws the frame at this point of the recipe's loop, from 0 to below 1; 1 is 0 again. A frame
+   * depends on the photo, recipe, size and phase alone. Without it the picture is still.
+   */
+  phase?: number
 }
 
 export interface Rendering {
@@ -112,6 +118,7 @@ interface Scene {
   picture: Bitmap | undefined
   gpu: Gpu
   recipe: Recipe
+  phase: number | undefined
   /** The layers that are drawn, from the bottom up. */
   layers: readonly Drawable[]
   /**
@@ -295,6 +302,7 @@ function styleCells(
   font: LoadedFont,
   face: Font,
   limit: number,
+  phase: number | undefined,
   { store, cellsOf }: Kept,
   layer: number,
   /** The layer is cut along the mask afterwards, so its marks reach past the subject's edge. */
@@ -319,6 +327,7 @@ function styleCells(
       columns,
       rows,
       seed: recipe.seed,
+      cycle: timeOf(style.params, params, phase, recipe.motion?.seconds ?? loopSeconds.default).u_cycle,
       painter: createPainter(recipe.color, detected, recipe.intensity),
       // By the shape of the crop, so that the characters are the same at every size.
       shapes: () => zoneCoverage(drawAtlas(characters, (crop.height * columns) / (crop.width * rows), face)),
@@ -594,6 +603,14 @@ function drawImage(
   // The coverage of the letters is drawn by the effects that move the picture, and by no other.
   const chain = scene.covering ? recipe.post.filter((step) => effectOf(step.id).moves) : recipe.post
   const posts = chain.slice(0, postCount).map((step) => ({ step, effect: effectOf(step.id) }))
+  const seconds = recipe.motion?.seconds ?? loopSeconds.default
+  const timed = (schema: readonly Param[], params: Params) => timeOf(schema, params, scene.phase, seconds)
+  // Motion effects at rest have no passes to run.
+  const moving = (recipe.motion?.effects ?? []).flatMap(({ id, params }) => {
+    const effect = registry.motion.find((each) => each.id === id)!
+    const time = timed(effect.params, params)
+    return time.u_moving ? effect.passes.map((pass) => ({ pass, params, uniforms: { ...paramUniforms(effect.params, params), ...time } })) : []
+  })
 
   // The copy is a rendering of its own, so it does not depend on the tiles.
   const reduced = posts.map(({ effect }, index) => {
@@ -612,7 +629,9 @@ function drawImage(
   // is the styles or a post effect, in drawing order. Layers read nothing of one another, so the
   // styles reach as far as the one among them that reaches farthest.
   const reachesOf = (passes: readonly Pass[], params: Params) => passes.map((pass) => pass.reach?.(params) ?? 0)
-  const styled = layers.map(({ style, layer }) => reachesOf(style.passes, layer.style.params))
+  const styled = layers.map(({ style, layer }) =>
+    reachesOf(style.passes, layer.style.params).concat(moving.map(({ pass, params }) => pass.reach?.(params) ?? 0)),
+  )
   const farthest = styled.reduce<number[]>((most, each) => (margin(each, unit) > margin(most, unit) ? each : most), [])
   const steps = [scene.covering ? [] : farthest].concat(posts.map(({ step, effect }) => reachesOf(effect.passes, step.params)))
 
@@ -692,16 +711,20 @@ function drawImage(
       const marks = (sheet: Drawable) => {
         const { style, layer, cells, frame, textures } = sheet
         const { params } = layer.style
-        const reaches = reachesOf(style.passes, params)
-        return style.passes.reduce<Target | undefined>((input, pass, i) => {
+        const passes = [
+          ...style.passes.map((pass) => ({
+            pass,
+            params,
+            uniforms: { u_coverage: layer.intensity.coverage, ...paramUniforms(style.params, params), ...timed(style.params, params) },
+          })),
+          ...moving,
+        ]
+        const reaches = passes.map(({ pass, params }) => pass.reach?.(params) ?? 0)
+        return passes.reduce<Target | undefined>((input, { pass, params, uniforms }, i) => {
           return run(
             pass.shader,
             { input, layer: textures },
-            {
-              u_coverage: layer.intensity.coverage,
-              ...paramUniforms(style.params, params),
-              ...pass.uniforms?.({ params, frame }),
-            },
+            { ...uniforms, ...pass.uniforms?.({ params, frame }) },
             { more: margin(reaches.slice(i + 1), unit) + beyond(passed), grid: [cells.columns, cells.rows] },
           )
         }, undefined)
@@ -794,7 +817,11 @@ function drawImage(
             return run(
               pass.shader,
               { input, source: image, reduced: reduced[index]?.texture },
-              { ...paramUniforms(effect.params, step.params), ...pass.uniforms?.({ params: step.params, frame: developed }) },
+              {
+                ...paramUniforms(effect.params, step.params),
+                ...timed(effect.params, step.params),
+                ...pass.uniforms?.({ params: step.params, frame: developed }),
+              },
             )
           },
           image,
@@ -1119,7 +1146,12 @@ export function createRenderer(registry: Registry) {
     given: Photo,
     input: Recipe,
     work: (drawing: Drawing) => T,
-    { longest, inPhoto = false, owner }: { longest?: number | undefined; inPhoto?: boolean; owner?: string | undefined } = {},
+    {
+      longest,
+      inPhoto = false,
+      owner,
+      phase,
+    }: { longest?: number | undefined; inPhoto?: boolean; owner?: string | undefined; phase?: number | undefined } = {},
   ): Promise<T> {
     const photo = turnedPhoto(given, longest)
     forgetPicture(photo.picture)
@@ -1156,7 +1188,7 @@ export function createRenderer(registry: Registry) {
           const meets = cutLater && !uncut && splits(layers, photo)
           let cells: CellGrid
           if (marked) {
-            cells = styleCells(style, view, own.crop, frame, adjusted, tonesOf, font, face, current.maxTexture, kept, index, meets, owner)
+            cells = styleCells(style, view, own.crop, frame, adjusted, tonesOf, font, face, current.maxTexture, phase, kept, index, meets, owner)
           } else {
             const { columns, rows } = style.grid(layer.style.params, own.crop.height / own.crop.width, current.maxTexture)
             cells = createCellGrid(columns, rows)
@@ -1181,7 +1213,7 @@ export function createRenderer(registry: Registry) {
   async function paint<T>(
     photo: Photo,
     input: Recipe,
-    { size, tileSize = 1024, region, preview, owner }: RenderOptions,
+    { size, tileSize = 1024, region, preview, owner, phase }: RenderOptions,
     output: (scene: Scene, region: Rect, run: (take: Take) => void) => T,
   ): Promise<T> {
     const largest = region ? 8 * maxSize : maxSize
@@ -1190,6 +1222,9 @@ export function createRenderer(registry: Registry) {
     }
     if (!Number.isInteger(tileSize) || tileSize < 1) {
       throw new Error('The tile size must be a positive whole number.')
+    }
+    if (phase !== undefined && !(phase >= 0 && phase <= 1)) {
+      throw new Error('The phase must be from 0 to 1.')
     }
     return draw(
       photo,
@@ -1253,6 +1288,7 @@ export function createRenderer(registry: Registry) {
           picture,
           gpu,
           recipe,
+          phase,
           layers: drawable,
           split,
           apart,
@@ -1276,7 +1312,7 @@ export function createRenderer(registry: Registry) {
         gpu.release([], [own, ...made].flatMap((each) => Object.values(each)))
         return result
       },
-      { longest: preview ? size : undefined, owner },
+      { longest: preview ? size : undefined, owner, phase },
     )
   }
 
@@ -1316,7 +1352,7 @@ export function createRenderer(registry: Registry) {
     }
     const lettering = await loadLettering(last)
     const rest = { ...recipe, texts: texts.filter((text) => !laidLast(text)) }
-    const key = JSON.stringify([rest, options.size, options.tileSize, options.preview, photo.crop, photo.turn])
+    const key = JSON.stringify([rest, options.size, options.tileSize, options.preview, options.phase, photo.crop, photo.turn])
     const parts = [photo.image, photo.mask, photo.faces, photo.picture, photo.foreground]
     const same = below?.gpu === gpu && below?.key === key && below.parts.every((part, i) => part === parts[i])
     let under = same && !below!.gpu.gl.isContextLost() ? below : undefined

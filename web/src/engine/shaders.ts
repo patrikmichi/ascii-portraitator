@@ -42,6 +42,11 @@ uniform float u_coverage;
 uniform float u_open;
 /** 1 where a transparent image is cut along the mask once the layers lie together. */
 uniform float u_unmasked;
+/** The time of a moving effect, as \`Time\` in motion.ts has it. All 0 when it is still. */
+uniform float u_cycle;
+uniform float u_step;
+uniform float u_loop;
+uniform float u_moving;
 
 uniform sampler2D u_input;
 uniform sampler2D u_source;

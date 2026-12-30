@@ -3,6 +3,7 @@ import { curvePoints, type Curve, type CurvePoint } from './curve'
 import type { Param, Params, ParamValue, Registry } from './effect'
 import { fonts, type FontId } from './font'
 import { textFontById, textFonts, type TextFontId, type TextWeight } from './textFont'
+import { loopSeconds } from './motion'
 import { textName, unshapedLetters } from './textLayout'
 import { usualIntensity, type Intensity } from './tone'
 
@@ -89,6 +90,18 @@ export interface Text {
   hidden?: boolean
 }
 
+export interface MotionStep {
+  id: string
+  params: Params
+}
+
+/** How a still photo moves. The loop's length also times the effects that have a rate. */
+export interface Motion {
+  /** Whole seconds, 1 to 10. */
+  seconds: number
+  effects: readonly MotionStep[]
+}
+
 /** A look without a photo. */
 export interface Recipe {
   version: 1
@@ -135,6 +148,8 @@ export interface Recipe {
   name?: string
   /** Texts from the bottom up. Left out when there is none. */
   texts?: readonly Text[]
+  /** Left out at its default, a loop of 3 seconds without motion effects. */
+  motion?: Motion
 }
 
 export class RecipeError extends Error {
@@ -294,6 +309,26 @@ function postSteps(value: unknown, registry: Registry): PostStep[] {
     steps.set(effect.id, { id: effect.id, scope, params: params(effect.params, given.params, `${field}.params`) })
   })
   return registry.post.flatMap((effect) => steps.get(effect.id) ?? [])
+}
+
+function motion(value: unknown, registry: Registry): Pick<Recipe, 'motion'> {
+  if (value === undefined) return {}
+  const given = object(value, 'motion', ['seconds', 'effects'])
+  const { default: usual, min, max } = loopSeconds
+  const seconds = number(or(given.seconds, usual), 'motion.seconds', min, max, true)
+  const list = or(given.effects, [])
+  if (!Array.isArray(list)) throw new RecipeError('motion.effects', 'must be a list')
+  const steps = new Map<string, MotionStep>()
+  Array.from(list).forEach((entry: unknown, i) => {
+    const field = `motion.effects[${i}]`
+    const step = object(entry, field, ['id', 'params'])
+    const effect = registry.motion.find((each) => each.id === step.id)
+    if (!effect) throw new RecipeError(`${field}.id`, `unknown motion effect ${JSON.stringify(step.id)}`)
+    if (steps.has(effect.id)) throw new RecipeError(`${field}.id`, `${effect.id} is already listed`)
+    steps.set(effect.id, { id: effect.id, params: params(effect.params, step.params, `${field}.params`) })
+  })
+  const effects = registry.motion.flatMap((effect) => steps.get(effect.id) ?? [])
+  return seconds === usual && !effects.length ? {} : { motion: { seconds, effects } }
 }
 
 function style(value: unknown, field: string, registry: Registry): Recipe['style'] {
@@ -471,6 +506,7 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
     'hidden',
     'name',
     'texts',
+    'motion',
   ])
   if (recipe.version !== 1) throw new RecipeError('version', 'must be 1')
   const own = style(recipe.style, 'style', registry)
@@ -501,5 +537,6 @@ export function parseRecipe(input: unknown, registry: Registry): Recipe {
     seed: number(or(recipe.seed, 1), 'seed', 0, 0xffffffff, true),
     ...layered(recipe, registry),
     ...texts(recipe.texts),
+    ...motion(recipe.motion, registry),
   }
 }
