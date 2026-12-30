@@ -67,6 +67,10 @@ function useSupport(wanted: boolean, photo: Photo) {
   return (format: AnimationFormat, edge: number) => support[`${format} ${edge}`]
 }
 
+/** A video has even sides: it loses an odd last row or column. */
+const fileSize = (format: AnimationFormat, { width, height }: { width: number; height: number }) =>
+  format === 'gif' ? { width, height } : { width: width - (width % 2), height: height - (height % 2) }
+
 interface Made {
   done: number
   count: number
@@ -143,7 +147,17 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
   const names = titles(stackOf(recipe))
   const clearable = format === 'png' || format === 'webp' || format === 'svg' || format === 'gif'
   const settings: Settings = { format, size, transparent: clearable && transparent, layer: written?.index }
-  const pixels = animated ? pixelsOf(photo, edgeOf(animated.value)) : exportSize(size, photo)
+  const pixels = animated ? fileSize(animated.value, pixelsOf(photo, edgeOf(animated.value))) : exportSize(size, photo)
+  /** Why what moves on screen is not all in this file. */
+  const unmoved =
+    !moving || phaseOf(recipe) === undefined
+      ? undefined
+      : format === 'grid'
+        ? 'The style grid shows still pictures.'
+        : // Of all that moves, text has the characters that come and go.
+          format === 'text' && moves({ ...recipe, motion: recipe.motion && { ...recipe.motion, effects: recipe.motion.effects.filter(({ id }) => id !== 'reveal') } })
+          ? 'Text holds characters alone, so motion of light and of effects stays still in it.'
+          : undefined
   const whole = chosenRecipes.length > 1
   const file = fileName(name, written?.layer.style.id ?? recipe.style.id, format)
   const sized = isPicture(format) || format === 'svg'
@@ -319,6 +333,7 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
         {format === 'grid' && (
           <p className="text-xs text-muted-foreground">One PNG with this photo in six styles, in the colors of the look.</p>
         )}
+        {unmoved && <p className="text-xs text-muted-foreground">{unmoved}</p>}
         {made && <Making {...made} />}
         {problem && (
           <p role="alert" className="text-xs text-destructive">
