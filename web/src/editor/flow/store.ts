@@ -68,7 +68,7 @@ export function shownBy(flow: Flow, id: string): readonly unknown[] {
   const always = [node.type, disabled, cutout.on, cutout.transparent, cutout.has, cutout.masked]
   switch (node.type) {
     case 'photo':
-      return [...always, flow.name, photo?.image, photo?.turn, small?.image, flow.frame, flow.turn]
+      return [...always, flow.name, photo?.image, photo?.turn, small, flow.frame, flow.turn]
     case 'adjust':
       return [...always, JSON.stringify(node.adjust), node.faceDetail, flow.faces]
     case 'output':
@@ -83,8 +83,7 @@ export function shownBy(flow: Flow, id: string): readonly unknown[] {
         list.length,
         selected === node.branch,
         flow.noted === node.id,
-        small?.image,
-        small?.mask,
+        small,
         flow.picture.chosen,
         flow.tones.subject,
         flow.tones.picture,

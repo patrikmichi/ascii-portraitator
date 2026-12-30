@@ -389,6 +389,21 @@ test('reopens a project of several branches with the same graph', async ({ page 
   await expect.poll(() => places(page)).toEqual(before)
 })
 
+test('draws the branch that is not selected as the photo stands after a rotation is undone', async ({ page }) => {
+  await openFlow(page)
+  await addBranch(page)
+  const thumbnail = node(page, 'Style ASCII, branch 1').locator('canvas[data-thumbnail]')
+  await expect(thumbnail).toBeVisible()
+  const upright = await pixels(thumbnail)
+  await button(page, 'Studio').click()
+  await page.getByRole('tab', { name: /^Crop/ }).click()
+  await button(page, 'Rotate right').click()
+  await button(page, 'Flow').click()
+  await expect.poll(() => pixels(thumbnail)).not.toBe(upright)
+  await button(page, 'Undo').click()
+  await expect.poll(() => pixels(thumbnail)).toBe(upright)
+})
+
 test('keeps a node where it was dragged, also in a project', async ({ page }) => {
   await openFlow(page)
   const before = (await places(page))['Output, branch 1']
