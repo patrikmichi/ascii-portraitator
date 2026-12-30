@@ -3,7 +3,7 @@ import { matches, open, save } from '../support'
 import { glyphStyles, paletteNames, ported, references, size } from './ported'
 
 for (const palette of paletteNames) {
-  test(`the ported styles match the old renderer, ${palette}`, async ({ page }) => {
+  test(`the ported styles match their stored references, ${palette}`, async ({ page }) => {
     await open(page)
     for (const id of ported) {
       const drawn = await page.evaluate(

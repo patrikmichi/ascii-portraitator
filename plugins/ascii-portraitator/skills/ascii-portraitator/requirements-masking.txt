@@ -1,2 +1,0 @@
--r requirements.txt
-rembg[cpu]>=2.0.85,<3

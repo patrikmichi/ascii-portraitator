@@ -1,25 +1,27 @@
 # ASCII Portraitator
 
-Turn photos into ASCII, pixel, and print-style art. Keep the whole scene or isolate a subject, use the photo's colors or a custom palette, and export a PNG or style grid.
+Turn photos into ASCII, pixel, print, and line-style art. Keep the whole scene or cut out a person, use the photo's colors or your own, and export PNG, JPG, WebP, SVG, text, or a grid of styles. Photos stay on your device unless you choose a fal.ai cutout model.
 
 ## Get started
 
-- **Browser editor** — With Python 3.12 or 3.13 installed, run the launcher from this checkout on macOS or Windows. Choose a photo and style, then select **Render preview**. [Browser setup and workflow](docs/editor.md)
-- **Claude Code or Codex** — Open this checkout, attach a photo, and ask “Use ASCII Portraitator on this photo.” [Install in other projects and ChatGPT](docs/skills.md)
-- **Terminal** — Render one file, all styles, or a six-panel grid with the Python CLI. [Installation and commands](docs/cli.md)
-- **MCP** — Install the desktop bundle or connect the local stdio server from your client. [Setup and tool examples](docs/mcp.md)
+One program holds the editor, the command line, and the MCP server. [Build it](docs/development.md#build), and have Google Chrome or Chromium installed.
 
-[Download the plugin, standalone skill, or MCP bundle](https://github.com/patrikmichi/ascii-portraitator/releases/latest)
+- **Editor** — Run `portraitator`. It opens in your browser, and every change shows at once. [Editor guide](docs/editor.md)
+- **Terminal** — `portraitator render headshot.jpg --style dither` draws one file, all styles, or a six-panel grid. [Commands](docs/cli.md)
+- **Claude Code or Codex** — Open this checkout, attach a photo, and ask “Use ASCII Portraitator on this photo.” [Skill and plugin installation](docs/skills.md)
+- **MCP** — Connect `portraitator mcp` to your client. [Setup and tool examples](docs/mcp.md)
+
+[Version 0.4.0](https://github.com/patrikmichi/ascii-portraitator/releases/tag/v0.4.0) is the last one written in Python. Stay on it for ChatGPT, where this program cannot run.
 
 ## Documentation
 
 | Guide | What it covers |
 | --- | --- |
-| [Browser editor](docs/editor.md) | Launchers, automatic masking, crop, projects, grids, exports, and Caddy |
-| [Command line](docs/cli.md) | Install Pillow and the optional masking model, then render from a terminal |
-| [Styles and palettes](docs/styles-and-palettes.md) | All twelve styles, cell density, photo colors, and the palette registry |
-| [Skills and plugins](docs/skills.md) | Claude Code, Codex, and ChatGPT installation |
-| [MCP](docs/mcp.md) | Desktop bundle, stdio configuration, tools, and example input |
-| [Development](docs/development.md) | Repository layout, website integration, tests, and packaging |
+| [Editor](docs/editor.md) | Looks, settings, cutout, crop, layers, text, projects, and export |
+| [Command line](docs/cli.md) | Rendering, cutouts, your own models, fal.ai, looks, and recipes |
+| [Styles, looks, and colors](docs/styles-and-palettes.md) | All 40 styles, the looks, color modes, and palettes |
+| [Skills and plugins](docs/skills.md) | Claude Code and Codex installation |
+| [MCP](docs/mcp.md) | Client configuration, tools, and example input |
+| [Development](docs/development.md) | Repository layout, build, and tests |
 
 [MIT License](LICENSE)
