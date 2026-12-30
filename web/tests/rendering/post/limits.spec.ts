@@ -111,19 +111,16 @@ test('each effect that reads far is the same in tiles at 4096px on a 2048px text
   for (const [id, pixels] of Object.entries(differing)) expect.soft(pixels, id).toBe(0)
 })
 
+// Pictures of fifty million pixels, without a graphics card on some systems, so each effect is a test of its own.
 test('an effect that reads farther than a texture holds still exports at the largest size', async ({ page }) => {
-  // Several pictures of fifty million pixels, without a graphics card on some systems.
   test.setTimeout(480_000)
   const result = await page.evaluate(async () => {
     const { effects, engine, portrait, recipe, cellColors, compare } = window.studio
     const photo = portrait()
-    // Each reads farther at this size than a 2048px texture holds.
-    const sort = recipe('ascii', { post: [{ id: 'pixel-sort', params: { length: 0.18, lines: 1, direction: 'right' } }] })
+    // Reads farther at this size than a 2048px texture holds.
     const liquid = recipe('ascii', { post: [{ id: 'liquid', params: { amount: 0.1, swirl: 0.5 } }, { id: 'vignette' }] })
     const roomy = engine.createRenderer(effects.registry)
-    const draw = async (look: typeof sort) => cellColors((await roomy.render(photo, look, { size: 8192, tileSize: 8192 })).image, 100, 125)
-    const whole = await draw(liquid)
-    const wholeSorted = await draw(sort)
+    const whole = cellColors((await roomy.render(photo, liquid, { size: 8192, tileSize: 8192 })).image, 100, 125)
     // A context is made at the first use, and asks for its limit then.
     const limit = WebGL2RenderingContext.prototype.getParameter
     WebGL2RenderingContext.prototype.getParameter = function (name) {
@@ -133,23 +130,43 @@ test('an effect that reads farther than a texture holds still exports at the lar
     const exported = (await small.render(photo, liquid, { size: 8192 })).image
     const region = { x: 3000, y: 4000, width: 300, height: 200 }
     const part = (await small.render(photo, liquid, { size: 8192, region })).image
+    WebGL2RenderingContext.prototype.getParameter = limit
     const same = new ImageData(region.width, region.height)
     for (let y = 0; y < region.height; y++) {
       const at = ((region.y + y) * exported.width + region.x) * 4
       same.data.set(exported.data.subarray(at, at + region.width * 4), y * region.width * 4)
     }
-    const sorted = (await small.render(photo, sort, { size: 8192 })).image
-    WebGL2RenderingContext.prototype.getParameter = limit
     return {
-      size: [exported.width, exported.height, sorted.width],
+      size: [exported.width, exported.height],
       liquid: compare(whole, cellColors(exported, 100, 125)).mean,
       region: compare(same, part).differing,
-      sorted: compare(wholeSorted, cellColors(sorted, 100, 125)).mean,
     }
   })
-  expect(result.size).toEqual([6554, 8192, 6554])
+  expect(result.size).toEqual([6554, 8192])
   expect(result.liquid).toBeLessThan(6)
   expect(result.region).toBe(0)
+})
+
+test('a sort of pixels that reads farther than a texture holds still exports at the largest size', async ({ page }) => {
+  test.setTimeout(480_000)
+  const result = await page.evaluate(async () => {
+    const { effects, engine, portrait, recipe, cellColors, compare } = window.studio
+    const photo = portrait()
+    // Reads farther at this size than a 2048px texture holds.
+    const sort = recipe('ascii', { post: [{ id: 'pixel-sort', params: { length: 0.18, lines: 1, direction: 'right' } }] })
+    const roomy = engine.createRenderer(effects.registry)
+    const whole = cellColors((await roomy.render(photo, sort, { size: 8192, tileSize: 8192 })).image, 100, 125)
+    // A context is made at the first use, and asks for its limit then.
+    const limit = WebGL2RenderingContext.prototype.getParameter
+    WebGL2RenderingContext.prototype.getParameter = function (name) {
+      return name === this.MAX_TEXTURE_SIZE ? 2048 : limit.call(this, name)
+    }
+    const small = engine.createRenderer(effects.registry)
+    const sorted = (await small.render(photo, sort, { size: 8192 })).image
+    WebGL2RenderingContext.prototype.getParameter = limit
+    return { size: [sorted.width, sorted.height], sorted: compare(whole, cellColors(sorted, 100, 125)).mean }
+  })
+  expect(result.size).toEqual([6554, 8192])
   expect(result.sorted).toBeLessThan(6)
 })
 
