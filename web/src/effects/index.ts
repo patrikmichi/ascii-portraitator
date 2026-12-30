@@ -1,12 +1,13 @@
 import { createRegistry, parseRecipe as parse, type Recipe } from '../engine'
 import { adjustments } from './adjust'
+import { motion } from './motion'
 import { post } from './post'
 import { styles } from './styles'
 
 export { colorFilterPresets, curvesPresets } from './post'
 export { styleGroups, type StyleGroup } from './styles'
 
-export const effects = [...adjustments, ...styles, ...post]
+export const effects = [...adjustments, ...styles, ...post, ...motion]
 
 export const registry = createRegistry(effects)
 

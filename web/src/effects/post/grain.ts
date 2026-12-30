@@ -8,6 +8,7 @@ export const grain: PostEffect = {
   params: [
     { id: 'amount', label: 'Amount', type: 'number', default: 0.3, min: 0, max: 1, primary: true },
     { id: 'coarseness', label: 'Coarseness', type: 'number', default: 1.4, min: 0.5, max: 4, primary: true },
+    { id: 'rate', label: 'Changes a second', type: 'number', default: 0, min: 0, max: 24, motion: true },
   ],
   passes: [
     {
@@ -16,7 +17,7 @@ uniform float u_amount;
 uniform float u_coarseness;
 
 float speck(vec2 at) {
-  ivec2 whole = ivec2(floor(at));
+  ivec2 whole = ivec2(floor(at)) + ivec2(0, int(u_step) * 8191);
   vec2 part = fract(at);
   float top = mix(hash(whole), hash(whole + ivec2(1, 0)), part.x);
   float bottom = mix(hash(whole + ivec2(0, 1)), hash(whole + ivec2(1, 1)), part.x);

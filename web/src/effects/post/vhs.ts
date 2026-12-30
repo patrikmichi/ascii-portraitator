@@ -11,7 +11,10 @@ export const vhs: PostEffect = {
   moves: true,
   id: 'vhs',
   label: 'Video tape',
-  params: [{ id: 'amount', label: 'Amount', type: 'number', default: 0.7, min: 0, max: 1, primary: true }],
+  params: [
+    { id: 'amount', label: 'Amount', type: 'number', default: 0.7, min: 0, max: 1, primary: true },
+    { id: 'rate', label: 'Changes a second', type: 'number', default: 0, min: 0, max: 24, motion: true },
+  ],
   passes: [
     {
       reach: ({ amount }) => (amount as number) * (smear + slip * 5),
@@ -21,10 +24,15 @@ vec4 effect(vec2 position) {
   vec4 color = pixel(position);
   if (u_amount == 0.0) return color;
   float line = floor(position.y / max(1.0, u_unit / 260.0));
-  float shake = noise(vec2(line * 0.11, 7.0)) - 0.5 + (hash(ivec2(int(line), 11)) - 0.5) * 0.35;
+  // Moving, the tape is uneven in other places at each step.
+  int tick = int(u_step);
+  float shake = noise(vec2(line * 0.11, 7.0 + u_step * 17.0)) - 0.5 + (hash(ivec2(int(line), 11 + tick * 32)) - 0.5) * 0.35;
   // The head loses the tape in one band.
-  float band = 1.0 - smoothstep(0.0, 0.035, abs(position.y / u_size.y - 0.72 - 0.22 * hash(ivec2(5, 5))));
-  shake = shake + band * (noise(vec2(line * 0.6, 3.0)) - 0.3) * 8.0;
+  // Moving, it rolls down the picture once a loop.
+  float from = abs(position.y / u_size.y - 0.72 - 0.22 * hash(ivec2(5, 5)));
+  if (u_loop > 0.0) from = abs(fract(position.y / u_size.y - 0.72 - 0.22 * hash(ivec2(5, 5)) - u_loop + 0.5) - 0.5);
+  float band = 1.0 - smoothstep(0.0, 0.035, from);
+  shake = shake + band * (noise(vec2(line * 0.6, 3.0 + u_step * 29.0)) - 0.3) * 8.0;
   float moved = clamp(shake * ${slip}, -5.0 * ${slip}, 5.0 * ${slip}) * u_amount * u_unit;
   vec2 at = position + vec2(moved, 0.0);
   float wide = ${smear} * u_amount * u_unit;
@@ -36,8 +44,8 @@ vec4 effect(vec2 position) {
   // Lightness stays where it is, while color trails to the right and fades.
   vec3 tape = luminance(soft) + (hue - luminance(hue)) * (1.0 + 0.25 * u_amount);
   tape = mix(tape, tape * 0.9 + 0.07, u_amount);
-  float snow = hash(ivec2(floor(position / max(1.0, u_unit * 0.0016)))) - 0.5;
-  float streak = step(0.985 - band * 0.2, noise(vec2(position.x / (u_unit * 0.02), line * 3.7))) * (0.15 + 0.5 * band);
+  float snow = hash(ivec2(floor(position / max(1.0, u_unit * 0.0016))) + ivec2(0, tick * 8191)) - 0.5;
+  float streak = step(0.985 - band * 0.2, noise(vec2(position.x / (u_unit * 0.02), line * 3.7 + u_step * 1009.0))) * (0.15 + 0.5 * band);
   tape += u_amount * (snow * 0.13 + streak);
   tape *= 1.0 - 0.08 * u_amount * step(0.5, fract(line * 0.5));
   return vec4(clamp(tape, 0.0, 1.0), straight(sharp).a);
