@@ -9,12 +9,18 @@ export const fallingCode: StyleEffect = style({
   label: 'Falling code',
   // The symbols are random, only their light follows the photo.
   solid: true,
-  params: [columnsParam(78), ratioParam('trail', 'Trail length', 0.5, 0, 1), ratioParam('glow', 'Glow', 0.55, 0, 1), invertParam],
+  params: [
+    columnsParam(78),
+    ratioParam('trail', 'Trail length', 0.5, 0, 1),
+    ratioParam('glow', 'Glow', 0.55, 0, 1),
+    invertParam,
+    { id: 'rate', label: 'Falls a second', type: 'number', default: 0, min: 0, max: 3, motion: true },
+  ],
   planes: 2,
   grid: textGrid,
   characters: () => symbols,
   // Each column has its own falls: symbols brighten downward to a bright head, then start over.
-  cells: ({ columns, rows, seed, painter, params, sample }) => {
+  cells: ({ columns, rows, seed, cycle = 0, painter, params, sample }) => {
     const glyphs = [...symbols]
     const grid = createCellGrid(columns, rows, glyphs, 2)
     const marked = noMarks(columns * rows)
@@ -24,7 +30,8 @@ export const fallingCode: StyleEffect = style({
       painter,
       ({ cell, column, row, color, alpha, coverage, strength }) => {
         const long = Math.round(5 + (params.trail as number) * 30 * (0.5 + hash(seed, column, 11)))
-        const step = (row + Math.floor(hash(seed, column, 12) * long)) % long
+        // Moving, each column's trail falls its own length in one repeat.
+        const step = (row + Math.floor(hash(seed, column, 12) * long) + long - Math.floor(cycle * long)) % long
         const along = step / (long - 1)
         const head = step === long - 1
         const bright = head ? 1 : 0.08 + 0.92 * along ** 1.7

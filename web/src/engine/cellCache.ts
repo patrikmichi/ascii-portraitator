@@ -30,7 +30,7 @@ export function createCellCache(store: Store) {
     const slot = `cells ${layer} ${style.id}`
     // `shapes` draws the characters, whichever settings `cells` itself reads.
     const characters = style.characters?.(context.params)
-    const name = JSON.stringify([key, characters, context.columns, context.rows, context.seed])
+    const name = JSON.stringify([key, characters, context.columns, context.rows, context.seed, context.cycle])
     const last = store.get<Kept>(frame, slot)
     if (last?.key === name && [...last.read].every(([id, value]) => sameValue(context.params[id], value))) return copy(last.grid)
     const read = new Map<string, ParamValue | undefined>()
