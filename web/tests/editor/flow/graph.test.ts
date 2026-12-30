@@ -197,3 +197,14 @@ describe('the graph', () => {
     expect(offers(full).effects).not.toContain('grain')
   })
 })
+
+it('shows a switched off effect in the engine\'s order, and leaves it out of the recipe', () => {
+  const [bloom, grain] = parseRecipe({ version: 1, style: { id: 'ascii' }, post: [{ id: 'bloom' }, { id: 'grain' }] }).post
+  const recipe = parseRecipe({ version: 1, style: { id: 'ascii' }, post: [grain] })
+  const branches = single({ recipe, source, bypassed: [bloom!] })
+  const graph = graphOf(branches)
+  const effects = graph.nodes.flatMap((node) => (node.type === 'effect' ? [[node.step.id, node.off ?? false]] : []))
+  const order = registry.post.map(({ id }) => id).filter((id) => id === 'bloom' || id === 'grain')
+  expect(effects).toEqual(order.map((id) => [id, id === 'bloom']))
+  expect(recipeOf(graph, 1).post).toEqual([grain])
+})

@@ -4,6 +4,7 @@
  */
 import { parseRecipe, registry } from '../../effects'
 import { layersOf, maxLayers, maxTexts, type Layer, type PostStep, type Recipe, type Text } from '../../engine'
+import { ordered } from '../inspector/steps'
 import type { Branches } from './branches'
 
 /** What lies under the layers of a branch. */
@@ -21,7 +22,8 @@ export type NodeContent =
   | { type: 'combine'; branch: number; background: Background }
   /** `index` is the text's place in the recipe, which its place in the graph does not tell. */
   | { type: 'text'; branch: number; index: number; text: Text }
-  | { type: 'effect'; branch: number; step: PostStep }
+  /** `off` where the effect is switched off, which the recipe then does not hold. */
+  | { type: 'effect'; branch: number; step: PostStep; off?: true }
   | { type: 'output'; branch: number; seed: number }
 
 export type FlowNode = NodeContent & {
@@ -68,7 +70,7 @@ export function graphOf({ list }: Branches): Graph {
   const photo = place('photo', { type: 'photo' }, [])
   const developed = place('adjust', { type: 'adjust', adjust, faceDetail }, [photo])
 
-  for (const { id: branch, recipe } of list) {
+  for (const { id: branch, recipe, bypassed = [] } of list) {
     const texts = (recipe.texts ?? []).map((text, index) => ({ text, index }))
     /** The texts of one kind, one after another from `from`. */
     const chain = (from: string, wanted: (text: Text) => boolean) =>
@@ -91,7 +93,10 @@ export function graphOf({ list }: Branches): Graph {
       ? place(`${branch}:combine`, { type: 'combine', branch, background: backgroundOf(recipe) }, styles)
       : styles[0]!
     last = chain(last, (text) => !text.into && text.effects)
-    for (const step of recipe.post) last = place(`${branch}:effect:${step.id}`, { type: 'effect', branch, step }, [last])
+    for (const step of ordered([...recipe.post, ...bypassed])) {
+      const off = bypassed.includes(step) ? ({ off: true } as const) : undefined
+      last = place(`${branch}:effect:${step.id}`, { type: 'effect', branch, step, ...off }, [last])
+    }
     last = chain(last, (text) => !text.into && !text.effects)
     place(`${branch}:output`, { type: 'output', branch, seed: recipe.seed }, [last])
   }
@@ -121,7 +126,9 @@ export function recipeOf({ nodes }: Graph, branch: number): Recipe {
     texts: all('text')
       .sort((a, b) => a.index - b.index)
       .map(({ text }) => text),
-    post: all('effect').map(({ step }) => step),
+    post: all('effect')
+      .filter(({ off }) => !off)
+      .map(({ step }) => step),
     seed: all('output')[0]!.seed,
   })
 }
