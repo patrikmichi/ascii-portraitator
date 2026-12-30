@@ -338,7 +338,8 @@ test('never shows the picture of a branch that has gone in one that took its pla
   await add(page, 'New branch', 'Characters', 'Braille dots')
   await expect(preview(page, 2)).toBeVisible()
   await expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0)
-  const first = await page.evaluate(() => (window as unknown as { first: string }).first)
+  // Noted in the frame after the picture came, which a busy machine may not have reached yet.
+  const first = await (await page.waitForFunction(() => (window as unknown as { first?: string }).first)).jsonValue()
   expect(first).not.toBe(old)
   expect(first).toBe(await pixels(preview(page, 2)))
 })
