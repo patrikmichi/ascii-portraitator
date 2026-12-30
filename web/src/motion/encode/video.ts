@@ -7,8 +7,8 @@ import { context2d, painter, takeFrame } from './frames'
 // systems than on others, so it gets a fixed quantizer, on Chrome's scale of 0 to 255. The bitrate
 // is for a browser that does not take one.
 const formats = {
-  mp4: { codec: 'avc', name: 'H.264', bitsPerPixel: 0.25, quantizer: undefined, type: 'video/mp4' },
-  webm: { codec: 'vp9', name: 'VP9', bitsPerPixel: 0.2, quantizer: 120, type: 'video/webm' },
+  mp4: { codec: 'avc', name: 'H.264', bitsPerPixel: 0.4, quantizer: undefined, type: 'video/mp4' },
+  webm: { codec: 'vp9', name: 'VP9', bitsPerPixel: 0.2, quantizer: 90, type: 'video/webm' },
 } as const
 
 type VideoFormat = keyof typeof formats
