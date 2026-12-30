@@ -397,6 +397,7 @@ export function createMerger(host: MergeHost) {
   return {
     draw,
     read,
+    matte: (photo: Photo, picture: MergedRecipe, mask: MergeMask) => alone(() => matteFor(photo, picture, mask, { size: 0, tileSize: tile })),
     retain,
     /** The bytes of the drawings kept. */
     get bytes(): number {

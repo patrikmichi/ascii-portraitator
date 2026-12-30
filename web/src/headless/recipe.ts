@@ -1,6 +1,6 @@
 /** The recipe of a job: a look or a recipe, with what the job sets on top of it. */
-import { parseRecipe, registry, styleAliases } from '../effects'
-import { normalizeColor, palettes, type ColorMode, type Param, type Recipe } from '../engine'
+import { parsePicture, parseRecipe, registry, styleAliases } from '../effects'
+import { normalizeColor, palettes, type AnyRecipe, type ColorMode, type Param, type Recipe } from '../engine'
 import { looks } from '../looks'
 
 export interface Setting {
@@ -161,13 +161,31 @@ function apply(draft: Draft, setting: Setting, name: string | undefined): void {
   }
 }
 
+/** What a job may set on top of a recipe, none of which says which side of a merge it means. */
+const overrides = ['preset', 'background', 'ink', 'accent', 'colorMode', 'paletteSize', 'columns', 'sets', 'palettes'] as const
+
+const mergedGiven = (given: unknown) => (given as { version?: unknown } | null | undefined)?.version === 2
+
+/** The recipe a job starts from: a look's, or the one that was given. */
+const givenOf = ({ recipe }: Choices): unknown => (typeof recipe === 'string' ? findLook(recipe).recipe : recipe)
+
+/** A job's recipe, which is a merged picture as it is or one look with what the job sets. */
+export function buildPicture(choices: Choices, style: string | undefined, size: number): AnyRecipe {
+  const given = givenOf(choices)
+  if (!mergedGiven(given)) return buildRecipe(choices, style, size)
+  if (style !== undefined || overrides.some((key) => choices[key] !== undefined && !(Array.isArray(choices[key]) && !choices[key].length))) {
+    throw new Error('A merged recipe is drawn as it is: change its sides in the recipe instead of with options.')
+  }
+  return parsePicture(given)
+}
+
 /**
  * The recipe a job draws with the given style, checked and complete. Without a style the look's
  * or recipe's own is used, and without either the style is dither. `size` limits the default
  * number of columns, so that a cell is never narrower than a pixel.
  */
 export function buildRecipe(choices: Choices, style: string | undefined, size: number): Recipe {
-  const given = typeof choices.recipe === 'string' ? findLook(choices.recipe).recipe : choices.recipe
+  const given = givenOf(choices)
   const started = given !== undefined
   if (started && (typeof given !== 'object' || given === null || Array.isArray(given))) {
     throw new Error('A recipe is a JSON object or the id of a look.')

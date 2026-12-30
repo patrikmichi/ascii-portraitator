@@ -1,4 +1,4 @@
-import { layersOf, type CellGrid, type LayerStatus, type Params, type Photo, type Recipe, type Renderer } from '../engine'
+import { layersOf, looksIn, type AnyRecipe, type CellGrid, type LayerStatus, type Params, type Photo, type Recipe, type Renderer } from '../engine'
 
 /** The styles whose cells are characters, which text and SVG can therefore hold. */
 export const textStyles = [
@@ -43,8 +43,18 @@ export function textLayer(layers: readonly LayerStatus[], chosen?: number): Laye
 
 export const textNotice = 'Texts laid over the picture are not part of text output.'
 
+export const mergedTextNotice = 'Text holds one layer of one side; the merges, their masks and effects are not part of it.'
+
+/** The topmost side of a picture that can be text, and its only one where it has no merge. */
+export function textSide(picture: AnyRecipe, photo: Photo): Recipe | undefined {
+  return looksIn(picture).findLast((look) => layersOf(look, photo).some(({ omitted, layer }) => !omitted && isTextStyle(layer.style.id, layer.style.params)))
+}
+
 /** With a `phase`, of a moving picture as it stands there. */
-export async function renderText(renderer: Renderer, photo: Photo, recipe: Recipe, layer?: number, phase?: number): Promise<string> {
+export async function renderText(renderer: Renderer, photo: Photo, picture: AnyRecipe, layer?: number, phase?: number): Promise<string> {
+  const sides = looksIn(picture)
+  if (sides.length > 1 && !textSide(picture, photo)) throw new Error('No side of this merged picture has a text form.')
+  const recipe = sides.length > 1 ? textSide(picture, photo)! : sides[0]!
   const { index, layer: found } = textLayer(layersOf(renderer.parse(recipe), photo), layer)
   return toText(await renderer.cells(photo, recipe, index, { phase }), found.style.id as TextStyle)
 }

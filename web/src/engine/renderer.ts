@@ -14,8 +14,8 @@ import { gradientLine, pictureSize, softened } from './backdrop'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
 import { laidLast, leavesMark, letterInto, loadLettering, overlap, paintText, setText, touches, type Lettered, type Lettering, type SetText } from './textPaint'
 import { createCellGrid, filled, type CellGrid } from './grid'
-import { matteOf } from './matte'
-import { isMerged, type AnyRecipe } from './merge'
+import { matteOf, type Matte } from './matte'
+import { isMerged, type AnyRecipe, type MergedRecipe, type MergeMask } from './merge'
 import { createMerger, onCard, type Drawn as Stage, type Sides, type SideOptions } from './merged'
 import { backdrops, blends, groundOf, layersOf, parseRecipe, RecipeError, scopes, shows, type LayerStatus, type Recipe } from './recipe'
 import { averaged, blur, enlarged, premultiply, resample, spread } from './sample'
@@ -1598,6 +1598,11 @@ export function createRenderer(registry: Registry) {
     /** The bytes of samples and cells that are kept for the next rendering. */
     get keptBytes(): number {
       return store.bytes
+    },
+
+    /** Where the second input of a merge shows, over this photo. */
+    matte(photo: Photo, picture: MergedRecipe, mask: MergeMask): Promise<Matte> {
+      return merger.matte(photo, picture, mask)
     },
 
     /** The bytes of the drawings of merged pictures' nodes that are kept. */
