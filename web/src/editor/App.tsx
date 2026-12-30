@@ -44,6 +44,7 @@ import type { Section } from './inspector/sections'
 import { moveFocus, shortScreen } from './layout'
 import { looked, stackOf, withLook, withStack } from './layers/stack'
 import { Looks } from './Looks'
+import { onNewVersion } from './offline/register'
 import { acceptedTypes, type EditorPhoto } from './photo'
 import { arrived, type Arrival } from './project/arrival'
 import { projectExtension, writeProject, type Project } from './project/file'
@@ -301,6 +302,19 @@ export function App({ session }: { session: Session }) {
     const idle = setTimeout(() => fonts.forEach((face) => void loadFont(face).catch(() => {})), 2000)
     return () => clearTimeout(idle)
   }, [])
+
+  useEffect(
+    () =>
+      onNewVersion((use) =>
+        toast('A new version is ready.', {
+          id: 'version',
+          description: 'Your work is kept when it reloads.',
+          duration: Infinity,
+          action: { label: 'Reload', onClick: use },
+        }),
+      ),
+    [],
+  )
 
   const browse = useCallback(() => input.current?.click(), [])
 
