@@ -35,9 +35,13 @@ async function kept(at) {
 /** Fetches what is needed later, and lets the earlier versions go once no page can be using one. */
 async function complete(gpu) {
   await keep([...files.later, ...(gpu ? files.gpu : [])])
+  // A newer version that waits has its own files, which are not this one's to let go.
+  if (self.registration.installing || self.registration.waiting) return
   if ((await self.clients.matchAll({ type: 'window' })).length > 1) return
-  for (const name of await caches.keys()) {
-    if (name.startsWith(prefix) && name !== current) await caches.delete(name)
+  // They are listed as they were made, so that those before this one are the earlier versions.
+  const names = await caches.keys()
+  for (const name of names.slice(0, names.indexOf(current))) {
+    if (name.startsWith(prefix)) await caches.delete(name)
   }
 }
 

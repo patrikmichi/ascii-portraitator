@@ -153,7 +153,30 @@ test('can be installed, and colors its window as the theme is, from the first pa
   await bare.close()
 })
 
+test('keeps a waiting version whole through a plain reload of the only tab', async ({ page }) => {
+  await make()
+  await visit(page)
+  await page.reload()
+  await settled(page)
+  await make('newer')
+  await page.evaluate(async () => void (await (await navigator.serviceWorker.ready).update()))
+  await expect(page.getByText('A new version is ready.')).toBeVisible()
+  await page.reload()
+  await settled(page)
+  // The older worker goes on to fetch what it needs later, which is when it lets versions go.
+  await page.waitForTimeout(6000)
+  await button(page, 'Reload').click()
+  const script = () => page.locator('script[type="module"][src]').getAttribute('src')
+  await expect.poll(() => script().catch(() => null)).toContain('newer-')
+  await settled(page)
+  await stop()
+  await page.reload()
+  await settled(page)
+  expect(await script()).toContain('newer-')
+})
+
 test('changes to a newer version only when asked, and keeps an older open page whole', async ({ page, context }) => {
+  await make()
   await visit(page)
   await page.reload()
   await settled(page)
@@ -174,7 +197,6 @@ test('changes to a newer version only when asked, and keeps an older open page w
   await settled(page)
   expect(await script(page)).toBe(older)
   await expect(page.getByText('A new version is ready.')).toBeVisible()
-
   await button(page, 'Reload').click()
   await expect.poll(() => script(page).catch(() => older)).toContain('newer-')
   await settled(page)
