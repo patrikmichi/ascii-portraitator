@@ -1,3 +1,4 @@
+import { renumbered } from '../../../src/editor/flow/positions'
 import { inflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { pictureSize, readProject, writeProject, type Decode } from '../../../src/editor/project/file'
@@ -152,13 +153,62 @@ describe('projects', () => {
     expect(opened.frame!.crop).toEqual({ x: 50, y: 0, width: 100, height: 100 })
   })
 
+  it('open with every branch, its switched off effects and the places of the nodes', async () => {
+    const other = parseRecipe({ version: 1, style: { id: 'dither' } })
+    const bypassed = parseRecipe({ version: 1, style: { id: 'ascii' }, post: [{ id: 'grain' }] }).post
+    const saved = {
+      name: 'me.jpg',
+      mask: undefined,
+      cutout: false,
+      frame: undefined,
+      recipe: other,
+      branches: { branches: [recipe, other], selected: 1, bypassed: [[...bypassed], []] },
+      positions: { '2:output': { x: 40, y: -8 } },
+    }
+    const written = await writeProject(image, saved)
+    expect(JSON.parse(await written.text()).version).toBe(3)
+    const { photo: _, ...opened } = await readProject(written, decode)
+    expect(opened).toEqual(saved)
+  })
+
+  it('stay version 2 with one branch', async () => {
+    const saved = { name: 'me.jpg', mask: undefined, cutout: false, frame: undefined, recipe, branches: { branches: [recipe], selected: 0 } }
+    const written = JSON.parse(await (await writeProject(image, saved)).text())
+    expect(written.version).toBe(2)
+    expect(written.branches).toBeUndefined()
+  })
+
+  const single = { name: 'me.jpg', mask: undefined, cutout: false, frame: undefined, recipe }
+
+  it('keep the switched off effects and the places of the nodes of one branch', async () => {
+    const bypassed = parseRecipe({ version: 1, style: { id: 'ascii' }, post: [{ id: 'grain' }] }).post
+    const saved = { ...single, branches: { branches: [recipe], selected: 0, bypassed: [bypassed] }, positions: { '1:output': { x: 40, y: -8 } } }
+    const written = await writeProject(image, saved)
+    // Still a version 2 file: who does not know these two fields draws the same picture.
+    expect(JSON.parse(await written.text())).toMatchObject({ version: 2, bypassed, positions: saved.positions })
+    const { photo: _, ...opened } = await readProject(written, decode)
+    expect(opened).toEqual(saved)
+  })
+
+  it('of version 2 open with fields they do not know', async () => {
+    const good = JSON.parse(await (await writeProject(image, single)).text())
+    expect((await readProject(file({ ...good, later: { seconds: 3 } }), decode)).recipe).toEqual(recipe)
+  })
+
+  it('name the places of nodes by the ids their branches are opened with', () => {
+    const place = { x: 1, y: 2 }
+    expect(renumbered({ photo: place, '1:output': place, '3:style:0': place }, [3])).toEqual({ photo: place, '1:style:0': place })
+  })
+
   it('are refused with the reason', async () => {
     const good = JSON.parse(await (await writeProject(image, { name: 'me', mask, cutout: true, frame: undefined, recipe })).text())
     const small = await png(picture(2, 2, () => [0, 0, 0, 255]))
     for (const [content, reason] of [
       ['not json', 'damaged'],
       [{ ...good, format: 'other' }, 'damaged'],
-      [{ ...good, version: 3 }, 'newer version'],
+      [{ ...good, version: 4 }, 'newer version'],
+      [{ ...good, version: 3 }, 'cannot draw'],
+      [{ ...good, version: 3, branches: [good.recipe, good.recipe], selected: 0, positions: { photo: { x: 'left' } } }, 'cannot draw'],
       [{ ...good, photo: 'https://example.test/x.png' }, 'damaged'],
       [{ ...good, mask: small }, 'damaged'],
       [{ ...good, frame: { aspect: '1:1', crop: { x: 0, y: 0, width: 0, height: 1 } } }, 'damaged'],

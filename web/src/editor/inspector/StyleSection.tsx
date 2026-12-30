@@ -77,7 +77,7 @@ export function StyleSection({ recipe, own, disabled, change, commit, error, bot
           onCommit={commit}
         />
         {/* The column count is the Detail setting above. */}
-        {style.params.filter((param) => param.id !== 'columns').map(setting)}
+        {style.params.filter((param) => param.id !== 'columns' && !param.motion).map(setting)}
         {style.characters && (
           <SelectSetting
             label="Font"

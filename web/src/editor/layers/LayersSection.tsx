@@ -27,7 +27,7 @@ const previewEdge = 40
 export const untouched = ({ layer }: LayerStatus): string => JSON.stringify([looked(layer), layer.area, layer.blend, layer.opacity])
 
 /** The layer alone on its own background color, which shows what it draws whatever is around it. */
-const alone = (recipe: Recipe, { layer: { style, font, intensity, color } }: LayerStatus): Recipe =>
+export const alone = (recipe: Recipe, { layer: { style, font, intensity, color } }: LayerStatus): Recipe =>
   parseRecipe({ version: 1, style, font, intensity, color, area: 'all', seed: recipe.seed, adjust: recipe.adjust, faceDetail: recipe.faceDetail })
 
 interface Props extends SectionProps {
@@ -291,7 +291,7 @@ export function LayersSection({ recipe, cutout, disabled, change, commit, photo,
 }
 
 /** A preview is drawn anew for what the layer draws, not for where it is or how it is laid on. */
-const previewSlot = (recipe: Recipe, { layer: { style, font, intensity, color } }: LayerStatus) =>
+export const previewSlot = (recipe: Recipe, { layer: { style, font, intensity, color } }: LayerStatus) =>
   `layer ${JSON.stringify([style, font, intensity, color, recipe.seed, recipe.adjust, recipe.faceDetail])}`
 
 function described({ layer, omitted }: LayerStatus, cutout: boolean): string {

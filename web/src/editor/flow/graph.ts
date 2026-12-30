@@ -4,6 +4,7 @@
  */
 import { parseRecipe, registry } from '../../effects'
 import { layersOf, maxLayers, maxTexts, type Layer, type PostStep, type Recipe, type Text } from '../../engine'
+import { ordered } from '../inspector/steps'
 import type { Branches } from './branches'
 
 /** What lies under the layers of a branch. */
@@ -21,8 +22,10 @@ export type NodeContent =
   | { type: 'combine'; branch: number; background: Background }
   /** `index` is the text's place in the recipe, which its place in the graph does not tell. */
   | { type: 'text'; branch: number; index: number; text: Text }
-  | { type: 'effect'; branch: number; step: PostStep }
-  | { type: 'output'; branch: number; seed: number }
+  /** `off` where the effect is switched off, which the recipe then does not hold. */
+  | { type: 'effect'; branch: number; step: PostStep; off?: true }
+  /** `rest` holds what of the recipe no node shows, so that it is read back with it. */
+  | { type: 'output'; branch: number; seed: number; rest: object }
 
 export type FlowNode = NodeContent & {
   id: string
@@ -55,6 +58,13 @@ function backgroundOf(recipe: Recipe): Background {
   }
 }
 
+/** The fields of a recipe that no node shows, whatever they are. */
+function restOf(recipe: Recipe): object {
+  const { version, adjust, faceDetail, font, style, intensity, color, ground, backdrop, backdropSoftness, backdropOpacity, backdropColor,
+    backdropGradient, backdropPicture, styleOpacity, blend, post, seed, layers, area, hidden, name, texts, ...rest } = recipe
+  return rest
+}
+
 export function graphOf({ list }: Branches): Graph {
   const nodes = new Map<string, FlowNode>()
   const edges: Edge[] = []
@@ -68,7 +78,7 @@ export function graphOf({ list }: Branches): Graph {
   const photo = place('photo', { type: 'photo' }, [])
   const developed = place('adjust', { type: 'adjust', adjust, faceDetail }, [photo])
 
-  for (const { id: branch, recipe } of list) {
+  for (const { id: branch, recipe, bypassed = [] } of list) {
     const texts = (recipe.texts ?? []).map((text, index) => ({ text, index }))
     /** The texts of one kind, one after another from `from`. */
     const chain = (from: string, wanted: (text: Text) => boolean) =>
@@ -91,9 +101,12 @@ export function graphOf({ list }: Branches): Graph {
       ? place(`${branch}:combine`, { type: 'combine', branch, background: backgroundOf(recipe) }, styles)
       : styles[0]!
     last = chain(last, (text) => !text.into && text.effects)
-    for (const step of recipe.post) last = place(`${branch}:effect:${step.id}`, { type: 'effect', branch, step }, [last])
+    for (const step of ordered([...recipe.post, ...bypassed])) {
+      const off = bypassed.includes(step) ? ({ off: true } as const) : undefined
+      last = place(`${branch}:effect:${step.id}`, { type: 'effect', branch, step, ...off }, [last])
+    }
     last = chain(last, (text) => !text.into && !text.effects)
-    place(`${branch}:output`, { type: 'output', branch, seed: recipe.seed }, [last])
+    place(`${branch}:output`, { type: 'output', branch, seed: recipe.seed, rest: restOf(recipe) }, [last])
   }
 
   const order = new Map(list.map(({ id }, i) => [id, i]))
@@ -109,7 +122,9 @@ export function recipeOf({ nodes }: Graph, branch: number): Recipe {
   const styles = all('style').sort((a, b) => a.index - b.index)
   const [bottom, ...layers] = styles.map(({ layer }) => layer)
   const { opacity, blend, ...first } = bottom!
+  const output = all('output')[0]!
   return parseRecipe({
+    ...output.rest,
     version: 1,
     adjust: developed.adjust,
     faceDetail: developed.faceDetail,
@@ -121,8 +136,10 @@ export function recipeOf({ nodes }: Graph, branch: number): Recipe {
     texts: all('text')
       .sort((a, b) => a.index - b.index)
       .map(({ text }) => text),
-    post: all('effect').map(({ step }) => step),
-    seed: all('output')[0]!.seed,
+    post: all('effect')
+      .filter(({ off }) => !off)
+      .map(({ step }) => step),
+    seed: output.seed,
   })
 }
 

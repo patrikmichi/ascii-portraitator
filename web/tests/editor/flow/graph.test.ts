@@ -3,6 +3,7 @@ import { added, single, type Branches } from '../../../src/editor/flow/branches'
 import { graphOf, offers, recipeOf, type Graph } from '../../../src/editor/flow/graph'
 import { looksFor } from '../../../src/editor/catalog'
 import { parseRecipe, registry } from '../../../src/effects'
+import { loopSeconds } from '../../../src/engine/motion'
 import { backdrops, blends, fonts, maxLayers, maxTexts, scopes, textFonts, type Param, type Recipe } from '../../../src/engine'
 
 const source = { kind: 'look' as const, id: 'one' }
@@ -86,6 +87,12 @@ function generator(seed: number) {
       backdropGradient: { from: color(), to: color(), angle: between(0, 360), shape: pick(['linear', 'radial']) },
       backdropPicture: { fit: pick(['cover', 'contain']), softness: random() },
       seed: whole(1000),
+      ...(flag() && {
+        motion: {
+          seconds: loopSeconds.min + whole(loopSeconds.max - loopSeconds.min),
+          effects: registry.motion.filter(flag).map((effect) => ({ id: effect.id, params: values(effect.params) })),
+        },
+      }),
     })
   }
 }
@@ -196,4 +203,21 @@ describe('the graph', () => {
     expect(offers(full)).toMatchObject({ style: false, text: false })
     expect(offers(full).effects).not.toContain('grain')
   })
+})
+
+it('shows a switched off effect in the engine\'s order, and leaves it out of the recipe', () => {
+  const [bloom, grain] = parseRecipe({ version: 1, style: { id: 'ascii' }, post: [{ id: 'bloom' }, { id: 'grain' }] }).post
+  const recipe = parseRecipe({ version: 1, style: { id: 'ascii' }, post: [grain] })
+  const branches = single({ recipe, source, bypassed: [bloom!] })
+  const graph = graphOf(branches)
+  const effects = graph.nodes.flatMap((node) => (node.type === 'effect' ? [[node.step.id, node.off ?? false]] : []))
+  const order = registry.post.map(({ id }) => id).filter((id) => id === 'bloom' || id === 'grain')
+  expect(effects).toEqual(order.map((id) => [id, id === 'bloom']))
+  expect(recipeOf(graph, 1).post).toEqual([grain])
+})
+
+it('keeps the motion of a recipe, which no node shows, through the graph and back', () => {
+  const recipe = parseRecipe({ version: 1, style: { id: 'ascii' }, motion: { seconds: 5, effects: [{ id: 'shimmer' }] } })
+  expect(recipe.motion?.effects).toHaveLength(1)
+  expect(recipeOf(graphOf(single({ recipe, source })), 1)).toEqual(recipe)
 })

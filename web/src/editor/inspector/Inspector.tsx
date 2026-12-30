@@ -2,16 +2,15 @@ import { PlusIcon, RotateCcwIcon } from 'lucide-react'
 import { memo, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { RadioGroup, RadioGroupSwatch } from '@/components/ui/radio-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useMedia } from '@/lib/media'
 import { BackgroundSettings, type PictureProps } from '../background/BackgroundSettings'
 import type { Tones } from '../background/contrast'
 import { ContrastNotice } from '../background/ContrastNotice'
-import { parseRecipe, styleGroups } from '../../effects'
+import { parseRecipe } from '../../effects'
 import type { Recipe } from '../../engine'
-import { styleById, swatches, swatchOf, withStyle, withSwatch } from '../catalog'
+import { withStyle } from '../catalog'
 import { IconButton } from '../IconButton'
 import { backdropName, LayersSection, untouched } from '../layers/LayersSection'
 import { added, drawnProblem, mostLayers, nextLayer, stackOf, titles, viewOf, within } from '../layers/stack'
@@ -27,7 +26,6 @@ import { ColorSection } from './ColorSection'
 import { LookColors } from './ColorSetting'
 import type { SectionProps } from './context'
 import { EffectsSection } from './EffectsSection'
-import { Field } from './Field'
 import { Group } from './Group'
 import { NumberSetting } from './NumberSetting'
 import { Rail, sectionName } from './Rail'
@@ -35,15 +33,11 @@ import { SearchSelect } from './SearchSelect'
 import { SelectSetting } from './SelectSetting'
 import { sectionReset, sections, type Section } from './sections'
 import { colorFilterId } from './steps'
+import { styleChoices } from './styleChoices'
 import { StyleSection } from './StyleSection'
+import { Swatches } from './Swatches'
 import { percent } from './units'
 
-const lookColors = 'conic-gradient(#e66, #ed6, #6c8, #59d, #a6d, #e66)'
-
-const styles = styleGroups.map((group) => ({
-  label: group.label,
-  items: group.styles.map((id) => ({ value: id, label: styleById(id).label })),
-}))
 
 interface Props extends SectionProps {
   section: Section
@@ -155,7 +149,7 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
         <SearchSelect
           label="Style"
           value={style}
-          groups={styles}
+          groups={styleChoices}
           disabled={disabled}
           className="ml-auto max-w-40"
           onChange={(id) => change((now) => withStyle(now, id))}
@@ -247,22 +241,7 @@ export const Inspector = memo(function Inspector(props: Props) {
     colors: (
       <>
         <Group>
-          <Field label="Swatches" disabled={disabled}>
-            {(ids) => (
-              <RadioGroup
-                aria-labelledby={ids.label}
-                className="flex w-full justify-between gap-1 pt-1"
-                disabled={disabled}
-                value={swatchOf(view, own)}
-                onValueChange={(id) => changeLayer((now) => withSwatch(now, own, id as string))}
-              >
-                <RadioGroupSwatch value="look" label="Look colors" color={lookColors} className="size-8" />
-                {swatches.map(({ id, label, color }) => (
-                  <RadioGroupSwatch key={id} value={id} label={label} color={color} className="size-8" />
-                ))}
-              </RadioGroup>
-            )}
-          </Field>
+          <Swatches recipe={view} own={own} disabled={disabled} change={changeLayer} />
         </Group>
         <Group title="Custom colors">
           <ColorSection {...onView} />

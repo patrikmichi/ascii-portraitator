@@ -1,9 +1,10 @@
 import type { PostStep, Recipe, Turn } from '../engine'
-import { registry } from '../effects'
+import { parseRecipe, registry } from '../effects'
 import type { Picture } from './background/picture'
 import type { Stroke } from './cutout/mask'
+import { applied, changed, select, selectedBranch, single, type Branches } from './flow/branches'
 import type { Frame } from './frame/crop'
-import { colorFilterId } from './inspector/steps'
+import { colorFilterId, withoutStep, withStep } from './inspector/steps'
 import { keepingTexts } from './text/texts'
 
 /** The look, saved look or opened file the settings started from. */
@@ -27,6 +28,13 @@ export interface Doc {
   turn?: Turn | undefined
   /** The user's own background picture, which no recipe holds. */
   picture?: Picture | undefined
+  /** The effects switched off without being forgotten, which the recipe does not hold. */
+  bypassed?: readonly PostStep[] | undefined
+  /**
+   * The looks tried side by side, once there was more than the settings above, which are those
+   * of the selected one.
+   */
+  branches?: Branches | undefined
   /** The step to these settings switched the cutout on, which its undo takes back. */
   turnsCutoutOn?: boolean | undefined
 }
@@ -59,6 +67,12 @@ export type Action =
   /** The photo turned or straightened, with the crop that goes with it. */
   | { type: 'turn'; turn: Turn | undefined; frame: Frame | undefined; transient?: boolean | undefined }
   | { type: 'picture'; picture: Picture | undefined }
+  /** Shows another branch, which is no step. */
+  | { type: 'select'; id: number }
+  /** Adds or removes a branch. */
+  | { type: 'branches'; update(branches: Branches): Branches }
+  /** Switches an effect off so that it can come back, switches it on as it was or as made, or takes it away. */
+  | { type: 'step'; id: string; to: 'off' | 'on' | 'gone' }
   /** Another photo: what was brushed, turned and framed belonged to the one before. A project brings its own settings. */
   | { type: 'photo'; doc?: Doc | undefined }
   | { type: 'commit' }
@@ -80,15 +94,36 @@ export const openedDoc = (name: string, recipe: Recipe, frame?: Frame, turn?: Tu
   source: { kind: 'opened', id: '', opened: { name, recipe } },
 })
 
+/** The document showing the selected one of these branches. */
+export function showing(doc: Doc, branches: Branches): Doc {
+  const { recipe, source, strength, bypassed } = selectedBranch(branches)
+  return { ...doc, recipe, source, strength, bypassed, branches }
+}
+
+/** Keeps the selected branch what the document shows, and no effect both on and off. */
+function branched(doc: Doc): Doc {
+  const off = doc.bypassed?.filter(({ id }) => !doc.recipe.post.some((step) => step.id === id))
+  const own = doc.bypassed ? { ...doc, bypassed: off!.length ? off : undefined } : doc
+  return own.branches ? { ...own, branches: changed(own.branches, own) } : own
+}
+
 export const start = (doc: Doc): History => ({ past: [], present: doc, future: [] })
 
 /** The settings without a change that is still being made. */
 export const committed = (history: History): Doc => history.before ?? history.present
 
+const compared = ({ recipe, frame, turn, bypassed, branches }: Doc) => [
+  recipe,
+  frame,
+  turn,
+  bypassed,
+  branches?.list.map((branch) => [branch.recipe, branch.bypassed]),
+]
+
 const same = (one: Doc, other: Doc) =>
   one.strokes === other.strokes &&
   one.picture === other.picture &&
-  JSON.stringify([one.recipe, one.frame, one.turn]) === JSON.stringify([other.recipe, other.frame, other.turn])
+  JSON.stringify(compared(one)) === JSON.stringify(compared(other))
 
 /** Without what was made for one photo or mask, in every step, and without the steps that are then no steps. */
 function forget(history: History, bare: (doc: Doc) => Doc): History {
@@ -115,7 +150,7 @@ function commit(history: History): History {
 
 const change = (history: History, { turnsCutoutOn: _, ...present }: Doc): History => ({
   ...history,
-  present,
+  present: branched(present),
   before: history.before ?? history.present,
 })
 
@@ -137,6 +172,20 @@ function scaled(step: PostStep, full: Readonly<Record<string, number>>, value: n
   if (!param || full[step.id] === undefined) return step
   const amount = Math.min(param.max, Math.max(param.min, (full[step.id]! * value) / 100))
   return { ...step, params: { ...step.params, [param.id]: amount } }
+}
+
+function switched(doc: Doc, id: string, to: 'off' | 'on' | 'gone'): Doc {
+  const off = doc.bypassed ?? []
+  const kept = off.filter((step) => step.id !== id)
+  const on = doc.recipe.post.find((step) => step.id === id)
+  const back = off.find((step) => step.id === id)
+  if (to === 'off') return on ? { ...edited(doc, withoutStep(doc.recipe, id)), bypassed: [...kept, on] } : doc
+  if (to === 'on') {
+    if (on) return doc
+    const step = back ?? parseRecipe({ ...doc.recipe, post: [{ id }] }).post[0]!
+    return { ...edited(doc, withStep(doc.recipe, step)), bypassed: kept }
+  }
+  return { ...(on ? edited(doc, withoutStep(doc.recipe, id)) : doc), bypassed: kept }
 }
 
 function withStrength(doc: Doc, value: number): Doc {
@@ -187,9 +236,26 @@ export function reduce(history: History, action: Action): History {
       return action.transient ? next : commit(next)
     }
     case 'apply': {
-      const { strokes, frame, turn, picture } = history.present
-      const recipe = keepingTexts(action.doc.recipe, history.present.recipe)
-      return commit(change(commit(history), { ...action.doc, recipe, strokes, frame, turn, picture }))
+      const { strokes, frame, turn, picture, branches, recipe: now } = history.present
+      const doc = { ...action.doc, recipe: keepingTexts(action.doc.recipe, now), strokes, frame, turn, picture }
+      return commit(change(commit(history), branches ? showing(doc, applied(branches, doc)) : doc))
+    }
+    case 'select': {
+      const { branches } = history.present
+      if (!branches || branches.selected === action.id) return history
+      const done = commit(history)
+      const next = select(done.present.branches!, action.id)
+      return next === done.present.branches ? done : { ...done, present: showing(done.present, next) }
+    }
+    case 'branches': {
+      const done = commit(history)
+      const now = done.present.branches ?? single(done.present)
+      const next = action.update(now)
+      return next === now ? done : commit(change(done, showing(done.present, next)))
+    }
+    case 'step': {
+      const done = commit(history)
+      return commit(change(done, switched(done.present, action.id, action.to)))
     }
     case 'stroke': {
       const done = commit(history)
@@ -202,7 +268,8 @@ export function reduce(history: History, action: Action): History {
     }
     case 'reset': {
       const done = commit(history)
-      return step(done, { recipe: action.recipe, source: done.present.source }, action.turnsCutoutOn)
+      const { source, branches } = done.present
+      return step(done, { recipe: action.recipe, source, branches }, action.turnsCutoutOn)
     }
     case 'frame':
     case 'turn': {
