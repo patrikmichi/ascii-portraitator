@@ -209,7 +209,7 @@ export function App() {
   const { setOn } = cutout
   /** Where nodes were put by hand. No step of the history, which is one of the settings. */
   const [positions, setPositions] = useState<Positions>({})
-  /** The branches that the positions were last brought up to; none while another photo arrives. */
+  /** The branches that the positions were last brought up to; none while a project arrives. */
   const placed = useRef<Branches>(undefined)
   useEffect(() => {
     const before = placed.current
@@ -239,7 +239,8 @@ export function App() {
   useEffect(() => {
     // A picture still on its way was meant for the photo before.
     picked.current++
-    placed.current = undefined
+    // A project brings places for branches of its own, which the ones shown so far say nothing about.
+    if (arriving.current?.image === image) placed.current = undefined
     dispatch({ type: 'photo', doc: arrived(arriving, image) })
     setBrush(undefined)
     setView(fitted)

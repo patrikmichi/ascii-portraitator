@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import AxeBuilder from '@axe-core/playwright'
 import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
 
@@ -424,6 +425,27 @@ test('keeps a switched off effect and its settings in a project of one branch', 
   await expect(grain.getByRole('switch', { name: 'Bypass' })).toBeChecked()
   await grain.getByRole('switch', { name: 'Bypass' }).click()
   await expect(value(grain, 'Coarseness')).toHaveValue(own)
+})
+
+test('carries the places of nodes along also after another photo is opened', async ({ page }) => {
+  await openFlow(page)
+  await addBranch(page)
+  await add(page, 'Text in branch 2')
+  await add(page, 'Text in branch 2')
+  const second = node(page, 'Text 2, branch 2')
+  await second.getByRole('textbox', { name: 'Words' }).fill('Second')
+  await second.getByRole('textbox', { name: 'Words' }).blur()
+  await second.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Shift+ArrowDown')
+  const place = (await places(page))['Text 2, branch 2']
+  const before = await pixels(preview(page, 2))
+  await page.getByLabel('Photo file').setInputFiles(fileURLToPath(new URL('../../../public/samples/grey-studio.jpg', import.meta.url)))
+  await expect.poll(() => pixels(preview(page, 2))).not.toBe(before)
+  await node(page, 'Text 1, branch 2').focus()
+  await page.keyboard.press('Delete')
+  await expect(second).toHaveCount(0)
+  await expect.poll(async () => (await places(page))['Text, branch 2']).toBe(place)
 })
 
 test('keeps a node where it was dragged, also in a project', async ({ page }) => {
