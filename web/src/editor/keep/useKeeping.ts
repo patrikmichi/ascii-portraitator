@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { forgetAttempts } from './attempts'
-import { clearEntries, clearIf, openStore, writeEntries, type Entries } from './db'
+import { clearEntries, clearIf, openStore, writeEntries } from './db'
 import { createKeeper, type State } from './keeper'
-import { readKept } from './record'
-import { takeOver as takeOverSession, type Session } from './session'
+import { stamp, takeOver as takeOverSession, type Session } from './session'
 
 /** Why the work on screen is not being kept. */
 export type Trouble = 'newer' | 'damaged' | 'elsewhere' | 'refused' | 'unwritten'
@@ -100,18 +99,13 @@ export function useKeeping(session: Session, state: State | undefined, latest: (
    */
   const remove = useCallback(async () => {
     if (!db) return false
-    const still = (entries: Entries) => {
-      const now = readKept(entries)
-      if (read.kind !== 'work') return now.kind === 'newer' || now.kind === 'damaged'
-      return now.kind === 'damaged' || (now.kind === 'work' && now.id === read.id)
-    }
-    if (!(await clearIf(db, still))) return false
+    if (!(await clearIf(db, (entries) => stamp(entries) === session.seen))) return false
     await takeOverSession(session)
     session.holds = null
     setOwner(session.owner)
     setRemoved(true)
     return true
-  }, [db, read, session])
+  }, [db, session])
 
   /** Removes what is kept and starts the editor anew. */
   const clear = useCallback(async () => {

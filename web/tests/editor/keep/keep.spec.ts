@@ -592,3 +592,17 @@ test('has the place its notices are said in before there is one', async ({ page 
   await expect(place).toHaveAttribute('role', 'status')
   await expect(place).toBeEmpty()
 })
+
+test('removes nothing that has changed since this tab read it, also beside the same photo', async ({ page }) => {
+  await cutoutOff(page)
+  await open(page)
+  await openPhoto(page)
+  await kept(page, '"columns"')
+  await store(page, 'settings', 'entry.branches[0].style.id = "nothing"')
+  await open(page)
+  await store(page, 'settings', 'entry.branches[0].seed = 7')
+  await button(page, 'Remove it').click()
+  await button(page, 'Remove').click()
+  await expect(page.getByText('has changed since this tab read it')).toBeVisible()
+  await kept(page, '"seed":7')
+})
