@@ -14,15 +14,17 @@ export function EffectSettings({ effect, step, recipe, cutout, disabled, change,
     }, transient)
   const set = (id: string, value: ParamValue, transient?: boolean) =>
     update((now) => ({ params: { ...now.params, [id]: value } }), transient)
+  // A rate does nothing on a still picture.
+  const params = effect.params.filter((param) => !param.motion)
   return (
     <>
       {effect.scoped !== false && (cutout || step.scope !== 'all') && (
         <ScopeSetting effect={effect.label} value={step.scope} disabled={disabled} onChange={(scope) => update(() => ({ scope }))} />
       )}
-      {effect.params.every(({ type }) => type === 'curve') ? (
+      {params.every(({ type }) => type === 'curve') ? (
         // The channels of one graph.
         <CurveSetting
-          params={effect.params}
+          params={params}
           values={step.params}
           disabled={disabled}
           histogram={{ recipe, effect: effect.id }}
@@ -30,7 +32,7 @@ export function EffectSettings({ effect, step, recipe, cutout, disabled, change,
           onCommit={commit}
         />
       ) : (
-        effect.params.map((param) => (
+        params.map((param) => (
           <ParamSetting key={param.id} param={param} value={step.params[param.id]!} disabled={disabled} onCommit={commit} onChange={set} />
         ))
       )}

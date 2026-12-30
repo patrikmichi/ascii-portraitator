@@ -293,6 +293,25 @@ test('has no serious accessibility problem in either theme', async ({ page }) =>
   expect(await seriousProblems(page)).toEqual([])
 })
 
+test('offers no setting of movement for a still picture', async ({ page }) => {
+  await openSample(page)
+  await page.getByRole('combobox', { name: 'Style', exact: true }).click()
+  await page.getByRole('option', { name: 'Falling code', exact: true }).click()
+  await page.getByRole('tab', { name: /^Effects/ }).click()
+  await page.getByRole('switch', { name: 'Grain' }).click()
+  await expect(value(page, 'Coarseness')).toBeVisible()
+  await expect(value(page, 'Changes a second')).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Style/ }).click()
+  await expect(value(page, 'Detail')).toBeVisible()
+  await expect(value(page, 'Falls a second')).toHaveCount(0)
+
+  await button(page, 'Flow').click()
+  await expect(value(node(page, 'Effect Grain, branch 1'), 'Coarseness')).toBeVisible()
+  await expect(value(node(page, 'Style Falling code, branch 1'), 'Detail')).toBeVisible()
+  await expect(value(page, 'Changes a second')).toHaveCount(0)
+  await expect(value(page, 'Falls a second')).toHaveCount(0)
+})
+
 test('is not offered on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await openSample(page)
