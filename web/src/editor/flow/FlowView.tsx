@@ -11,7 +11,7 @@ import {
   type OnConnectEnd,
 } from '@xyflow/react'
 import { DownloadIcon, LayoutGridIcon, MaximizeIcon, PlusIcon, WandSparklesIcon } from 'lucide-react'
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -290,6 +290,23 @@ function Canvas(props: Props) {
     },
   }
 
+  /** Pans to a control that the keyboard reaches outside of the view; a node itself the library sees to. */
+  const onFocus = ({ target }: FocusEvent) => {
+    if (target.classList.contains('react-flow__node') || !target.closest('.react-flow__node') || !target.matches(':focus-visible')) return
+    // In the frame after, when the settings of the node have scrolled to it.
+    requestAnimationFrame(() => {
+      const view = room.current!.getBoundingClientRect()
+      const control = target.getBoundingClientRect()
+      /** How far to move so that the control lies between the two edges, its start first. */
+      const into = (from: number, to: number, start: number, end: number) => (start < from ? from - start : end > to ? Math.max(from - start, to - end) : 0)
+      const x = into(view.left + 24, view.right - 24, control.left, control.right)
+      const y = into(view.top + 24, view.bottom - 96, control.top, control.bottom)
+      if (!x && !y) return
+      const now = reactFlow.getViewport()
+      void reactFlow.setViewport({ x: now.x + x, y: now.y + y, zoom: now.zoom })
+    })
+  }
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Delete' && event.key !== 'Backspace') return
     const target = event.target as Element
@@ -336,7 +353,7 @@ function Canvas(props: Props) {
         onDragOver={(event) => carries(event) && event.preventDefault()}
         onDrop={onDrop}
       >
-        <div ref={room} role="group" aria-label="Flow" className="min-h-0 flex-1" onKeyDown={onKeyDown}>
+        <div ref={room} role="group" aria-label="Flow" className="min-h-0 flex-1" onKeyDown={onKeyDown} onFocus={onFocus}>
           <ReactFlow
             nodes={nodes}
             edges={edges}

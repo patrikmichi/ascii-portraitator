@@ -360,6 +360,27 @@ test('is used by keyboard alone', async ({ page }) => {
   await expect(page.locator('[data-id^="2:effect:"]')).toHaveCount(0)
 })
 
+test('brings every control that the keyboard reaches into the view', async ({ page }) => {
+  await openFlow(page)
+  for (let step = 0; step < 4; step++) await button(page, 'Zoom in').click()
+  await node(page, 'Photo').focus()
+  const outside: string[] = []
+  for (let step = 0; step < 40; step++) {
+    await page.keyboard.press('Tab')
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    const lost = await page.evaluate(() => {
+      const at = document.activeElement!
+      if (!at.closest('.react-flow__node') || at.matches('.react-flow__node')) return
+      const view = document.querySelector('[aria-label="Flow"]')!.getBoundingClientRect()
+      const { left, top, width, height } = at.getBoundingClientRect()
+      const [x, y] = [left + Math.min(width, 40) / 2, top + Math.min(height, 24) / 2]
+      return x < view.left || x > view.right || y < view.top || y > view.bottom ? at.outerHTML.slice(0, 100) : undefined
+    })
+    if (lost) outside.push(lost)
+  }
+  expect(outside).toEqual([])
+})
+
 test('has no serious accessibility problem in either theme', async ({ page }) => {
   // Colors that are still changing with the theme would be judged half-drawn.
   await page.emulateMedia({ reducedMotion: 'reduce' })
