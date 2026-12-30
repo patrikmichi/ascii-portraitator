@@ -78,6 +78,23 @@ test('loads the graph library only once Flow is opened', async ({ page }) => {
   expect(library.length).toBeGreaterThan(0)
 })
 
+test('keeps the work when the graph cannot be fetched, and offers another try', async ({ page }) => {
+  await openSample(page)
+  await value(page, 'Detail').fill('90')
+  await value(page, 'Detail').press('Enter')
+  await page.route(/FlowView/, (route) => route.abort())
+  await button(page, 'Flow').click()
+  await expect(page.getByRole('alert')).toContainText('Flow could not be shown.')
+  await button(page, 'Back to Studio').click()
+  await expect(value(page, 'Detail')).toHaveValue('90')
+
+  await button(page, 'Flow').click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.unroute(/FlowView/)
+  await button(page, 'Try again').click()
+  await expect(node(page, 'Output, branch 1')).toBeVisible()
+})
+
 test('shows a change of one mode in the other, and undoes across both', async ({ page }) => {
   await openSample(page)
   await value(page, 'Detail').fill('90')

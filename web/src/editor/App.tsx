@@ -1,6 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent } from 'react'
 import { toast } from 'sonner'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useMedia } from '@/lib/media'
@@ -25,6 +24,7 @@ import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
 import { readBranches, savedBranches, single } from './flow/branches'
 import { EffectList } from './flow/EffectList'
+import { FlowLoader } from './flow/FlowLoader'
 import type { FlowControl } from './flow/FlowView'
 import { renumbered, type Positions } from './flow/positions'
 import { committed, openedDoc, reduce, showing, start, type Doc, type Source } from './history'
@@ -59,7 +59,6 @@ import { turnedSize, upright, type Turned } from './frame/turn'
 import { useRestedTurn } from './frame/useRestedTurn'
 
 /** The graph and its library are loaded when first asked for. */
-const FlowView = lazy(() => import('./flow/FlowView'))
 
 const whole = ({ width, height }: { width: number; height: number }) => ({ x: 0, y: 0, width, height })
 
@@ -912,8 +911,8 @@ export function App() {
           <main id="flow" tabIndex={-1} className="min-h-0 min-w-0 bg-canvas [grid-area:stage]" style={flowing && !shortLooks ? { gridColumnEnd: 'settings' } : flowing ? { gridColumn: '1 / -1' } : undefined}>
             {flowing ? (
               <HistogramPhoto value={photo}>
-                <Suspense fallback={<Skeleton aria-label="Opening Flow" className="size-full rounded-none" />}>
-                  <FlowView
+                  <FlowLoader
+                    onLeave={() => changeMode('studio')}
                     control={flowControl}
                     theme={theme}
                     onZoom={setFlowZoom}
@@ -981,7 +980,6 @@ export function App() {
                     }
                     looks={shortLooks ? { open: looksOpen, onToggle: toggleLooks } : undefined}
                   />
-                </Suspense>
               </HistogramPhoto>
             ) : (
               <Stage
