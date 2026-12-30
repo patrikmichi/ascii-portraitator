@@ -21,8 +21,8 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // The preview gateway looks for the server on the IPv4 loopback address.
   server: { host: '127.0.0.1' },
-  // Only the model worker imports these, which the dev server would otherwise find late and reload for.
-  optimizeDeps: { include: ['onnxruntime-web/jspi', 'onnxruntime-web/wasm'] },
+  // Imported only by the model worker and by an animated export, so the dev server would find them late and reload for them.
+  optimizeDeps: { include: ['onnxruntime-web/jspi', 'onnxruntime-web/wasm', 'mediabunny', 'gifenc'] },
   build: {
     outDir: '../internal/webui/dist',
     emptyOutDir: true,

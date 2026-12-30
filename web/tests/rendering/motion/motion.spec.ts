@@ -7,6 +7,8 @@ interface Case {
   id: string
   kind: 'post' | 'style' | 'motion'
   rate: number
+  /** The share of cells that may differ clearly from the stored frame, 0.01 unless given. */
+  share?: number
 }
 
 const cases: Case[] = [
@@ -17,7 +19,8 @@ const cases: Case[] = [
   { id: 'crt', kind: 'post', rate: 1 / 3 },
   { id: 'light-leak', kind: 'post', rate: 1 / 3 },
   { id: 'falling-code', kind: 'style', rate: 1 / 3 },
-  { id: 'shimmer', kind: 'motion', rate: 1 / 3 },
+  // Its light makes the soft edges of the characters bolder, and with them how each system smooths a font.
+  { id: 'shimmer', kind: 'motion', rate: 1 / 3, share: 0.03 },
   { id: 'reveal', kind: 'motion', rate: 1 / 3 },
 ]
 
@@ -70,7 +73,7 @@ for (const each of cases) {
     for (const [i, cells] of drawn.cells.entries()) {
       await matches(page, new URL('./references/', import.meta.url), `${each.id}-${i + 1}`, cells, {
         mean: 4,
-        outliers: { limit: 16, share: 0.01 },
+        outliers: { limit: 16, share: each.share ?? 0.01 },
       })
     }
   })

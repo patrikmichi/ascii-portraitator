@@ -30,7 +30,7 @@ export async function checkSupport(format: Format, size: Size): Promise<Support>
 }
 
 /**
- * The frames as one file, without sound. An MP4 has even sides: an odd one loses its last row or
+ * The frames as one file, without sound. A video has even sides: an odd one loses its last row or
  * column. Rejects with the signal's reason when canceled.
  */
 export async function encode(job: Job): Promise<Blob> {

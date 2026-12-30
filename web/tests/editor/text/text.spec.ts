@@ -331,10 +331,11 @@ test('makes a text large enough in one step, also when its font arrives after th
 test('names the letters a font lacks, and keeps out those no text can hold', async ({ page }) => {
   await open(page)
   await add(page, 'a☃')
-  await expect(page.getByRole('alert').filter({ hasText: '☃' })).toBeVisible()
+  // Under the field. The stage says it too, once it has tried to draw the text.
+  await expect(page.getByText('Inter has no "☃".')).toBeVisible()
   await words(page).fill('ab שלום')
   await expect(words(page)).toHaveValue('ab ')
-  await expect(page.getByRole('alert').filter({ hasText: 'ש' })).toBeVisible()
+  await expect(page.getByText(/^Inter has no .*ש/)).toBeVisible()
 })
 
 test.describe('by touch on a phone', () => {

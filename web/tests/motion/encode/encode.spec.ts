@@ -19,10 +19,9 @@ async function needsEncoder(page: Page, channel: string | undefined, format: 'mp
 const report = (name: string, { worst, worstFrame, lean }: { worst: number; worstFrame: number; lean: number[] }) =>
   `${name}: worst frame ${worstFrame} differs by ${worst.toFixed(2)} of 255, red green blue lean ${lean.join(' ')}`
 
-for (const [format, codec, size] of [
-  // Odd sides, which H.264 cannot take.
-  ['mp4', 'avc', [640, 800]],
-  ['webm', 'vp9', [641, 801]],
+for (const [format, codec] of [
+  ['mp4', 'avc'],
+  ['webm', 'vp9'],
 ] as const) {
   test(`the ${format} holds every frame at its size and time, without sound`, async ({ page, channel }) => {
     await needsEncoder(page, channel, format)
@@ -38,10 +37,9 @@ for (const [format, codec, size] of [
         frame: (index) => frame(index, 641, 801),
         progress: (count) => done.push(count),
       })
-      // An MP4 is read without the column and row it left out.
+      // A video has even sides, so it is read without the column and row it left out.
       const expected = (index: number) => {
         const source = frame(index, 641, 801)
-        if (format === 'webm') return source
         const context = new OffscreenCanvas(640, 800).getContext('2d')!
         context.putImageData(source, 0, 0)
         return context.getImageData(0, 0, 640, 800)
@@ -50,7 +48,7 @@ for (const [format, codec, size] of [
     }, format)
     console.log(report(format, result))
     expect(result.type).toBe(`video/${format}`)
-    expect([result.codec, result.frames, result.width, result.height]).toEqual([codec, 72, ...size])
+    expect([result.codec, result.frames, result.width, result.height]).toEqual([codec, 72, 640, 800])
     expect(result.seconds).toBeCloseTo(3, 2)
     expect(Math.max(...result.times.map((time, index) => Math.abs(time - index / 24)))).toBeLessThanOrEqual(0.001)
     expect(result.audioTracks).toBe(0)
@@ -388,7 +386,7 @@ test('a format the browser cannot encode says why, and a GIF still works', async
   expect(result).toEqual({
     refused: reason,
     mp4: { supported: false, reason },
-    webm: { supported: false, reason: 'This browser cannot encode VP9 video at 1281×1601.' },
+    webm: { supported: false, reason: 'This browser cannot encode VP9 video at 1280×1600.' },
     gif: { supported: true },
     written: true,
     without: { supported: false, reason: 'This browser cannot encode video.' },
