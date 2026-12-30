@@ -16,6 +16,9 @@ async function needsEncoder(page: Page, channel: string | undefined, format: 'mp
   expect(support).toEqual({ supported: true })
 }
 
+const report = (name: string, { worst, worstFrame, lean }: { worst: number; worstFrame: number; lean: number[] }) =>
+  `${name}: worst frame ${worstFrame} differs by ${worst.toFixed(2)} of 255, red green blue lean ${lean.join(' ')}`
+
 for (const [format, codec, size] of [
   // Odd sides, which H.264 cannot take.
   ['mp4', 'avc', [640, 800]],
@@ -45,7 +48,7 @@ for (const [format, codec, size] of [
       }
       return { type: blob.type, done, ...(await readVideo(blob, expected)) }
     }, format)
-    console.log(`${format}: worst frame differs by ${result.worst.toFixed(2)} of 255`)
+    console.log(report(format, result))
     expect(result.type).toBe(`video/${format}`)
     expect([result.codec, result.frames, result.width, result.height]).toEqual([codec, 72, ...size])
     expect(result.seconds).toBeCloseTo(3, 2)
@@ -76,6 +79,42 @@ for (const [format, codec, size] of [
     expect(corner).toBeLessThanOrEqual(8)
   })
 }
+
+test('a webm keeps a picture that changes everywhere in every frame', async ({ page, channel }) => {
+  await needsEncoder(page, channel, 'webm')
+  const result = await page.evaluate(async () => {
+    const { encode, busy, readVideo } = window.encoder
+    const frame = (index: number) => busy(index, 640, 800)
+    const blob = await encode({ format: 'webm', width: 640, height: 800, fps: 24, count: 48, frame })
+    return readVideo(blob, frame)
+  })
+  console.log(report('busy webm', result))
+  expect(result.worst).toBeLessThanOrEqual(8)
+})
+
+test('a webm is aimed at a bitrate where a fixed quantizer is not taken', async ({ page, channel }) => {
+  await needsEncoder(page, channel, 'webm')
+  const result = await page.evaluate(async () => {
+    const { checkSupport, encode, frame, readVideo } = window.encoder
+    const modes: (string | undefined)[] = []
+    const configure = VideoEncoder.prototype.configure
+    VideoEncoder.prototype.configure = function (config) {
+      modes.push(config.bitrateMode)
+      configure.call(this, config)
+    }
+    const size = { width: 160, height: 160, fps: 12 }
+    const job = { ...size, format: 'webm' as const, count: 6, frame: (index: number) => frame(index, 160, 160) }
+    await encode(job)
+    const supported = VideoEncoder.isConfigSupported
+    VideoEncoder.isConfigSupported = async (config) =>
+      config.bitrateMode === 'quantizer' ? { supported: false, config } : supported.call(VideoEncoder, config)
+    // Another size, as the answer for the first one is remembered.
+    const support = await checkSupport('webm', { width: 176, height: 160, fps: 12 })
+    const blob = await encode({ ...job, width: 176 })
+    return { modes, support, frames: (await readVideo(blob, (index) => frame(index, 176, 160))).frames }
+  })
+  expect(result).toEqual({ modes: ['quantizer', 'variable'], support: { supported: true }, frames: 6 })
+})
 
 test('a background that lets through leaves no trace of the frame before', async ({ page, channel }) => {
   await needsEncoder(page, channel, 'webm')

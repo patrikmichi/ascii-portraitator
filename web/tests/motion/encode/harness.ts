@@ -22,6 +22,20 @@ function frame(index: number, width: number, height: number, clear = false): Ima
   return context.getImageData(0, 0, width, height)
 }
 
+/** Frame `index` of a picture in which every character changes from each frame to the next. */
+function busy(index: number, width: number, height: number): ImageData {
+  const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!
+  context.fillStyle = '#000'
+  context.fillRect(0, 0, width, height)
+  context.font = '10px monospace'
+  context.fillStyle = '#ddd'
+  const glyphs = '@#%&8BM$'
+  for (let y = 10; y < height; y += 10) {
+    for (let x = 0; x < width; x += 6) context.fillText(glyphs[(x * 7 + y * 3 + index) % glyphs.length]!, x, y)
+  }
+  return context.getImageData(0, 0, width, height)
+}
+
 /** Average difference of the color bytes. */
 function difference(a: ImageData, b: ImageData): number {
   let total = 0
@@ -38,17 +52,33 @@ async function readVideo(blob: Blob, expected: (index: number) => ImageData) {
   const height = await video.getDisplayHeight()
   let frames = 0
   let worst = 0
+  let worstFrame = 0
+  // How far each color of the worst frame leans one way: a wrong color matrix or range shows here.
+  let lean: number[] = []
   const times: number[] = []
   for await (const { canvas, timestamp } of new CanvasSink(video).canvases()) {
     times.push(timestamp)
     const context = (canvas as OffscreenCanvas).getContext('2d')!
-    worst = Math.max(worst, difference(context.getImageData(0, 0, width, height), expected(frames++)))
+    const actual = context.getImageData(0, 0, width, height)
+    const source = expected(frames++)
+    const off = difference(actual, source)
+    if (off > worst) {
+      worst = off
+      worstFrame = frames - 1
+      lean = [0, 1, 2].map((channel) => {
+        let total = 0
+        for (let i = channel; i < actual.data.length; i += 4) total += actual.data[i]! - source.data[i]!
+        return Math.round((total / (width * height)) * 10) / 10
+      })
+    }
   }
   return {
     width,
     height,
     frames,
     worst,
+    worstFrame,
+    lean,
     times,
     seconds: await input.computeDuration(),
     codec: await video.getCodec(),
@@ -83,7 +113,7 @@ function watchEncoders(): VideoEncoder[] {
   return encoders
 }
 
-const harness = { watchEncoders, checkSupport, encode, frame, difference, readVideo, readGif }
+const harness = { busy, watchEncoders, checkSupport, encode, frame, difference, readVideo, readGif }
 
 declare global {
   interface Window {
