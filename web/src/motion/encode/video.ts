@@ -14,8 +14,8 @@ const formats = {
 type VideoFormat = keyof typeof formats
 
 function settings(format: VideoFormat, { width, height, fps }: Size) {
-  // H.264 takes only even sides.
-  if (format === 'mp4') [width, height] = [width - (width % 2), height - (height % 2)]
+  // H.264 takes only even sides, and Chrome on macOS shows a VP9 video with odd ones unlike its source.
+  ;[width, height] = [width - (width % 2), height - (height % 2)]
   const { bitsPerPixel, quantizer } = formats[format]
   const bitrate = Math.round(width * height * fps * bitsPerPixel)
   return { width, height, quality: new Quality({ bitrate, quantizer }) }
