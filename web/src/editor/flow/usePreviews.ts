@@ -66,7 +66,10 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
           const screen = screens.current.get(id)
           if (screen) paint(screen, picture)
           close(picture)
-          setPreviews((now) => (now.get(id)?.busy ? new Map(now).set(id, { ...now.get(id), busy: false }) : now))
+          setPreviews((now) => {
+            const last = now.get(id)
+            return last?.busy || last?.problem ? new Map(now).set(id, { picture: last.picture, busy: false }) : now
+          })
           return
         }
         set(id, (last) => {
@@ -76,7 +79,8 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
       } catch (error) {
         if (stale()) return
         console.warn('A branch could not be drawn', error)
-        asked.current.delete(id)
+        // What failed is asked for again once something of it changes, and not before.
+        if (job.playing) clock.pause()
         set(id, (last) => ({ picture: last?.picture, problem: error instanceof Error ? error.message : String(error), busy: false }))
       }
     })
@@ -91,7 +95,11 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
         return new Map()
       })
     }
-  }, [])
+  }, [clock])
+
+  /** The previews as they are now, which what runs outside a rendering reads. */
+  const drawn = useRef(previews)
+  drawn.current = previews
 
   useEffect(() => {
     if (!queue || !photo) return
@@ -139,7 +147,8 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
     const next = () => {
       for (const { id, recipe } of latest.current) {
         const life = lives.current.get(id)
-        if (!life || !moves(recipe)) continue
+        // Until it has a picture there is no canvas to paint on: its still one is on the way.
+        if (!life || !moves(recipe) || !drawn.current.get(id)?.picture) continue
         const seconds = secondsOf(recipe)
         const index = frameAt(clock.time()!, seconds)
         const last = sent.get(id)
