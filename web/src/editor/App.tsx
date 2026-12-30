@@ -98,6 +98,11 @@ export function App({ session }: { session: Session }) {
   /** The work of the visit before, as it was found when the tab was opened. */
   const [kept] = useState(() => (session.read.kind === 'work' ? session.read.work : undefined))
   const { theme, toggle } = useTheme()
+  // The frame of an installed window takes the color of the page.
+  useEffect(() => {
+    const color = getComputedStyle(document.documentElement).getPropertyValue('--background').trim()
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color)
+  }, [theme])
   const [message, announce] = useState('')
   const { current, sample, opening, problem, introducing, dismissIntro, openFile, openProject, openSample, openKept, lookFor, looking } = usePhotos(announce)
   const [history, dispatch] = useReducer(reduce, undefined, () => start(kept?.doc ?? (cutoutWanted() ? cutDoc : initialDoc)))

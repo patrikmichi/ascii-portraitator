@@ -124,6 +124,35 @@ test('registers no worker at the address of the local program', async ({ page })
   expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0)
 })
 
+test('can be installed, and colors its window as the theme is, from the first paint', async ({ page, context, browser }) => {
+  await page.goto(address)
+  await settled(page)
+  const session = await context.newCDPSession(page)
+  const { errors, data } = await session.send('Page.getAppManifest')
+  expect(errors).toEqual([])
+  const manifest = JSON.parse(data!) as { display: string; start_url: string; icons: { src: string; sizes: string }[] }
+  expect([manifest.display, manifest.start_url]).toEqual(['standalone', './'])
+  expect(manifest.icons.map(({ sizes }) => sizes)).toEqual(['192x192', '512x512', '512x512'])
+  for (const { src, sizes } of manifest.icons) {
+    const width = await page.evaluate(async (src) => (await createImageBitmap(await (await fetch(src)).blob())).width, src)
+    expect(`${width}x${width}`, src).toBe(sizes)
+  }
+
+  const color = page.locator('meta[name="theme-color"]')
+  await expect(color).toHaveAttribute('content', '#0a0a0b')
+  await button(page, 'Switch to light theme').click()
+  // As the style sheet has it, which a build shortens.
+  await expect(color).toHaveAttribute('content', /^#fff(fff)?$/)
+  // Set by the page itself, before the editor's script has run, which is kept from it here.
+  const bare = await browser.newContext({ serviceWorkers: 'block' })
+  await bare.addInitScript(() => localStorage.setItem('portraitator-theme', 'light'))
+  await bare.route(/assets\/index-.*\.js/, (route) => route.abort())
+  const early = await bare.newPage()
+  await early.goto(address)
+  await expect(early.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#ffffff')
+  await bare.close()
+})
+
 test('changes to a newer version only when asked, and keeps an older open page whole', async ({ page, context }) => {
   await visit(page)
   await page.reload()
