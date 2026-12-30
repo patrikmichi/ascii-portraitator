@@ -44,7 +44,7 @@ import { onDragsEnd, settleDrags } from './inspector/useDragged'
 import type { Section } from './inspector/sections'
 import { moveFocus, shortScreen } from './layout'
 import { createClock, reducedMotion } from './motion/clock'
-import { keepingMotion, motionless, moves, shownPhase } from './motion/recipe'
+import { keepingMotion, motionless, moves, shownPhase, withMotionOf } from './motion/recipe'
 import { looked, stackOf, withLook, withStack } from './layers/stack'
 import { Looks } from './Looks'
 import { onNewVersion } from './offline/register'
@@ -477,7 +477,7 @@ export function App({ session }: { session: Session }) {
       const update = (now: Recipe) => {
         const next = whole ? withStack(now, doc.recipe) : withLook(now, edited, doc.recipe)
         const lettered = doc.recipe.texts ? withTexts(next, doc.recipe.texts) : next
-        return moves(doc.recipe) ? { ...lettered, motion: doc.recipe.motion } : keepingMotion(lettered, now)
+        return moves(doc.recipe) ? withMotionOf(lettered, doc.recipe) : keepingMotion(lettered, now)
       }
       // A look the layers have already makes no step, and an Undo would take back the one before.
       const changes = JSON.stringify(update(settings.current)) !== JSON.stringify(settings.current)
@@ -547,19 +547,21 @@ export function App({ session }: { session: Session }) {
   useEffect(() => {
     if (!playable) clock.stop()
   }, [playable, clock])
+  // Cropping and brushing hold the picture still.
+  const spaced = playable && !cropping && !brush
   useEffect(() => {
-    if (!playable) return
+    if (!spaced) return
     const press = (event: KeyboardEvent) => {
-      if (event.key !== ' ' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
-      // A focused field or button keeps the key for itself.
-      const own = 'a, button, input, textarea, select, [contenteditable], [role="dialog"], [role="menu"], [role="listbox"], [role="slider"], [role="button"], [role="switch"], [role="radio"], [role="tab"], [role="checkbox"], [role="combobox"]'
+      if (event.key !== ' ' || event.repeat || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+      // A focused field, button or node of Flow keeps the key for itself.
+      const own = 'a, button, input, textarea, select, [contenteditable], [role="dialog"], [role="menu"], [role="listbox"], [role="slider"], [role="button"], [role="switch"], [role="radio"], [role="tab"], [role="checkbox"], [role="combobox"], .react-flow__node'
       if (event.target instanceof Element && event.target.closest(own)) return
       event.preventDefault()
       clock.toggle()
     }
     addEventListener('keydown', press)
     return () => removeEventListener('keydown', press)
-  }, [playable, clock])
+  }, [spaced, clock])
 
   const keep = useCallback((next: Preset[]) => {
     setPresets(next)
