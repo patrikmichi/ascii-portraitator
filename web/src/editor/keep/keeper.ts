@@ -37,6 +37,8 @@ export function createKeeper(write: Write, told: (error: unknown) => void, start
 
   /** `closing` writes at once, and in full, what could otherwise wait or not arrive. */
   function save(state: State, closing = false) {
+    // One that closes is not checked against what the store holds, which may be another tab's by now.
+    if (closing && failed) return
     if (carrying && !closing) {
       next = state
       return

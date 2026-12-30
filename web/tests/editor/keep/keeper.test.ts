@@ -105,6 +105,19 @@ test('writes everything again after a failure, and says when it is kept once mor
   expect(told).toEqual([true, false])
 })
 
+test('writes nothing as the tab is left after a write was refused', async () => {
+  const { writes, write } = store()
+  const keeper = createKeeper(write, () => {})
+  const first = state(90)
+  keeper.save(first)
+  writes[0]!.fail()
+  await tick()
+  keeper.save(first, true)
+  expect(writes).toHaveLength(1)
+  keeper.save(first)
+  expect(writes).toHaveLength(2)
+})
+
 test('reads back what it wrote', () => {
   const { writes, write } = store()
   const written = state(90)
