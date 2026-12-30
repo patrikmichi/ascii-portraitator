@@ -1400,8 +1400,13 @@ export function createRenderer(registry: Registry) {
      * subject and background layers meet. Without it, the cells are those in sight: a background
      * layer has none where the subject is.
      */
-    cells(photo: Photo, recipe: Recipe, layer = 0, { cut: cutLater = false } = {}): Promise<CellGrid> {
-      return draw(photo, recipe, ({ layers, sheet, subject, ready }) => {
+    cells(
+      photo: Photo,
+      input: Recipe,
+      layer = 0,
+      { cut: cutLater = false, phase }: { cut?: boolean; phase?: number | undefined } = {},
+    ): Promise<CellGrid> {
+      return draw(photo, input, ({ recipe, layers, sheet, subject, ready }) => {
         const found = layers[layer]
         if (!found) throw new Error(`The recipe has no layer ${layer}.`)
         const { cells } = sheet(found, cutLater)
@@ -1409,8 +1414,13 @@ export function createRenderer(registry: Registry) {
           const { data } = resample(subject(), cells.columns, cells.rows)
           for (let cell = 0; cell < cells.coverage.length; cell++) if (data[cell * 4 + 3]! >= 128) cells.coverage[cell] = 0
         }
-        return cells
-      }, { inPhoto: true })
+        const seconds = recipe.motion?.seconds ?? loopSeconds.default
+        return (recipe.motion?.effects ?? []).reduce((grid, { id, params }) => {
+          const effect = registry.motion.find((each) => each.id === id)!
+          const time = timeOf(effect.params, params, phase, seconds)
+          return time.u_moving && effect.cells ? effect.cells(grid, params, time, recipe.seed) : grid
+        }, cells)
+      }, { inPhoto: true, phase })
     },
 
     async render(photo: Photo, input: Recipe, options: RenderOptions): Promise<Rendering> {

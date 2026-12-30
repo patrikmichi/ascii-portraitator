@@ -2,6 +2,7 @@ import type { Bitmap } from './bitmap'
 import type { Painter } from './color'
 import type { Curve } from './curve'
 import type { CellGrid } from './grid'
+import type { Time } from './motion'
 
 export type ParamValue = number | string | boolean | Curve
 export type Params = Readonly<Record<string, ParamValue>>
@@ -137,6 +138,8 @@ export interface PostEffect extends Definition {
  */
 export interface MotionEffect extends Definition {
   kind: 'motion'
+  /** What the passes do to the marks, told of a style's cells, for output that is made of those. */
+  cells?(grid: CellGrid, params: Params, time: Time, seed: number): CellGrid
 }
 
 export type Effect = AdjustEffect | StyleEffect | PostEffect | MotionEffect

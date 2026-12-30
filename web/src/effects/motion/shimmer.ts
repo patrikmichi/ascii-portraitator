@@ -1,5 +1,5 @@
 import type { MotionEffect } from '../../engine'
-import { cells } from './cells'
+import { cells, smoothstep } from './cells'
 
 /** Light travelling across the characters, one band at a time. */
 export const shimmer: MotionEffect = {
@@ -12,6 +12,23 @@ export const shimmer: MotionEffect = {
     { id: 'width', label: 'Band width', type: 'number', default: 0.3, min: 0.05, max: 0.6, primary: true },
     { id: 'angle', label: 'Angle', type: 'number', default: 25, min: 0, max: 360 },
   ],
+  // The light of the pass below on each mark's color.
+  cells: (grid, params, { u_cycle }) => {
+    const { columns, rows } = grid
+    const colors = grid.colors.slice()
+    const turn = ((params.angle as number) * Math.PI) / 180
+    const [wayX, wayY] = [Math.cos(turn), Math.sin(turn)]
+    const width = params.width as number
+    const middle = -width + (1 + 2 * width) * u_cycle
+    for (let cell = 0; cell < columns * rows; cell++) {
+      const x = ((cell % columns) + 0.5) / columns - 0.5
+      const y = (Math.floor(cell / columns) + 0.5) / rows - 0.5
+      const along = (x * wayX + y * wayY) / (Math.abs(wayX) + Math.abs(wayY)) + 0.5
+      const light = (1 - smoothstep(0, width, Math.abs(along - middle))) * (params.amount as number)
+      for (let at = cell * 3; at < cell * 3 + 3; at++) colors[at] = Math.round(colors[at]! + (255 - colors[at]!) * light)
+    }
+    return { ...grid, colors }
+  },
   passes: [
     {
       shader: `${cells}

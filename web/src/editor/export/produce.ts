@@ -48,10 +48,10 @@ export async function produce(
       signal.throwIfAborted()
       blob = await encodePng(image)
     } else if (format === 'svg') {
-      const { svg } = await toSvg(renderer, photo, backed(recipe, transparent), { size: longestEdge(size, photo) })
+      const { svg } = await toSvg(renderer, photo, backed(recipe, transparent), { size: longestEdge(size, photo), phase })
       blob = new Blob([svg], { type: 'image/svg+xml' })
     } else {
-      blob = new Blob([await renderText(renderer, photo, recipe, layer)], { type: 'text/plain' })
+      blob = new Blob([await renderText(renderer, photo, recipe, layer, phase)], { type: 'text/plain' })
     }
     signal.throwIfAborted()
     return blob
