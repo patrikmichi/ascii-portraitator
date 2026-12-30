@@ -307,6 +307,27 @@ test('makes a text large enough to be read in the picture style, and says when i
   await expect(note).toHaveCount(0)
 })
 
+test('makes a text large enough in one step, also when its font arrives after the choice', async ({ page }) => {
+  let arrive = () => {}
+  const held = new Promise<void>((done) => (arrive = done))
+  await page.route('**/fonts/Inter-Bold.ttf', async (route) => {
+    await held
+    await route.continue()
+  })
+  await open(page)
+  await page.keyboard.press('t')
+  await expect(words(page)).toBeFocused()
+  const size = page.getByRole('textbox', { name: 'Text size value' })
+  await button(page, 'In picture style').click()
+  await expect(button(page, 'In picture style')).toHaveAttribute('aria-pressed', 'true')
+  await expect(size).toHaveValue('10')
+  arrive()
+  await expect.poll(async () => Number(await size.inputValue())).toBeGreaterThan(15)
+  await undo(page)
+  await expect(size).toHaveValue('10')
+  await expect(button(page, 'Plain')).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('names the letters a font lacks, and keeps out those no text can hold', async ({ page }) => {
   await open(page)
   await add(page, 'a☃')
