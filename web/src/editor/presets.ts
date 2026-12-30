@@ -1,10 +1,10 @@
-import type { Recipe } from '../engine'
-import { parseRecipe } from '../effects'
+import type { AnyRecipe } from '../engine'
+import { parsePicture } from '../effects'
 
 export interface Preset {
   id: string
   name: string
-  recipe: Recipe
+  recipe: AnyRecipe
 }
 
 const key = 'portraitator-presets'
@@ -22,7 +22,7 @@ export function loadPresets(): Preset[] {
     const { id, name, recipe } = (entry ?? {}) as Record<string, unknown>
     if (typeof id !== 'string' || typeof name !== 'string') return []
     try {
-      return [{ id, name, recipe: parseRecipe(recipe) }]
+      return [{ id, name, recipe: parsePicture(recipe) }]
     } catch {
       return []
     }

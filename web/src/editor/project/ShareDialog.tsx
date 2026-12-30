@@ -3,14 +3,14 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import type { Recipe } from '../../engine'
-import { readLook, shareLink } from './share'
+import { looksIn, type AnyRecipe } from '../../engine'
+import { painted, readLook, shareLink } from './share'
 
 /** Where the editor is public, for links made where the editor runs on the user's own computer. */
 const publicAddress = import.meta.env.VITE_PUBLIC_URL as string | undefined
 
 interface Props {
-  onImport(recipe: Recipe): void
+  onImport(recipe: AnyRecipe): void
   onClose(): void
   announce(message: string): void
 }
@@ -73,7 +73,7 @@ function showFromStart(input: HTMLInputElement) {
   requestAnimationFrame(() => (input.scrollLeft = 0))
 }
 
-function Form({ recipe, onImport, onClose, announce }: Props & { recipe: Recipe }) {
+function Form({ recipe, onImport, onClose, announce }: Props & { recipe: AnyRecipe }) {
   const link = shareLink(recipe, location, publicAddress)
   const text = link ?? JSON.stringify(recipe)
   const [state, setState] = useState<'copied' | 'failed'>()
@@ -95,8 +95,9 @@ function Form({ recipe, onImport, onClose, announce }: Props & { recipe: Recipe 
         <DialogTitle>Share this look</DialogTitle>
         <DialogDescription>
           {link ? 'The link' : 'The copied look'} carries the style and its settings, never your photo or its name.
-          {recipe.texts && ' The words of your texts are in it too.'}
-          {recipe.backdrop === 'picture' && ' Your background picture is not in it: whoever opens it is asked for one.'}
+          {looksIn(recipe).some((look) => look.texts) && ' The words of your texts are in it too.'}
+          {looksIn(recipe).some((look) => look.backdrop === 'picture') && ' Your background picture is not in it: whoever opens it is asked for one.'}
+          {link && painted(recipe) && ' A painted mask is not in it: the second side of that merge then covers the whole picture.'}
           {!link && ' This editor runs on your computer, so a link to it would open nowhere else.'}
         </DialogDescription>
       </DialogHeader>
@@ -117,7 +118,7 @@ function Form({ recipe, onImport, onClose, announce }: Props & { recipe: Recipe 
   )
 }
 
-export function ShareDialog({ recipe, ...props }: Props & { recipe: Recipe | undefined }) {
+export function ShareDialog({ recipe, ...props }: Props & { recipe: AnyRecipe | undefined }) {
   return (
     <Dialog open={recipe !== undefined} onOpenChange={(next) => !next && props.onClose()}>
       <DialogContent>{recipe && <Form recipe={recipe} {...props} />}</DialogContent>

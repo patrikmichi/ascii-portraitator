@@ -1,4 +1,4 @@
-import { palettes, type Param, type Recipe } from '../engine'
+import { palettes, type Param, type Recipe, looksIn, type AnyRecipe } from '../engine'
 import { parseRecipe, registry, styleGroups } from '../effects'
 import { looks, type Look } from '../looks'
 import type { Doc } from './history'
@@ -146,7 +146,7 @@ export interface Listed {
   kind: 'look' | 'preset'
   id: string
   name: string
-  recipe: Recipe
+  recipe: AnyRecipe
   category: Category
   tag: Tag
 }
@@ -156,7 +156,7 @@ interface Listing {
   category: Category
   query: string
   looks: readonly Look[]
-  saved: readonly { id: string; name: string; recipe: Recipe }[]
+  saved: readonly { id: string; name: string; recipe: AnyRecipe }[]
   favorites: readonly string[]
 }
 
@@ -165,8 +165,9 @@ const listed = (kind: Listed['kind'], { id, name, recipe }: Listing['saved'][num
   id,
   name,
   recipe,
-  category: categoryOf({ id, recipe }),
-  tag: tagOf(recipe),
+  // A saved merged picture is listed by its first look.
+  category: categoryOf({ id, recipe: looksIn(recipe)[0]! }),
+  tag: tagOf(looksIn(recipe)[0]!),
 })
 
 /**
@@ -182,7 +183,7 @@ export function listing({ tab, category, query, looks, saved, favorites }: Listi
   const items = all.filter(
     (item) =>
       (category === 'All' || item.category === category) &&
-      [item.name, styleById(item.recipe.style.id).label, item.category, item.tag].some((text) => text.toLowerCase().includes(words)),
+      [item.name, ...looksIn(item.recipe).map((look) => styleById(look.style.id).label), item.category, item.tag].some((text) => text.toLowerCase().includes(words)),
   )
   if (tab !== 'Explore' || category !== 'All') return items.length ? [{ items }] : []
   return categories.flatMap((title) => {

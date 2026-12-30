@@ -4,7 +4,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useMedia } from '@/lib/media'
 import { useTheme } from '@/lib/theme'
-import { fonts, loadFont, maxTexts, type Recipe, type Text } from '../engine'
+import { fonts, isMerged, loadFont, looksIn, maxTexts, type AnyRecipe, type Recipe, type Text } from '../engine'
 import { registry } from '../effects'
 import { looks as allLooks, motions, shuffle } from '../looks'
 import type { CutMask, Mask } from '../masking/types'
@@ -28,8 +28,9 @@ import { readBranches, savedBranches, single, type Branches } from './flow/branc
 import { EffectList } from './flow/EffectList'
 import { FlowLoader } from './flow/FlowLoader'
 import type { FlowControl } from './flow/FlowView'
+import { nodeIds, shownPicture } from './flow/merges'
 import { carried, renumbered, type Positions } from './flow/positions'
-import { committed, openedDoc, reduce, showing, start, type Doc, type Source } from './history'
+import { committed, openedDoc, presetDoc, reduce, showing, start, type Doc, type Source } from './history'
 import { showInPanel } from './inspector/showInPanel'
 import { contentField } from './text/TextSettings'
 import { addedText, changedText, newText, removedText, textsOf, withTexts } from './text/texts'
@@ -140,7 +141,7 @@ export function App({ session }: { session: Session }) {
   const cutout = useCutout(current, providers, announce)
   const [brush, setBrush] = useState<Brush>()
   const [exporting, setExporting] = useState(false)
-  const [shared, setShared] = useState<Recipe>()
+  const [shared, setShared] = useState<AnyRecipe>()
   const [importing, setImporting] = useState(false)
   const [listing, setListing] = useState(false)
   const [comparing, setComparing] = useState(false)
@@ -241,7 +242,7 @@ export function App({ session }: { session: Session }) {
   const restore = useCallback(
     ({ recipe, frame, turn, picture, cutout, branches, positions }: Project, image: ImageData) => {
       const doc = openedDoc('Saved project', recipe, frame, turn, picture && pictureOf(picture))
-      const source = (recipe: Recipe) => openedDoc('Saved project', recipe).source
+      const source = (recipe: Recipe): Source => ({ kind: 'opened', id: '', opened: { name: 'Saved project', recipe } })
       arriving.current = { image, doc: branches ? showing(doc, readBranches(branches, source)) : doc }
       setPositions(positions ?? {})
       setOn(cutout)
@@ -346,7 +347,9 @@ export function App({ session }: { session: Session }) {
   const look = source.kind === 'look' ? everyLook.find((each) => each.id === source.id) : undefined
   const preset = source.kind === 'preset' ? presets.find((each) => each.id === source.id) : undefined
   const shown = source.opened
-  const own = (look ?? preset ?? shown)?.recipe ?? present.recipe
+  // A saved merged picture is no one branch's look, which its source then holds.
+  const origin = (look ?? preset)?.recipe
+  const own = (origin && !isMerged(origin) ? origin : shown?.recipe) ?? present.recipe
   const { transparent } = cutout
   // Switched only when it is off, which leaves a chosen model and its mask alone.
   const off = !transparent && !cutout.on
@@ -469,10 +472,11 @@ export function App({ session }: { session: Session }) {
       const doc =
         kind === 'look'
           ? lookDoc(looks.find((each) => each.id === id)!)
-          : { recipe: presets.find((each) => each.id === id)!.recipe, source: { kind, id } }
+          : presetDoc(presets.find((each) => each.id === id)!)
       // A look that brings a motion plays it.
-      if (moves(doc.recipe) && !reducedMotion()) clock.restart()
-      if (!layered) return dispatch({ type: 'apply', doc, keepsMotion: true })
+      if ((doc.branches?.list ?? [doc]).some(({ recipe }) => moves(recipe)) && !reducedMotion()) clock.restart()
+      // A merged look takes the place of the branches, layers and all.
+      if (!layered || doc.branches) return dispatch({ type: 'apply', doc, keepsMotion: true })
       const whole = doc.recipe.layers !== undefined
       const update = (now: Recipe) => {
         const next = whole ? withStack(now, doc.recipe) : withLook(now, edited, doc.recipe)
@@ -578,13 +582,14 @@ export function App({ session }: { session: Session }) {
   )
 
   const name = (text: string) => {
-    const saved = naming === 'new' ? { id: newId(), name: text, recipe: settled.recipe } : { ...naming!, name: text }
+    const saved = naming === 'new' ? { id: newId(), name: text, recipe: shownPicture(settled) } : { ...naming!, name: text }
     const next = naming === 'new' ? [...presets, saved] : presets.map((each) => (each === naming ? saved : each))
     if (!storePresets(next)) return false
     setPresets(next)
     if (naming === 'new') {
-      dispatch({ type: 'apply', doc: { recipe: saved.recipe, source: { kind: 'preset', id: saved.id } } })
-      toast.success('Look saved', saved.recipe.backdrop === 'picture' ? { description: 'Your background picture is not part of it.' } : undefined)
+      dispatch({ type: 'apply', doc: presetDoc(saved) })
+      const pictured = looksIn(saved.recipe).some((each) => each.backdrop === 'picture')
+      toast.success('Look saved', pictured ? { description: 'Your background picture is not part of it.' } : undefined)
     }
     setNaming(undefined)
     return true
@@ -612,7 +617,7 @@ export function App({ session }: { session: Session }) {
     const own = held && (decoding ? await decodePicture(held.file, held) : picture)
     const brushed = strokes && cutout.kept ? await paintOver(cutout.kept, strokes) : undefined
     const kept = settled.branches ?? single(settled)
-    const graph = { branches: savedBranches(kept), positions: renumbered(positions, kept.list.map(({ id }) => id)) }
+    const graph = { branches: savedBranches(kept), positions: renumbered(positions, nodeIds(kept)) }
     const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own, graph)
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
@@ -635,14 +640,14 @@ export function App({ session }: { session: Session }) {
   const copySettings = useCallback(async () => {
     finishCrop()
     try {
-      await navigator.clipboard.writeText(JSON.stringify(settled.recipe))
+      await navigator.clipboard.writeText(JSON.stringify(shownPicture(settled)))
       toast.success('Settings copied')
     } catch (error) {
       console.warn('The settings could not be copied', error)
       // The dialog shows the text, to be copied by hand.
-      setShared(settled.recipe)
+      setShared(shownPicture(settled))
     }
-  }, [settled.recipe, finishCrop])
+  }, [settled, finishCrop])
   const openImport = useCallback(() => setImporting(true), [])
   // Applying the settings keeps the crop; until then it stays open.
   const pasteSettings = useCallback(async () => {
@@ -789,14 +794,16 @@ export function App({ session }: { session: Session }) {
     [act],
   )
   /** The look, saved look or opened file that settings started from, as made. */
-  const originOf = ({ kind, id, opened }: Source): Recipe | undefined =>
-    (kind === 'look' ? everyLook.find((each) => each.id === id) : kind === 'preset' ? presets.find((each) => each.id === id) : opened)?.recipe
+  const originOf = ({ kind, id, opened }: Source): Recipe | undefined => {
+    const made = (kind === 'look' ? everyLook.find((each) => each.id === id) : kind === 'preset' ? presets.find((each) => each.id === id) : opened)?.recipe
+    return made && !isMerged(made) ? made : opened?.recipe
+  }
   const effectsPanel = useMemo(
     () => (flowing ? <EffectList cutout={hasCutout} onAdd={addEffect} /> : undefined),
     [flowing, hasCutout, addEffect],
   )
 
-  const bring = useCallback((recipe: Recipe) => {
+  const bring = useCallback((recipe: AnyRecipe) => {
     dispatch({ type: 'apply', doc: openedDoc('Shared look', recipe) })
     announce('Shared look opened')
   }, [])
@@ -821,8 +828,8 @@ export function App({ session }: { session: Session }) {
   }, [bring, restoring])
   const share = useCallback(() => {
     finishCrop()
-    setShared(settled.recipe)
-  }, [settled.recipe, finishCrop])
+    setShared(shownPicture(settled))
+  }, [settled, finishCrop])
   const closeShare = useCallback(() => setShared(undefined), [])
 
   useEffect(() => {

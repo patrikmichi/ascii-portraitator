@@ -206,7 +206,8 @@ describe('projects', () => {
     for (const [content, reason] of [
       ['not json', 'damaged'],
       [{ ...good, format: 'other' }, 'damaged'],
-      [{ ...good, version: 4 }, 'newer version'],
+      [{ ...good, version: 5 }, 'newer version'],
+      [{ ...good, version: 4 }, 'cannot draw'],
       [{ ...good, version: 3 }, 'cannot draw'],
       [{ ...good, version: 3, branches: [good.recipe, good.recipe], selected: 0, positions: { photo: { x: 'left' } } }, 'cannot draw'],
       [{ ...good, photo: 'https://example.test/x.png' }, 'damaged'],

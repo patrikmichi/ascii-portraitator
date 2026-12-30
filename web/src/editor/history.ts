@@ -1,8 +1,9 @@
-import type { PostStep, Recipe, Turn } from '../engine'
+import { isMerged, type AnyRecipe, type PostStep, type Recipe, type Turn } from '../engine'
 import { parseRecipe, registry } from '../effects'
 import type { Picture } from './background/picture'
 import type { Stroke } from './cutout/mask'
 import { applied, changed, select, selectedBranch, single, type Branches } from './flow/branches'
+import { branchesFrom, showOutput } from './flow/merges'
 import type { Frame } from './frame/crop'
 import { colorFilterId, withoutStep, withStep } from './inspector/steps'
 import { keepingMotion, motionless } from './motion/recipe'
@@ -71,8 +72,10 @@ export type Action =
   | { type: 'picture'; picture: Picture | undefined }
   /** Shows another branch, which is no step. */
   | { type: 'select'; id: number }
-  /** Adds or removes a branch. */
-  | { type: 'branches'; update(branches: Branches): Branches }
+  /** Adds, removes or merges branches. */
+  | { type: 'branches'; update(branches: Branches): Branches; transient?: boolean | undefined }
+  /** Shows another output of merged branches, which is no step. */
+  | { type: 'output'; id: number }
   /** Switches an effect off so that it can come back, switches it on as it was or as made, or takes it away. */
   | { type: 'step'; id: string; to: 'off' | 'on' | 'gone' }
   /** Another photo: what was brushed, turned and framed belonged to the one before. A project brings its own settings. */
@@ -88,12 +91,23 @@ export type Action =
 
 const limit = 200
 
-export const openedDoc = (name: string, recipe: Recipe, frame?: Frame, turn?: Turn, picture?: Picture): Doc => ({
-  recipe,
+/** A picked picture as a document: one recipe, or the branches and merges it was made of. */
+export function pictureDoc(picture: AnyRecipe, source: (look: Recipe) => Source): Doc {
+  if (!isMerged(picture)) return { recipe: picture, source: source(picture) }
+  const branches = branchesFrom(picture, source)
+  const { recipe, source: from } = selectedBranch(branches)
+  return { recipe, source: from, branches }
+}
+
+/** A saved look as a document. Of a merged one, each branch holds its look to go back to. */
+export const presetDoc = ({ id, name, recipe: picture }: { id: string; name: string; recipe: AnyRecipe }): Doc =>
+  pictureDoc(picture, (recipe) => ({ kind: 'preset', id, ...(isMerged(picture) && { opened: { name, recipe } }) }))
+
+export const openedDoc = (name: string, picture: AnyRecipe, frame?: Frame, turn?: Turn, own?: Picture): Doc => ({
+  ...pictureDoc(picture, (recipe) => ({ kind: 'opened', id: '', opened: { name, recipe } })),
   frame,
   turn,
-  picture,
-  source: { kind: 'opened', id: '', opened: { name, recipe } },
+  picture: own,
 })
 
 /** The document showing the selected one of these branches. */
@@ -120,6 +134,7 @@ const compared = ({ recipe, frame, turn, bypassed, branches }: Doc) => [
   turn,
   bypassed,
   branches?.list.map((branch) => [branch.recipe, branch.bypassed]),
+  branches?.merges,
 ]
 
 const same = (one: Doc, other: Doc) =>
@@ -240,6 +255,8 @@ export function reduce(history: History, action: Action): History {
     }
     case 'apply': {
       const { strokes, frame, turn, picture, branches, recipe: now } = history.present
+      // A merged picture comes with branches of its own, which take the place of all there were.
+      if (action.doc.branches) return commit(change(commit(history), { ...action.doc, strokes, frame, turn, picture }))
       const recipe = keepingTexts(action.doc.recipe, now)
       const doc = { ...action.doc, recipe: action.keepsMotion ? keepingMotion(recipe, now) : recipe, strokes, frame, turn, picture }
       return commit(change(commit(history), branches ? showing(doc, applied(branches, doc)) : doc))
@@ -252,10 +269,18 @@ export function reduce(history: History, action: Action): History {
       return next === done.present.branches ? done : { ...done, present: showing(done.present, next) }
     }
     case 'branches': {
-      const done = commit(history)
+      const done = action.transient ? history : commit(history)
       const now = done.present.branches ?? single(done.present)
       const next = action.update(now)
-      return next === now ? done : commit(change(done, showing(done.present, next)))
+      if (next === now) return done
+      const made = change(done, showing(done.present, next))
+      return action.transient ? made : commit(made)
+    }
+    case 'output': {
+      const done = commit(history)
+      const { branches } = done.present
+      const next = branches && showOutput(branches, action.id)
+      return !next || next === branches ? done : { ...done, present: showing(done.present, next) }
     }
     case 'step': {
       const done = commit(history)

@@ -10,6 +10,8 @@ import { blends, choice, number, object, or, postSteps, RecipeError, type Blend,
 
 /** How many merges one picture holds. */
 export const maxMerges = 4
+/** How many looks. */
+export const maxLooks = 4
 
 export const maskSources = ['person', 'background', 'light', 'dark', 'gradient', 'shape'] as const
 export type MaskSource = (typeof maskSources)[number]
@@ -233,12 +235,13 @@ export function parseMerged(input: unknown, registry: Registry, read: (input: un
   const seconds = number(or(recipe.seconds, loopSeconds.default), 'seconds', loopSeconds.min, loopSeconds.max, true)
   const { adjust, faceDetail } = read({ version: 1, style: { id: registry.styles[0]!.id }, adjust: recipe.adjust, faceDetail: recipe.faceDetail })
   const list = recipe.nodes
-  // A merge takes one node more than it gives.
-  const most = 2 * maxMerges + 1
+  const most = maxLooks + maxMerges
   if (!Array.isArray(list) || !list.length) throw new RecipeError('nodes', 'must be a list of looks and merges')
   const merges = list.filter((node) => (node as Fields | null)?.type === 'merge').length
   if (merges > maxMerges) throw new RecipeError('nodes', `hold ${merges} merges, and a picture takes ${maxMerges} at most`)
   if (!merges) throw new RecipeError('nodes', 'hold no merge; a picture without one is a recipe of version 1')
+  const looks = list.filter((node) => (node as Fields | null)?.type === 'look').length
+  if (looks > maxLooks) throw new RecipeError('nodes', `hold ${looks} looks, and a picture takes ${maxLooks} at most`)
   if (list.length > most) throw new RecipeError('nodes', `must be at most ${most}`)
 
   const ids = new Set<string>()

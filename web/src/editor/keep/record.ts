@@ -7,13 +7,17 @@ import type { Mask } from '../../masking/types'
 import type { Picture } from '../background/picture'
 import type { Stroke } from '../cutout/mask'
 import { readBranches, savedBranches, single } from '../flow/branches'
+import { nodeIds } from '../flow/merges'
 import { readPositions, renumbered, type Positions } from '../flow/positions'
 import { showing, type Doc, type Source } from '../history'
 import { checkedFrame, checkedTurn } from '../project/file'
 import type { Entries } from './db'
 
-/** Raised when what is stored can no longer be read by an editor of this number. */
-const version = 1
+/**
+ * Raised when what is stored can no longer be read by an editor of this number. Work without
+ * merges is kept under 1, which the editors before them read.
+ */
+const version = 2
 
 export interface Work {
   name: string
@@ -40,7 +44,7 @@ export interface MaskEntry extends Mask {
 export function settingsEntry({ doc, cutout, positions }: Pick<Work, 'doc' | 'cutout' | 'positions'>, photo: string) {
   const branches = doc.branches ?? single(doc)
   return {
-    version,
+    version: branches.merges ? version : 1,
     photo,
     cutout,
     frame: doc.frame,
@@ -50,7 +54,7 @@ export function settingsEntry({ doc, cutout, positions }: Pick<Work, 'doc' | 'cu
     ...savedBranches(branches),
     sources: branches.list.map(({ source }) => source),
     strengths: branches.list.map(({ strength }) => strength ?? null),
-    positions: renumbered(positions, branches.list.map(({ id }) => id)),
+    positions: renumbered(positions, nodeIds(branches)),
   }
 }
 
@@ -129,7 +133,7 @@ function readWork(entries: Entries, settings: Fields): { work: Work; id: string 
     photo: blob,
     mask,
     cutout: settings.cutout === true,
-    doc: showing(bare, { list, selected: branches.selected }),
+    doc: showing(bare, { ...branches, list }),
     positions: readPositions(settings.positions),
   }
   return { work, id }
@@ -140,7 +144,7 @@ export function readKept(entries: Entries): Read {
   if (settings === undefined) return { kind: 'none' }
   if (typeof settings?.version === 'number' && settings.version > version) return { kind: 'newer' }
   try {
-    check(settings.version === version)
+    check(settings.version === 1 || settings.version === version)
     return { kind: 'work', ...readWork(entries, settings) }
   } catch (error) {
     console.warn('The kept work cannot be read', error)

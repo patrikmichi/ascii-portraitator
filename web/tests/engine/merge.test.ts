@@ -7,12 +7,10 @@ const merge = (id: string, first: string, second: string, more: object = {}) => 
 const merged = (nodes: unknown[], more: object = {}) => ({ version: 2, nodes, ...more })
 const two = [look('a'), look('b', 'dither'), merge('m', 'a', 'b')]
 
-/** `count` merges, each taking the one before and another look. */
+/** `count` merges, each taking the one before and another look, of which there are four to use. */
 const chain = (count: number) => {
-  const nodes: unknown[] = [look('l0')]
-  for (let i = 1; i <= count; i++) {
-    nodes.push(look(`l${i}`), merge(`m${i}`, i === 1 ? 'l0' : `m${i - 1}`, `l${i}`))
-  }
+  const nodes: unknown[] = [look('l0'), look('l1'), look('l2'), look('l3')]
+  for (let i = 1; i <= count; i++) nodes.push(merge(`m${i}`, i === 1 ? 'l0' : `m${i - 1}`, `l${((i - 1) % 3) + 1}`))
   return merged(nodes)
 }
 
@@ -51,8 +49,14 @@ test.each([
 })
 
 test('merges merge up to four, and a fifth is refused with the reason', () => {
-  expect((parsePicture(chain(4)) as MergedRecipe).nodes).toHaveLength(9)
+  expect((parsePicture(chain(4)) as MergedRecipe).nodes).toHaveLength(8)
   expect(() => parsePicture(chain(5))).toThrow('nodes: hold 5 merges, and a picture takes 4 at most')
+})
+
+test('a fifth look is refused', () => {
+  const five = ['a', 'b', 'c', 'd', 'e'].map((id) => look(id))
+  const nodes = [...five, merge('m', 'a', 'b'), merge('n', 'm', 'c'), merge('o', 'n', 'd'), merge('p', 'o', 'e')]
+  expect(() => parsePicture(merged(nodes))).toThrow('nodes: hold 5 looks, and a picture takes 4 at most')
 })
 
 test('a node may go into two merges', () => {

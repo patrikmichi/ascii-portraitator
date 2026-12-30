@@ -1,4 +1,4 @@
-import { RecipeError, type Recipe, type Rect } from '../engine'
+import { RecipeError, type AnyRecipe, type Rect } from '../engine'
 import type { Picture } from './bitmaps'
 import type { EditorPhoto } from './photo'
 import { createPreviewScale } from './previewScale'
@@ -8,7 +8,7 @@ export { supportsWebGl2 } from './bitmaps'
 
 export interface PreviewJob {
   photo: EditorPhoto
-  recipe: Recipe
+  recipe: AnyRecipe
   /** Longest edge to draw. */
   size: number
   /** The part to draw of an image of that size, all of it when absent. */
