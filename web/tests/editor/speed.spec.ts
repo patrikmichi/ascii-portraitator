@@ -561,7 +561,7 @@ async function openBranches(page: Page) {
     await expect(page.getByRole('img', { name: `Preview, Branch ${branch}` })).toBeVisible()
   }
   await page.getByRole('button', { name: 'Fit', exact: true }).click()
-  await expect(page.getByText('Rendering…')).toHaveCount(0)
+  await expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0)
   await still(page)
 }
 
@@ -582,7 +582,7 @@ async function dragSetting(page: Page, held = async () => {}, arrived = async ()
   await page.mouse.move(track.x + track.width * 0.3, y)
   await held()
   for (let step = 1; step <= 40; step++) await page.mouse.move(track.x + track.width * (0.3 + step / 80), y)
-  await expect(page.getByText('Rendering…')).toHaveCount(0)
+  await expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0)
   await arrived()
   await page.mouse.up()
 }
@@ -595,7 +595,7 @@ test('renders no node of another branch while a setting is dragged in one of fou
     page,
     async () => {
       await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
-      await expect(page.getByText('Rendering…')).toHaveCount(0)
+      await expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0)
       await forgetRenders(page)
     },
     async () => {
