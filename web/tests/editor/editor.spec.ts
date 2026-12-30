@@ -132,6 +132,8 @@ test('opens a photo and shows a chosen look without a render button', async ({ p
 
 test('opens a pasted and a dropped photo', async ({ page }) => {
   await page.goto('/')
+  // The editor comes once it is known whether work was kept, a moment after the page.
+  await expect(page.getByRole('main')).toBeVisible()
   const give = (type: 'paste' | 'drop', name: string) =>
     page.evaluate(
       async ([type, name]) => {
