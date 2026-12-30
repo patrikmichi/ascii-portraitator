@@ -164,7 +164,7 @@ function Canvas(props: Props) {
   const [offer, setOffer] = useState<Offer>()
   /** The node to focus once it is there. */
   const [wanted, setWanted] = useState<string>()
-  const { previews, attach } = usePreviews(props.photo, branches, props.clock)
+  const { previews, attach, retry } = usePreviews(props.photo, branches, props.clock)
 
   const playable = branches.list.some(({ recipe }) => moves(recipe))
   const room = useRef<HTMLDivElement>(null)
@@ -301,6 +301,7 @@ function Canvas(props: Props) {
     graph,
     previews,
     attach,
+    retry,
     chooseMotion: (branch, id) => {
       selectBranch(branch)
       if (id === undefined) return onChange(motionless)

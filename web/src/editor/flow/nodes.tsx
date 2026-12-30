@@ -192,9 +192,16 @@ export function OutputNode({ node }: { node: Of<'output'> }) {
           </div>
         )}
         {preview?.problem && (
-          <p role="alert" className="text-xs text-destructive">
-            The preview could not be drawn. {preview.problem}
-          </p>
+          <div className="flex flex-col items-start gap-2">
+            <p role="alert" className="text-xs text-destructive">
+              The preview could not be drawn. {preview.problem}
+            </p>
+            {!preview.refused && (
+              <Button variant="outline" onClick={() => flow.retry(node.branch)}>
+                Try again
+              </Button>
+            )}
+          </div>
         )}
         {size && (
           <p className="text-xs text-muted-foreground tabular-nums">

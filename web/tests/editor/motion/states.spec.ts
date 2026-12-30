@@ -160,6 +160,39 @@ test('moves the layer a saved code rain is picked for, and no other', async ({ p
   await expect(page.getByRole('switch', { name: /^Falling code.*layer 1/ })).not.toBeChecked()
 })
 
+test('offers to draw a branch of Flow again after its preview failed', async ({ page }) => {
+  // The next picture asked of the drawing worker is answered with a failure instead.
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, ...given: unknown[]) {
+      const message = given[0] as { type?: string; channel?: string; id?: number }
+      const flags = window as unknown as { failNext?: boolean }
+      if (flags.failNext && message.type === 'draw' && message.channel === 'preview') {
+        flags.failNext = false
+        setTimeout(() => this.onmessage!(new MessageEvent('message', { data: { type: 'failed', id: message.id, message: 'Forced failure' } })))
+        return
+      }
+      Reflect.apply(post, this, given)
+    } as typeof post
+  })
+  await open(page)
+  await settled(page)
+  await page.evaluate(() => void Object.assign(window, { failNext: true }))
+  await button(page, 'Flow').click()
+  const output = node(page, 'Output, branch 1')
+  await expect(output.getByRole('alert')).toContainText('The preview could not be drawn. Forced failure')
+  await expect(preview(page, 1)).toHaveCount(0)
+  const box = () => output.getByTestId('preview').evaluate((each: HTMLElement) => [each.offsetWidth, each.offsetHeight])
+  const before = await box()
+  const again = output.getByRole('button', { name: 'Try again' })
+  await again.focus()
+  await page.keyboard.press('Enter')
+  await expect(preview(page, 1)).toBeVisible()
+  await expect(output.getByRole('alert')).toHaveCount(0)
+  await expect(again).toHaveCount(0)
+  expect(await box()).toEqual(before)
+})
+
 test('leaves Space alone while cropping, for a held key, and on a node of Flow', async ({ page }) => {
   await open(page)
   await play(page)

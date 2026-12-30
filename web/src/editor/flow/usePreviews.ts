@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Recipe } from '../../engine'
+import { RecipeError, type Recipe } from '../../engine'
 import { paint, type Picture } from '../bitmaps'
 import type { Clock } from '../motion/clock'
 import { frameAt, frameCount, moves, secondsOf, shownPhase } from '../motion/recipe'
@@ -16,6 +16,8 @@ export interface Preview {
   picture?: Picture | undefined
   /** Why the latest could not be drawn. */
   problem?: string | undefined
+  /** The settings were turned down, so that the same ones would be again. */
+  refused?: boolean
   busy: boolean
 }
 
@@ -45,10 +47,15 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
     screens.current.set(id, canvas)
     return () => void screens.current.delete(id)
   }, [])
-  const [previews, setPreviews] = useState<ReadonlyMap<number, Preview>>(new Map())
-  const [queue, setQueue] = useState<ReturnType<typeof createPreviewQueue<Job>>>()
   /** What each branch was last asked to be drawn from. */
   const asked = useRef(new Map<number, readonly unknown[]>())
+  const [previews, setPreviews] = useState<ReadonlyMap<number, Preview>>(new Map())
+  /** Forgets what was asked for, so that the next rendering asks for it again. */
+  const retry = useCallback((id: number) => {
+    asked.current.delete(id)
+    setPreviews((now) => new Map(now).set(id, { picture: now.get(id)?.picture, busy: true }))
+  }, [])
+  const [queue, setQueue] = useState<ReturnType<typeof createPreviewQueue<Job>>>()
   /** One token for as long as a branch is there, to tell a picture drawn for one that has gone. */
   const lives = useRef(new Map<number, object>())
 
@@ -81,7 +88,8 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
         console.warn('A branch could not be drawn', error)
         // What failed is asked for again once something of it changes, and not before.
         if (job.playing) clock.pause()
-        set(id, (last) => ({ picture: last?.picture, problem: error instanceof Error ? error.message : String(error), busy: false }))
+        const problem = error instanceof Error ? error.message : String(error)
+        set(id, (last) => ({ picture: last?.picture, problem, refused: error instanceof RecipeError, busy: false }))
       }
     })
     asked.current.clear()
@@ -162,5 +170,5 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
     return () => cancelAnimationFrame(tick)
   }, [queue, photo, playing, clock])
 
-  return { previews, attach }
+  return { previews, attach, retry }
 }

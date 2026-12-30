@@ -33,6 +33,7 @@ export function createFlowStore(first: Flow): FlowStore {
     join: forward((flow) => flow.join),
     remove: forward((flow) => flow.remove),
     attach: forward((flow) => flow.attach),
+    retry: forward((flow) => flow.retry),
     onStarted: forward((flow) => flow.onStarted),
     chooseMotion: forward((flow) => flow.chooseMotion),
   }

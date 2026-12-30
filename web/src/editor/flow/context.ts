@@ -46,6 +46,8 @@ export interface Flow {
   previews: ReadonlyMap<number, Preview>
   /** The canvas a branch's preview is shown on, which its frames are painted on. */
   attach(branch: number, canvas: HTMLCanvasElement): () => void
+  /** Draws a branch's preview again after it failed. */
+  retry(branch: number): void
   /** The time of the motion, which plays or stands. */
   clock: Clock
   /** Something was set moving by hand. */
