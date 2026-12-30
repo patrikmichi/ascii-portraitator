@@ -861,6 +861,7 @@ export function App() {
           onCopySettings={copySettings}
           onPasteSettings={pasteSettings}
           onResetAll={current && resetAll}
+          resetBranch={branches.list.length > 1 ? branches.list.findIndex(({ id }) => id === branches.selected) + 1 : undefined}
           onShortcuts={openShortcuts}
         />
         <input

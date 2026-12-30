@@ -61,6 +61,8 @@ interface Props {
   onPasteSettings(): void
   /** Absent while there is nothing to reset. */
   onResetAll: (() => void) | undefined
+  /** The number of the shown branch where there are several, which share the adjustments. */
+  resetBranch: number | undefined
   onShortcuts(): void
 }
 
@@ -218,7 +220,7 @@ export const TopBar = memo(function TopBar(props: Props) {
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!props.onResetAll} onClick={props.onResetAll}>
               <RotateCcwIcon />
-              Reset everything
+              {props.resetBranch ? `Reset branch ${props.resetBranch}, and the adjustments of all` : 'Reset everything'}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={props.onShortcuts}>

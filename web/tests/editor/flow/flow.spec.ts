@@ -333,6 +333,16 @@ test('says that a branch has the effect that is pressed for it', async ({ page }
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'This branch has Grain already.' })).toBeVisible()
 })
 
+test('says that a reset beside other branches resets the adjustments of all', async ({ page }) => {
+  await openFlow(page)
+  await button(page, 'Main menu').click()
+  await expect(page.getByRole('menuitem', { name: 'Reset everything' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await addBranch(page)
+  await button(page, 'Main menu').click()
+  await expect(page.getByRole('menuitem', { name: 'Reset branch 2, and the adjustments of all' })).toBeVisible()
+})
+
 test('leaves no node without a use when nodes are deleted', async ({ page }) => {
   await openFlow(page)
   await addBranch(page)
