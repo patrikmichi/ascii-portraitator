@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { heldUp } from './attempts'
+import { forgetAttempts, heldUp } from './attempts'
 import { clearEntries, writeEntries } from './db'
 import { createKeeper, type State } from './keeper'
 import { own } from './owner'
@@ -21,6 +21,7 @@ export function useKeeping(session: Session, state: State | undefined, latest: (
   const [owner, setOwner] = useState(session.owner)
   const [unread, setUnread] = useState(read.kind === 'newer' || read.kind === 'damaged' ? read.kind : undefined)
   const [unwritten, setUnwritten] = useState(false)
+  const stopped = useRef(false)
   const keeper = useRef<ReturnType<typeof createKeeper>>(undefined)
   /** Counts the keepers, each of which is to be handed the work as it stands. */
   const [keepers, setKeepers] = useState(0)
@@ -40,7 +41,7 @@ export function useKeeping(session: Session, state: State | undefined, latest: (
     const work = first.current && session.owner && read.kind === 'work' ? read : undefined
     first.current = false
     keeper.current = createKeeper(
-      (entries) => writeEntries(db, entries),
+      (entries) => (stopped.current ? Promise.resolve() : writeEntries(db, entries)),
       (error) => {
         if (error !== undefined) console.warn('The work could not be kept', error)
         setUnwritten(error !== undefined)
@@ -97,7 +98,20 @@ export function useKeeping(session: Session, state: State | undefined, latest: (
     setUnread(undefined)
   }, [db])
 
+  /** Removes what is kept and starts the editor anew. */
+  const clear = useCallback(async () => {
+    stopped.current = true
+    try {
+      if (db) await clearEntries(db)
+      forgetAttempts()
+      location.reload()
+    } catch (error) {
+      stopped.current = false
+      throw error
+    }
+  }, [db])
+
   const trouble: Trouble | undefined =
     blocked ?? (read.kind === 'refused' || !db ? 'refused' : !owner ? 'elsewhere' : unwritten ? 'unwritten' : undefined)
-  return { trouble, takeOver, remove }
+  return { trouble, takeOver, remove, clear }
 }

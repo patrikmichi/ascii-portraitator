@@ -363,3 +363,25 @@ test('applies the look of a share link to the kept photo', async ({ page }) => {
   await kept(page, '"columns":150')
   expect(page.url()).not.toContain('#')
 })
+
+test('removes the kept work from the main menu once its consequence is accepted', async ({ page }) => {
+  await cutoutOff(page)
+  await open(page)
+  await openPhoto(page)
+  await type(page, '90')
+  await kept(page, '"columns":90')
+  const ask = async () => {
+    await button(page, 'Main menu').click()
+    await page.getByRole('menuitem', { name: 'Remove kept work' }).click()
+    await expect(page.getByRole('alertdialog')).toContainText('deleted for good')
+  }
+  await ask()
+  await button(page, 'Cancel').click()
+  expect(await stored(page, 'photo')).toBeDefined()
+
+  await ask()
+  await button(page, 'Remove').click()
+  await expect(canvasOf(page, 'Back light')).toBeVisible()
+  await settled(page)
+  for (const key of ['settings', 'photo', 'mask']) expect(await stored(page, key), key).toBeUndefined()
+})

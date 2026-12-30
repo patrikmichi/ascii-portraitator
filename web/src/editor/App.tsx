@@ -33,6 +33,7 @@ import { showInPanel } from './inspector/showInPanel'
 import { contentField } from './text/TextSettings'
 import { addedText, changedText, newText, removedText, textsOf, withTexts } from './text/texts'
 import { HistogramPhoto } from './inspector/histogram'
+import { ClearDialog } from './keep/ClearDialog'
 import { KeptNotice } from './keep/KeptNotice'
 import type { State } from './keep/keeper'
 import type { Session } from './keep/session'
@@ -272,6 +273,8 @@ export function App({ session }: { session: Session }) {
       ? { name: current.name, photo: current.file, mask: cutout.kept?.mask, cutout: cutout.on, doc: settled, positions }
       : undefined
   const keeping = useKeeping(session, state, () => state && { ...state, doc: present }, restoring, unopened)
+  const [clearing, setClearing] = useState(false)
+  const askToClear = useCallback(() => setClearing(true), [])
   /** Zooms about the middle of the stage; without a level the picture fits it again. */
   const zoomTo = useCallback(
     (level: number | undefined) => {
@@ -893,10 +896,12 @@ export function App({ session }: { session: Session }) {
           onResetAll={current && resetAll}
           resetBranch={branches.list.length > 1 ? branches.list.findIndex(({ id }) => id === branches.selected) + 1 : undefined}
           onShortcuts={openShortcuts}
+          onClearKept={askToClear}
         />
         {keeping.trouble && (
           <KeptNotice trouble={keeping.trouble} onTakeOver={keeping.takeOver} onRemove={keeping.remove} onSaveProject={current && save} />
         )}
+        <ClearDialog open={clearing} onClose={() => setClearing(false)} onClear={keeping.clear} />
         <input
           ref={pictureInput}
           type="file"

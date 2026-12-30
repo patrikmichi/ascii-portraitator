@@ -17,6 +17,7 @@ import {
   ZoomOutIcon,
   ClipboardIcon,
   RotateCcwIcon,
+  Trash2Icon,
 } from 'lucide-react'
 import { memo } from 'react'
 import { Button } from '@/components/ui/button'
@@ -64,6 +65,7 @@ interface Props {
   /** The number of the shown branch where there are several, which share the adjustments. */
   resetBranch: number | undefined
   onShortcuts(): void
+  onClearKept(): void
 }
 
 const modes = [
@@ -226,6 +228,10 @@ export const TopBar = memo(function TopBar(props: Props) {
             <DropdownMenuItem onClick={props.onShortcuts}>
               <KeyboardIcon />
               Keyboard shortcuts
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={props.onClearKept}>
+              <Trash2Icon />
+              Remove kept work
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
