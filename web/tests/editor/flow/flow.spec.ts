@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import AxeBuilder from '@axe-core/playwright'
-import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
+import { expect as baseExpect, test, type Browser, type Locator, type Page } from '@playwright/test'
 
 // Software WebGL draws slowly, and the gallery draws beside the previews.
 const expect = baseExpect.configure({ timeout: 60_000 })
@@ -53,6 +53,14 @@ async function addBranch(page: Page) {
   await add(page, 'New branch', 'Print', 'Halftone dots')
   await expect(node(page, 'Output, branch 2')).toBeVisible()
   await expect(preview(page, 2)).toBeVisible()
+}
+
+/** Opens the project in Flow in a browser that keeps nothing of the work it was saved from. */
+async function openElsewhere(browser: Browser, buffer: Buffer) {
+  const page = await (await browser.newContext()).newPage()
+  await openFlow(page)
+  await page.getByLabel('Project file').setInputFiles({ name: 'kept.portraitator', mimeType: 'application/json', buffer })
+  return page
 }
 
 async function exported(page: Page) {
@@ -408,7 +416,7 @@ test('leaves no node without a use when nodes are deleted', async ({ page }) => 
 const places = (page: Page) =>
   nodes(page).evaluateAll((all) => Object.fromEntries(all.map((each) => [each.getAttribute('aria-label'), (each as HTMLElement).style.transform])))
 
-test('reopens a project of several branches with the same graph', async ({ page }) => {
+test('reopens a project of several branches with the same graph', async ({ page, browser }) => {
   await openFlow(page)
   await addBranch(page)
   await add(page, 'Text in branch 2')
@@ -422,13 +430,10 @@ test('reopens a project of several branches with the same graph', async ({ page 
   const path = await file.path()
   expect(JSON.parse(await readFile(path, 'utf8')).version).toBe(3)
 
-  await page.reload()
-  await expect(page.getByTestId('artwork')).toBeVisible()
-  await button(page, 'Flow').click()
-  await expect(node(page, 'Output, branch 1')).toBeVisible()
-  await page.getByLabel('Project file').setInputFiles({ name: 'kept.portraitator', mimeType: 'application/json', buffer: await readFile(path) })
-  await expect(node(page, 'Text, branch 2')).toBeVisible()
-  await expect.poll(() => places(page)).toEqual(before)
+  const other = await openElsewhere(browser, await readFile(path))
+  await expect(node(other, 'Text, branch 2')).toBeVisible()
+  await expect.poll(() => places(other)).toEqual(before)
+  await other.context().close()
 })
 
 test('draws the branch that is not selected as the photo stands after a rotation is undone', async ({ page }) => {
@@ -459,7 +464,7 @@ test('shows the small photo turned as the picture is', async ({ page }) => {
   await expect.poll(size).toEqual([height, width])
 })
 
-test('keeps a switched off effect and its settings in a project of one branch', async ({ page }) => {
+test('keeps a switched off effect and its settings in a project of one branch', async ({ page, browser }) => {
   await openFlow(page)
   await add(page, 'Effect in branch 1', 'Grain')
   const grain = node(page, 'Effect Grain, branch 1')
@@ -471,14 +476,12 @@ test('keeps a switched off effect and its settings in a project of one branch', 
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save project' }).click()])
   const buffer = await readFile(await file.path())
 
-  await page.reload()
-  await expect(page.getByTestId('artwork')).toBeVisible()
-  await button(page, 'Flow').click()
-  await expect(node(page, 'Output, branch 1')).toBeVisible()
-  await page.getByLabel('Project file').setInputFiles({ name: 'kept.portraitator', mimeType: 'application/json', buffer })
-  await expect(grain.getByRole('switch', { name: 'Bypass' })).toBeChecked()
-  await grain.getByRole('switch', { name: 'Bypass' }).click()
-  await expect(value(grain, 'Coarseness')).toHaveValue(own)
+  const other = await openElsewhere(browser, buffer)
+  const opened = node(other, 'Effect Grain, branch 1')
+  await expect(opened.getByRole('switch', { name: 'Bypass' })).toBeChecked()
+  await opened.getByRole('switch', { name: 'Bypass' }).click()
+  await expect(value(opened, 'Coarseness')).toHaveValue(own)
+  await other.context().close()
 })
 
 test('carries the places of nodes along also after another photo is opened', async ({ page }) => {
