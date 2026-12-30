@@ -64,6 +64,19 @@ export function matrix(image: Size, turn?: Turn): [number, number, number, numbe
   return [right.x - origin.x, right.y - origin.y, below.x - origin.x, below.y - origin.y, origin.x, origin.y]
 }
 
+/** The pixels as `turn` has them, for where the photo is painted without the renderer. */
+export function turnedPicture(image: ImageData, turn?: Turn): ImageData | ImageBitmap {
+  if (!turn) return image
+  const stored = new OffscreenCanvas(image.width, image.height)
+  stored.getContext('2d')!.putImageData(image, 0, 0)
+  const { width, height } = turnedSize(image, turn)
+  const turned = new OffscreenCanvas(width, height)
+  const context = turned.getContext('2d')!
+  context.setTransform(...matrix(image, turn))
+  context.drawImage(stored, 0, 0)
+  return turned.transferToImageBitmap()
+}
+
 /** A brush stroke made on the turned picture, in the photo's own pixels. */
 export function onPhoto(image: Size, turn: Turn | undefined, points: readonly number[], radius: number) {
   const { toPhoto, scale } = orientation(image, turn)

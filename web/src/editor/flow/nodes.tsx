@@ -7,7 +7,7 @@ import { exportSize } from '../../export'
 import { paint, type Picture } from '../bitmaps'
 import { needsMask } from '../catalog'
 import { aspects, reshaped, type FrameAspect } from '../frame/crop'
-import { turnedSize } from '../frame/turn'
+import { turnedPicture, turnedSize } from '../frame/turn'
 import { AdjustSection } from '../inspector/AdjustSection'
 import { LookColors } from '../inspector/ColorSetting'
 import { EffectSettings } from '../inspector/EffectSettings'
@@ -40,7 +40,7 @@ export function PhotoNode() {
   return (
     <NodeCard title="Photo" output>
       <Group>
-        {small && <Painted picture={small.image} label="Photo" className="h-28 w-full rounded-md object-contain" />}
+        {small && <Painted picture={turnedPicture(small.image, small.turn)} label="Photo" className="h-28 w-full rounded-md object-contain" />}
         {flow.name && (
           <p className="truncate text-xs text-muted-foreground" title={flow.name}>
             {flow.name}

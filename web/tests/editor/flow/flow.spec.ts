@@ -445,6 +445,19 @@ test('draws the branch that is not selected as the photo stands after a rotation
   await expect.poll(() => pixels(thumbnail)).toBe(upright)
 })
 
+test('shows the small photo turned as the picture is', async ({ page }) => {
+  await openFlow(page)
+  const small = node(page, 'Photo').getByRole('img', { name: 'Photo' })
+  const size = () => small.evaluate((canvas: HTMLCanvasElement) => [canvas.width, canvas.height])
+  const [width, height] = await size()
+  expect(width).not.toBe(height)
+  await button(page, 'Studio').click()
+  await page.getByRole('tab', { name: /^Crop/ }).click()
+  await button(page, 'Rotate right').click()
+  await button(page, 'Flow').click()
+  await expect.poll(size).toEqual([height, width])
+})
+
 test('keeps a switched off effect and its settings in a project of one branch', async ({ page }) => {
   await openFlow(page)
   await add(page, 'Effect in branch 1', 'Grain')

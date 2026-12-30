@@ -155,7 +155,8 @@ test('shows the whole photo when the cutout is off, and remembers that', async (
   await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toBeDisabled()
   await expect(looks(page)).toHaveCount(48)
   await page.reload()
-  await expect(lookName(page)).toHaveText('Classic ASCII')
+  // The work comes back with the look it had.
+  await expect(lookName(page)).toHaveText('Poster sticker')
   await openFile(page)
   await section(page, 'Cutout')
   await expect(cutOut(page)).not.toBeChecked()
