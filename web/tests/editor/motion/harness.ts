@@ -2,6 +2,7 @@ import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny'
 import '../../looks/harness'
 import { animate, pixelsOf, type AnimationSettings } from '../../../src/editor/export/animate'
 import { groundOf } from '../../../src/engine'
+import { toSvg } from '../../../src/export'
 
 const { engine, effects } = window.studio
 const { motions, photo } = window.gallery
@@ -64,7 +65,38 @@ async function frameAgainst(file: string, frame: number, picture: string) {
   return { difference: found!, width: video.width, height: video.height, frames: video.frames, seconds: video.seconds, shown: [bitmap.width, bitmap.height] }
 }
 
-const harness = { quality, frameAgainst }
+/**
+ * How far the SVG of a motion standing at `phase` is from the picture of that moment, and how far
+ * the SVG of its still picture is from it.
+ */
+async function vectors(portrait: string, id: string, phase: number) {
+  const recipe = { ...motions.find((each) => each.id === id)!.recipe, post: [] }
+  const sitter = await photo(portrait)
+  const renderer = engine.createRenderer(effects.registry)
+  const { width, height } = pixelsOf(sitter, 800)
+  const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!
+  const read = (source: CanvasImageSource) => {
+    context.fillStyle = groundOf(renderer.parse(recipe))
+    context.fillRect(0, 0, width, height)
+    context.drawImage(source, 0, 0, width, height)
+    return context.getImageData(0, 0, width, height).data
+  }
+  const picture = read(await renderer.renderBitmap(sitter, recipe, { size: 800, phase }))
+  const written = async (at?: number) => {
+    const { svg } = await toSvg(renderer, sitter, recipe, { size: 800, phase: at })
+    const image = new Image()
+    image.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+    await image.decode()
+    // The font inside the file is ready a moment after the picture is.
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    return difference(read(image), picture)
+  }
+  const found = { paused: await written(phase), still: await written() }
+  renderer.dispose()
+  return found
+}
+
+const harness = { quality, frameAgainst, vectors }
 
 declare global {
   interface Window {
