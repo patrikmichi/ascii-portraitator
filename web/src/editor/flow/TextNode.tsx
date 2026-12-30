@@ -6,7 +6,7 @@ import { Group } from '../inspector/Group'
 import { NumberSetting } from '../inspector/NumberSetting'
 import { SelectSetting } from '../inspector/SelectSetting'
 import { useDragged } from '../inspector/useDragged'
-import { changedText, typed } from '../text/texts'
+import { changedText, textsOf, typed } from '../text/texts'
 import { useTextFonts } from '../text/useTextFonts'
 import { sectionProps, useBranch } from './context'
 import type { FlowNode } from './graph'
@@ -26,7 +26,7 @@ export function TextNode({ node }: { node: FlowNode & { type: 'text' } }) {
   const face = textFontById(text.font)
   const { background, ink, accent } = recipe.color
   return (
-    <NodeCard title="Text" branch={{ id: node.branch, name }} input output menu={<NodeItems node={node} label="Delete text" />}>
+    <NodeCard title={textsOf(recipe).length > 1 ? `Text ${index + 1}` : 'Text'} branch={{ id: node.branch, name }} input output menu={<NodeItems node={node} label="Delete text" />}>
       <LookColors value={accent ? [background, ink, accent] : [background, ink]}>
         <Group>
           <Field label="Words" disabled={disabled} error={missing.length ? `${face.label} has no ${missing.map((letter) => JSON.stringify(letter)).join(', ')}.` : undefined}>

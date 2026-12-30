@@ -112,16 +112,28 @@ const nodeTypes = {
 /** Room around a fitted graph, the dock's at the bottom included. */
 const padding = { top: '24px', right: '24px', bottom: '96px', left: '24px' } as const
 
+/** The number that tells a node from others of its branch that are called the same, if there are any. */
+function numberOf(node: FlowNode, { nodes }: Graph): number | undefined {
+  if (node.type !== 'style' && node.type !== 'text') return
+  const alike = nodes.filter(
+    (each) =>
+      each.type === node.type && each.branch === node.branch && (each.type !== 'style' || each.layer.style.id === (node as typeof each).layer.style.id),
+  )
+  if (alike.length > 1) return alike.map(({ id }) => id).toSorted().indexOf(node.id) + 1
+}
+
 /** What a node is called, which tells it from every other. */
-function nameOf(node: FlowNode, branches: Branches): string {
+function nameOf(node: FlowNode, branches: Branches, graph: Graph): string {
+  const number = numberOf(node, graph)
+  const nth = number ? ` ${number}` : ''
   const branch = 'branch' in node ? `, ${branchName(branches.list.findIndex(({ id }) => id === node.branch)).toLowerCase()}` : ''
   switch (node.type) {
     case 'style':
-      return `Style ${styleById(node.layer.style.id).label}${branch}`
+      return `Style ${styleById(node.layer.style.id).label}${nth}${branch}`
     case 'effect':
       return `Effect ${registry.post.find(({ id }) => id === node.step.id)!.label}${branch}`
     default:
-      return `${node.type[0]!.toUpperCase()}${node.type.slice(1)}${branch}`
+      return `${node.type[0]!.toUpperCase()}${node.type.slice(1)}${nth}${branch}`
   }
 }
 
@@ -186,7 +198,7 @@ function Canvas(props: Props) {
     data: {},
     position: dragged[node.id] ?? positions[node.id] ?? auto[node.id]!,
     selected: node.id === chosen,
-    ariaLabel: nameOf(node, branches),
+    ariaLabel: nameOf(node, branches, graph),
     ...(sizes[node.id] && { measured: sizes[node.id]! }),
   }))
   const edges = graph.edges.map((edge) => ({ ...edge, focusable: false, selectable: false }))

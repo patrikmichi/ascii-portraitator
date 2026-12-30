@@ -38,7 +38,7 @@ export function StyleNode({ node }: { node: FlowNode & { type: 'style' } }) {
   const background = node.background !== undefined
   const shown = tab === 'background' && !background ? 'settings' : tab
   return (
-    <NodeCard title="Style" branch={{ id: node.branch, name, layer: index }} input output menu={<NodeItems node={node} label="Delete style" />}>
+    <NodeCard title={layersOf(recipe, {}).length > 1 ? `Style ${index + 1}` : 'Style'} branch={{ id: node.branch, name, layer: index }} input output menu={<NodeItems node={node} label="Delete style" />}>
       <LookColors value={view.color.accent ? [view.color.background, view.color.ink, view.color.accent] : [view.color.background, view.color.ink]}>
         <Group>
           <SearchSelect label="Style" value={view.style.id} groups={styleChoices} disabled={flow.disabled} onChange={(id) => change((now) => withStyle(now, id))} />

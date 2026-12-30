@@ -302,6 +302,27 @@ test('never shows the picture of a branch that has gone in one that took its pla
   expect(first).toBe(await pixels(preview(page, 2)))
 })
 
+test('tells nodes of one kind apart, and keeps the place with its node when another is deleted', async ({ page }) => {
+  await openFlow(page)
+  await add(page, 'Style layer in branch 1', 'Characters', 'ASCII')
+  await expect(node(page, 'Style ASCII 2, branch 1')).toBeVisible()
+  await expect(node(page, 'Style ASCII 1, branch 1')).toBeVisible()
+  await expect(button(page, 'Style 2 menu, Branch 1')).toBeVisible()
+  await add(page, 'Text in branch 1')
+  await add(page, 'Text in branch 1')
+  const second = node(page, 'Text 2, branch 1')
+  await second.getByRole('textbox', { name: 'Words' }).fill('Second')
+  await second.getByRole('textbox', { name: 'Words' }).blur()
+  await second.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Shift+ArrowDown')
+  const place = (await places(page))['Text 2, branch 1']
+  await node(page, 'Text 1, branch 1').focus()
+  await page.keyboard.press('Delete')
+  await expect(second).toHaveCount(0)
+  await expect.poll(async () => (await places(page))['Text, branch 1']).toBe(place)
+})
+
 test('leaves no node without a use when nodes are deleted', async ({ page }) => {
   await openFlow(page)
   await addBranch(page)
