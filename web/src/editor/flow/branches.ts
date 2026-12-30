@@ -8,6 +8,9 @@ import type { Doc } from '../history'
 
 export const mostBranches = 4
 
+/** What a branch is called, by its place from the top. */
+export const branchName = (index: number): string => `Branch ${index + 1}`
+
 /** One branch: what of the settings is its own, with the shared part written into its recipe. */
 export type Branch = Pick<Doc, 'recipe' | 'source' | 'strength' | 'bypassed'> & { id: number }
 

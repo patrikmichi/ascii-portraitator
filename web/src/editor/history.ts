@@ -1,5 +1,5 @@
 import type { PostStep, Recipe, Turn } from '../engine'
-import { registry } from '../effects'
+import { parseRecipe, registry } from '../effects'
 import type { Picture } from './background/picture'
 import type { Stroke } from './cutout/mask'
 import { applied, changed, select, selectedBranch, single, type Branches } from './flow/branches'
@@ -71,7 +71,7 @@ export type Action =
   | { type: 'select'; id: number }
   /** Adds or removes a branch. */
   | { type: 'branches'; update(branches: Branches): Branches }
-  /** Switches an effect off so that it can come back, switches it on again, or takes it away. */
+  /** Switches an effect off so that it can come back, switches it on as it was or as made, or takes it away. */
   | { type: 'step'; id: string; to: 'off' | 'on' | 'gone' }
   /** Another photo: what was brushed, turned and framed belonged to the one before. A project brings its own settings. */
   | { type: 'photo'; doc?: Doc | undefined }
@@ -180,7 +180,11 @@ function switched(doc: Doc, id: string, to: 'off' | 'on' | 'gone'): Doc {
   const on = doc.recipe.post.find((step) => step.id === id)
   const back = off.find((step) => step.id === id)
   if (to === 'off') return on ? { ...edited(doc, withoutStep(doc.recipe, id)), bypassed: [...kept, on] } : doc
-  if (to === 'on') return back ? { ...edited(doc, withStep(doc.recipe, back)), bypassed: kept } : doc
+  if (to === 'on') {
+    if (on) return doc
+    const step = back ?? parseRecipe({ ...doc.recipe, post: [{ id }] }).post[0]!
+    return { ...edited(doc, withStep(doc.recipe, step)), bypassed: kept }
+  }
   return { ...(on ? edited(doc, withoutStep(doc.recipe, id)) : doc), bypassed: kept }
 }
 

@@ -1,0 +1,32 @@
+@import "@xyflow/react/dist/style.css";
+
+.react-flow {
+  --xy-background-color: var(--canvas);
+  --xy-background-pattern-color: var(--input);
+  --xy-edge-stroke: var(--input);
+  --xy-edge-stroke-width: 1.5px;
+  --xy-connectionline-stroke: var(--foreground);
+  --xy-handle-background-color: var(--card);
+  --xy-handle-border-color: var(--foreground);
+  --xy-attribution-background-color: var(--canvas);
+}
+
+.react-flow__handle {
+  width: 10px;
+  height: 10px;
+}
+
+/* The line under the pointer says whether it can be joined there. */
+.react-flow__connection.invalid {
+  opacity: 0.35;
+}
+
+.react-flow__attribution a {
+  color: var(--muted-foreground);
+}
+
+.react-flow__node:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+  border-radius: var(--radius-xl);
+}

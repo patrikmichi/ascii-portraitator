@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent } from 'react'
 import { toast } from 'sonner'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useMedia } from '@/lib/media'
@@ -22,7 +23,9 @@ import { replaces } from './cutout/stale'
 import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
-import { readBranches, savedBranches } from './flow/branches'
+import { readBranches, savedBranches, single } from './flow/branches'
+import { EffectList } from './flow/EffectList'
+import type { FlowControl } from './flow/FlowView'
 import type { Positions } from './flow/positions'
 import { committed, openedDoc, reduce, showing, start, type Doc, type Source } from './history'
 import { showInPanel } from './inspector/showInPanel'
@@ -54,6 +57,9 @@ import { decodePicture, pictureOf } from './background/picture'
 import { useDecoded } from './background/useDecoded'
 import { turnedSize, upright, type Turned } from './frame/turn'
 import { useRestedTurn } from './frame/useRestedTurn'
+
+/** The graph and its library are loaded when first asked for. */
+const FlowView = lazy(() => import('./flow/FlowView'))
 
 const whole = ({ width, height }: { width: number; height: number }) => ({ x: 0, y: 0, width, height })
 
@@ -102,6 +108,13 @@ export function App() {
   /** The crop is being set on the stage, as one change that can still be given up. */
   const cropping = history.cropping === true
   const settled = committed(history)
+  const [mode, setMode] = useState<'studio' | 'flow'>('studio')
+  // There is no room for a graph on a phone.
+  const narrow = useMedia('(width <= 760px)')
+  const flowing = mode === 'flow' && !narrow
+  const flowControl = useRef<FlowControl>(null)
+  const [flowZoom, setFlowZoom] = useState<number>()
+  const branches = useMemo(() => present.branches ?? single(present), [present])
   const { added, local, reload } = useModels()
   const providers = useMemo(() => [...added, ...(local?.providers ?? [])], [added, local])
   const cutout = useCutout(current, providers, announce)
@@ -224,9 +237,14 @@ export function App() {
     setView(fitted)
   }, [image])
   /** Zooms about the middle of the stage; without a level the picture fits it again. */
-  const zoomTo = useCallback((level: number | undefined) => {
-    setView((now) => (level === undefined ? fitted : { ...now, zoom: level }))
-  }, [])
+  const zoomTo = useCallback(
+    (level: number | undefined) => {
+      if (flowing) flowControl.current?.zoom(level)
+      else setView((now) => (level === undefined ? fitted : { ...now, zoom: level }))
+    },
+    [flowing],
+  )
+  const shownZoom = flowing ? flowZoom : zoom
   // What was brushed belongs to the mask it was brushed on, however the next one comes.
   const landed = useRef<CutResult>(undefined)
   useEffect(() => {
@@ -359,6 +377,8 @@ export function App() {
     const press = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return
       if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return
+      // The graph sees to its own keys, and has no picture to place a text on.
+      if (flowing) return
       if (event.key.toLowerCase() === 't') addText()
       // With the focus on a control the key is its own; a text's frame sees to its keys itself.
       else if ((event.key === 'Delete' || event.key === 'Backspace') && chosenText !== undefined && event.target === document.body) deleteText(chosenText)
@@ -368,7 +388,7 @@ export function App() {
     }
     addEventListener('keydown', press)
     return () => removeEventListener('keydown', press)
-  }, [addText, deleteText, chosenText])
+  }, [addText, deleteText, chosenText, flowing])
 
   const select = useCallback(
     ({ kind, id }: Source) => {
@@ -621,6 +641,38 @@ export function App() {
     setBrush((now) => (now ? undefined : { erase: true, size: 40 }))
   }, [finishCrop])
 
+  const changeMode = useCallback(
+    (next: 'studio' | 'flow') => {
+      finishCrop()
+      setBrush(undefined)
+      setComparing(false)
+      setTextAt(undefined)
+      setMode(next)
+    },
+    [finishCrop],
+  )
+  /** Shows a branch in Studio, at one of its layers. */
+  const selectBranch = useCallback((id: number, layer = 0) => {
+    dispatch({ type: 'select', id })
+    setLayer(layer)
+    setBehind(false)
+    setTextAt(undefined)
+  }, [])
+  const addEffect = useCallback(
+    (effect: string) => {
+      act()
+      dispatch({ type: 'step', id: effect, to: 'on' })
+    },
+    [act],
+  )
+  /** The look, saved look or opened file that settings started from, as made. */
+  const originOf = ({ kind, id, opened }: Source): Recipe | undefined =>
+    (kind === 'look' ? allLooks.find((each) => each.id === id) : kind === 'preset' ? presets.find((each) => each.id === id) : opened)?.recipe
+  const effectsPanel = useMemo(
+    () => (flowing ? <EffectList cutout={hasCutout} onAdd={addEffect} /> : undefined),
+    [flowing, hasCutout, addEffect],
+  )
+
   const bring = useCallback((recipe: Recipe) => {
     dispatch({ type: 'apply', doc: openedDoc('Shared look', recipe) })
     announce('Shared look opened')
@@ -705,8 +757,8 @@ export function App() {
     const press = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || typing(event.target)) return
       const key = event.key.toLowerCase()
-      if ((key === '+' || key === '=') && zoom) zoomTo(stepped(zoom, 1))
-      else if (key === '-' && zoom) zoomTo(stepped(zoom, -1))
+      if ((key === '+' || key === '=') && shownZoom) zoomTo(stepped(shownZoom, 1))
+      else if (key === '-' && shownZoom) zoomTo(stepped(shownZoom, -1))
       else if (key === '0') zoomTo(undefined)
       else if (key === 'z') travel(event.shiftKey ? 'redo' : 'undo')
       else if (key === 'e' && openExport) openExport()
@@ -725,7 +777,7 @@ export function App() {
       removeEventListener('keydown', press)
       removeEventListener('paste', paste)
     }
-  }, [openFile, travel, openExport, zoom, zoomTo])
+  }, [openFile, travel, openExport, shownZoom, zoomTo])
 
   const drag = {
     onDragEnter: (event: DragEvent) => {
@@ -770,24 +822,26 @@ export function App() {
   return (
     <TooltipProvider delay={500}>
       <div className="flex h-dvh flex-col overflow-hidden" {...drag}>
-        <a href="#settings" className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:absolute focus:top-2 focus:left-2">
-          Skip to settings
+        <a href={flowing ? '#flow' : '#settings'} className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:absolute focus:top-2 focus:left-2">
+          {flowing ? 'Skip to the graph' : 'Skip to settings'}
         </a>
         <TopBar
           canUndo={history.past.length > 0 || history.before !== undefined}
           canRedo={history.future.length > 0}
           theme={theme}
-          zoom={current && !cropping ? zoom : undefined}
+          zoom={current && !cropping ? shownZoom : undefined}
+          mode={narrow ? undefined : mode}
+          onMode={changeMode}
           onZoom={zoomTo}
           onUndo={undo}
           onRedo={redo}
           onTheme={toggle}
           onShare={share}
-          comparing={current ? comparing : undefined}
+          comparing={current && !flowing ? comparing : undefined}
           onCompare={compare}
-          cropping={current ? cropping : undefined}
+          cropping={current && !flowing ? cropping : undefined}
           onCrop={cropping ? finishCrop : startCrop}
-          onText={image && textsOf(present.recipe).length < maxTexts ? addText : undefined}
+          onText={image && !flowing && textsOf(present.recipe).length < maxTexts ? addText : undefined}
           onOpenProject={openProjectFile}
           onSaveProject={current && save}
           onImportLook={openImport}
@@ -851,126 +905,204 @@ export function App() {
               onFavorite={favorite}
               onRename={setNaming}
               onDelete={remove}
+              effects={effectsPanel}
             />
           </nav>
-          <main className="min-h-0 min-w-0 bg-canvas [grid-area:stage]">
-            <Stage
-              photo={photo}
-              introducing={introducing}
-              onDismissIntro={dismissIntro}
-              name={current?.name}
-              brush={brush}
-              onBrush={setBrush}
-              onStroke={stroke}
-              strokes={strokes}
-              unpainted={unpainted}
-              view={view}
-              onView={setView}
-              onZoom={setZoom}
-              status={
-                <CutoutStatus
-                  run={cutout.run}
-                  empty={result?.empty === true && !strokes}
-                  onCancel={cutout.cancel}
-                  onRetry={() => {
-                    act()
-                    cutout.retry()
-                  }}
-                />
-              }
-              recipe={present.recipe}
-              opening={opening}
-              problem={problem}
-              dragging={dragging}
-              waiting={waiting}
-              looksOpen={looksOpen}
-              onLooks={toggleLooks}
-              onOpen={browse}
-              onSample={openSample}
-              onShuffle={shuffleNow}
-              onSave={openSaving}
-              onExport={openExport}
-              comparing={comparing}
-              holding={holding}
-              turn={turn}
-              angling={angling}
-              cropping={draft}
-              onCrop={reframe}
-              onCropDone={finishCrop}
-              onCropCancel={cancelCrop}
-              onStyleError={setStyleError}
-              chosenText={chosenText}
-              onSight={seeAt}
-              onPick={pickText}
-              onPlace={placeText}
-              onCommit={commit}
-              onDelete={deleteText}
-              onEdit={editText}
-            />
-          </main>
-          <aside id="settings" aria-label="Settings" tabIndex={-1} className="relative min-h-0 min-w-0 border-l bg-background [grid-area:settings] narrow:border-t narrow:border-l-0">
-            <HistogramPhoto value={photo}>
-              <Inspector
-                section={section}
-                onSection={setSection}
-                name={(look ?? preset ?? shown)?.name ?? 'Custom look'}
-                own={own}
-                strength={present.strength?.value ?? 100}
-                onStrength={strength}
-                photo={small}
-                layer={layer}
-                onLayer={setLayer}
-                behind={behind}
-                onBehind={setBehind}
-                chosenText={chosenText}
-                shape={drawnShape ? drawnShape.width / drawnShape.height : 1}
-                onText={pickText}
-                onAddText={addText}
-                onDeleteText={deleteText}
-                onCutOut={off ? cutOut : undefined}
-                recipe={present.recipe}
-                cutout={hasCutout}
-                masked={mask !== undefined}
-                disabled={!current}
-                faces={faces}
-                styleError={styleError && styleById(stackOf(present.recipe)[styleError.layer]?.style.id ?? '')?.characters ? styleError : undefined}
-                look={layered ? looks.find((each) => each.id === marked.id)?.recipe : undefined}
-                picture={{ chosen: held !== undefined, onChoose: choosePicture, onRemove: removePicture }}
-                tones={tones}
-                change={change}
-                commit={commit}
-                onUncrop={frame || turn ? uncrop : undefined}
-                onResetCutout={off || strokes?.length ? resetCutout : undefined}
-                cutoutSettings={
-                  <CutoutSettings
-                    cutout={cutout}
-                    onAct={act}
-                    added={added}
-                    local={local}
-                    image={image}
-                    opening={current?.opening}
-                    refining={brush !== undefined}
-                    onRefine={refine}
-                    onModelAdded={reload}
-                  />
-                }
-                cropSettings={
-                  <FrameSettings
-                    image={image}
-                    mask={mask}
-                    painting={painting}
-                    cutout={hasCutout}
-                    faces={sought ? undefined : (current.photo.faces ?? [])}
+          <main id="flow" tabIndex={-1} className="min-h-0 min-w-0 bg-canvas [grid-area:stage]" style={flowing && !shortLooks ? { gridColumnEnd: 'settings' } : flowing ? { gridColumn: '1 / -1' } : undefined}>
+            {flowing ? (
+              <HistogramPhoto value={photo}>
+                <Suspense fallback={<Skeleton aria-label="Opening Flow" className="size-full rounded-none" />}>
+                  <FlowView
+                    control={flowControl}
+                    theme={theme}
+                    onZoom={setFlowZoom}
+                    branches={branches}
+                    positions={positions}
+                    onPositions={setPositions}
+                    disabled={!current}
+                    name={current?.name}
+                    small={small}
+                    photo={photo}
+                    cutout={{
+                      on: cutout.on,
+                      transparent,
+                      has: hasCutout,
+                      masked: mask !== undefined,
+                      set: (on) => {
+                        act()
+                        setOn(on)
+                      },
+                    }}
+                    faces={faces}
+                    tones={tones}
+                    picture={{ chosen: held !== undefined, onChoose: choosePicture, onRemove: removePicture }}
+                    frame={frame}
                     turn={turn}
-                    frame={draft ?? frame}
-                    onChange={reframe}
-                    onTurn={reorient}
-                    onCommit={commit}
+                    onFrame={reframe}
+                    onOpen={browse}
+                    onExport={openExport}
+                    ownOf={(id) => {
+                      const branch = branches.list.find((each) => each.id === id)!
+                      return originOf(branch.source) ?? branch.recipe
+                    }}
+                    onChange={change}
+                    commit={commit}
+                    select={selectBranch}
+                    step={(id, effect, to) => {
+                      selectBranch(id)
+                      act()
+                      dispatch({ type: 'step', id: effect, to })
+                    }}
+                    onBranches={(update) => {
+                      act()
+                      setLayer(0)
+                      setBehind(false)
+                      dispatch({ type: 'branches', update })
+                    }}
+                    onApply={(doc) => {
+                      act()
+                      dispatch({ type: 'apply', doc })
+                    }}
+                    lookOf={({ kind, id }) => {
+                      const recipe = originOf({ kind, id })
+                      return recipe && { recipe, source: { kind, id } }
+                    }}
+                    status={
+                      <CutoutStatus
+                        run={cutout.run}
+                        empty={result?.empty === true && !strokes}
+                        onCancel={cutout.cancel}
+                        onRetry={() => {
+                          act()
+                          cutout.retry()
+                        }}
+                      />
+                    }
+                    looks={shortLooks ? { open: looksOpen, onToggle: toggleLooks } : undefined}
+                  />
+                </Suspense>
+              </HistogramPhoto>
+            ) : (
+              <Stage
+                photo={photo}
+                introducing={introducing}
+                onDismissIntro={dismissIntro}
+                name={current?.name}
+                brush={brush}
+                onBrush={setBrush}
+                onStroke={stroke}
+                strokes={strokes}
+                unpainted={unpainted}
+                view={view}
+                onView={setView}
+                onZoom={setZoom}
+                status={
+                  <CutoutStatus
+                    run={cutout.run}
+                    empty={result?.empty === true && !strokes}
+                    onCancel={cutout.cancel}
+                    onRetry={() => {
+                      act()
+                      cutout.retry()
+                    }}
                   />
                 }
+                recipe={present.recipe}
+                opening={opening}
+                problem={problem}
+                dragging={dragging}
+                waiting={waiting}
+                looksOpen={looksOpen}
+                onLooks={toggleLooks}
+                onOpen={browse}
+                onSample={openSample}
+                onShuffle={shuffleNow}
+                onSave={openSaving}
+                onExport={openExport}
+                comparing={comparing}
+                holding={holding}
+                turn={turn}
+                angling={angling}
+                cropping={draft}
+                onCrop={reframe}
+                onCropDone={finishCrop}
+                onCropCancel={cancelCrop}
+                onStyleError={setStyleError}
+                chosenText={chosenText}
+                onSight={seeAt}
+                onPick={pickText}
+                onPlace={placeText}
+                onCommit={commit}
+                onDelete={deleteText}
+                onEdit={editText}
               />
-            </HistogramPhoto>
-          </aside>
+            )}
+          </main>
+          {!flowing && (
+            <aside id="settings" aria-label="Settings" tabIndex={-1} className="relative min-h-0 min-w-0 border-l bg-background [grid-area:settings] narrow:border-t narrow:border-l-0">
+              <HistogramPhoto value={photo}>
+                <Inspector
+                  section={section}
+                  onSection={setSection}
+                  name={(look ?? preset ?? shown)?.name ?? 'Custom look'}
+                  own={own}
+                  strength={present.strength?.value ?? 100}
+                  onStrength={strength}
+                  photo={small}
+                  layer={layer}
+                  onLayer={setLayer}
+                  behind={behind}
+                  onBehind={setBehind}
+                  chosenText={chosenText}
+                  shape={drawnShape ? drawnShape.width / drawnShape.height : 1}
+                  onText={pickText}
+                  onAddText={addText}
+                  onDeleteText={deleteText}
+                  onCutOut={off ? cutOut : undefined}
+                  recipe={present.recipe}
+                  cutout={hasCutout}
+                  masked={mask !== undefined}
+                  disabled={!current}
+                  faces={faces}
+                  styleError={styleError && styleById(stackOf(present.recipe)[styleError.layer]?.style.id ?? '')?.characters ? styleError : undefined}
+                  look={layered ? looks.find((each) => each.id === marked.id)?.recipe : undefined}
+                  picture={{ chosen: held !== undefined, onChoose: choosePicture, onRemove: removePicture }}
+                  tones={tones}
+                  change={change}
+                  commit={commit}
+                  onUncrop={frame || turn ? uncrop : undefined}
+                  onResetCutout={off || strokes?.length ? resetCutout : undefined}
+                  cutoutSettings={
+                    <CutoutSettings
+                      cutout={cutout}
+                      onAct={act}
+                      added={added}
+                      local={local}
+                      image={image}
+                      opening={current?.opening}
+                      refining={brush !== undefined}
+                      onRefine={refine}
+                      onModelAdded={reload}
+                    />
+                  }
+                  cropSettings={
+                    <FrameSettings
+                      image={image}
+                      mask={mask}
+                      painting={painting}
+                      cutout={hasCutout}
+                      faces={sought ? undefined : (current.photo.faces ?? [])}
+                      turn={turn}
+                      frame={draft ?? frame}
+                      onChange={reframe}
+                      onTurn={reorient}
+                      onCommit={commit}
+                    />
+                  }
+                />
+              </HistogramPhoto>
+            </aside>
+          )}
         </div>
         <p role="status" className="sr-only">
           {message}
@@ -993,6 +1125,7 @@ export function App() {
         cutting={cutting}
         name={current?.name}
         recipe={present.recipe}
+        branches={flowing ? branches.list.map(({ recipe }) => recipe) : undefined}
         onClose={closeExport}
         announce={announce}
       />

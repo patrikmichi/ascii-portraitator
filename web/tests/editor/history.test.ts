@@ -302,3 +302,10 @@ it('keeps the branches through a reset and another photo', () => {
   expect(branchesOf(two)).toHaveLength(2)
   expect(two.present.recipe.style.id).toBe(initialDoc.recipe.style.id)
 })
+
+it('switches on an effect the look does not have, as made', () => {
+  const history = after({ type: 'step', id: 'kaleidoscope', to: 'on' })
+  expect(history.present.recipe.post.map(({ id }) => id)).toContain('kaleidoscope')
+  expect(history.past).toHaveLength(1)
+  expect(reduce(history, { type: 'step', id: 'kaleidoscope', to: 'on' }).past).toHaveLength(1)
+})

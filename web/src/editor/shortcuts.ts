@@ -11,6 +11,8 @@ export const shortcuts: readonly { action: string; keys: readonly string[] }[] =
   { action: 'Paste a photo', keys: [modifier, 'V'] },
   { action: 'Show the photo while held', keys: ['\\'] },
   { action: 'Add a text', keys: ['T'] },
+  { action: 'In Flow, move the selected node, further with Shift', keys: ['Arrows'] },
+  { action: 'In Flow, delete the focused node', keys: ['Delete'] },
   { action: 'Move the chosen text, further with Shift', keys: ['Arrows'] },
   { action: 'Delete the chosen text', keys: ['Delete'] },
   { action: 'Keep the crop', keys: ['Enter'] },

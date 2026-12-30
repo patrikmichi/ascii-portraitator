@@ -22,6 +22,7 @@ import { memo } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Separator } from '@/components/ui/separator'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useMedia } from '@/lib/media'
 import type { Theme } from '@/lib/theme'
 import { IconButton } from './IconButton'
@@ -31,6 +32,9 @@ import { maxZoom, minZoom, stepped } from './view'
 interface Props {
   canUndo: boolean
   canRedo: boolean
+  /** Studio or the graph. Absent where there is no room for the graph, and no choice. */
+  mode: 'studio' | 'flow' | undefined
+  onMode(mode: 'studio' | 'flow'): void
   theme: Theme
   /** The photo is laid over part of the artwork. Absent while there is nothing to compare. */
   comparing: boolean | undefined
@@ -60,6 +64,11 @@ interface Props {
   onShortcuts(): void
 }
 
+const modes = [
+  { value: 'studio', label: 'Studio' },
+  { value: 'flow', label: 'Flow' },
+] as const
+
 const keys = (...rest: string[]) => [modifier, ...rest].join('+')
 
 export const TopBar = memo(function TopBar(props: Props) {
@@ -78,6 +87,22 @@ export const TopBar = memo(function TopBar(props: Props) {
           <circle cx="17" cy="17" r="4" />
         </svg>
         <h1 className="truncate font-mono text-[0.9375rem] font-semibold tracking-tight narrow:sr-only">ASCII Portraitator</h1>
+        {props.mode && (
+          <ToggleGroup
+            aria-label="Mode"
+            spacing={0}
+            className="ml-2 shrink-0 rounded-lg bg-muted p-0.5"
+            value={[props.mode]}
+            // Pressing the pressed one again keeps it.
+            onValueChange={(next) => next[0] && props.onMode(next[0] as 'studio' | 'flow')}
+          >
+            {modes.map(({ value, label }) => (
+              <ToggleGroupItem key={value} value={value} className="h-7 rounded-md! px-2.5 text-xs text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground">
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        )}
       </div>
       <div role="toolbar" aria-label="Tools" className="flex items-center gap-0.5">
         <div className="flex items-center narrow:hidden">

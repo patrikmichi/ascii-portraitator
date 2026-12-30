@@ -1,0 +1,163 @@
+import { DownloadIcon, UploadIcon } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
+import { parseRecipe, registry } from '../../effects'
+import { exportSize } from '../../export'
+import { paint, type Picture } from '../bitmaps'
+import { needsMask } from '../catalog'
+import { aspects, reshaped, type FrameAspect } from '../frame/crop'
+import { turnedSize } from '../frame/turn'
+import { AdjustSection } from '../inspector/AdjustSection'
+import { LookColors } from '../inspector/ColorSetting'
+import { EffectSettings } from '../inspector/EffectSettings'
+import { Field } from '../inspector/Field'
+import { Group } from '../inspector/Group'
+import { SearchSelect } from '../inspector/SearchSelect'
+import { SelectSetting } from '../inspector/SelectSetting'
+import { withoutStep, withStep } from '../inspector/steps'
+import { SwitchSetting } from '../inspector/SwitchSetting'
+import { sectionProps, useBranch, useFlow } from './context'
+import { offers, type FlowNode } from './graph'
+import { StyleItems, Submenu } from './menus'
+import { NodeCard } from './NodeCard'
+import { NodeItems } from './NodeItems'
+
+type Of<T extends FlowNode['type']> = FlowNode & { type: T }
+
+function Painted({ picture, label, className }: { picture: Picture; label: string; className: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    // One that was let go has no size, and what the canvas shows of it stays.
+    if (picture.width) paint(canvas.current!, picture)
+  }, [picture])
+  return <canvas ref={canvas} role="img" aria-label={label} className={className} />
+}
+
+export function PhotoNode() {
+  const flow = useFlow()
+  const { photo, small, cutout, frame, turn, disabled } = flow
+  const size = photo ? turnedSize(photo.image, turn) : undefined
+  return (
+    <NodeCard title="Photo" output>
+      <Group>
+        {small && <Painted picture={small.image} label="Photo" className="h-28 w-full rounded-md object-contain" />}
+        {flow.name && (
+          <p className="truncate text-xs text-muted-foreground" title={flow.name}>
+            {flow.name}
+          </p>
+        )}
+        <Button variant="outline" onClick={flow.onOpen}>
+          <UploadIcon />
+          Open photo
+        </Button>
+        <SwitchSetting label="Cut out person" checked={cutout.transparent || cutout.on} disabled={disabled || cutout.transparent} onChange={cutout.set} />
+        <SelectSetting
+          label="Aspect ratio"
+          value={frame?.aspect ?? 'original'}
+          options={aspects}
+          disabled={disabled}
+          onChange={(aspect) => size && flow.onFrame(reshaped(frame, size, aspect as FrameAspect))}
+        />
+      </Group>
+    </NodeCard>
+  )
+}
+
+export function AdjustNode({ node }: { node: Of<'adjust'> }) {
+  const flow = useFlow()
+  const recipe = flow.branches.list[0]!.recipe
+  const shared = { ...recipe, adjust: node.adjust, faceDetail: node.faceDetail }
+  return (
+    <NodeCard
+      title="Adjust"
+      input
+      output
+      menu={
+        <Submenu label="New branch">
+          <StyleItems onChoose={flow.addBranch} />
+        </Submenu>
+      }
+    >
+      <AdjustSection {...sectionProps(flow, shared, undefined)} faces={flow.faces} />
+    </NodeCard>
+  )
+}
+
+export function EffectNode({ node }: { node: Of<'effect'> }) {
+  const { flow, recipe, name } = useBranch(node.branch)
+  const effect = registry.post.find(({ id }) => id === node.step.id)!
+  const free = offers(recipe).effects
+  const choices = registry.post
+    .filter(({ id }) => id === effect.id || (free.includes(id) && (flow.cutout.has || !needsMask(id))))
+    .map(({ id, label }) => ({ value: id, label }))
+  const shared = sectionProps(flow, recipe, node.branch)
+  const replace = (id: string) =>
+    shared.change((now) => withStep(withoutStep(now, effect.id), parseRecipe({ ...now, post: [{ id }] }).post[0]!))
+  return (
+    <NodeCard
+      title={effect.label}
+      branch={{ id: node.branch, name }}
+      input
+      output
+      menu={<NodeItems node={node} label="Delete effect" />}
+    >
+      <LookColors value={[recipe.color.background, recipe.color.ink]}>
+        <Group>
+          <Field
+            label="Effect"
+            disabled={flow.disabled}
+            value={<SearchSelect label="Effect" value={effect.id} groups={[{ label: '', items: choices }]} disabled={flow.disabled || node.off === true} className="max-w-40 text-xs" onChange={replace} />}
+          />
+          <Field
+            label="Bypass"
+            value={<Switch aria-label="Bypass" checked={node.off === true} disabled={flow.disabled} onCheckedChange={(off) => flow.step(node.branch, effect.id, off ? 'off' : 'on')} />}
+          />
+          {!node.off && <EffectSettings effect={effect} step={node.step} {...shared} />}
+          {flow.noted === node.id && (
+            <p role="status" className="text-xs text-muted-foreground">
+              Effects run in a fixed order.
+            </p>
+          )}
+        </Group>
+      </LookColors>
+    </NodeCard>
+  )
+}
+
+export function OutputNode({ node }: { node: Of<'output'> }) {
+  const { flow, name } = useBranch(node.branch)
+  const { photo, previews } = flow
+  const preview = previews.get(node.branch)
+  const size = photo && exportSize('original', photo)
+  return (
+    <NodeCard title="Output" branch={{ id: node.branch, name }} input menu={<NodeItems node={node} label="Delete branch" />}>
+      <Group>
+        {preview?.picture && <Painted picture={preview.picture} label={`Preview, ${name}`} className="max-h-60 w-full object-contain" />}
+        {preview?.problem ? (
+          <p role="alert" className="text-xs text-destructive">
+            The preview could not be drawn. {preview.problem}
+          </p>
+        ) : (
+          (!preview || preview.busy) && <p className="text-xs text-muted-foreground">Rendering…</p>
+        )}
+        {size && (
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {size.width} × {size.height} pixels
+          </p>
+        )}
+        <Button
+          variant="outline"
+          disabled={!flow.onExport}
+          onClick={() => {
+            flow.select(node.branch)
+            flow.onExport?.()
+          }}
+        >
+          <DownloadIcon />
+          Export
+        </Button>
+      </Group>
+    </NodeCard>
+  )
+}
