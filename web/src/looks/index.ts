@@ -83,6 +83,36 @@ export const looks: readonly Look[] = [
   look('projection', 'Hologram', 'ascii', { columns: 120 }, { ...inks('#05100F', '#E8FFFC', '#45F0E0'), post: [post('hologram')] }),
 ]
 
+/** A look set moving. `post` effects it has keep their other settings, and those it lacks are added. */
+function moving(
+  id: string,
+  name: string,
+  of: string,
+  { post: added = [], ...changes }: Changes & { post?: readonly ReturnType<typeof post>[] },
+): Look {
+  const { recipe } = looks.find((each) => each.id === of)!
+  const found = (step: { id: string }) => added.find((each) => each.id === step.id)
+  const steps = [
+    ...recipe.post.map((step) => ({ ...step, params: { ...step.params, ...found(step)?.params } })),
+    ...added.filter((step) => !recipe.post.some(({ id }) => id === step.id)),
+  ]
+  return { id, name, recipe: parseRecipe({ ...recipe, post: steps, ...changes }) }
+}
+
+const moved = (id: string, params: Changes = {}, seconds = 3) => ({ motion: { seconds, effects: [{ id, params }] } })
+
+/** Looks that move, each in a seamless loop. */
+export const motions: readonly Look[] = [
+  moving('m-shimmer', 'Shimmering ASCII', 'a-classic', moved('shimmer')),
+  moving('m-terminal', 'Rolling terminal', 'a-phosphor', { post: [post('crt', { rate: 0.66 })] }),
+  moving('m-braille', 'Appearing Braille', 'br-cyan', moved('reveal', { rate: 0.25, order: 'down', hold: 0.5 }, 4)),
+  moving('m-rain', 'Code rain', 'a-phosphor', { style: { id: 'falling-code', params: { columns: 90, rate: 0.66 } } }),
+  moving('m-signal', 'Broken signal', 'projection', { post: [post('glitch', { rate: 6, density: 0.15 })] }),
+  moving('m-tape', 'Old tape', 'd-sepia', { post: [post('vhs', { rate: 12, amount: 0.6 })] }),
+  moving('m-wave', 'Sunshine wave', 'ht-sun', { post: [post('wave', { rate: 0.66, amount: 0.008 })] }),
+  moving('m-film', 'Film light', 'd-color', { post: [post('light-leak', { rate: 0.33, amount: 0.55 }), post('grain', { rate: 12, amount: 0.18 })] }),
+]
+
 /** Background, ink and accent of the palettes Shuffle draws from, dark grounds and light ones apart. */
 const palettes = {
   dark: [
