@@ -113,3 +113,16 @@ test('counts no failure against work the editor held up with', async ({ page }) 
   }
   await expect.poll(count, { timeout: 15_000 }).toBeNull()
 })
+
+test("says whose work is kept on the screen of a tab that is not keeping its own", async ({ page, context }) => {
+  await withWork(page)
+  const other = await context.newPage()
+  await breakable(other)
+  await other.goto('/')
+  await settled(other)
+  await breaks(other, true)
+  await button(other, 'Shuffle').click()
+  await expect(screen(other)).toContainText('that of another tab')
+  await button(other, 'Start again').click()
+  await expect(other.getByRole('alertdialog')).toContainText('Another tab is keeping its work')
+})

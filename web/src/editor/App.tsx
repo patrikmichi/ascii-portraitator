@@ -17,10 +17,11 @@ import { download } from './export/files'
 import { baseName } from './export/formats'
 import { paintOver } from './cutout/painter'
 import { useBrushed } from './cutout/useBrushed'
-import { foundMask, type Stroke } from './cutout/mask'
+import type { Stroke } from './cutout/mask'
 import { useModels } from './cutout/models'
 import { replaces } from './cutout/stale'
 import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
+import { foundMask } from './cutout/mask'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
 import { readBranches, savedBranches, single, type Branches } from './flow/branches'
@@ -923,7 +924,7 @@ export function App({ session }: { session: Session }) {
           onClearKept={askToClear}
         />
         <KeptNotice trouble={keeping.trouble} readable={keeping.readable} onTakeOver={keeping.takeOver} onRemove={keeping.remove} onSaveProject={current && save} />
-        <ClearDialog open={clearing} onClose={() => setClearing(false)} onClear={keeping.clear} />
+        <ClearDialog open={clearing} elsewhere={keeping.elsewhere} onClose={() => setClearing(false)} onClear={keeping.clear} />
         <input
           ref={pictureInput}
           type="file"

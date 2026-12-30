@@ -420,6 +420,111 @@ test('keeps work again once work whose photo cannot be opened is removed', async
   expect((await stored(page, 'photo'))?.name).toBe('grey-studio.jpg')
 })
 
+/** A second tab on the same work. */
+async function second(page: Page) {
+  const other = await page.context().newPage()
+  await cutoutOff(other)
+  await open(other)
+  return other
+}
+
+/** The photo the settings were written for, and the one that is stored. */
+const photos = async (page: Page) => [(await stored(page, 'settings'))?.photo, (await stored(page, 'photo'))?.id]
+const take = (page: Page) => button(page, "Keep this tab's work").click()
+const storedName = async (page: Page) => (await stored(page, 'photo'))?.name
+
+test('writes all of its work when a tab takes over after the other has opened another photo', async ({ page }) => {
+  await cutoutOff(page)
+  await open(page)
+  await openPhoto(page)
+  await kept(page, '"columns"')
+  const other = await second(page)
+  await openPhoto(page, 'grey-studio')
+  await expect.poll(() => storedName(page)).toBe('grey-studio.jpg')
+  await take(other)
+  await expect.poll(() => storedName(other)).toBe('studio-suit.jpg')
+  const [wrote, holds] = await photos(other)
+  expect(wrote).toBe(holds)
+  await open(other)
+  await expect(canvasOf(other, 'studio-suit.jpg')).toBeVisible()
+  await expect(notice(other, /left as it is/)).toHaveCount(0)
+})
+
+test('removes the kept work for good also in a tab that has lost it again', async ({ page }) => {
+  await cutoutOff(page)
+  await open(page)
+  await openPhoto(page)
+  await kept(page, '"columns"')
+  const other = await second(page)
+  for (const tab of [other, page, other]) {
+    await take(tab)
+    await expect(button(tab, "Keep this tab's work")).toHaveCount(0)
+    await tab.waitForTimeout(300)
+  }
+  await button(page, 'Main menu').click()
+  await page.getByRole('menuitem', { name: 'Remove kept work' }).click()
+  await expect.soft(page.getByRole('alertdialog')).toContainText('Another tab is keeping its work')
+  await button(page, 'Remove').click()
+  await expect(canvasOf(page, 'Back light')).toBeVisible()
+  await type(other, '70')
+  await other.waitForTimeout(500)
+  expect(await stored(other, 'settings')).toBeUndefined()
+})
+
+test('leaves what another tab has kept since, when asked to remove what this one could not read', async ({ page }) => {
+  await cutoutOff(page)
+  await open(page)
+  await openPhoto(page)
+  await kept(page, '"columns"')
+  await store(page, 'settings', 'entry.branches[0].style.id = "nothing"')
+  await open(page)
+  // Both have read it, and this one removes it and goes on to keep its work.
+  const other = await second(page)
+  await button(page, 'Remove it').click()
+  await button(page, 'Remove').click()
+  await openPhoto(page, 'grey-studio')
+  await expect.poll(() => storedName(page)).toBe('grey-studio.jpg')
+
+  await button(other, 'Remove it').click()
+  await button(other, 'Remove').click()
+  await other.waitForTimeout(500)
+  expect(await storedName(other)).toBe('grey-studio.jpg')
+  const [wrote, holds] = await photos(other)
+  expect(wrote).toBe(holds)
+  await expect(other.getByText('has changed since this tab read it')).toBeVisible()
+})
+
+test('writes nothing beside a photo that it has not read or written', async ({ page }) => {
+  await cutoutOff(page)
+  await open(page)
+  await openPhoto(page)
+  await type(page, '90')
+  await kept(page, '"columns":90')
+  await store(page, 'photo', 'entry.id = "another"')
+  const left = JSON.stringify(await stored(page, 'settings'))
+  for (const value of ['100', '110']) await type(page, value)
+  await page.waitForTimeout(500)
+  expect(JSON.stringify(await stored(page, 'settings'))).toBe(left)
+  expect((await stored(page, 'photo'))?.id).toBe('another')
+})
+
+test('writes nothing over work that could not be read from the store', async ({ page }) => {
+  await cutoutOff(page)
+  await open(page)
+  await openPhoto(page)
+  await type(page, '90')
+  await kept(page, '"columns":90')
+  await page.addInitScript(() => {
+    IDBObjectStore.prototype.getAll = () => {
+      throw new DOMException('Unreadable', 'UnknownError')
+    }
+  })
+  await open(page)
+  await openPhoto(page, 'grey-studio')
+  await page.waitForTimeout(500)
+  expect(await storedName(page)).toBe('studio-suit.jpg')
+})
+
 test('opens where the browser refuses the lock along with the storage', async ({ page }) => {
   await page.addInitScript(() => {
     navigator.locks.request = () => Promise.reject(new DOMException('Denied', 'SecurityError'))
@@ -430,8 +535,6 @@ test('opens where the browser refuses the lock along with the storage', async ({
   await open(page)
   await expect(notice(page, /does not let the editor keep your work/)).toBeVisible()
 })
-
-const storedName = async (page: Page) => (await stored(page, 'photo'))?.name
 
 test('keeps no mask of a photo without a subject', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))

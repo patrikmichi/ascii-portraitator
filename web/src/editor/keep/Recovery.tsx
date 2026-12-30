@@ -7,7 +7,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { forgetAttempts } from './attempts'
 import { clearEntries, openStore, readEntries } from './db'
 import { saveKeptAsFile } from './KeptNotice'
-import { own } from './owner'
+import { takeOver, type Session } from './session'
 
 async function withStore<T>(use: (db: IDBDatabase) => Promise<T>): Promise<T> {
   const db = await openStore()
@@ -19,7 +19,9 @@ async function withStore<T>(use: (db: IDBDatabase) => Promise<T>): Promise<T> {
 }
 
 /** `repeated` where bringing the work back has failed twice, so that it is not tried by itself again. */
-export function Recovery({ repeated = false }: { repeated?: boolean }) {
+export function Recovery({ session, repeated = false }: { session: Session; repeated?: boolean }) {
+  /** What is kept is then not what was on this screen. */
+  const elsewhere = !session.owner
   /** Whether there is work on the device; unknown until the store has answered. */
   const [kept, setKept] = useState<boolean>()
   const [asking, setAsking] = useState(false)
@@ -38,7 +40,7 @@ export function Recovery({ repeated = false }: { repeated?: boolean }) {
     try {
       if (kept) {
         // Another tab would go on writing beside a photo that is gone.
-        await own(() => {}, true)
+        await takeOver(session)
         await withStore(clearEntries)
       }
       forgetAttempts()
@@ -57,9 +59,11 @@ export function Recovery({ repeated = false }: { repeated?: boolean }) {
           <p className="max-w-md text-sm text-muted-foreground">
             {!kept
               ? 'No work is kept on this device.'
-              : repeated
-                ? 'Your work is still kept on this device. Save it as a file before you start again.'
-                : 'Your work is kept on this device.'}
+              : elsewhere
+                ? 'The work kept on this device is that of another tab.'
+                : repeated
+                  ? 'Your work is still kept on this device. Save it as a file before you start again.'
+                  : 'Your work is kept on this device.'}
           </p>
         )}
       </div>
@@ -81,7 +85,10 @@ export function Recovery({ repeated = false }: { repeated?: boolean }) {
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogContent>
           <AlertDialogTitle className="text-base font-semibold">Start again without your work?</AlertDialogTitle>
-          <AlertDialogDescription>The photo, cutout, settings and Flow branches kept on this device are deleted for good.</AlertDialogDescription>
+          <AlertDialogDescription>
+            {elsewhere && 'Another tab is keeping its work on this device, and that is what gets removed. '}
+            The photo, cutout, settings and Flow branches kept on this device are deleted for good.
+          </AlertDialogDescription>
           <div className="flex justify-end gap-2">
             <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
             <Button onClick={() => void startAgain()}>Remove and start again</Button>
@@ -93,7 +100,7 @@ export function Recovery({ repeated = false }: { repeated?: boolean }) {
   )
 }
 
-export class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+export class Boundary extends Component<{ session: Session; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false }
 
   static getDerivedStateFromError() {
@@ -105,6 +112,6 @@ export class Boundary extends Component<{ children: ReactNode }, { failed: boole
   }
 
   override render() {
-    return this.state.failed ? <Recovery /> : this.props.children
+    return this.state.failed ? <Recovery session={this.props.session} /> : this.props.children
   }
 }

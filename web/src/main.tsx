@@ -18,9 +18,9 @@ if (root) {
     createRoot(root).render(
       <StrictMode>
         {stuck ? (
-          <Recovery repeated />
+          <Recovery session={session} repeated />
         ) : (
-          <Boundary>
+          <Boundary session={session}>
             <App session={session} />
           </Boundary>
         )}

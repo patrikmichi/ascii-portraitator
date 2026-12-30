@@ -38,7 +38,8 @@ export function KeptNotice({
   /** Whether the store can be read at all, which one changed by a newer version cannot. */
   readable: boolean
   onTakeOver(): void
-  onRemove(): Promise<void>
+  /** Resolves to false where the store has come to hold something else, which was left alone. */
+  onRemove(): Promise<boolean>
   /** Absent while there is no picture. */
   onSaveProject: (() => void) | undefined
 }) {
@@ -79,7 +80,10 @@ export function KeptNotice({
                 <Button
                   onClick={() => {
                     setAsking(false)
-                    onRemove().catch(() => toast.error('The kept work could not be removed.'))
+                    onRemove().then(
+                      (removed) => removed || toast.error('The kept work has changed since this tab read it, so it was left alone. Reload to see it.'),
+                      () => toast.error('The kept work could not be removed.'),
+                    )
                   }}
                 >
                   Remove

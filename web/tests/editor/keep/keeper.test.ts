@@ -59,7 +59,23 @@ test('holds the settings of a photo back until it has arrived, and writes it in 
   keeper.save({ ...first, doc: { ...first.doc, recipe: recipe(100) } })
   expect(writes).toHaveLength(1)
   keeper.save({ ...first, doc: { ...first.doc, recipe: recipe(110) } }, true)
-  expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'settings'])
+  expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'picture', 'settings'])
+})
+
+test('holds the settings back while a mask is on its way too', async () => {
+  const { writes, write } = store()
+  const keeper = createKeeper(write, () => {})
+  const first = state(90)
+  keeper.save(first)
+  writes[0]!.done()
+  await tick()
+  const next = { ...first, mask: { width: 2, height: 1, data: new Uint8Array([9, 9]) } }
+  keeper.save(next)
+  keeper.save({ ...next, doc: { ...next.doc, recipe: recipe(100) } })
+  expect(writes).toHaveLength(2)
+  writes[1]!.done()
+  await tick()
+  expect(keys(writes[2]!.entries)).toEqual(['settings'])
 })
 
 test('removes the stored mask once there is none', async () => {
