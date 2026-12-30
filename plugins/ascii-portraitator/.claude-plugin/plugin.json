@@ -1,9 +1,9 @@
 {
   "name": "ascii-portraitator",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "license": "MIT",
   "author": {
     "name": "Patrik Michalicka"
   },
-  "description": "ASCII Portraitator renders portraits from photos in twelve ASCII, pixel, and print styles."
+  "description": "Turn photos into ASCII, pixel, print, and line-style art in 40 styles, with the portraitator program."
 }

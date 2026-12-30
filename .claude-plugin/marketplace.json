@@ -8,7 +8,7 @@
     {
       "name": "ascii-portraitator",
       "source": "./plugins/ascii-portraitator",
-      "description": "Render portraits from photos in seven ASCII and pixel styles with editable palettes."
+      "description": "Turn photos into ASCII, pixel, print, and line-style art in 40 styles, with the portraitator program."
     }
   ]
 }

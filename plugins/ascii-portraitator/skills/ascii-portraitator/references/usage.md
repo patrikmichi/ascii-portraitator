@@ -1,62 +1,57 @@
 # Usage
 
-Attach a headshot in a code-enabled chat, then ask:
+## Set up
 
-> Use the ascii-portraitator skill on my attached photo. Ask me which style and palette to use if I haven't supplied them.
+The program is one file with the editor inside. It draws with Google Chrome or Chromium, which has to be installed; nothing is downloaded for it.
 
-The commands below run from the directory containing this skill's `SKILL.md` and `palettes.yaml`. When running the CLI from another working directory, use the full script path and pass `--out` for a writable output directory.
-
-## Python CLI
-
-Install the lightweight base requirements on Windows, macOS, or Linux.
+Build it from a checkout of [the repository](https://github.com/patrikmichi/ascii-portraitator) with Go 1.26 or later, Node.js 24 or later, and pnpm. The web build comes first, because the program contains it.
 
 ```sh
-python -m pip install -r requirements.txt
+pnpm -C web install --frozen-lockfile
+pnpm -C web run build
+go build ./cmd/portraitator
 ```
 
-For photos with busy backgrounds, use Python 3.12 or 3.13 and install the optional CPU model backend. The first call downloads the selected model. Mask inference runs locally. [rembg setup and local models](https://github.com/danielgatis/rembg#installation)
+Put the resulting `portraitator` (`portraitator.exe` on Windows) in a folder on your `PATH`.
+
+## Render
 
 ```sh
-python -m pip install -r requirements-masking.txt
+portraitator render headshot.jpg --style dither --preset white-on-purple
+portraitator render headshot.jpg --look riso
+portraitator render headshot.jpg --style all --preset purple-on-white --out portraits
+portraitator render headshot.jpg --style pixel --matte person
+portraitator render headshot.png --style half-block --matte key --key "deep purple" --text
+portraitator render headshot.jpg --mask headshot-mask.png --style braille --size 4096
+portraitator grid headshot.jpg --styles braille,halftone,crosshatch,hex-mosaic,poster-ink,scanlines
 ```
 
-Use `py -3` if that is how Python is launched on your Windows system.
+In an aligned mask, white keeps the subject and black removes the backdrop. `--columns` sets the density, `--padding` the space around the subject, and `--size` the longest edge, up to 8192 pixels. `portraitator render --help` lists every option.
+
+## Styles
+
+| Group | Styles |
+| --- | --- |
+| Characters | `ascii`, `edge-ascii`, `braille`, `half-block`, `full-block`, `word-fill`, `falling-code`, `typewriter` |
+| Pixels and lights | `pixel`, `dither`, `led` |
+| Print | `halftone`, `cmyk-halftone`, `risograph`, `poster-ink`, `stipple`, `woodcut`, `comic`, `paper-cut` |
+| Lines | `engraved`, `scanlines`, `wave-lines`, `spiral`, `flow-lines`, `contour-map`, `concentric-rings` |
+| Shapes | `low-poly`, `stained-glass`, `triangles`, `circle-packing`, `hex-mosaic`, `voxel` |
+| Craft | `toy-bricks`, `cross-stitch`, `knit`, `fuse-beads`, `mosaic` |
+| Drawn | `oil-paint`, `pencil-sketch`, `crosshatch` |
+
+## Looks
+
+Pass an id with `--look`.
+
+`a-classic` (Classic ASCII), `a-phosphor` (Green terminal), `a-colorblocks` (Color block ASCII), `br-cyan` (Braille cyan), `br-ink` (Braille on white), `h-color` (Half block color), `px-pop` (Pixel punctuation), `d-handheld` (Handheld green), `d-atkinson` (1-bit desktop), `d-color` (Dither color), `d-sepia` (Sepia dither), `led-amber` (LED amber), `led-ice` (LED ice), `ht-sun` (Halftone sunshine), `ht-color` (Halftone color), `cmyk` (Navy rosette print), `riso` (Risograph), `riso-sun` (Orange riso), `poster-screen` (Screenprint), `poster-sticker` (Poster sticker), `stipple-gold` (Stipple gold), `wood` (Woodcut), `comic` (Comic ink), `comic-sticker` (Comic sticker), `engraved-note` (Banknote), `scan-navy` (Scanline navy), `spiral-ink` (Spiral), `flow-red` (Flow lines), `contour-topo` (Topographic), `rings-ink` (Record rings), `low-duo` (Low poly duotone), `glass` (Stained glass), `tri-photo` (Triangles), `hex-photo` (Honeycomb), `bricks` (Toy bricks), `beads` (Fuse beads), `beads-ember` (Ember beads), `knit-color` (Knit), `knit-wool` (Wool knit), `stitch` (Cross-stitch), `mosaic-tiles` (Tile mosaic), `voxel-candy` (Candy cubes), `oil-blur` (Painted over blur), `pencil` (Pencil sketch), `block-duo` (Duotone blocks), `thermal` (Thermal camera), `sorted` (Pixel sorted), `mirrors` (Kaleidoscope), `afterimage` (Afterimage), `marbled` (Marbled ink), `ribbed` (Behind fluted glass), `anamorphic` (Light streaks), `projection` (Hologram).
+
+## Colors
+
+Presets: `white-on-purple` (default), `purple-on-white`, `pink-on-white`, `purple-pink-on-white`, `navy`, `soft-blue`, `royal-blue`, `black`.
+
+For your own colors, pass `--background`, `--ink`, and optionally `--accent`, as hex values or names.
 
 ```sh
-python scripts/render.py headshot.jpg --style dither --preset white-on-purple
-python scripts/render.py headshot.jpg --style all --preset purple-on-white --out portraits
-python scripts/render.py headshot.jpg --grid --preset white-on-purple --matte person --model isnet-general-use
-python scripts/render.py headshot.jpg --grid --grid-styles braille halftone crosshatch hex-mosaic poster-ink scanlines
-python scripts/render.py headshot.png --style braille --text
-python scripts/render.py headshot.jpg --style voxel --background white --ink "deep purple" --accent "#FF9292"
-python scripts/render.py headshot.jpg --style pixel --matte person --model isnet-general-use
-python scripts/render.py headshot.png --style half-block --matte key --key "deep purple" --text
+portraitator render headshot.jpg --style voxel --background white --ink "deep purple" --accent "#FF9292"
 ```
-
-For an aligned grayscale mask, white preserves the subject and black removes the backdrop.
-
-```sh
-python scripts/render.py headshot.jpg --mask headshot-mask.png --style all --size 4096
-```
-
-Use `--columns` for custom density, `--padding` for space around the subject, and `--size` to choose output resolution independently. The `--text` option adds ASCII or UTF-8 block text alongside the PNG. The PNG preserves all tonal colors, including both halves of each half-block cell.
-
-The `--grid` option produces one 4096 × 2833 PNG with the default six styles. To set the panel order, pass six different styles with `--grid-styles`, for example `--grid-styles ascii braille dither voxel pixel full-block`.
-
-## Palette registry
-
-Edit `palettes.yaml` to change the default or add a named preset. The file uses JSON-compatible YAML, so Python and JavaScript read it without additional parsers. Each preset has a `label`, `background`, and `ink`, plus an optional `accent`. An `aliases` mapping can give brand colors human-readable names. Use `--palettes` to point the CLI to a different registry, or use one-off `--background`, `--ink`, and `--accent` flags.
-
-## Browser
-
-Start the local server from the skill directory. Open `assets/renderer.html` directly or open `http://127.0.0.1:8765`. With the optional masking requirements, both use the same local person model as the CLI's high-quality mode.
-
-```sh
-python scripts/serve.py
-```
-
-Upload a photo and select **Photo colors** to draw the whole scene in its original colors, or use **Detected palette** for fewer colors. The CLI equivalent is `--matte keep --aspect original --color-mode photo`. Use `--color-mode photo-palette --palette-size 6` to quantize the colors.
-
-Enable **Remove background** to detect the subject. Adjust the mask with Erase, Restore, and Undo. **Adjust crop** shows framing guides for masked portraits and locks the crop across styles when you move or zoom it. Pick **Grid** to preview selected styles together or generate each file individually. The export menu offers 2K, 4K, and the original size.
-
-For website integration, load `scripts/renderer.js`, call `PortraitRenderer.configure(registry)` with the parsed palette registry, then call `PortraitRenderer.render(imageData, canvas, options)`. Pass an `ImageData` sampled at up to about 960 pixels on the longest edge. Options include `style`, `preset`, `size`, `aspect`, `background`, `ink`, `accent`, `colorMode`, `paletteSize`, `matte`, `key`, `tolerance`, `padding`, and `columns`.
