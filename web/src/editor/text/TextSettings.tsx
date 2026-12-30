@@ -41,6 +41,13 @@ export function TextSettings({ index, text, shape, recipe, cutout, disabled, cha
     return () => cancelAnimationFrame(frame)
   }, [])
   const font = useTextFonts([text])(text)
+  // Drawn in cells, a small text would not be read, so it grows in the same step, for which its font is needed.
+  const [joining, setJoining] = useState(false)
+  useEffect(() => {
+    if (!joining || !font) return
+    setJoining(false)
+    set({ into: true, size: raisedSize(recipe, text, shape, cutout, font) })
+  }, [joining, font])
   const missing = [...new Set([...refused, ...(font ? missingLetters(words.value, font) : [])])]
   const face = textFontById(text.font)
   const weights = Object.keys(face.files).map(Number) as TextWeight[]
@@ -94,16 +101,15 @@ export function TextSettings({ index, text, shape, recipe, cutout, disabled, cha
         </Field>
         <SelectSetting
           label="Draw as"
-          value={text.into ? 'into' : 'over'}
+          value={text.into || joining ? 'into' : 'over'}
           options={[
             { value: 'over', label: 'Plain' },
             { value: 'into', label: 'In picture style' },
           ]}
           disabled={disabled}
           onChange={(as) => {
-            // Drawn in cells, a small text would not be read, so it grows in the same step.
-            const size = as === 'into' && font ? raisedSize(recipe, text, shape, cutout, font) : text.size
-            set({ into: as === 'into', size })
+            setJoining(as === 'into')
+            if (as === 'over' && text.into) set({ into: false })
           }}
         />
         {text.into && !reads(recipe, text, shape, cutout) && (

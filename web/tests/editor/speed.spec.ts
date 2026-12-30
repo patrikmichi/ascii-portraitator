@@ -313,6 +313,13 @@ const answered = (control: Locator, event: { key: string; altKey: boolean } | 'p
     return performance.now() - from
   }, [event, where] as const)
 
+/** The middle one of three answers: a hosted machine now and then holds a single one up. */
+async function usualAnswer(answer: (time: number) => Promise<number>): Promise<number> {
+  const times = []
+  for (let time = 0; time < 3; time++) times.push(await answer(time))
+  return times.sort((a, b) => a - b)[1]!
+}
+
 test('answers an opacity drag and a reorder of four layers at once, and holds the page up for no long task', async ({ page, browser }) => {
   await open(page)
   await page.getByRole('tab', { name: 'Layers' }).click()
@@ -352,7 +359,12 @@ test('answers an opacity drag and a reorder of four layers at once, and holds th
     { settled },
   )
   expect(await rows.allInnerTexts()).not.toEqual(order)
-  const key = await answered(rows.nth(2), { key: 'ArrowUp', altKey: true })
+  // Up, down and up again.
+  const key = await usualAnswer(async (time) => {
+    const answer = await answered(rows.nth(time % 2 ? 1 : 2), { key: time % 2 ? 'ArrowDown' : 'ArrowUp', altKey: true })
+    await settled()
+    return answer
+  })
 
   const times = { opacity: opacity.longest, reorder: reorder.longest, 'answer to a press': Math.round(slider), 'answer to a key': Math.round(key) }
   console.log('longest tasks and first answers, ms, layers', JSON.stringify(times))
@@ -512,11 +524,14 @@ test('answers typing and a drag of a text at once, and holds the page up for no 
   for (const drawn of ['Plain', 'In picture style']) {
     await page.getByRole('button', { name: drawn, exact: true }).click()
     await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
-    const moved = await answered(page.locator('[data-text]'), { key: 'ArrowRight', altKey: false }, 'main')
+    const moved = await usualAnswer(async () => {
+      const answer = await answered(page.locator('[data-text]'), { key: 'ArrowRight', altKey: false }, 'main')
+      await page.locator('[data-text]').evaluate((frame) => frame.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true })))
+      await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+      return answer
+    })
     console.log(`first answer, ms, an arrow on a text, ${drawn}`, Math.round(moved))
     expect(moved).toBeLessThan(limit)
-    await page.locator('[data-text]').evaluate((frame) => frame.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true })))
-    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
     const frame = (await page.locator('[data-text]').boundingBox())!
     const [x, y] = [frame.x + frame.width / 2, frame.y + frame.height / 2]
     await judge(browser, page, `dragging a text, ${drawn}`, async () => {
