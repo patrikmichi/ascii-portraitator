@@ -12,6 +12,8 @@ export type Param = {
   label: string
   /** Shown with the effect; the others are under "More settings". */
   primary?: boolean
+  /** A rate a second at which the effect moves, 0 for still. An effect has at most one. */
+  motion?: boolean
 } & (
   | { type: 'number'; default: number; min: number; max: number; step?: number; integer?: boolean }
   | { type: 'choice'; default: string; options: readonly { value: string; label: string }[] }
@@ -80,6 +82,8 @@ export interface CellContext {
   columns: number
   rows: number
   seed: number
+  /** How far into its repeat a moving style is, 0 to below 1. Left out or 0 when still. */
+  cycle?: number
   painter: Painter
   /**
    * How much of each zone each character of the style covers in the recipe's font, for
@@ -127,12 +131,21 @@ export interface PostEffect extends Definition {
   spills?(params: Params): boolean
 }
 
-export type Effect = AdjustEffect | StyleEffect | PostEffect
+/**
+ * Moves the marks of a style. Its passes run over each layer before the backdrop is added, and
+ * only while its rate is above 0 and a phase is drawn.
+ */
+export interface MotionEffect extends Definition {
+  kind: 'motion'
+}
+
+export type Effect = AdjustEffect | StyleEffect | PostEffect | MotionEffect
 
 export interface Registry {
   adjustments: readonly AdjustEffect[]
   styles: readonly StyleEffect[]
   post: readonly PostEffect[]
+  motion: readonly MotionEffect[]
 }
 
 function unique(ids: readonly string[], what: string): void {
@@ -145,6 +158,7 @@ export function createRegistry(effects: readonly Effect[]): Registry {
     adjustments: effects.filter((effect) => effect.kind === 'adjust'),
     styles: effects.filter((effect) => effect.kind === 'style'),
     post: effects.filter((effect) => effect.kind === 'post'),
+    motion: effects.filter((effect) => effect.kind === 'motion'),
   }
   unique(effects.map((effect) => effect.id), 'effect')
   unique(registry.adjustments.flatMap((effect) => effect.params.map((param) => param.id)), 'adjustment param')

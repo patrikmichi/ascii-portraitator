@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseRecipe, registry } from '../../src/effects'
 import { rgb } from '../../src/engine'
-import { looks, shuffle } from '../../src/looks'
+import { looks, motions, shuffle } from '../../src/looks'
 
 const unique = (values: readonly string[]) => new Set(values).size === values.length
 
@@ -32,6 +32,22 @@ describe('looks', () => {
       'wave-lines',
       'word-fill',
     ])
+  })
+})
+
+describe('motions', () => {
+  it('are eight, each valid, with its own id and name', () => {
+    expect(motions.length).toBe(8)
+    expect(unique([...looks, ...motions].map(({ id }) => id))).toBe(true)
+    expect(unique(motions.map(({ name }) => name))).toBe(true)
+    for (const { id, recipe } of motions) expect(parseRecipe(recipe), id).toEqual(recipe)
+  })
+
+  it('each have something that moves', () => {
+    for (const { id, recipe } of motions) {
+      const effects = [recipe.style, ...recipe.post, ...(recipe.motion?.effects ?? [])]
+      expect(effects.some(({ params }) => (params.rate as number) > 0), id).toBe(true)
+    }
   })
 })
 

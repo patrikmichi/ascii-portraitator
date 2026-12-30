@@ -12,6 +12,7 @@ export const glitch: PostEffect = {
   params: [
     { id: 'amount', label: 'Shift', type: 'number', default: 0.025, min: 0, max: 0.06, primary: true },
     { id: 'density', label: 'Bands', type: 'number', default: 0.18, min: 0, max: 1, primary: true },
+    { id: 'rate', label: 'Changes a second', type: 'number', default: 0, min: 0, max: 12, motion: true },
   ],
   passes: [
     {
@@ -25,8 +26,10 @@ vec4 effect(vec2 position) {
   for (int size = 0; size < 2; size++) {
     float height = size == 0 ? 0.035 : 0.006;
     int band = int(floor(position.y / (u_unit * height)));
-    if (hash(ivec2(band, size * 3)) < u_density * (size == 0 ? 0.6 : 1.0)) {
-      float to = (hash(ivec2(band, size * 3 + 1)) * 2.0 - 1.0) * (size == 0 ? 1.0 : 0.5);
+    // Each step of a moving picture throws other bands.
+    int draw = size * 3 + int(u_step) * 16;
+    if (hash(ivec2(band, draw)) < u_density * (size == 0 ? 0.6 : 1.0)) {
+      float to = (hash(ivec2(band, draw + 1)) * 2.0 - 1.0) * (size == 0 ? 1.0 : 0.5);
       shift = clamp(shift + to, -1.0, 1.0);
     }
   }

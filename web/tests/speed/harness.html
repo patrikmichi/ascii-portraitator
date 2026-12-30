@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Frame speed</title>
+    <style>
+      body { font: 14px/1.4 system-ui, sans-serif; margin: 1.5rem; }
+      td, th { padding: 0.1rem 0.75rem; text-align: right; }
+      td:first-child, th:first-child { text-align: left; }
+      textarea { display: block; width: 36rem; height: 8rem; margin-top: 1rem; }
+    </style>
+  </head>
+  <body>
+    <h1>Frame speed</h1>
+    <p>100 frames of a still portrait at 720px in every style, then in every motion.</p>
+    <button type="button">Measure</button>
+    <p id="note" role="status"></p>
+    <table>
+      <thead><tr><th>Style or motion</th><th>Median ms</th><th>95th percentile ms</th><th>Within 40 ms</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <textarea readonly aria-label="Table as text"></textarea>
+    <script type="module" src="./harness.ts"></script>
+  </body>
+</html>

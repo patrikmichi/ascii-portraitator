@@ -1,7 +1,7 @@
 import '../rendering/harness'
 import { styleGroups } from '../../src/effects'
 import type { Photo, Recipe } from '../../src/engine'
-import { looks, shuffle } from '../../src/looks'
+import { looks, motions, shuffle } from '../../src/looks'
 import { modnetProvider } from '../../src/masking'
 
 const { engine, effects, detectFaces, decode } = window.studio
@@ -38,11 +38,31 @@ async function thumbnail(image: ImageData, size: number): Promise<string> {
   }
   context.imageSmoothingQuality = 'high'
   context.drawImage(await createImageBitmap(image), 0, 0, canvas.width, canvas.height)
+  return webp(canvas)
+}
+
+async function webp(canvas: OffscreenCanvas): Promise<string> {
   const blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.82 })
   const bytes = new Uint8Array(await blob.arrayBuffer())
   let binary = ''
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
   return btoa(binary)
+}
+
+/** Frames a row of the image that holds a loop. */
+const across = 12
+
+/** Every frame of a moving recipe's loop at `rate` a second, side by side and row by row in one WebP. */
+async function loop(name: string, recipe: Recipe, size: number, rate: number): Promise<{ image: string; frames: number }> {
+  const frames = (recipe.motion?.seconds ?? engine.loopSeconds.default) * rate
+  let sheet: OffscreenCanvas | undefined
+  for (let i = 0; i < frames; i++) {
+    const frame = await renderer.renderBitmap(await photo(name), recipe, { size, phase: i / frames })
+    sheet ??= new OffscreenCanvas(frame.width * across, frame.height * Math.ceil(frames / across))
+    sheet.getContext('2d')!.drawImage(frame, (i % across) * frame.width, Math.floor(i / across) * frame.height)
+    frame.close()
+  }
+  return { image: await webp(sheet!), frames }
 }
 
 /** How far apart the darkest and lightest tones are, 0 to 1, leaving out 2% at each end. Clear places count as white. */
@@ -62,7 +82,7 @@ function range({ data }: ImageData): number {
   return at(0.98) - at(0.02)
 }
 
-const gallery = { looks, shuffle, styleGroups, photo, render, thumbnail, range }
+const gallery = { looks, motions, shuffle, styleGroups, photo, render, loop, across, thumbnail, range }
 
 declare global {
   interface Window {

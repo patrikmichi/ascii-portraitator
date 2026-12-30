@@ -8,6 +8,7 @@ export const crt: PostEffect = {
   params: [
     { id: 'lines', label: 'Scan lines', type: 'number', default: 220, min: 100, max: 420, step: 1, integer: true, primary: true },
     { id: 'intensity', label: 'Intensity', type: 'number', default: 0.55, min: 0, max: 1, primary: true },
+    { id: 'rate', label: 'Rolls a second', type: 'number', default: 0, min: 0, max: 2, motion: true },
   ],
   passes: [
     {
@@ -32,6 +33,9 @@ vec4 effect(vec2 position) {
   beam *= mix(vec3(1.0), 0.55 + 0.9 * stripes, u_intensity * 0.45 * fine);
   // Gives back the light the gaps take.
   beam *= 1.0 + 0.4 * u_intensity * fine;
+  // A moving screen has a darker band rolling down it, as a camera sees one.
+  float roll = pow(0.5 + 0.5 * cos(6.2831853 * (position.y / u_size.y - u_cycle)), 6.0);
+  beam *= 1.0 - 0.45 * u_intensity * u_moving * roll;
   return vec4(min(beam, 1.0), color.a);
 }`,
     },
