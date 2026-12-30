@@ -35,7 +35,7 @@ export function createKeeper(write: (entries: Entries) => Promise<void>, told: (
     const mask: Mask | undefined = state.mask
     if (mask && (another || sending || mask.data !== sent.mask)) {
       entries.mask = { photo: photo.id, width: mask.width, height: mask.height, data: mask.data }
-    } else if (another) entries.mask = undefined
+    } else if (!mask && (another || sent.mask)) entries.mask = undefined
     const picture = state.doc.picture
     if (picture && picture.file !== sent.picture) {
       entries.picture = { file: picture.file, tone: picture.tone, shape: picture.shape }
@@ -45,7 +45,7 @@ export function createKeeper(write: (entries: Entries) => Promise<void>, told: (
     if (text !== sent.settings || another) entries.settings = settings
     if (!Object.keys(entries).length) return
 
-    sent = { photo, mask: mask?.data ?? (another ? undefined : sent.mask), picture: picture?.file, settings: text }
+    sent = { photo, mask: mask?.data, picture: picture?.file, settings: text }
     const carries = 'photo' in entries
     if (carries) sending = true
     write(entries).then(

@@ -62,6 +62,18 @@ test('holds the settings of a photo back until it has arrived, and writes it in 
   expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'settings'])
 })
 
+test('removes the stored mask once there is none', async () => {
+  const { writes, write } = store()
+  const keeper = createKeeper(write, () => {})
+  const first = state(90)
+  keeper.save(first)
+  writes[0]!.done()
+  await tick()
+  keeper.save({ ...first, mask: undefined })
+  expect(keys(writes[1]!.entries)).toContain('mask')
+  expect(writes[1]!.entries.mask).toBeUndefined()
+})
+
 test('writes everything again after a failure, and says when it is kept once more', async () => {
   const { writes, write } = store()
   const told: boolean[] = []

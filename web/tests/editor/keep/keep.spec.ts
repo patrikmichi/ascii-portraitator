@@ -430,3 +430,28 @@ test('opens where the browser refuses the lock along with the storage', async ({
   await open(page)
   await expect(notice(page, /does not let the editor keep your work/)).toBeVisible()
 })
+
+const storedName = async (page: Page) => (await stored(page, 'photo'))?.name
+
+test('keeps no mask of a photo without a subject', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await open(page)
+  const flat = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(320, 320)
+    const context = canvas.getContext('2d')!
+    context.fillStyle = '#808080'
+    context.fillRect(0, 0, 320, 320)
+    return [...new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())]
+  })
+  await page.getByLabel('Photo file').setInputFiles({ name: 'flat.png', mimeType: 'image/png', buffer: Buffer.from(flat) })
+  const none = page.getByText('No subject found')
+  await expect(none).toBeVisible({ timeout: 180_000 })
+  await expect.poll(() => storedName(page)).toBe('flat.png')
+  await page.waitForTimeout(500)
+  await settled(page)
+  const before = await pixels(page)
+  expect(await stored(page, 'mask')).toBeUndefined()
+  await open(page)
+  await expect(none).toBeVisible({ timeout: 180_000 })
+  await expect.poll(() => pixels(page)).toBe(before)
+})

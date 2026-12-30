@@ -17,7 +17,7 @@ import { download } from './export/files'
 import { baseName } from './export/formats'
 import { paintOver } from './cutout/painter'
 import { useBrushed } from './cutout/useBrushed'
-import type { Stroke } from './cutout/mask'
+import { foundMask, type Stroke } from './cutout/mask'
 import { useModels } from './cutout/models'
 import { replaces } from './cutout/stale'
 import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
@@ -276,7 +276,7 @@ export function App({ session }: { session: Session }) {
   const untouched = introducing && actedOn !== image && !history.past.length
   const state: State | undefined =
     current && settledOn === image && !untouched
-      ? { name: current.name, photo: current.file, mask: cutout.kept?.mask, cutout: cutout.on, doc: settled, positions }
+      ? { name: current.name, photo: current.file, mask: foundMask(cutout.kept), cutout: cutout.on, doc: settled, positions }
       : undefined
   const keeping = useKeeping(session, state, () => state && { ...state, doc: present }, restoring, unopened)
   const [clearing, setClearing] = useState(false)
