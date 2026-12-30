@@ -1,4 +1,4 @@
-/** The styles that the old renderer also draws, and what their references are made of. */
+/** The styles whose references come from the renderer of version 0.4.0, and what they are made of. */
 export const ported = [
   'ascii',
   'dense',

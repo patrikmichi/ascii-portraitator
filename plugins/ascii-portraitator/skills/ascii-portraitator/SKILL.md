@@ -15,7 +15,7 @@ Run `portraitator --help`. If the command is missing, read [setup](references/us
 
 If style or palette is missing, ask for the missing choices together before rendering.
 
-- **Look** — a ready-made combination of style, colors, and effects, such as `a-classic` (Classic ASCII), `riso` (Risograph), or `poster-sticker` (Poster sticker). Pass it with `--look`.
+- **Look** — a ready-made combination of style, colors, and effects, such as `a-classic` (Classic ASCII), `riso` (Risograph), or `poster-sticker` (Poster sticker). Pass its id with `--look`; [usage](references/usage.md#looks) lists all of them.
 - **Style** — one of 40, listed by group in [usage](references/usage.md#styles). For Dense ASCII, use ASCII at 228 columns.
 - **Palette** — one of the [presets](references/usage.md#colors), or a custom one: ask for background and ink, plus an optional accent. Accept hex values or color names. If they only name a background, offer a contrasting ink in the same question.
 
