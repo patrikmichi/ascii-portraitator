@@ -22,11 +22,11 @@ import { replaces } from './cutout/stale'
 import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
-import { readBranches, savedBranches, single } from './flow/branches'
+import { readBranches, savedBranches, single, type Branches } from './flow/branches'
 import { EffectList } from './flow/EffectList'
 import { FlowLoader } from './flow/FlowLoader'
 import type { FlowControl } from './flow/FlowView'
-import { renumbered, type Positions } from './flow/positions'
+import { carried, renumbered, type Positions } from './flow/positions'
 import { committed, openedDoc, reduce, showing, start, type Doc, type Source } from './history'
 import { showInPanel } from './inspector/showInPanel'
 import { contentField } from './text/TextSettings'
@@ -208,6 +208,13 @@ export function App() {
   const { setOn } = cutout
   /** Where nodes were put by hand. No step of the history, which is one of the settings. */
   const [positions, setPositions] = useState<Positions>({})
+  /** The branches that the positions were last brought up to; none while another photo arrives. */
+  const placed = useRef<Branches>(undefined)
+  useEffect(() => {
+    const before = placed.current
+    placed.current = branches
+    if (before) setPositions((now) => carried(now, before, branches))
+  }, [branches])
   const restore = useCallback(
     ({ recipe, frame, turn, picture, cutout, branches, positions }: Project, image: ImageData) => {
       const doc = openedDoc('Saved project', recipe, frame, turn, picture && pictureOf(picture))
@@ -231,6 +238,7 @@ export function App() {
   useEffect(() => {
     // A picture still on its way was meant for the photo before.
     picked.current++
+    placed.current = undefined
     dispatch({ type: 'photo', doc: arrived(arriving, image) })
     setBrush(undefined)
     setView(fitted)

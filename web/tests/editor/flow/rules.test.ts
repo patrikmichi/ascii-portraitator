@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { carried } from '../../../src/editor/flow/positions'
 import { added, single, type Branches } from '../../../src/editor/flow/branches'
 import { graphOf, type Graph } from '../../../src/editor/flow/graph'
 import { layout } from '../../../src/editor/flow/layout'
@@ -111,4 +112,24 @@ it('draws one branch at a time, the preferred one first, and only the newest req
   queue.forget(3)
   await new Promise((resolve) => setTimeout(resolve))
   expect(drawn).toEqual(['2 two', '1 new'])
+})
+
+describe('the places of nodes', () => {
+  const of = (styles: string[], texts: string[] = []) => {
+    const [bottom, ...layers] = styles.map((id) => ({ style: { id } }))
+    return single({ recipe: parseRecipe({ version: 1, ...bottom, layers, texts: texts.map((content) => ({ content })) }), source })
+  }
+  const [a, b, c] = [{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 3 }]
+
+  it('follow their styles and texts when one before them is deleted', () => {
+    const placed = { '1:style:0': a, '1:style:1': b, '1:text:0': a, '1:text:1': c, '1:output': c }
+    const next = carried(placed, of(['ascii', 'dither'], ['one', 'two']), of(['dither'], ['two']))
+    expect(next).toEqual({ '1:style:0': b, '1:text:0': c, '1:output': c })
+  })
+
+  it('follow their styles when they change their order, and stay while one is edited', () => {
+    const placed = { '1:style:0': a, '1:style:1': b }
+    expect(carried(placed, of(['ascii', 'dither']), of(['dither', 'ascii']))).toEqual({ '1:style:0': b, '1:style:1': a })
+    expect(carried(placed, of(['ascii', 'dither']), of(['ascii', 'halftone']))).toBe(placed)
+  })
 })
