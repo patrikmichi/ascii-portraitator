@@ -323,6 +323,21 @@ test('reopens a project of several branches with the same graph', async ({ page 
   await expect.poll(() => places(page)).toEqual(before)
 })
 
+test('keeps a node where it was dragged, also in a project', async ({ page }) => {
+  await openFlow(page)
+  const before = (await places(page))['Output, branch 1']
+  const header = (await node(page, 'Output, branch 1').getByRole('heading').boundingBox())!
+  await page.mouse.move(header.x + 4, header.y + 4)
+  await page.mouse.down()
+  await page.mouse.move(header.x + 64, header.y + 124, { steps: 10 })
+  await page.mouse.up()
+  const after = (await places(page))['Output, branch 1']
+  expect(after).not.toBe(before)
+  await button(page, 'Studio').click()
+  await button(page, 'Flow').click()
+  await expect.poll(async () => (await places(page))['Output, branch 1']).toBe(after)
+})
+
 test('is used by keyboard alone', async ({ page }) => {
   await openFlow(page)
   await button(page, 'Add node').focus()

@@ -141,6 +141,8 @@ function Canvas(props: Props) {
   const [chosen, setChosen] = useState<string>()
   const [sizes, setSizes] = useState<Readonly<Record<string, { width: number; height: number }>>>({})
   const [noted, setNoted] = useState<string>()
+  /** Where the nodes being dragged are, which the editor hears of when they are let go. */
+  const [dragged, setDragged] = useState<Positions>({})
   const [offer, setOffer] = useState<Offer>()
   /** The node to focus once it is there. */
   const [wanted, setWanted] = useState<string>()
@@ -182,7 +184,7 @@ function Canvas(props: Props) {
     // The library styles some bare names as nodes of its own.
     type: `flow-${node.type}`,
     data: {},
-    position: positions[node.id] ?? auto[node.id]!,
+    position: dragged[node.id] ?? positions[node.id] ?? auto[node.id]!,
     selected: node.id === chosen,
     ariaLabel: nameOf(node, branches),
     ...(sizes[node.id] && { measured: sizes[node.id]! }),
@@ -201,8 +203,13 @@ function Canvas(props: Props) {
         setSizes((now) => (now[id]?.width === dimensions.width && now[id]?.height === dimensions.height ? now : { ...now, [id]: dimensions }))
       }
       if (change.type === 'position' && change.position) {
-        const { id, position } = change
-        onPositions((now) => ({ ...now, [id]: position }))
+        const { id, position, dragging } = change
+        if (dragging) setDragged((now) => ({ ...now, [id]: position }))
+        else {
+          // A step by the keyboard, or the end of a drag.
+          setDragged(({ [id]: _, ...rest }) => rest)
+          onPositions((now) => ({ ...now, [id]: position }))
+        }
       }
       if (change.type === 'select') {
         setChosen((now) => (change.selected ? change.id : now === change.id ? undefined : now))
@@ -388,6 +395,10 @@ function Canvas(props: Props) {
               multiSelectionKeyCode={null}
               edgesFocusable={false}
               onNodesChange={onNodesChange}
+            onNodeDragStop={(_, __, moved) => {
+              onPositions((now) => ({ ...now, ...Object.fromEntries(moved.map(({ id, position }) => [id, position])) }))
+              setDragged({})
+            }}
               isValidConnection={({ source, target }) => joining(graph, branches, source, target) !== undefined}
               onConnect={({ source, target }) => {
                 const join = joining(graph, branches, source, target)

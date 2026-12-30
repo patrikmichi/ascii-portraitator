@@ -609,3 +609,19 @@ test('renders no node of another branch while a setting is dragged in one of fou
   expect(found.others).toBe(0)
   await judge(browser, page, 'a setting in one of four branches', () => dragSetting(page))
 })
+
+test('renders neither the editor nor a node while a node is dragged', async ({ page }) => {
+  await noteRenders(page)
+  await openBranches(page)
+  const header = (await node(page, '1:output').getByRole('heading').boundingBox())!
+  await page.mouse.move(header.x + 4, header.y + 4)
+  await page.mouse.down()
+  await page.mouse.move(header.x + 14, header.y + 14)
+  await still(page)
+  await forgetRenders(page)
+  const before = await node(page, '1:output').boundingBox()
+  for (let step = 1; step <= 30; step++) await page.mouse.move(header.x + 14 + step * 2, header.y + 14 + step)
+  expect(await node(page, '1:output').boundingBox()).not.toEqual(before)
+  expect(await renderedOf(page, '.h-dvh, .react-flow__node .bg-card, .react-flow__node .bg-card *')).toBe(0)
+  await page.mouse.up()
+})
