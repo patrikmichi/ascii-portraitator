@@ -323,6 +323,16 @@ test('tells nodes of one kind apart, and keeps the place with its node when anot
   await expect.poll(async () => (await places(page))['Text, branch 1']).toBe(place)
 })
 
+test('says that a branch has the effect that is pressed for it', async ({ page }) => {
+  await openFlow(page)
+  await button(page, 'Effects').click()
+  const grain = button(page.getByRole('list', { name: 'Effects' }), 'Grain')
+  await grain.click()
+  await expect(node(page, 'Effect Grain, branch 1')).toBeVisible()
+  await grain.click()
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'This branch has Grain already.' })).toBeVisible()
+})
+
 test('leaves no node without a use when nodes are deleted', async ({ page }) => {
   await openFlow(page)
   await addBranch(page)

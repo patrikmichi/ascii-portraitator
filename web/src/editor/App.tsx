@@ -5,6 +5,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { useMedia } from '@/lib/media'
 import { useTheme } from '@/lib/theme'
 import { fonts, loadFont, maxTexts, type Recipe, type Text } from '../engine'
+import { registry } from '../effects'
 import { looks as allLooks, shuffle } from '../looks'
 import type { CutMask, Mask } from '../masking/types'
 import { cutDoc, initialDoc, lookDoc, looksFor, styleById } from './catalog'
@@ -668,6 +669,10 @@ export function App() {
   }, [])
   const addEffect = useCallback(
     (effect: string) => {
+      if (settings.current.post.some(({ id }) => id === effect)) {
+        toast(`This branch has ${registry.post.find(({ id }) => id === effect)!.label} already.`, { id: 'effect' })
+        return
+      }
       act()
       dispatch({ type: 'step', id: effect, to: 'on' })
     },
