@@ -281,6 +281,8 @@ test('is used by keyboard alone', async ({ page }) => {
 })
 
 test('has no serious accessibility problem in either theme', async ({ page }) => {
+  // Colors that are still changing with the theme would be judged half-drawn.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await openFlow(page)
   await addBranch(page)
   await add(page, 'Effect in branch 2', 'Grain')
