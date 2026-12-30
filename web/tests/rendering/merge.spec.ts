@@ -1,0 +1,168 @@
+/** Merged pictures, as the renderer draws them. */
+import { expect, test } from '@playwright/test'
+import { open } from './support'
+
+test.beforeEach(({ page }) => open(page))
+
+/** Two looks that differ in style, backdrop, effects and motion. */
+const left = { id: 'left', type: 'look', style: { id: 'ascii', params: { columns: 80 } }, post: [{ id: 'grain' }] }
+const right = {
+  id: 'right',
+  type: 'look',
+  style: { id: 'dither' },
+  color: { background: '#FFFFFF', ink: '#D00000' },
+  post: [{ id: 'vignette' }],
+}
+const merge = (more: object = {}) => ({ id: 'both', type: 'merge', inputs: ['left', 'right'], ...more })
+const picture = (mergeNode: object = merge(), sides: object[] = [left, right]) => ({
+  version: 2,
+  adjust: { auto: false },
+  nodes: [...sides, mergeNode],
+})
+
+test('where the mask shows one side alone, it is that side as its own export', async ({ page }) => {
+  const results = await page.evaluate(
+    async ({ picture, sides }) => {
+      const { engine, effects, portrait, compare } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const merged = effects.parsePicture(picture) as import('../../src/engine').MergedRecipe
+      const alone = await Promise.all(
+        sides.map(async (_, i) => {
+          const node = merged.nodes[i] as import('../../src/engine').LookNode
+          return (await renderer.render(photo, engine.sideRecipe(merged, node), { size: 500 })).image
+        }),
+      )
+      const { image } = await renderer.render(photo, merged, { size: 500 })
+      // A gradient without softness from left to right: each half shows one side alone.
+      const half = (from: number, to: number, data: Uint8ClampedArray) => {
+        const part = new Uint8ClampedArray((to - from) * image.height * 4)
+        for (let y = 0; y < image.height; y++) part.set(data.subarray((y * image.width + from) * 4, (y * image.width + to) * 4), y * (to - from) * 4)
+        return { width: to - from, height: image.height, data: part }
+      }
+      // The two columns at the split are between the sides.
+      const middle = image.width / 2
+      return {
+        first: compare(half(0, middle - 2, image.data), half(0, middle - 2, alone[0]!.data)).differing,
+        second: compare(half(middle + 2, image.width, image.data), half(middle + 2, image.width, alone[1]!.data)).differing,
+        sides: compare(alone[0]!, alone[1]!).differing,
+      }
+    },
+    { picture: picture(merge({ mask: { source: 'gradient', softness: 0 } })), sides: [left, right] },
+  )
+  expect([results.first, results.second]).toEqual([0, 0])
+  expect(results.sides).toBeGreaterThan(10_000)
+})
+
+test('tiles equal the whole frame, at every size, with effects over the merge and a merge inside it', async ({ page }) => {
+  const nodes = [
+    left,
+    right,
+    merge({ blend: 'screen', opacity: 0.7, mask: { source: 'light', softness: 0.3 }, post: [{ id: 'bloom' }] }),
+    { id: 'third', type: 'look', style: { id: 'halftone' }, backdrop: 'transparent' },
+    { id: 'all', type: 'merge', inputs: ['both', 'third'], mask: { source: 'person', softness: 0.4 }, post: [{ id: 'chromatic-aberration' }] },
+  ]
+  const results = await page.evaluate(
+    async (nodes) => {
+      const { engine, effects, portrait, compare } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const merged = effects.parsePicture({ version: 2, nodes })
+      const out: number[] = []
+      for (const size of [333, 900, 2600]) {
+        const whole = await renderer.render(photo, merged, { size, tileSize: 4096 })
+        const tiled = await renderer.render(photo, merged, { size, tileSize: 256 })
+        out.push(compare(whole.image, tiled.image).differing)
+      }
+      // A part of a large picture, as the zoomed stage draws it.
+      const region = { x: 120, y: 200, width: 300, height: 250 }
+      const part = await renderer.render(photo, merged, { size: 900, region })
+      const { image } = await renderer.render(photo, merged, { size: 900 })
+      const cut = new Uint8ClampedArray(region.width * region.height * 4)
+      for (let y = 0; y < region.height; y++) {
+        const from = ((region.y + y) * image.width + region.x) * 4
+        cut.set(image.data.subarray(from, from + region.width * 4), y * region.width * 4)
+      }
+      out.push(compare(part.image, { ...region, data: cut }).differing)
+      return out
+    },
+    nodes,
+  )
+  expect(results).toEqual([0, 0, 0, 0])
+})
+
+test('the screen gets the pixels of the export, kept or not, and a changed side alone is drawn again', async ({ page }) => {
+  const results = await page.evaluate(
+    async ({ picture, changed }) => {
+      const { engine, effects, portrait, compare } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const sides = { owner: 'stage', nodes: ['left', 'right', 'both'] }
+      const read = (bitmap: ImageBitmap) => {
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', { willReadFrequently: true })!
+        context.drawImage(bitmap, 0, 0)
+        bitmap.close()
+        return context.getImageData(0, 0, context.canvas.width, context.canvas.height)
+      }
+      const out: number[] = []
+      for (const each of [picture, changed, picture]) {
+        const merged = effects.parsePicture(each)
+        const shown = read(await renderer.renderBitmap(photo, merged, { size: 400, sides }))
+        const fresh = engine.createRenderer(effects.registry)
+        out.push(compare(shown, (await fresh.render(photo, merged, { size: 400 })).image).differing)
+        fresh.dispose()
+      }
+      const kept = renderer.keptSideBytes
+      // A recipe without a merge lets go of what the merged one kept.
+      renderer.render(photo, effects.parseRecipe({ version: 1, style: { id: 'ascii' } }), { size: 400, sides: { owner: 'stage', nodes: [] } })
+      return { out, kept, after: renderer.keptSideBytes }
+    },
+    // Opaque sides over an opaque canvas, which reads back without rounding.
+    { picture: picture(), changed: picture(merge(), [left, { ...right, post: [] }]) },
+  )
+  expect(results.out).toEqual([0, 0, 0])
+  expect(results.kept).toBeGreaterThan(0)
+  expect(results.after).toBe(0)
+})
+
+test('a mask without a cutout: person covers all, background nothing', async ({ page }) => {
+  const results = await page.evaluate(
+    async ({ person, background, sides }) => {
+      const { engine, effects, portrait, compare } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const { image } = portrait()
+      const draw = async (input: object) => (await renderer.render({ image }, effects.parsePicture(input), { size: 400 })).image
+      const merged = effects.parsePicture(person) as import('../../src/engine').MergedRecipe
+      const alone = await Promise.all(
+        sides.map(async (_, i) => (await renderer.render({ image }, engine.sideRecipe(merged, merged.nodes[i] as never), { size: 400 })).image),
+      )
+      return [compare(await draw(person), alone[1]!).differing, compare(await draw(background), alone[0]!).differing]
+    },
+    {
+      person: picture(merge({ mask: { source: 'person' } })),
+      background: picture(merge({ mask: { source: 'background' } })),
+      sides: [left, right],
+    },
+  )
+  expect(results).toEqual([0, 0])
+})
+
+test('a merged loop ends where it began, with other motion on each side', async ({ page }) => {
+  const nodes = [
+    { ...left, post: [{ id: 'grain', params: { rate: 12 } }] },
+    { ...right, motion: { effects: [{ id: 'shimmer', params: { rate: 0.66 } }] } },
+    merge({ mask: { source: 'gradient' }, post: [{ id: 'wave', params: { rate: 0.66 } }] }),
+  ]
+  const results = await page.evaluate(
+    async (nodes) => {
+      const { engine, effects, portrait, compare } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const merged = effects.parsePicture({ version: 2, seconds: 4, nodes })
+      const at = async (phase: number) => (await renderer.render(portrait(), merged, { size: 300, phase })).image
+      const [start, end, half] = [await at(0), await at(1), await at(0.375)]
+      return [compare(start, end).differing, compare(start, half).differing > 1000, compare(await at(0.375), half).differing]
+    },
+    nodes,
+  )
+  expect(results).toEqual([0, true, 0])
+})

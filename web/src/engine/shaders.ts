@@ -331,3 +331,22 @@ uniform vec2 u_from;
 vec4 effect(vec2 position) {
   return texelFetch(u_input, ivec2(gl_FragCoord.xy + u_from), 0);
 }`
+
+/**
+ * Lays the second picture of a merge, the input, over the first, the source, through the merge's
+ * mask where `u_masked` is 1. The mask is in `u_reduced` and covers the whole picture.
+ */
+export const mergeShader = `
+uniform float u_opacity;
+uniform float u_blend;
+uniform float u_masked;
+${blendFunction}
+${laidOver}
+vec4 effect(vec2 position) {
+  vec4 under = sourcePixel(position);
+  vec4 layer = pixel(position);
+  layer.a *= u_opacity;
+  if (u_masked == 1.0) layer.a *= texture(u_reduced, position / u_size).r;
+  // Where nothing of the second shows, the first is left exactly as it was drawn.
+  return layer.a <= 0.0 ? under : laidOver(layer, under);
+}`
