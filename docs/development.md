@@ -4,42 +4,40 @@
 
 | Path | Contents |
 | --- | --- |
+| [`web/`](../web/) | The editor, the renderer, and the page the program draws with: TypeScript, React, and WebGL |
+| [`web/src/engine/`](../web/src/engine/) and [`web/src/effects/`](../web/src/effects/) | The renderer, and every style, adjustment, and effect |
+| [`web/src/looks/`](../web/src/looks/) | Curated looks |
+| [`cmd/portraitator/`](../cmd/portraitator/) | Entry point of the program |
+| [`internal/`](../internal/) | Command line, MCP server, local server, model folder, fal.ai client, and Chrome control, in Go |
+| [`plugins/ascii-portraitator/`](../plugins/ascii-portraitator/) | Plugin manifests and the skill |
 | [`.claude/skills/`](../.claude/skills/) and [`.agents/skills/`](../.agents/skills/) | Project skill entry points for Claude Code and Codex |
-| [`plugins/ascii-portraitator/`](../plugins/ascii-portraitator/) | Plugin manifests and the self-contained skill |
-| [`scripts/`](../plugins/ascii-portraitator/skills/ascii-portraitator/scripts/) | Python CLI, rendering and masking modules, local helper, MCP server, and JavaScript Canvas renderer |
-| [`assets/`](../plugins/ascii-portraitator/skills/ascii-portraitator/assets/) | Browser workspace, palette controls, mask editor, contact sheet, project handling, and toast component |
-| [`mcp/`](../mcp/) | Desktop bundle manifest and locked server dependencies |
-| [`tests/`](../tests/) | Renderer, MCP, and browser smoke tests |
 
-The editor uses plain JavaScript with local Lucide icons and works without a frontend build. The Python and JavaScript renderers use the same [palette registry](../plugins/ascii-portraitator/skills/ascii-portraitator/palettes.yaml).
+Styles and effects exist once, in the web app. The program opens the same renderer in Chrome, so the command line, the MCP server, and the editor draw the same picture.
 
-## Embed the renderer
+## Build
 
-Load [`scripts/renderer.js`](../plugins/ascii-portraitator/skills/ascii-portraitator/scripts/renderer.js) on your site. For preset palettes, call `PortraitRenderer.configure(registry)` with the parsed palette registry. Then call `PortraitRenderer.render(imageData, canvas, options)` with an `ImageData` sampled at up to about 960 pixels on the longest edge.
+You need Go 1.27 or later, Node.js 24 or later, and pnpm. The web build comes first, because the program contains it.
 
-Options include `style`, `preset`, `size`, `aspect`, `background`, `ink`, `accent`, `colorMode`, `paletteSize`, `matte`, `key`, `tolerance`, `padding`, and `columns`.
+```sh
+pnpm -C web install --frozen-lockfile
+pnpm -C web run build
+go build ./cmd/portraitator
+```
+
+This writes `portraitator`, or `portraitator.exe` on Windows. Put it in a folder on your `PATH`.
+
+To work on the editor, run `pnpm -C web exec vite` and open the address it prints. Folder models and fal.ai need the program and are not offered there.
 
 ## Test
 
-Run the renderer and MCP tests from the repository root. CI runs these checks on Linux, macOS, and Windows, with an isolated Chrome workspace smoke test on Linux.
+CI runs these on Linux, macOS, and Windows. The browser tests and most of the Go tests need Google Chrome.
 
 ```sh
-uv run --locked --project mcp python -m unittest discover -s tests
+pnpm -C web run test
+pnpm -C web run build
+pnpm -C web run test:browser
+go vet ./...
+go test ./...
 ```
 
-With the [local helper running](editor.md), run the browser smoke test.
-
-```sh
-node tests/browser-smoke.mjs
-```
-
-| Environment variable | Purpose |
-| --- | --- |
-| `CHROME_BIN` | Path to Chrome when it is installed outside the default location |
-| `PORTRAITATOR_TEST_URL` | Test another editor URL, such as the Caddy endpoint |
-| `PORTRAITATOR_TEST_PHOTO` | Local portrait to exercise automatic masking and undo with the masking dependencies installed |
-| `PORTRAITATOR_TEST_ARTIFACTS` | Directory to retain screenshots and the generated grid |
-
-## Package
-
-From the repository root, run `python package.py`. The plugin ZIP, standalone skill ZIP, and desktop MCP bundle appear in `dist/`. The standalone skill includes its own [usage guide](../plugins/ascii-portraitator/skills/ascii-portraitator/references/usage.md) so it can be used after extraction.
+Go tests that draw are skipped when Chrome is missing. Set `PORTRAITATOR_REQUIRE_CHROME=1` to make them fail instead.

@@ -2,6 +2,8 @@
 
 ## Use the skill from this checkout
 
+The skill runs the `portraitator` program. [Build it](development.md#build) and put it on your `PATH` first.
+
 Open this repository in Claude Code or Codex, attach a photo, and ask:
 
 > Use ASCII Portraitator on my attached photo. Ask me which style and palette to use.
@@ -34,8 +36,6 @@ codex plugin add ascii-portraitator@ascii-portraitator-tools
 
 ### ChatGPT
 
-If your workspace supports custom plugin uploads, use `ascii-portraitator-plugin.zip` under **Plugins → Add ZIP file** or through the workspace admin upload. If you have **Skills → Add → Upload from your computer**, use `ascii-portraitator-skill.zip`. [Release downloads](https://github.com/patrikmichi/ascii-portraitator/releases/latest) · [ChatGPT plugins](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt) · [ChatGPT skill uploads](https://help.openai.com/en/articles/20001066-skills-in-chatgpt)
-
-Run the skill in a chat with code execution and access to the attached photo. If the chat cannot run the optional model and you want to remove a busy background, provide a transparent cutout or aligned mask.
+The skill needs the `portraitator` program and Chrome, which a ChatGPT chat cannot be expected to have. Use the plugin or skill ZIP of [version 0.4.0](https://github.com/patrikmichi/ascii-portraitator/releases/tag/v0.4.0) there, which draws with Python.
 
 For local tool calls from Claude Desktop, Claude Code, Codex, or another MCP client, see the [MCP guide](mcp.md).
