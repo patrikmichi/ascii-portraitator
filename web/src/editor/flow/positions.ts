@@ -12,3 +12,15 @@ export function readPositions(saved: unknown): Positions {
     }),
   )
 }
+
+/** The positions under the ids that a project's branches have when it is opened: 1 from the top down. */
+export function renumbered(positions: Positions, branches: readonly number[]): Positions {
+  return Object.fromEntries(
+    Object.entries(positions).flatMap(([id, place]) => {
+      const [, branch, rest] = /^(\d+):(.*)$/.exec(id) ?? []
+      if (!branch) return [[id, place]]
+      const at = branches.indexOf(Number(branch))
+      return at < 0 ? [] : [[`${at + 1}:${rest}`, place]]
+    }),
+  )
+}

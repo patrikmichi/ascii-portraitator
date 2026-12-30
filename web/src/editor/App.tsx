@@ -26,7 +26,7 @@ import { FrameSettings } from './frame/FrameSettings'
 import { readBranches, savedBranches, single } from './flow/branches'
 import { EffectList } from './flow/EffectList'
 import type { FlowControl } from './flow/FlowView'
-import type { Positions } from './flow/positions'
+import { renumbered, type Positions } from './flow/positions'
 import { committed, openedDoc, reduce, showing, start, type Doc, type Source } from './history'
 import { showInPanel } from './inspector/showInPanel'
 import { contentField } from './text/TextSettings'
@@ -495,7 +495,8 @@ export function App() {
     // A picture that has just come back may still be decoding.
     const own = held && (decoding ? await decodePicture(held.file, held) : picture)
     const brushed = strokes && cutout.kept ? await paintOver(cutout.kept, strokes) : undefined
-    const graph = settled.branches && { branches: savedBranches(settled.branches), positions }
+    const kept = settled.branches ?? single(settled)
+    const graph = { branches: savedBranches(kept), positions: renumbered(positions, kept.list.map(({ id }) => id)) }
     const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own, graph)
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }

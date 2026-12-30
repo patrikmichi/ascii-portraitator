@@ -55,8 +55,11 @@ const grey = ({ width, height, data }: Mask): Bitmap => {
 
 export async function writeProject(image: Bitmap, project: Project): Promise<Blob> {
   const { name, mask, cutout, frame, turn, picture, recipe, branches, positions } = project
-  // An older version refuses what it would otherwise open without its branches.
+  // An older version refuses what it would otherwise open without its branches. With one branch it
+  // draws the same picture, and passes over what it does not know.
   const several = branches && branches.branches.length > 1 ? { ...branches, positions: positions ?? {} } : undefined
+  const off = branches?.bypassed?.[0]
+  const one = !several && { ...(off?.length && { bypassed: off }), ...(positions && Object.keys(positions).length && { positions }) }
   const file = async (encode: (pixels: Bitmap) => Promise<Blob>) =>
     new Blob(
       [
@@ -72,6 +75,7 @@ export async function writeProject(image: Bitmap, project: Project): Promise<Blo
           picture: picture ? await dataUrl(await encode(picture)) : null,
           recipe,
           ...several,
+          ...one,
         }),
       ],
       { type: 'application/json' },
@@ -278,6 +282,10 @@ export async function readProject(file: Blob, given?: Decode): Promise<Project &
   const frame = framed && bounded(framed, turnedSize(pixels, turn))
   const read = { name, photo, mask, cutout, frame, turn, picture }
   if (fields.version === 3) return { ...read, ...branchesOf(fields) }
+  if (!old && (fields.bypassed || fields.positions)) {
+    const bypassed = fields.bypassed ? [fields.bypassed] : []
+    return { ...read, ...branchesOf({ branches: [fields.recipe], selected: 0, bypassed, positions: fields.positions ?? {} }) }
+  }
   return { ...read, recipe: recipeOf(old ? oldRecipe(fields) : fields.recipe) }
 }
 

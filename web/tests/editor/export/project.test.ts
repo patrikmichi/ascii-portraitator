@@ -1,3 +1,4 @@
+import { renumbered } from '../../../src/editor/flow/positions'
 import { inflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { pictureSize, readProject, writeProject, type Decode } from '../../../src/editor/project/file'
@@ -175,6 +176,28 @@ describe('projects', () => {
     const written = JSON.parse(await (await writeProject(image, saved)).text())
     expect(written.version).toBe(2)
     expect(written.branches).toBeUndefined()
+  })
+
+  const single = { name: 'me.jpg', mask: undefined, cutout: false, frame: undefined, recipe }
+
+  it('keep the switched off effects and the places of the nodes of one branch', async () => {
+    const bypassed = parseRecipe({ version: 1, style: { id: 'ascii' }, post: [{ id: 'grain' }] }).post
+    const saved = { ...single, branches: { branches: [recipe], selected: 0, bypassed: [bypassed] }, positions: { '1:output': { x: 40, y: -8 } } }
+    const written = await writeProject(image, saved)
+    // Still a version 2 file: who does not know these two fields draws the same picture.
+    expect(JSON.parse(await written.text())).toMatchObject({ version: 2, bypassed, positions: saved.positions })
+    const { photo: _, ...opened } = await readProject(written, decode)
+    expect(opened).toEqual(saved)
+  })
+
+  it('of version 2 open with fields they do not know', async () => {
+    const good = JSON.parse(await (await writeProject(image, single)).text())
+    expect((await readProject(file({ ...good, later: { seconds: 3 } }), decode)).recipe).toEqual(recipe)
+  })
+
+  it('name the places of nodes by the ids their branches are opened with', () => {
+    const place = { x: 1, y: 2 }
+    expect(renumbered({ photo: place, '1:output': place, '3:style:0': place }, [3])).toEqual({ photo: place, '1:style:0': place })
   })
 
   it('are refused with the reason', async () => {
