@@ -1,0 +1,297 @@
+import { readFile } from 'node:fs/promises'
+import AxeBuilder from '@axe-core/playwright'
+import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
+
+// Software WebGL draws slowly, and the gallery draws beside the previews.
+const expect = baseExpect.configure({ timeout: 60_000 })
+
+test.beforeEach(({ page }) =>
+  page.addInitScript(() => {
+    if (!localStorage.getItem('portraitator-cutout')) localStorage.setItem('portraitator-cutout', 'off')
+  }),
+)
+
+const button = (page: Page | Locator, name: string) => page.getByRole('button', { name, exact: true })
+const graph = (page: Page) => page.getByRole('group', { name: 'Flow', exact: true })
+const node = (page: Page, name: string) => page.locator(`.react-flow__node[aria-label="${name}"]`)
+const nodes = (page: Page) => page.locator('.react-flow__node')
+const names = (page: Page) => nodes(page).evaluateAll((all) => all.map((each) => each.getAttribute('aria-label')))
+const preview = (page: Page, branch: number) => page.getByRole('img', { name: `Preview, Branch ${branch}` })
+const pixels = (canvas: Locator) => canvas.evaluate((element: HTMLCanvasElement) => element.toDataURL())
+const value = (page: Page | Locator, label: string) => page.getByRole('textbox', { name: `${label} value` })
+
+async function openSample(page: Page) {
+  await page.goto('/')
+  await expect(page.getByTestId('artwork')).toBeVisible()
+  await expect(page.getByTestId('artwork')).toHaveAttribute('aria-busy', 'false')
+  await button(page, 'Close').click()
+}
+
+async function openFlow(page: Page) {
+  await openSample(page)
+  await button(page, 'Flow').click()
+  await expect(node(page, 'Output, branch 1')).toBeVisible()
+  await expect(preview(page, 1)).toBeVisible()
+}
+
+/** Chooses through Add node, or an open menu, one item after another. */
+async function pick(page: Page, ...items: (string | RegExp)[]) {
+  for (const [i, name] of items.entries()) {
+    const item = page.getByRole('menuitem', { name, ...(typeof name === 'string' && { exact: true }) })
+    if (i < items.length - 1) await item.hover()
+    else await item.click()
+  }
+}
+
+async function add(page: Page, ...items: (string | RegExp)[]) {
+  await button(page, 'Add node').click()
+  await pick(page, ...items)
+}
+
+async function addBranch(page: Page) {
+  await add(page, 'New branch', 'Print', 'Halftone dots')
+  await expect(node(page, 'Output, branch 2')).toBeVisible()
+  await expect(preview(page, 2)).toBeVisible()
+}
+
+async function exported(page: Page) {
+  const [file] = await Promise.all([page.waitForEvent('download'), button(page.getByRole('dialog'), 'Download').click()])
+  return { name: file.suggestedFilename(), data: await readFile(await file.path()) }
+}
+
+async function seriousProblems(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).analyze()
+  return violations
+    .filter(({ impact }) => impact === 'serious' || impact === 'critical')
+    .map(({ id, nodes }) => `${id}: ${nodes.map((each) => each.target.join(' ')).join(', ')}`)
+}
+
+test('loads the graph library only once Flow is opened', async ({ page }) => {
+  const library: string[] = []
+  // The development server serves the library under its name, and a build in the view's own file.
+  page.on('request', (request) => /xyflow|FlowView/.test(request.url()) && library.push(request.url()))
+  await openSample(page)
+  await page.getByRole('tab', { name: /^Effects/ }).click()
+  expect(library).toEqual([])
+  await button(page, 'Flow').click()
+  await expect(node(page, 'Photo')).toBeVisible()
+  expect(library.length).toBeGreaterThan(0)
+})
+
+test('shows a change of one mode in the other, and undoes across both', async ({ page }) => {
+  await openSample(page)
+  await value(page, 'Detail').fill('90')
+  await value(page, 'Detail').press('Enter')
+  await button(page, 'Flow').click()
+  const style = node(page, 'Style ASCII, branch 1')
+  await expect(value(style, 'Detail')).toHaveValue('90')
+  await value(style, 'Detail').fill('70')
+  await value(style, 'Detail').press('Enter')
+  await button(page, 'Studio').click()
+  await expect(value(page, 'Detail')).toHaveValue('70')
+  await button(page, 'Undo').click()
+  await expect(value(page, 'Detail')).toHaveValue('90')
+  await button(page, 'Flow').click()
+  await expect(value(style, 'Detail')).toHaveValue('90')
+  await button(page, 'Redo').click()
+  await expect(value(style, 'Detail')).toHaveValue('70')
+})
+
+test('shows each branch its own output, and exports it as Studio does', async ({ page }) => {
+  await openFlow(page)
+  await addBranch(page)
+  expect(await pixels(preview(page, 1))).not.toBe(await pixels(preview(page, 2)))
+
+  const single: Buffer[] = []
+  for (const branch of [1, 2]) {
+    await button(node(page, `Output, branch ${branch}`), 'Export').click()
+    const file = await exported(page)
+    await page.keyboard.press('Escape')
+    await button(page, 'Studio').click()
+    // Studio shows the branch that was chosen last.
+    await expect(page.getByRole('combobox', { name: 'Style', exact: true })).toHaveText(branch === 1 ? 'ASCII' : 'Halftone dots')
+    await expect(page.getByTestId('artwork')).toHaveAttribute('aria-busy', 'false')
+    await button(page, 'Export').click()
+    const studio = await exported(page)
+    await page.keyboard.press('Escape')
+    expect(file.name).toBe(studio.name)
+    expect(file.data.equals(studio.data)).toBe(true)
+    single.push(file.data)
+    await button(page, 'Flow').click()
+  }
+  expect(single[0]!.equals(single[1]!)).toBe(false)
+
+  await button(graph(page).locator('..'), 'Export').last().click()
+  const dialog = page.getByRole('dialog')
+  await button(dialog, 'All branches').click()
+  const files: { name: string; data: Buffer }[] = []
+  page.on('download', async (file) => files.push({ name: file.suggestedFilename(), data: await readFile(await file.path()) }))
+  await button(dialog, 'Download').click()
+  await expect.poll(() => files.length).toBe(2)
+  expect(files.map(({ name }) => name)).toEqual([expect.stringMatching(/-ascii-1\.png$/), expect.stringMatching(/-halftone-2\.png$/)])
+  files.forEach(({ data }, i) => expect(data.equals(single[i]!)).toBe(true))
+})
+
+test('runs an effect dropped anywhere in a branch in the fixed order, and says so', async ({ page }) => {
+  await openFlow(page)
+  await button(page, 'Effects').click()
+  const list = page.getByRole('list', { name: 'Effects' })
+  await button(list, 'Grain').dragTo(node(page, 'Style ASCII, branch 1'))
+  await expect(node(page, 'Effect Grain, branch 1')).toBeVisible()
+  // Vignette comes before grain, wherever it is let go.
+  await button(list, 'Vignette').dragTo(node(page, 'Output, branch 1'))
+  const vignette = node(page, 'Effect Vignette, branch 1')
+  await expect(vignette.getByRole('status')).toHaveText('Effects run in a fixed order.')
+  const effects = (await names(page)).filter((name) => name!.startsWith('Effect'))
+  expect(effects).toEqual(['Effect Bloom, branch 1', 'Effect Vignette, branch 1', 'Effect Grain, branch 1'])
+
+  await vignette.getByRole('switch', { name: 'Bypass' }).click()
+  await expect(vignette.getByRole('switch', { name: 'Bypass' })).toBeChecked()
+  await button(page, 'Studio').click()
+  await page.getByRole('tab', { name: /^Effects/ }).click()
+  await expect(page.getByRole('switch', { name: 'Vignette' })).not.toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Grain' })).toBeChecked()
+})
+
+/** Drags from a node's connector to a node, or to a place on the graph. */
+async function connect(page: Page, from: Locator, to: Locator | { x: number; y: number }) {
+  const start = (await from.locator('.react-flow__handle.source').boundingBox())!
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
+  await page.mouse.down()
+  let end = to as { x: number; y: number }
+  if ('locator' in to) {
+    const box = (await to.locator('.react-flow__handle.target').boundingBox())!
+    end = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  }
+  await page.mouse.move(end.x, end.y, { steps: 8 })
+  await page.mouse.up()
+}
+
+test('refuses a connection the engine cannot draw, and joins one it can', async ({ page }) => {
+  await openFlow(page)
+  await addBranch(page)
+  await button(page, 'Fit').click()
+  const before = await names(page)
+  await connect(page, node(page, 'Style Halftone dots, branch 2'), node(page, 'Adjust'))
+  await connect(page, node(page, 'Style Halftone dots, branch 2'), node(page, 'Output, branch 2'))
+  expect(await names(page)).toEqual(before)
+
+  await connect(page, node(page, 'Style Halftone dots, branch 2'), node(page, 'Output, branch 1'))
+  await expect(node(page, 'Combine, branch 1')).toBeVisible()
+  await expect(node(page, 'Style Halftone dots, branch 1')).toBeVisible()
+
+  // Let go over nothing, a connector offers what can follow.
+  await button(page, 'Fit').click()
+  const room = (await graph(page).boundingBox())!
+  await connect(page, node(page, 'Style Halftone dots, branch 2'), { x: room.x + room.width / 2, y: room.y + room.height - 140 })
+  await pick(page, 'Grain')
+  await expect(node(page, 'Effect Grain, branch 2')).toBeVisible()
+})
+
+test('takes a dragged look onto a style, and onto the empty graph as a new branch', async ({ page }) => {
+  await openFlow(page)
+  await page.getByRole('radio', { name: 'Green terminal', exact: true }).dragTo(node(page, 'Style ASCII, branch 1'))
+  await expect(page.getByRole('radio', { name: 'Green terminal', exact: true })).toBeChecked()
+  const room = (await graph(page).boundingBox())!
+  await page.getByRole('radio', { name: 'Braille cyan', exact: true }).dragTo(graph(page), { targetPosition: { x: room.width / 2, y: room.height - 140 } })
+  await expect(node(page, 'Output, branch 2')).toBeVisible()
+})
+
+test('leaves no node without a use when nodes are deleted', async ({ page }) => {
+  await openFlow(page)
+  await addBranch(page)
+  await node(page, 'Adjust').focus()
+  await page.keyboard.press('Delete')
+  await node(page, 'Output, branch 2').focus()
+  await page.keyboard.press('Delete')
+  await expect(node(page, 'Output, branch 2')).toHaveCount(0)
+  await expect(node(page, 'Style Halftone dots, branch 2')).toHaveCount(0)
+  await expect(node(page, 'Adjust')).toBeFocused()
+  const left = await names(page)
+  // The last branch stays.
+  await node(page, 'Style ASCII, branch 1').focus()
+  await page.keyboard.press('Delete')
+  expect(await names(page)).toEqual(left)
+  await button(page, 'Undo').click()
+  await expect(node(page, 'Output, branch 2')).toBeVisible()
+})
+
+/** Where each node lies on the graph, apart from how the graph is panned and zoomed. */
+const places = (page: Page) =>
+  nodes(page).evaluateAll((all) => Object.fromEntries(all.map((each) => [each.getAttribute('aria-label'), (each as HTMLElement).style.transform])))
+
+test('reopens a project of several branches with the same graph', async ({ page }) => {
+  await openFlow(page)
+  await addBranch(page)
+  await add(page, 'Text in branch 2')
+  await expect(node(page, 'Text, branch 2')).toBeVisible()
+  await node(page, 'Output, branch 2').focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Shift+ArrowDown')
+  const before = await places(page)
+  await button(page, 'Main menu').click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save project' }).click()])
+  const path = await file.path()
+  expect(JSON.parse(await readFile(path, 'utf8')).version).toBe(3)
+
+  await page.reload()
+  await expect(page.getByTestId('artwork')).toBeVisible()
+  await button(page, 'Flow').click()
+  await expect(node(page, 'Output, branch 1')).toBeVisible()
+  await page.getByLabel('Project file').setInputFiles({ name: 'kept.portraitator', mimeType: 'application/json', buffer: await readFile(path) })
+  await expect(node(page, 'Text, branch 2')).toBeVisible()
+  await expect.poll(() => places(page)).toEqual(before)
+})
+
+test('is used by keyboard alone', async ({ page }) => {
+  await openFlow(page)
+  await button(page, 'Add node').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'New branch' })).toBeFocused()
+  // Into the submenu, and into the group it opens on.
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await expect(node(page, 'Output, branch 2')).toBeVisible()
+  const added = nodes(page).and(page.locator('[data-id="2:style:0"]'))
+  await expect(added).toBeFocused()
+
+  const before = (await places(page))[(await added.getAttribute('aria-label'))!]
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(async () => (await places(page))[(await added.getAttribute('aria-label'))!]).not.toBe(before)
+
+  // The arrows of a setting are its own.
+  const moved = await places(page)
+  await added.getByRole('slider', { name: 'Detail' }).focus()
+  await page.keyboard.press('ArrowRight')
+  expect(await places(page)).toEqual(moved)
+
+  await button(added, 'Style menu, Branch 2').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Add effect' })).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await expect(nodes(page).and(page.locator('[data-id^="2:effect:"]'))).toBeFocused()
+  await page.keyboard.press('Delete')
+  await expect(page.locator('[data-id^="2:effect:"]')).toHaveCount(0)
+})
+
+test('has no serious accessibility problem in either theme', async ({ page }) => {
+  await openFlow(page)
+  await addBranch(page)
+  await add(page, 'Effect in branch 2', 'Grain')
+  await add(page, 'Style layer in branch 2', 'Characters', 'ASCII')
+  await add(page, 'Text in branch 2')
+  await expect(node(page, 'Text, branch 2')).toBeVisible()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  expect(await seriousProblems(page)).toEqual([])
+  await page.getByRole('button', { name: /^Switch to (light|dark) theme$/ }).click()
+  expect(await seriousProblems(page)).toEqual([])
+})
+
+test('is not offered on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openSample(page)
+  await expect(button(page, 'Flow')).toHaveCount(0)
+})
