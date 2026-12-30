@@ -4,7 +4,7 @@ import { registry } from '../../effects'
 import { needsMask } from '../catalog'
 import { styleChoices } from '../inspector/styleChoices'
 import { branchName, mostBranches } from './branches'
-import { useBranch, useFlow } from './context'
+import { useBranch, useLiveFlow } from './context'
 import { offers } from './graph'
 
 /** Every style under its group, each a menu item. */
@@ -25,7 +25,7 @@ export function StyleItems({ onChoose }: { onChoose(style: string): void }) {
 
 /** The effects a branch can still take. `after` is the node they are asked for at. */
 export function EffectItems({ branch, after }: { branch: number; after?: string | undefined }) {
-  const { flow, recipe } = useBranch(branch)
+  const { flow, recipe } = useBranch(branch, useLiveFlow())
   const free = offers(recipe).effects.filter((id) => flow.cutout.has || !needsMask(id))
   return registry.post
     .filter(({ id }) => free.includes(id))
@@ -47,9 +47,9 @@ export function Submenu({ label, disabled, children }: { label: string; disabled
 
 /** What Add node offers: another branch, or more for the selected one. */
 export function AddItems() {
-  const flow = useFlow()
+  const flow = useLiveFlow()
   const { list, selected } = flow.branches
-  const { recipe } = useBranch(selected)
+  const { recipe } = useBranch(selected, flow)
   const offer = offers(recipe)
   const name = branchName(list.findIndex(({ id }) => id === selected)).toLowerCase()
   const full = list.length >= mostBranches

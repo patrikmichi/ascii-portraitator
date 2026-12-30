@@ -11,7 +11,7 @@ import {
   type OnConnectEnd,
 } from '@xyflow/react'
 import { DownloadIcon, LayoutGridIcon, MaximizeIcon, PlusIcon, WandSparklesIcon } from 'lucide-react'
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { memo, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -26,7 +26,7 @@ import { addedText, newText } from '../text/texts'
 import { maxZoom, minZoom } from '../view'
 import { added, branchName, changed, mostBranches, removed, select, selectedBranch, type Branches } from './branches'
 import { CombineNode } from './CombineNode'
-import { FlowContext, useFlow, type Flow } from './context'
+import { FlowContext, FlowStoreContext, type Flow } from './context'
 import { effectType, lookType } from './drag'
 import './flow.css'
 import { graphOf, type FlowNode, type Graph } from './graph'
@@ -35,6 +35,7 @@ import { AddItems, EffectItems, StyleItems } from './menus'
 import { AdjustNode, EffectNode, OutputNode, PhotoNode } from './nodes'
 import type { Positions } from './positions'
 import { joined, joining, removal } from './rules'
+import { createFlowStore, shownBy } from './store'
 import { StyleNode } from './StyleNode'
 import { TextNode } from './TextNode'
 import { usePreviews } from './usePreviews'
@@ -75,9 +76,26 @@ type CanvasNode = Node
  * the graph has changed, when one of them may be gone.
  */
 function current<T extends FlowNode['type']>(Component: (props: { node: FlowNode & { type: T } }) => ReactNode) {
+  const Shown = memo(Component)
   return function Current({ id }: NodeProps) {
-    const node = useFlow().graph.nodes.find((each) => each.id === id)
-    return node ? <Component node={node as FlowNode & { type: T }} /> : null
+    const store = useContext(FlowStoreContext)!
+    const [snapshot] = useState(() => {
+      let kept: { shows: readonly unknown[]; flow: Flow } | undefined
+      return () => {
+        const flow = store.get()
+        const shows = shownBy(flow, id)
+        const same = kept?.shows.length === shows.length && shows.every((each, i) => each === kept!.shows[i])
+        if (!same) kept = { shows, flow }
+        return kept!.flow
+      }
+    })
+    const flow = useSyncExternalStore(store.subscribe, snapshot)
+    const node = flow.graph.nodes.find((each) => each.id === id)
+    return node ? (
+      <FlowContext value={flow}>
+        <Shown node={node as FlowNode & { type: T }} />
+      </FlowContext>
+    ) : null
   }
 }
 
@@ -307,6 +325,9 @@ function Canvas(props: Props) {
     })
   }
 
+  const [store] = useState(() => createFlowStore(flow))
+  useLayoutEffect(() => store.set(flow))
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Delete' && event.key !== 'Backspace') return
     const target = event.target as Element
@@ -347,85 +368,87 @@ function Canvas(props: Props) {
   const offering = offer && branchOf(offer.from)
 
   return (
-    <FlowContext value={flow}>
-      <div
-        className="relative flex size-full min-h-0 flex-col"
-        onDragOver={(event) => carries(event) && event.preventDefault()}
-        onDrop={onDrop}
-      >
-        <div ref={room} role="group" aria-label="Flow" className="min-h-0 flex-1" onKeyDown={onKeyDown} onFocus={onFocus}>
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            forceColorMode={props.theme}
-            minZoom={minZoom}
-            maxZoom={maxZoom}
-            deleteKeyCode={null}
-            selectionKeyCode={null}
-            multiSelectionKeyCode={null}
-            edgesFocusable={false}
-            onNodesChange={onNodesChange}
-            isValidConnection={({ source, target }) => joining(graph, branches, source, target) !== undefined}
-            onConnect={({ source, target }) => {
-              const join = joining(graph, branches, source, target)
-              if (join) flow.join(join)
-            }}
-            onConnectEnd={onConnectEnd}
-            onViewportChange={({ zoom }) => onZoom(zoom)}
-            onInit={(instance) => onZoom(instance.getZoom())}
-          >
-            <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
-          </ReactFlow>
-        </div>
-        <div className="@container pointer-events-none absolute inset-x-0 bottom-0 flex justify-center pb-4.5 short:pb-2">
-          <ActionBar className="pointer-events-auto">
-            {props.looks && (
-              <Button variant="ghost" className="text-foreground" aria-expanded={props.looks.open} data-looks-toggle onClick={props.looks.onToggle}>
-                <LayoutGridIcon />
-                <span className="sr-only">Looks</span>
+    <FlowStoreContext value={store}>
+      <FlowContext value={flow}>
+        <div
+          className="relative flex size-full min-h-0 flex-col"
+          onDragOver={(event) => carries(event) && event.preventDefault()}
+          onDrop={onDrop}
+        >
+          <div ref={room} role="group" aria-label="Flow" className="min-h-0 flex-1" onKeyDown={onKeyDown} onFocus={onFocus}>
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              forceColorMode={props.theme}
+              minZoom={minZoom}
+              maxZoom={maxZoom}
+              deleteKeyCode={null}
+              selectionKeyCode={null}
+              multiSelectionKeyCode={null}
+              edgesFocusable={false}
+              onNodesChange={onNodesChange}
+              isValidConnection={({ source, target }) => joining(graph, branches, source, target) !== undefined}
+              onConnect={({ source, target }) => {
+                const join = joining(graph, branches, source, target)
+                if (join) flow.join(join)
+              }}
+              onConnectEnd={onConnectEnd}
+              onViewportChange={({ zoom }) => onZoom(zoom)}
+              onInit={(instance) => onZoom(instance.getZoom())}
+            >
+              <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
+            </ReactFlow>
+          </div>
+          <div className="@container pointer-events-none absolute inset-x-0 bottom-0 flex justify-center pb-4.5 short:pb-2">
+            <ActionBar className="pointer-events-auto">
+              {props.looks && (
+                <Button variant="ghost" className="text-foreground" aria-expanded={props.looks.open} data-looks-toggle onClick={props.looks.onToggle}>
+                  <LayoutGridIcon />
+                  <span className="sr-only">Looks</span>
+                </Button>
+              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<Button variant="ghost" className="text-foreground" />} disabled={props.disabled}>
+                  <PlusIcon />
+                  Add node
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="center">
+                  <AddItems />
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button
+                variant="ghost"
+                className="text-foreground"
+                onClick={() => {
+                  onPositions(() => ({}))
+                  requestAnimationFrame(fit)
+                }}
+              >
+                <WandSparklesIcon />
+                Tidy up
               </Button>
-            )}
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="ghost" className="text-foreground" />} disabled={props.disabled}>
-                <PlusIcon />
-                Add node
-              </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="center">
-                <AddItems />
+              <Button variant="ghost" className="text-foreground" onClick={fit}>
+                <MaximizeIcon />
+                Fit
+              </Button>
+              <Button disabled={!props.onExport} onClick={props.onExport}>
+                <DownloadIcon />
+                Export
+              </Button>
+            </ActionBar>
+          </div>
+          {props.status}
+          {offer && (
+            <DropdownMenu open onOpenChange={(open) => !open && setOffer(undefined)}>
+              <DropdownMenuContent anchor={{ getBoundingClientRect: () => new DOMRect(offer.x, offer.y) }} onClick={() => setOffer(undefined)}>
+                {offering ? <EffectItems branch={offering.branch} after={offering.id} /> : <StyleItems onChoose={flow.addBranch} />}
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button
-              variant="ghost"
-              className="text-foreground"
-              onClick={() => {
-                onPositions(() => ({}))
-                requestAnimationFrame(fit)
-              }}
-            >
-              <WandSparklesIcon />
-              Tidy up
-            </Button>
-            <Button variant="ghost" className="text-foreground" onClick={fit}>
-              <MaximizeIcon />
-              Fit
-            </Button>
-            <Button disabled={!props.onExport} onClick={props.onExport}>
-              <DownloadIcon />
-              Export
-            </Button>
-          </ActionBar>
+          )}
         </div>
-        {props.status}
-        {offer && (
-          <DropdownMenu open onOpenChange={(open) => !open && setOffer(undefined)}>
-            <DropdownMenuContent anchor={{ getBoundingClientRect: () => new DOMRect(offer.x, offer.y) }} onClick={() => setOffer(undefined)}>
-              {offering ? <EffectItems branch={offering.branch} after={offering.id} /> : <StyleItems onChoose={flow.addBranch} />}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </div>
-    </FlowContext>
+      </FlowContext>
+    </FlowStoreContext>
   )
 }
 

@@ -41,14 +41,16 @@ export const selectedBranch = ({ list, selected }: Branches): Branch => list.fin
 export const select = (branches: Branches, id: number): Branches =>
   id !== branches.selected && branches.list.some((branch) => branch.id === id) ? { ...branches, selected: id } : branches
 
+const shared = ({ adjust, faceDetail }: Recipe) => JSON.stringify([adjust, faceDetail])
+
 /** A change made to the selected branch. What it changes of the shared settings, it changes for all. */
 export function changed({ list, selected }: Branches, content: Content): Branches {
   return {
     selected,
     list: list.map((branch) => {
       if (branch.id === selected) return branchOf(selected, content)
-      const { adjust, faceDetail } = branch.recipe
-      const same = adjust === content.recipe.adjust && faceDetail === content.recipe.faceDetail
+      // By value: a recipe that was parsed again has new objects that say the same.
+      const same = shared(branch.recipe) === shared(content.recipe)
       return same ? branch : { ...branch, recipe: withShared(branch.recipe, content.recipe) }
     }),
   }

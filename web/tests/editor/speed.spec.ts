@@ -543,3 +543,69 @@ test('answers typing and a drag of a text at once, and holds the page up for no 
     })
   }
 })
+
+const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`)
+
+/** The graph with four branches, once all of their previews are drawn. */
+async function openBranches(page: Page) {
+  await open(page)
+  await page.getByRole('button', { name: 'Flow', exact: true }).click()
+  await expect(page.getByRole('img', { name: 'Preview, Branch 1' })).toBeVisible()
+  for (const branch of [2, 3, 4]) {
+    // The menu of the branch before has to be gone, or its items are the ones found.
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Add node', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'New branch', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Print', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Halftone dots', exact: true }).click()
+    await expect(page.getByRole('img', { name: `Preview, Branch ${branch}` })).toBeVisible()
+  }
+  await page.getByRole('button', { name: 'Fit', exact: true }).click()
+  await expect(page.getByText('Rendering…')).toHaveCount(0)
+  await still(page)
+}
+
+const forgetRenders = (page: Page) => page.evaluate(() => (window as unknown as { rendered: Set<Element> }).rendered.clear())
+/** How many of the elements that match have been rendered since they were last forgotten. */
+const renderedOf = (page: Page, selector: string) =>
+  page.evaluate((selector) => {
+    const rendered = (window as unknown as { rendered: Set<Element> }).rendered
+    return [...document.querySelectorAll(selector)].filter((each) => rendered.has(each)).length
+  }, selector)
+
+/** Drags a setting of the first branch's style; `held` and `arrived` run while it is still held. */
+async function dragSetting(page: Page, held = async () => {}, arrived = async () => {}) {
+  const track = (await node(page, '1:style:0').locator('[data-slot="slider-track"]').first().boundingBox())!
+  const y = track.y + track.height / 2
+  await page.mouse.move(track.x + track.width * 0.2, y)
+  await page.mouse.down()
+  await page.mouse.move(track.x + track.width * 0.3, y)
+  await held()
+  for (let step = 1; step <= 40; step++) await page.mouse.move(track.x + track.width * (0.3 + step / 80), y)
+  await expect(page.getByText('Rendering…')).toHaveCount(0)
+  await arrived()
+  await page.mouse.up()
+}
+
+test('renders no node of another branch while a setting is dragged in one of four', async ({ page, browser }) => {
+  await noteRenders(page)
+  await openBranches(page)
+  let found = { own: 0, others: -1 }
+  await dragSetting(
+    page,
+    async () => {
+      await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
+      await expect(page.getByText('Rendering…')).toHaveCount(0)
+      await forgetRenders(page)
+    },
+    async () => {
+      found = {
+        own: await renderedOf(page, '[data-id="1:style:0"] *'),
+        others: await renderedOf(page, '[data-id="photo"] .bg-card *, [data-id^="2:"] .bg-card *, [data-id^="3:"] .bg-card *, [data-id^="4:"] .bg-card *'),
+      }
+    },
+  )
+  expect(found.own).toBeGreaterThan(0)
+  expect(found.others).toBe(0)
+  await judge(browser, page, 'a setting in one of four branches', () => dragSetting(page))
+})

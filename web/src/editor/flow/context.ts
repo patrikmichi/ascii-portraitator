@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useSyncExternalStore } from 'react'
 import type { Recipe, Turn } from '../../engine'
 import type { PictureProps } from '../background/BackgroundSettings'
 import type { Tones } from '../background/contrast'
@@ -8,6 +8,7 @@ import type { EditorPhoto } from '../photo'
 import { branchName, type Branches } from './branches'
 import type { Graph } from './graph'
 import type { Join } from './rules'
+import type { FlowStore } from './store'
 import type { Preview } from './usePreviews'
 
 /** What the nodes show, and what can be done from them. */
@@ -67,9 +68,16 @@ export const FlowContext = createContext<Flow | undefined>(undefined)
 
 export const useFlow = (): Flow => useContext(FlowContext)!
 
+export const FlowStoreContext = createContext<FlowStore | undefined>(undefined)
+
+/** The flow as it is now, for a menu, which offers what every branch has room for. */
+export function useLiveFlow(): Flow {
+  const store = useContext(FlowStoreContext)!
+  return useSyncExternalStore(store.subscribe, store.get)
+}
+
 /** The recipe of a branch, and its name. */
-export function useBranch(branch: number) {
-  const flow = useFlow()
+export function useBranch(branch: number, flow = useFlow()) {
   const at = flow.branches.list.findIndex((each) => each.id === branch)
   const { recipe, bypassed } = flow.branches.list[at]!
   return { flow, recipe, bypassed, name: branchName(at) }
