@@ -1,13 +1,11 @@
 import { useLayoutEffect, useRef } from 'react'
 import { Switch } from '@/components/ui/switch'
-import type { ParamValue, PostEffect, PostStep } from '../../engine'
+import type { PostEffect } from '../../engine'
 import { parseRecipe, registry } from '../../effects'
 import { needsMask } from '../catalog'
 import type { SectionProps } from './context'
-import { CurveSetting } from './CurveSetting'
-import { ParamSetting } from './ParamSetting'
+import { EffectSettings } from './EffectSettings'
 import { Reveal } from './Reveal'
-import { ScopeSetting } from './ScopeSetting'
 import { colorFilterId, withoutStep, withStep } from './steps'
 
 function EffectRow({ effect, recipe, cutout, disabled, change, commit }: SectionProps & { effect: PostEffect }) {
@@ -32,14 +30,6 @@ function EffectRow({ effect, recipe, cutout, disabled, change, commit }: Section
         : withoutStep(now, effect.id),
     )
   }
-  const update = (part: (step: PostStep) => Partial<PostStep>, transient?: boolean) =>
-    change((now) => {
-      const current = now.post.find(({ id }) => id === effect.id)
-      return current ? withStep(now, { ...current, ...part(current) }) : now
-    }, transient)
-  const set = (id: string, value: ParamValue, transient?: boolean) =>
-    update((now) => ({ params: { ...now.params, [id]: value } }), transient)
-
   return (
     <li ref={row}>
       <label className="group flex h-10 cursor-pointer items-center justify-between gap-3 pointer-coarse:h-11">
@@ -49,31 +39,7 @@ function EffectRow({ effect, recipe, cutout, disabled, change, commit }: Section
       <Reveal value={step}>
         {(step) => (
           <div className="mb-4 flex flex-col gap-4 pt-1 pl-3">
-            {effect.scoped !== false && (cutout || step.scope !== 'all') && (
-              <ScopeSetting effect={effect.label} value={step.scope} disabled={disabled} onChange={(scope) => update(() => ({ scope }))} />
-            )}
-            {effect.params.every(({ type }) => type === 'curve') ? (
-              // The channels of one graph.
-              <CurveSetting
-                params={effect.params}
-                values={step.params}
-                disabled={disabled}
-                histogram={{ recipe, effect: effect.id }}
-                onChange={set}
-                onCommit={commit}
-              />
-            ) : (
-              effect.params.map((param) => (
-                <ParamSetting
-                  key={param.id}
-                  param={param}
-                  value={step.params[param.id]!}
-                  disabled={disabled}
-                  onCommit={commit}
-                  onChange={set}
-                />
-              ))
-            )}
+            <EffectSettings effect={effect} step={step} recipe={recipe} cutout={cutout} disabled={disabled} change={change} commit={commit} />
           </div>
         )}
       </Reveal>

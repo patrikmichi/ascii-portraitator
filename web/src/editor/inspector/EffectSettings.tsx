@@ -1,0 +1,39 @@
+import type { ParamValue, PostEffect, PostStep } from '../../engine'
+import type { SectionProps } from './context'
+import { CurveSetting } from './CurveSetting'
+import { ParamSetting } from './ParamSetting'
+import { ScopeSetting } from './ScopeSetting'
+import { withStep } from './steps'
+
+/** Where one effect applies and all of its settings. */
+export function EffectSettings({ effect, step, recipe, cutout, disabled, change, commit }: SectionProps & { effect: PostEffect; step: PostStep }) {
+  const update = (part: (step: PostStep) => Partial<PostStep>, transient?: boolean) =>
+    change((now) => {
+      const current = now.post.find(({ id }) => id === effect.id)
+      return current ? withStep(now, { ...current, ...part(current) }) : now
+    }, transient)
+  const set = (id: string, value: ParamValue, transient?: boolean) =>
+    update((now) => ({ params: { ...now.params, [id]: value } }), transient)
+  return (
+    <>
+      {effect.scoped !== false && (cutout || step.scope !== 'all') && (
+        <ScopeSetting effect={effect.label} value={step.scope} disabled={disabled} onChange={(scope) => update(() => ({ scope }))} />
+      )}
+      {effect.params.every(({ type }) => type === 'curve') ? (
+        // The channels of one graph.
+        <CurveSetting
+          params={effect.params}
+          values={step.params}
+          disabled={disabled}
+          histogram={{ recipe, effect: effect.id }}
+          onChange={set}
+          onCommit={commit}
+        />
+      ) : (
+        effect.params.map((param) => (
+          <ParamSetting key={param.id} param={param} value={step.params[param.id]!} disabled={disabled} onCommit={commit} onChange={set} />
+        ))
+      )}
+    </>
+  )
+}
