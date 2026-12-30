@@ -27,6 +27,8 @@ export interface ExportDialogProps {
   cutting: boolean
   name: string | undefined
   recipe: Recipe
+  /** Every branch's recipe, where all of them can be exported at once. */
+  branches?: readonly Recipe[] | undefined
   onClose(): void
   announce(message: string): void
 }
@@ -37,7 +39,9 @@ const sizes = [
   { value: 'original', label: 'Original' },
 ]
 
-function Form({ photo, pending, cutting, name, recipe, announce, onClose }: Required<Omit<ExportDialogProps, 'open' | 'photo' | 'name' | 'opening'>> & { photo: Photo; name: string }) {
+type FormProps = Omit<ExportDialogProps, 'open' | 'photo' | 'name' | 'opening'> & { photo: Photo; name: string }
+
+function Form({ photo, pending, cutting, name, recipe, branches, announce, onClose }: FormProps) {
   const [chosen, setFormat] = useState<Format>('png')
   const [size, setSize] = useState<PngSize>('4k')
   const [transparent, setTransparent] = useState(recipe.backdrop === 'transparent')
@@ -53,7 +57,10 @@ function Form({ photo, pending, cutting, name, recipe, announce, onClose }: Requ
 
   // What the file will be made of, with the cutout that is on its way: it is waited for.
   const awaited = cutting ? { mask: true } : photo
-  const refused = (format: Format) => unavailable(format, recipe, awaited)
+  const several = branches !== undefined && branches.length > 1
+  const [all, setAll] = useState(false)
+  const chosenRecipes = all && several ? branches : [recipe]
+  const refused = (format: Format) => chosenRecipes.map((each) => unavailable(format, each, awaited)).find((reason) => reason !== undefined)
   const format = refused(chosen) ? 'png' : chosen
   const reason = refused('text') ?? refused('svg')
   // The layers a text can be made of, one of which it holds.
@@ -65,21 +72,30 @@ function Form({ photo, pending, cutting, name, recipe, announce, onClose }: Requ
   const clearable = format === 'png' || format === 'webp' || format === 'svg'
   const settings: Settings = { format, size, transparent: clearable && transparent, layer: written?.index }
   const pixels = exportSize(size, photo)
+  const whole = chosenRecipes.length > 1
   const file = fileName(name, written?.layer.style.id ?? recipe.style.id, format)
   const sized = isPicture(format) || format === 'svg'
-  const copy = format === 'text' ? 'Copy text' : isPicture(format) && copiesPictures() ? 'Copy picture' : undefined
+  // The clipboard holds one thing.
+  const copy = whole ? undefined : format === 'text' ? 'Copy text' : isPicture(format) && copiesPictures() ? 'Copy picture' : undefined
 
   const run = async (action: 'download' | 'copy') => {
     const { signal } = (work.current = new AbortController())
     setRunning(action)
     setProblem('')
     try {
-      // Not awaited: the clipboard takes what is to come only in the turn of the click.
-      const blob = settled(signal).then((latest) => produce(latest, recipe, settings, signal, action === 'copy'))
-      if (action === 'download') {
-        download(await blob, file)
-      } else {
+      if (action === 'copy') {
+        // Not awaited: the clipboard takes what is to come only in the turn of the click.
+        const blob = settled(signal).then((latest) => produce(latest, recipe, settings, signal, true))
         await copyBlob(format === 'text' ? 'text/plain' : 'image/png', blob)
+      } else if (whole) {
+        const latest = await settled(signal)
+        for (const [index, each] of chosenRecipes.entries()) {
+          // Each branch has layers of its own, of which a text holds the topmost.
+          const blob = await produce(latest, each, { ...settings, layer: undefined }, signal)
+          download(blob, fileName(name, each.style.id, format, index + 1))
+        }
+      } else {
+        download(await produce(await settled(signal), recipe, settings, signal), file)
       }
       const done = action === 'download' ? 'Export ready' : 'Copied to the clipboard'
       toast.success(done)
@@ -107,11 +123,31 @@ function Form({ photo, pending, cutting, name, recipe, announce, onClose }: Requ
     <>
       <DialogHeader>
         <DialogTitle>Export</DialogTitle>
-        <DialogDescription className="truncate" title={file}>
-          {shortName(file, 44)}
+        <DialogDescription className="truncate" title={whole ? undefined : file}>
+          {whole ? `${chosenRecipes.length} files, one for each branch` : shortName(file, 44)}
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-4">
+        {several && (
+          <ToggleGroup
+            aria-label="Branches"
+            className="grid w-full grid-cols-2"
+            spacing={1.5}
+            variant="outline"
+            disabled={running !== undefined}
+            value={[all ? 'all' : 'this']}
+            onValueChange={(next) => next[0] && setAll(next[0] === 'all')}
+          >
+            {[
+              { value: 'this', label: 'This branch' },
+              { value: 'all', label: 'All branches' },
+            ].map(({ value, label }) => (
+              <ToggleGroupItem key={value} value={value} className="text-muted-foreground aria-pressed:border-foreground">
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        )}
         <div className="flex flex-col gap-2">
           <ToggleGroup
             aria-label="Format"
@@ -137,7 +173,7 @@ function Form({ photo, pending, cutting, name, recipe, announce, onClose }: Requ
           </ToggleGroup>
           {reason && <p className="text-xs text-muted-foreground">{reason}</p>}
         </div>
-        {written && textual.length > 1 && (
+        {written && !whole && textual.length > 1 && (
           <SelectSetting
             label="Layer"
             value={String(written.index)}
@@ -157,12 +193,12 @@ function Form({ photo, pending, cutting, name, recipe, announce, onClose }: Requ
         {clearable && (
           <SwitchSetting label="Transparent background" checked={transparent} disabled={running !== undefined} onChange={setTransparent} />
         )}
-        {format === 'jpg' && recipe.backdrop === 'transparent' && (
+        {format === 'jpg' && chosenRecipes.some((each) => each.backdrop === 'transparent') && (
           <p className="text-xs text-muted-foreground">
             JPG has no transparency, so the transparent background is filled with the look's background color.
           </p>
         )}
-        {format === 'svg' && recipe.post.length > 0 && <p className="text-xs text-muted-foreground">{postNotice}</p>}
+        {format === 'svg' && chosenRecipes.some((each) => each.post.length > 0) && <p className="text-xs text-muted-foreground">{postNotice}</p>}
         {format === 'grid' && (
           <p className="text-xs text-muted-foreground">One PNG with this photo in six styles, in the colors of the look.</p>
         )}

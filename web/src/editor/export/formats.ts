@@ -33,7 +33,8 @@ export function unavailable(format: Format, recipe: Recipe, photo: { mask?: unkn
 /** The photo's name without its extension, so that it can take another. */
 export const baseName = (name: string): string => name.replace(/(?<=.)\.[^.]*$/, '')
 
-export function fileName(photo: string, style: string, format: Format): string {
+/** `branch` numbers the files of several branches, which may share a style. */
+export function fileName(photo: string, style: string, format: Format, branch?: number): string {
   const { extension } = formats.find((each) => each.value === format)!
-  return `${baseName(photo)}-${format === 'grid' ? 'grid' : style}.${extension}`
+  return `${baseName(photo)}-${format === 'grid' ? 'grid' : style}${branch ? `-${branch}` : ''}.${extension}`
 }

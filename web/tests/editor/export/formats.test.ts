@@ -24,3 +24,8 @@ describe('export formats', () => {
     expect(fileName('.hidden', 'ascii', 'grid')).toBe('.hidden-grid.png')
   })
 })
+
+it('numbers the files of several branches', () => {
+  expect(fileName('me.jpg', 'ascii', 'png', 2)).toBe('me-ascii-2.png')
+  expect(fileName('me.jpg', 'ascii', 'grid', 1)).toBe('me-grid-1.png')
+})
