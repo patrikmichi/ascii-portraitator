@@ -129,8 +129,9 @@ export interface Drawn {
   photo: object
   recipe: object
   size: number
+  phase?: number | undefined
 }
 
 /** Whether the canvas already has what is asked: the same picture, in no fewer pixels. */
 export const drawnEnough = (drawn: Drawn | undefined, asked: Drawn): boolean =>
-  drawn !== undefined && drawn.photo === asked.photo && drawn.recipe === asked.recipe && drawn.size >= asked.size
+  drawn !== undefined && drawn.photo === asked.photo && drawn.recipe === asked.recipe && drawn.phase === asked.phase && drawn.size >= asked.size

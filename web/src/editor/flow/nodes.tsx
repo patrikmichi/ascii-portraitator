@@ -1,9 +1,11 @@
-import { DownloadIcon, LoaderCircleIcon, UploadIcon } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { CirclePlayIcon, DownloadIcon, LoaderCircleIcon, UploadIcon } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { registry } from '../../effects'
+import type { Recipe } from '../../engine'
 import { exportSize } from '../../export'
+import { motions } from '../../looks'
 import { paint, type Picture } from '../bitmaps'
 import { needsMask } from '../catalog'
 import { aspects, reshaped, type FrameAspect } from '../frame/crop'
@@ -16,6 +18,8 @@ import { Group } from '../inspector/Group'
 import { SearchSelect } from '../inspector/SearchSelect'
 import { SelectSetting } from '../inspector/SelectSetting'
 import { SwitchSetting } from '../inspector/SwitchSetting'
+import { MotionSettings } from '../motion/MotionSettings'
+import { moves, readyMade } from '../motion/recipe'
 import { sectionProps, useBranch, useFlow } from './context'
 import { offers, type FlowNode } from './graph'
 import { StyleItems, Submenu } from './menus'
@@ -24,8 +28,9 @@ import { NodeItems } from './NodeItems'
 
 type Of<T extends FlowNode['type']> = FlowNode & { type: T }
 
-function Painted({ picture, label, className }: { picture: Picture; label: string; className: string }) {
+function Painted({ picture, label, className, attach }: { picture: Picture; label: string; className: string; attach?: (canvas: HTMLCanvasElement) => () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => attach?.(canvas.current!), [attach])
   useEffect(() => {
     // One that was let go has no size, and what the canvas shows of it stays.
     if (picture.width) paint(canvas.current!, picture)
@@ -122,9 +127,51 @@ export function EffectNode({ node }: { node: Of<'effect'> }) {
   )
 }
 
+/**
+ * How one branch moves, put away until asked for: the card is long with it. Its button shares a row
+ * with `children`, so that the closed card is no taller for it.
+ */
+function BranchMotion({ branch, recipe, children }: { branch: number; recipe: Recipe; children: ReactNode }) {
+  const flow = useFlow()
+  const [open, setOpen] = useState(false)
+  const source = flow.branches.list.find(({ id }) => id === branch)!.source.id
+  const chosen = moves(recipe) ? (readyMade(recipe, source)?.id ?? 'custom') : 'none'
+  const choices = [
+    { value: 'none', label: 'None' },
+    ...motions.map(({ id, name }) => ({ value: id, label: name })),
+    ...(chosen === 'custom' ? [{ value: 'custom', label: 'Set by hand' }] : []),
+  ]
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <CirclePlayIcon />
+          Motion
+        </Button>
+        {children}
+      </div>
+      {open && (
+        <div className="-mx-4 flex flex-col border-y">
+          <div className="px-4 pt-3">
+            <SelectSetting
+              label="Ready-made"
+              value={chosen}
+              options={choices}
+              disabled={flow.disabled}
+              onChange={(id) => id !== 'custom' && flow.chooseMotion(branch, id === 'none' ? undefined : id)}
+            />
+          </div>
+          <MotionSettings {...sectionProps(flow, recipe, branch)} onStarted={flow.onStarted} />
+        </div>
+      )}
+    </>
+  )
+}
+
 export function OutputNode({ node }: { node: Of<'output'> }) {
-  const { flow, name } = useBranch(node.branch)
-  const { photo, previews } = flow
+  const { flow, name, recipe } = useBranch(node.branch)
+  const { photo, previews, attach } = flow
+  const show = useCallback((canvas: HTMLCanvasElement) => attach(node.branch, canvas), [attach, node.branch])
   const preview = previews.get(node.branch)
   const size = photo && exportSize('original', photo)
   const busy = !preview || preview.busy
@@ -134,7 +181,7 @@ export function OutputNode({ node }: { node: Of<'output'> }) {
         {size && (
           // As large before the first picture as with it, so that the card keeps its height.
           <div data-testid="preview" aria-busy={busy} className="relative max-h-60 w-full overflow-hidden rounded-md" style={{ aspectRatio: `${size.width} / ${size.height}` }}>
-            {preview?.picture && <Painted picture={preview.picture} label={`Preview, ${name}`} className="absolute inset-0 size-full object-contain" />}
+            {preview?.picture && <Painted picture={preview.picture} label={`Preview, ${name}`} className="absolute inset-0 size-full object-contain" attach={show} />}
             {/* Late over a picture, so that quick changes do not make it flicker. */}
             <div
               aria-hidden="true"
@@ -145,26 +192,35 @@ export function OutputNode({ node }: { node: Of<'output'> }) {
           </div>
         )}
         {preview?.problem && (
-          <p role="alert" className="text-xs text-destructive">
-            The preview could not be drawn. {preview.problem}
-          </p>
+          <div className="flex flex-col items-start gap-2">
+            <p role="alert" className="text-xs text-destructive">
+              The preview could not be drawn. {preview.problem}
+            </p>
+            {!preview.refused && (
+              <Button variant="outline" onClick={() => flow.retry(node.branch)}>
+                Try again
+              </Button>
+            )}
+          </div>
         )}
         {size && (
           <p className="text-xs text-muted-foreground tabular-nums">
             {size.width} × {size.height} pixels
           </p>
         )}
-        <Button
-          variant="outline"
-          disabled={!flow.onExport}
-          onClick={() => {
-            flow.select(node.branch)
-            flow.onExport?.()
-          }}
-        >
-          <DownloadIcon />
-          Export
-        </Button>
+        <BranchMotion branch={node.branch} recipe={recipe}>
+          <Button
+            variant="outline"
+            disabled={!flow.onExport}
+            onClick={() => {
+              flow.select(node.branch)
+              flow.onExport?.()
+            }}
+          >
+            <DownloadIcon />
+            Export
+          </Button>
+        </BranchMotion>
       </Group>
     </NodeCard>
   )

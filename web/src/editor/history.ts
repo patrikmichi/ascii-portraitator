@@ -5,6 +5,7 @@ import type { Stroke } from './cutout/mask'
 import { applied, changed, select, selectedBranch, single, type Branches } from './flow/branches'
 import type { Frame } from './frame/crop'
 import { colorFilterId, withoutStep, withStep } from './inspector/steps'
+import { keepingMotion, motionless } from './motion/recipe'
 import { keepingTexts } from './text/texts'
 
 /** The look, saved look or opened file the settings started from. */
@@ -54,7 +55,8 @@ export interface History {
 export type Action =
   /** `transient` changes are shown at once and become one step at the next `commit`. */
   | { type: 'edit'; update(recipe: Recipe): Recipe; transient?: boolean | undefined }
-  | { type: 'apply'; doc: Doc }
+  /** `keepsMotion` for a picked look, which leaves the motion on where it brings none. */
+  | { type: 'apply'; doc: Doc; keepsMotion?: boolean }
   | { type: 'strength'; value: number; transient?: boolean | undefined }
   | { type: 'stroke'; stroke: Stroke }
   /** Forgets what was brushed, for good: another mask has replaced the one it was brushed on. */
@@ -203,7 +205,8 @@ function withStrength(doc: Doc, value: number): Doc {
 
 /** A change made by hand to the effects makes them the ones at 100 percent. */
 function edited(doc: Doc, recipe: Recipe): Doc {
-  const effects = ({ post }: Recipe) => JSON.stringify(post.filter((step) => step.id !== colorFilterId))
+  // A speed changes how an effect moves, not how strong it is.
+  const effects = (of: Recipe) => JSON.stringify(motionless(of).post.filter((step) => step.id !== colorFilterId))
   const sameEffects = effects(recipe) === effects(doc.recipe)
   return { ...doc, recipe, strength: sameEffects ? doc.strength : undefined }
 }
@@ -237,7 +240,8 @@ export function reduce(history: History, action: Action): History {
     }
     case 'apply': {
       const { strokes, frame, turn, picture, branches, recipe: now } = history.present
-      const doc = { ...action.doc, recipe: keepingTexts(action.doc.recipe, now), strokes, frame, turn, picture }
+      const recipe = keepingTexts(action.doc.recipe, now)
+      const doc = { ...action.doc, recipe: action.keepsMotion ? keepingMotion(recipe, now) : recipe, strokes, frame, turn, picture }
       return commit(change(commit(history), branches ? showing(doc, applied(branches, doc)) : doc))
     }
     case 'select': {

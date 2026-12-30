@@ -43,9 +43,10 @@ export function textLayer(layers: readonly LayerStatus[], chosen?: number): Laye
 
 export const textNotice = 'Texts laid over the picture are not part of text output.'
 
-export async function renderText(renderer: Renderer, photo: Photo, recipe: Recipe, layer?: number): Promise<string> {
+/** With a `phase`, of a moving picture as it stands there. */
+export async function renderText(renderer: Renderer, photo: Photo, recipe: Recipe, layer?: number, phase?: number): Promise<string> {
   const { index, layer: found } = textLayer(layersOf(renderer.parse(recipe), photo), layer)
-  return toText(await renderer.cells(photo, recipe, index), found.style.id as TextStyle)
+  return toText(await renderer.cells(photo, recipe, index, { phase }), found.style.id as TextStyle)
 }
 
 const shades = ' ░▒▓█'

@@ -11,6 +11,7 @@ export const shortcuts: readonly { action: string; keys: readonly string[] }[] =
   { action: 'Paste a photo', keys: [modifier, 'V'] },
   { action: 'Show the photo while held', keys: ['\\'] },
   { action: 'Add a text', keys: ['T'] },
+  { action: 'Play or pause the motion', keys: ['Space'] },
   { action: 'In Flow, move the selected node, further with Shift', keys: ['Arrows'] },
   { action: 'In Flow, delete the focused node', keys: ['Delete'] },
   { action: 'Move the chosen text, further with Shift', keys: ['Arrows'] },

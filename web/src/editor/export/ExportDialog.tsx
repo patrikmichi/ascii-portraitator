@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Progress } from '@/components/ui/progress'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { layersOf, type Photo, type Recipe } from '../../engine'
 import { exportSize, isTextStyle, postNotice, textLayer, writesType, type PngSize } from '../../export'
@@ -10,8 +11,11 @@ import { SelectSetting } from '../inspector/SelectSetting'
 import { SwitchSetting } from '../inspector/SwitchSetting'
 import { shortName } from '../catalog'
 import { stackOf, titles } from '../layers/stack'
+import { moves } from '../motion/recipe'
+import { checkSupport, type Format as AnimationFormat } from '../../motion/encode'
+import { animate, pixelsOf } from './animate'
 import { copiesPictures, copyBlob, download } from './files'
-import { fileName, formats, isPicture, unavailable, type Format } from './formats'
+import { animationOf, animations, fileName, formats, isPicture, unavailable, type Format } from './formats'
 import { produce, type Settings } from './produce'
 import { useSettled } from './useSettled'
 
@@ -29,6 +33,8 @@ export interface ExportDialogProps {
   recipe: Recipe
   /** Every branch's recipe, where all of them can be exported at once. */
   branches?: readonly Recipe[] | undefined
+  /** Where in its loop a recipe's picture stands on screen; absent for the still one. */
+  phaseOf(recipe: Recipe): number | undefined
   onClose(): void
   announce(message: string): void
 }
@@ -41,8 +47,57 @@ const sizes = [
 
 type FormProps = Omit<ExportDialogProps, 'open' | 'photo' | 'name' | 'opening'> & { photo: Photo; name: string }
 
-function Form({ photo, pending, cutting, name, recipe, branches, announce, onClose }: FormProps) {
-  const [chosen, setFormat] = useState<Format>('png')
+/** Why each animated format cannot be written at these pixels, as the browser says; unknown until it has. */
+function useSupport(wanted: boolean, photo: Photo) {
+  const [support, setSupport] = useState<Partial<Record<string, string | null>>>({})
+  const { image, crop, turn } = photo
+  useEffect(() => {
+    if (!wanted) return
+    let gone = false
+    for (const { value, edges, rates } of animations) {
+      for (const edge of edges) {
+        void checkSupport(value, { ...pixelsOf({ image, crop, turn }, edge), fps: rates[0]! })
+          .then((found) => (found.supported ? null : found.reason))
+          .catch(() => 'The encoder could not be loaded.')
+          .then((reason) => !gone && setSupport((now) => ({ ...now, [`${value} ${edge}`]: reason })))
+      }
+    }
+    return () => void (gone = true)
+  }, [wanted, image, crop, turn])
+  return (format: AnimationFormat, edge: number) => support[`${format} ${edge}`]
+}
+
+/** A video has even sides: it loses an odd last row or column. */
+const fileSize = (format: AnimationFormat, { width, height }: { width: number; height: number }) =>
+  format === 'gif' ? { width, height } : { width: width - (width % 2), height: height - (height % 2) }
+
+interface Made {
+  done: number
+  count: number
+  /** When the first frame was asked for, in ms. */
+  since: number
+}
+
+/** How far an animation is, and how long it still takes. */
+function Making({ done, count, since }: Made) {
+  const left = done ? Math.ceil(((performance.now() - since) / done) * (count - done) / 1000) : undefined
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Progress label="Export" value={(done / count) * 100} />
+      <p className="text-xs text-muted-foreground tabular-nums">
+        Frame {done} of {count}
+        {left !== undefined && left > 0 && `, about ${left} s left`}
+      </p>
+    </div>
+  )
+}
+
+function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announce, onClose }: FormProps) {
+  const moving = moves(recipe)
+  const [wanted, setFormat] = useState<Format>(moving ? 'mp4' : 'png')
+  const [edgeChoice, setEdge] = useState<number>()
+  const [rateChoice, setRate] = useState<number>()
+  const [made, setMade] = useState<Made>()
   const [size, setSize] = useState<PngSize>('4k')
   /** Chosen with the switch; until then each look keeps its own background. */
   const [choice, setTransparent] = useState<boolean>()
@@ -63,8 +118,26 @@ function Form({ photo, pending, cutting, name, recipe, branches, announce, onClo
   const several = branches !== undefined && branches.length > 1
   const [all, setAll] = useState(false)
   const chosenRecipes = all && several ? branches : [recipe]
-  const refused = (format: Format) => chosenRecipes.map((each) => unavailable(format, each, awaited)).find((reason) => reason !== undefined)
-  const format = refused(chosen) ? 'png' : chosen
+  const supportOf = useSupport(moving, photo)
+  const edgeOf = (format: AnimationFormat) => {
+    const { edges } = animationOf(format)!
+    return edges.find((each) => each === edgeChoice) ?? edges[0]!
+  }
+  const still = chosenRecipes.findIndex((each) => !moves(each))
+  const refused = (format: Format) => {
+    const animated = animationOf(format)
+    if (!animated) return chosenRecipes.map((each) => unavailable(format, each, awaited)).find((reason) => reason !== undefined)
+    if (still >= 0) return `Branch ${branches!.indexOf(chosenRecipes[still]!) + 1} does not move.`
+    return supportOf(animated.value, edgeOf(animated.value)) ?? undefined
+  }
+  // A format that is refused gives way to the next one of its kind.
+  const fallback: Format = moving ? (animations.find(({ value }) => !refused(value))?.value ?? 'png') : 'png'
+  const format = refused(wanted) ? fallback : wanted
+  const animated = animationOf(format)
+  const rate = animated && (animated.rates.find((each) => each === rateChoice) ?? animated.rates[0]!)
+  /** The browser has not yet said whether it can write the file. */
+  const asking = animated !== undefined && supportOf(animated.value, edgeOf(animated.value)) === undefined
+  const unwritable = moving ? [...new Set(animations.flatMap(({ value }) => refused(value) ?? []))] : []
   const reason = refused('text') ?? refused('svg')
   // The layers a text can be made of, one of which it holds.
   const layers = layersOf(recipe, awaited)
@@ -72,9 +145,19 @@ function Form({ photo, pending, cutting, name, recipe, branches, announce, onClo
   const [picked, setLayer] = useState<number>()
   const written = format === 'text' ? textLayer(layers, textual.some(({ index }) => index === picked) ? picked : undefined) : undefined
   const names = titles(stackOf(recipe))
-  const clearable = format === 'png' || format === 'webp' || format === 'svg'
+  const clearable = format === 'png' || format === 'webp' || format === 'svg' || format === 'gif'
   const settings: Settings = { format, size, transparent: clearable && transparent, layer: written?.index }
-  const pixels = exportSize(size, photo)
+  const pixels = animated ? fileSize(animated.value, pixelsOf(photo, edgeOf(animated.value))) : exportSize(size, photo)
+  /** Why what moves on screen is not all in this file. */
+  const unmoved =
+    !moving || phaseOf(recipe) === undefined
+      ? undefined
+      : format === 'grid'
+        ? 'The style grid shows still pictures.'
+        : // Of all that moves, text has the characters that come and go.
+          format === 'text' && moves({ ...recipe, motion: recipe.motion && { ...recipe.motion, effects: recipe.motion.effects.filter(({ id }) => id !== 'reveal') } })
+          ? 'Text holds characters alone, so motion of light and of effects stays still in it.'
+          : undefined
   const whole = chosenRecipes.length > 1
   const file = fileName(name, written?.layer.style.id ?? recipe.style.id, format)
   const sized = isPicture(format) || format === 'svg'
@@ -85,20 +168,28 @@ function Form({ photo, pending, cutting, name, recipe, branches, announce, onClo
     const { signal } = (work.current = new AbortController())
     setRunning(action)
     setProblem('')
+    /** One file of one recipe. */
+    const make = async (latest: Photo, each: Recipe, part: Settings) => {
+      if (!animated) return produce(latest, each, { ...part, phase: phaseOf(each) }, signal)
+      const since = performance.now()
+      setMade({ done: 0, count: 1, since })
+      const video = { format: animated.value, edge: edgeOf(animated.value), fps: rate!, transparent: clearable && transparentOf(each) }
+      return animate(latest, each, video, signal, (done, count) => setMade({ done, count, since }))
+    }
     try {
       if (action === 'copy') {
         // Not awaited: the clipboard takes what is to come only in the turn of the click.
-        const blob = settled(signal).then((latest) => produce(latest, recipe, settings, signal, true))
+        const blob = settled(signal).then((latest) => produce(latest, recipe, { ...settings, phase: phaseOf(recipe) }, signal, true))
         await copyBlob(format === 'text' ? 'text/plain' : 'image/png', blob)
       } else if (whole) {
         const latest = await settled(signal)
         for (const [index, each] of chosenRecipes.entries()) {
           // Each branch has layers of its own, of which a text holds the topmost.
-          const blob = await produce(latest, each, { ...settings, transparent: clearable && transparentOf(each), layer: undefined }, signal)
+          const blob = await make(latest, each, { ...settings, transparent: clearable && transparentOf(each), layer: undefined })
           download(blob, fileName(name, each.style.id, format, index + 1))
         }
       } else {
-        download(await produce(await settled(signal), recipe, settings, signal), file)
+        download(await make(await settled(signal), recipe, settings), file)
       }
       // A browser may hold back every file but the first until it is allowed, which the page cannot see.
       const sent = whole ? `Started ${chosenRecipes.length} downloads. Allow several downloads if your browser asks.` : 'Export ready'
@@ -112,13 +203,17 @@ function Form({ photo, pending, cutting, name, recipe, branches, announce, onClo
       setProblem(`${what} ${error instanceof Error ? error.message : ''}`)
       toast.error(what)
     } finally {
-      if (!signal.aborted) setRunning(undefined)
+      if (!signal.aborted) {
+        setRunning(undefined)
+        setMade(undefined)
+      }
     }
   }
 
   const cancel = () => {
     work.current?.abort()
     setRunning(undefined)
+    setMade(undefined)
   }
 
   const icon = (action: 'download' | 'copy') =>
@@ -163,7 +258,7 @@ function Form({ photo, pending, cutting, name, recipe, branches, announce, onClo
             value={[format]}
             onValueChange={(next) => next[0] && setFormat(next[0] as Format)}
           >
-            {formats
+            {[...(moving ? animations : []), ...formats]
               .filter((each) => each.value !== 'webp' || webp)
               .map((each) => (
                 <ToggleGroupItem
@@ -177,6 +272,11 @@ function Form({ photo, pending, cutting, name, recipe, branches, announce, onClo
               ))}
           </ToggleGroup>
           {reason && <p className="text-xs text-muted-foreground">{reason}</p>}
+          {unwritable.map((each) => (
+            <p key={each} className="text-xs text-muted-foreground">
+              {each}
+            </p>
+          ))}
         </div>
         {written && !whole && textual.length > 1 && (
           <SelectSetting
@@ -195,6 +295,32 @@ function Form({ photo, pending, cutting, name, recipe, branches, announce, onClo
             </p>
           </div>
         )}
+        {animated && (
+          <div className="flex flex-col gap-1.5">
+            <SelectSetting
+              label="Size"
+              value={String(edgeOf(animated.value))}
+              options={animated.edges.map((each) => ({ value: String(each), label: `${each} px` }))}
+              disabled={running !== undefined}
+              onChange={(next) => setEdge(Number(next))}
+            />
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {pixels.width} × {pixels.height} pixels
+            </p>
+            <SelectSetting
+              label="Frames a second"
+              value={String(rate)}
+              options={[...animated.rates].sort((a, b) => a - b).map((each) => ({ value: String(each), label: String(each) }))}
+              disabled={running !== undefined}
+              onChange={(next) => setRate(Number(next))}
+            />
+          </div>
+        )}
+        {(format === 'mp4' || format === 'webm') && chosenRecipes.some((each) => each.backdrop === 'transparent') && (
+          <p className="text-xs text-muted-foreground">
+            MP4 and WebM have no transparency, so the transparent background is filled with the look's background color.
+          </p>
+        )}
         {clearable && (
           <SwitchSetting label="Transparent background" checked={transparent} disabled={running !== undefined} onChange={setTransparent} />
         )}
@@ -207,6 +333,8 @@ function Form({ photo, pending, cutting, name, recipe, branches, announce, onClo
         {format === 'grid' && (
           <p className="text-xs text-muted-foreground">One PNG with this photo in six styles, in the colors of the look.</p>
         )}
+        {unmoved && <p className="text-xs text-muted-foreground">{unmoved}</p>}
+        {made && <Making {...made} />}
         {problem && (
           <p role="alert" className="text-xs text-destructive">
             {problem}
@@ -223,7 +351,7 @@ function Form({ photo, pending, cutting, name, recipe, branches, announce, onClo
             {copy}
           </Button>
         )}
-        <Button disabled={running !== undefined} onClick={() => void run('download')}>
+        <Button disabled={running !== undefined || asking} onClick={() => void run('download')}>
           {icon('download')}
           Download
         </Button>

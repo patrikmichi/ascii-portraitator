@@ -411,7 +411,13 @@ export interface Svg {
   notice?: string
 }
 
-export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { size }: { size: number }): Promise<Svg> {
+export async function toSvg(
+  renderer: Renderer,
+  given: Photo,
+  recipe: Recipe,
+  /** With a `phase`, of a moving picture as it stands there. */
+  { size, phase }: { size: number; phase?: number | undefined },
+): Promise<Svg> {
   const photo = turnedPhoto(given)
   const look = renderer.parse(recipe)
   const states = layersOf(look, photo)
@@ -440,7 +446,7 @@ export async function toSvg(renderer: Renderer, given: Photo, recipe: Recipe, { 
   const marks = async ({ index, layer }: LayerStatus, given?: CellGrid): Promise<SvgMarks> => {
     const { id, params } = layer.style
     const style = id as TextStyle
-    const cells = given ?? (await renderer.cells(photo, look, index, { cut: true }))
+    const cells = given ?? (await renderer.cells(photo, look, index, { cut: true, phase }))
     const face = shaped.includes(style) ? font : fontById(layer.font)
     return {
       cells,

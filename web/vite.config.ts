@@ -1,6 +1,7 @@
 import babel from '@rolldown/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
+import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import { offline } from './src/editor/offline/plugin'
@@ -12,6 +13,15 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),
     offline(new URL('./src/editor/offline/sw.js', import.meta.url)),
+    {
+      // The licenses of what the site sends are served with it.
+      name: 'third-party-notices',
+      apply: 'build',
+      async generateBundle() {
+        const source = await readFile(new URL('./THIRD-PARTY.md', import.meta.url), 'utf8')
+        this.emitFile({ type: 'asset', fileName: 'THIRD-PARTY.md', source })
+      },
+    },
     {
       // Emptying the output folder removes the tracked file that lets the Go binary build without a web build.
       name: 'keep-embed-placeholder',

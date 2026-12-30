@@ -13,6 +13,10 @@ export interface PreviewJob {
   size: number
   /** The part to draw of an image of that size, all of it when absent. */
   region?: Rect
+  /** Where in its loop a moving picture is drawn; absent for the still one. */
+  phase?: number | undefined
+  /** A frame of what is playing, which is not waited for. */
+  playing?: boolean
 }
 
 export interface PreviewEvents {
@@ -104,10 +108,12 @@ export function createPreview(events: PreviewEvents) {
       const picture = await renderer.draw(
         job.photo,
         job.recipe,
-        { size, preview: true, ...(job.region && { region: job.region }) },
+        { size, preview: true, ...(job.region && { region: job.region }), ...(job.phase !== undefined && { phase: job.phase }) },
         job.region ? undefined : (ms) => scale.note(ms, size / job.size),
       )
       events.drawn(picture, job)
+      // What is on screen is as good as it gets while the next frame is on its way.
+      if (job.playing) events.busy(false)
       // The renderer replaces a context that was lost while it drew.
       watch()
     } catch (error) {
@@ -121,8 +127,8 @@ export function createPreview(events: PreviewEvents) {
     } finally {
       drawing = false
       if (next || part) schedule()
-      // Busy until the full picture is there.
-      else if (!small) events.busy(false)
+      // Busy until the full picture is there, which the frames of a motion never are.
+      else if (!small || job.playing) events.busy(false)
       else if (events.mayShrink?.()) resting = setTimeout(sharpen, rest)
       else sharpen()
     }
@@ -141,7 +147,7 @@ export function createPreview(events: PreviewEvents) {
       part = undefined
     }
     if (gaveUp) return
-    events.busy(true)
+    if (!job.playing) events.busy(true)
     schedule()
   }
 

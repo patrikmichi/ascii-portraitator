@@ -25,8 +25,8 @@ export type Support = { supported: true } | { supported: false; reason: string }
 /** Whether this browser can encode a file of this format and size. */
 export async function checkSupport(format: Format, size: Size): Promise<Support> {
   if (format === 'gif') return { supported: true }
-  const video = await import('./video')
-  return video.videoSupport(format, size)
+  const check = await import('./support')
+  return check.videoSupport(format, size)
 }
 
 /**

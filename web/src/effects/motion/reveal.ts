@@ -1,5 +1,5 @@
-import type { MotionEffect } from '../../engine'
-import { cells } from './cells'
+import { hash, type MotionEffect } from '../../engine'
+import { cells, smoothstep } from './cells'
 
 /** Characters appearing one after another, holding, and leaving in the same order. */
 export const reveal: MotionEffect = {
@@ -23,6 +23,26 @@ export const reveal: MotionEffect = {
     },
     { id: 'hold', label: 'Hold', type: 'number', default: 0.4, min: 0, max: 0.8, primary: true },
   ],
+  // As the pass below, in whole marks: one that is mostly there is there.
+  cells: (grid, params, { u_cycle }, seed) => {
+    const { columns, rows } = grid
+    const coverage = grid.coverage.slice()
+    const part = (1 - (params.hold as number)) / 2
+    const fade = part * 0.2
+    for (let cell = 0; cell < coverage.length; cell++) {
+      const column = cell % columns
+      const row = Math.floor(cell / columns)
+      const own = hash(seed, column + 7919, row + 104729)
+      const [x, y] = [(column + 0.5) / columns, (row + 0.5) / rows]
+      const along =
+        params.order === 'down' ? y : params.order === 'across' ? x : params.order === 'outward' ? Math.hypot(x - 0.5, y - 0.5) * 1.41421356 : undefined
+      const order = along === undefined ? own : along + (own - along) * 0.12
+      const starts = order * (part - fade)
+      const leaves = part + (params.hold as number) + starts
+      if (smoothstep(starts, starts + fade, u_cycle) * (1 - smoothstep(leaves, leaves + fade, u_cycle)) < 0.5) coverage[cell] = 0
+    }
+    return { ...grid, coverage }
+  },
   passes: [
     {
       shader: `${cells}

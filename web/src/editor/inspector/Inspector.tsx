@@ -16,6 +16,8 @@ import { backdropName, LayersSection, untouched } from '../layers/LayersSection'
 import { added, drawnProblem, mostLayers, nextLayer, stackOf, titles, viewOf, within } from '../layers/stack'
 import { stackedScreen } from '../layout'
 import type { StyleError } from '../Stage'
+import { MotionGallery } from '../motion/MotionGallery'
+import { MotionSettings } from '../motion/MotionSettings'
 import type { EditorPhoto } from '../photo'
 import { layersOf, maxTexts } from '../../engine'
 import { TextSettings } from '../text/TextSettings'
@@ -59,6 +61,12 @@ interface Props extends SectionProps {
   /** How strong the effects are, in percent. */
   strength: number
   onStrength(value: number, transient?: boolean): void
+  /** The id of the look the settings started from. */
+  source: string
+  /** Puts a ready-made motion on the picture, or without one stops it. */
+  onMotion(id: string | undefined): void
+  /** Something was set moving by hand. */
+  onStarted(): void
   faces: number | undefined
   /** There is a mask, which a layer drawn on the background needs: transparency of the photo's own gives none. */
   masked: boolean
@@ -160,7 +168,7 @@ const SectionHeader = memo(function SectionHeader({ section, modified, style, ow
 })
 
 export const Inspector = memo(function Inspector(props: Props) {
-  const { section, onSection, name, own, strength, onStrength, faces, styleError, look, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, masked, shape, chosenText, onText, onAddText, onDeleteText, ...rest } = props
+  const { section, onSection, source, onMotion, onStarted, name, own, strength, onStrength, faces, styleError, look, picture, tones, cutoutSettings, cropSettings, onUncrop, onResetCutout, masked, shape, chosenText, onText, onAddText, onDeleteText, ...rest } = props
   const { photo, layer: chosen, onLayer, behind, onBehind, onCutOut, ...shared } = rest
   const { recipe, cutout, disabled, change, commit } = shared
   const layers = layersOf(recipe, { mask: masked ? true : undefined })
@@ -274,6 +282,14 @@ export const Inspector = memo(function Inspector(props: Props) {
         <div className="px-4 py-1">
           <EffectsSection {...shared} />
         </div>
+      </>
+    ),
+    animation: (
+      <>
+        <div className="border-b">
+          <MotionGallery photo={photo} recipe={recipe} source={source} disabled={disabled} onChoose={onMotion} />
+        </div>
+        <MotionSettings {...shared} onStarted={onStarted} />
       </>
     ),
     photo: <AdjustSection {...shared} faces={faces} />,

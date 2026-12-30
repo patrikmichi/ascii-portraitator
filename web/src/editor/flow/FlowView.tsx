@@ -20,6 +20,10 @@ import type { Recipe } from '../../engine'
 import { ActionBar } from '../ActionBar'
 import { styleById } from '../catalog'
 import type { Doc, Source } from '../history'
+import { motions } from '../../looks'
+import { reducedMotion } from '../motion/clock'
+import { PlayBar } from '../motion/PlayBar'
+import { motionless, moves, secondsOf } from '../motion/recipe'
 import { ordered, withoutStep, withStep } from '../inspector/steps'
 import { added as addedLayer, nextLayer, stackOf, withLook } from '../layers/stack'
 import { addedText, newText } from '../text/texts'
@@ -47,7 +51,7 @@ export interface FlowControl {
 
 type Given = Pick<
   Flow,
-  'branches' | 'disabled' | 'name' | 'small' | 'photo' | 'cutout' | 'faces' | 'tones' | 'picture' | 'frame' | 'turn' | 'onFrame' | 'onOpen' | 'onExport' | 'ownOf' | 'commit' | 'select' | 'step'
+  'branches' | 'disabled' | 'name' | 'small' | 'photo' | 'cutout' | 'faces' | 'tones' | 'picture' | 'frame' | 'turn' | 'onFrame' | 'onOpen' | 'onExport' | 'ownOf' | 'commit' | 'select' | 'step' | 'clock' | 'onStarted'
 >
 
 interface Props extends Given {
@@ -109,8 +113,10 @@ const nodeTypes = {
   'flow-output': current(OutputNode),
 }
 
-/** Room around a fitted graph, the dock's at the bottom included. */
-const padding = { top: '24px', right: '24px', bottom: '96px', left: '24px' } as const
+/** Room around a fitted graph, the dock's at the bottom included, and the time track's while there is one. */
+const paddingWith = (bottom: number) => ({ top: '24px', right: '24px', bottom: `${bottom}px`, left: '24px' }) as const
+const padding = paddingWith(96)
+const trackedPadding = paddingWith(152)
 
 /** The number that tells a node from others of its branch that are called the same, if there are any. */
 function numberOf(node: FlowNode, { nodes }: Graph): number | undefined {
@@ -158,15 +164,16 @@ function Canvas(props: Props) {
   const [offer, setOffer] = useState<Offer>()
   /** The node to focus once it is there. */
   const [wanted, setWanted] = useState<string>()
-  const previews = usePreviews(props.photo, branches)
+  const { previews, attach, retry } = usePreviews(props.photo, branches, props.clock)
 
+  const playable = branches.list.some(({ recipe }) => moves(recipe))
   const room = useRef<HTMLDivElement>(null)
   /** Worked out here: the library's own fit waits for the nodes to be set again. */
   const fit = useCallback(() => {
     const { width, height } = room.current!.getBoundingClientRect()
     const bounds = reactFlow.getNodesBounds(reactFlow.getNodes())
-    void reactFlow.setViewport(getViewportForBounds(bounds, width, height, minZoom, 1, padding))
-  }, [reactFlow])
+    void reactFlow.setViewport(getViewportForBounds(bounds, width, height, minZoom, 1, playable ? trackedPadding : padding))
+  }, [reactFlow, playable])
 
   useImperativeHandle(control, () => ({ zoom: (level) => (level === undefined ? fit() : void reactFlow.zoomTo(level)) }), [reactFlow, fit])
 
@@ -293,6 +300,15 @@ function Canvas(props: Props) {
     ...props,
     graph,
     previews,
+    attach,
+    retry,
+    chooseMotion: (branch, id) => {
+      selectBranch(branch)
+      if (id === undefined) return onChange(motionless)
+      const { recipe } = motions.find((each) => each.id === id)!
+      onApply({ recipe, source: { kind: 'look', id } })
+      if (!reducedMotion()) props.clock.restart()
+    },
     noted,
     change,
     addEffect,
@@ -423,7 +439,10 @@ function Canvas(props: Props) {
               <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
             </ReactFlow>
           </div>
-          <div className="@container pointer-events-none absolute inset-x-0 bottom-0 flex justify-center pb-4.5 short:pb-2">
+          <div className="@container pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 pb-4.5 short:pb-2">
+            {playable && (
+              <PlayBar clock={props.clock} seconds={secondsOf(selectedBranch(branches).recipe)} className="pointer-events-auto max-w-[calc(100%-2rem)] rounded-lg border bg-background p-1.5 shadow-lg" />
+            )}
             <ActionBar className="pointer-events-auto">
               {props.looks && (
                 <Button variant="ghost" className="text-foreground" aria-expanded={props.looks.open} data-looks-toggle onClick={props.looks.onToggle}>

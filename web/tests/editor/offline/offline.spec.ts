@@ -71,6 +71,7 @@ async function visit(page: Page) {
 }
 
 test('opens, cuts out, adds text, shows Flow and exports without a connection after one visit', async ({ page }) => {
+  test.setTimeout(600_000)
   await visit(page)
   await stop()
   await page.reload()
@@ -91,6 +92,18 @@ test('opens, cuts out, adds text, shows Flow and exports without a connection af
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('dialog').getByRole('button', { name: 'Download' }).click()])
   expect(file.suggestedFilename()).toMatch(/\.png$/)
   expect(await file.failure()).toBeNull()
+
+  // The encoders, which the visit never used, are there too.
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).first().click()
+  await page.getByRole('tab', { name: 'Animation' }).click()
+  await page.getByRole('radio', { name: 'Shimmering ASCII', exact: true }).click()
+  await page.keyboard.press('Control+e')
+  for (const format of ['MP4', 'GIF']) {
+    await page.getByRole('dialog').getByRole('button', { name: format, exact: true }).click()
+    const [moving] = await Promise.all([page.waitForEvent('download', { timeout: 180_000 }), page.getByRole('dialog').getByRole('button', { name: 'Download' }).click()])
+    expect(moving.suggestedFilename()).toMatch(new RegExp(`\\.${format.toLowerCase()}$`))
+    expect(await moving.failure()).toBeNull()
+  }
 })
 
 test('leaves the API, launch links and the headless page to the server', async ({ page, context }) => {

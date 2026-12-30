@@ -32,6 +32,10 @@ export function createFlowStore(first: Flow): FlowStore {
     addText: forward((flow) => flow.addText),
     join: forward((flow) => flow.join),
     remove: forward((flow) => flow.remove),
+    attach: forward((flow) => flow.attach),
+    retry: forward((flow) => flow.retry),
+    onStarted: forward((flow) => flow.onStarted),
+    chooseMotion: forward((flow) => flow.chooseMotion),
   }
   const onExport = forward((flow) => flow.onExport!)
   const setCutout = forward((flow) => flow.cutout.set)
@@ -72,7 +76,7 @@ export function shownBy(flow: Flow, id: string): readonly unknown[] {
     case 'adjust':
       return [...always, JSON.stringify(node.adjust), node.faceDetail, flow.faces]
     case 'output':
-      return [...always, ...place(flow, node.branch), flow.previews.get(node.branch), photo?.image, photo?.crop, photo?.turn, flow.onExport !== undefined]
+      return [...always, ...place(flow, node.branch), flow.branches.list.find((each) => each.id === node.branch), flow.previews.get(node.branch), photo?.image, photo?.crop, photo?.turn, flow.onExport !== undefined]
     default: {
       const { list, selected } = flow.branches
       const own = list.find((each) => each.id === node.branch)
