@@ -1,5 +1,5 @@
 import { CirclePlayIcon, DownloadIcon, LoaderCircleIcon, UploadIcon } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { registry } from '../../effects'
@@ -127,8 +127,11 @@ export function EffectNode({ node }: { node: Of<'effect'> }) {
   )
 }
 
-/** How one branch moves, put away until asked for: the card is long with it. */
-function BranchMotion({ branch, recipe }: { branch: number; recipe: Recipe }) {
+/**
+ * How one branch moves, put away until asked for: the card is long with it. Its button shares a row
+ * with `children`, so that the closed card is no taller for it.
+ */
+function BranchMotion({ branch, recipe, children }: { branch: number; recipe: Recipe; children: ReactNode }) {
   const flow = useFlow()
   const [open, setOpen] = useState(false)
   const source = flow.branches.list.find(({ id }) => id === branch)!.source.id
@@ -140,10 +143,13 @@ function BranchMotion({ branch, recipe }: { branch: number; recipe: Recipe }) {
   ]
   return (
     <>
-      <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <CirclePlayIcon />
-        Motion
-      </Button>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <CirclePlayIcon />
+          Motion
+        </Button>
+        {children}
+      </div>
       {open && (
         <div className="-mx-4 flex flex-col border-y">
           <div className="px-4 pt-3">
@@ -195,18 +201,19 @@ export function OutputNode({ node }: { node: Of<'output'> }) {
             {size.width} × {size.height} pixels
           </p>
         )}
-        <BranchMotion branch={node.branch} recipe={recipe} />
-        <Button
-          variant="outline"
-          disabled={!flow.onExport}
-          onClick={() => {
-            flow.select(node.branch)
-            flow.onExport?.()
-          }}
-        >
-          <DownloadIcon />
-          Export
-        </Button>
+        <BranchMotion branch={node.branch} recipe={recipe}>
+          <Button
+            variant="outline"
+            disabled={!flow.onExport}
+            onClick={() => {
+              flow.select(node.branch)
+              flow.onExport?.()
+            }}
+          >
+            <DownloadIcon />
+            Export
+          </Button>
+        </BranchMotion>
       </Group>
     </NodeCard>
   )

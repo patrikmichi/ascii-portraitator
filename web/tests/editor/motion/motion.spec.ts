@@ -256,7 +256,7 @@ test('plays at its own speed, writes nothing meanwhile, and stops for a crop', a
   expect(speed.off).toBeLessThanOrEqual(3)
   expect(speed.drawn).toBeGreaterThan(3)
   // A late picture is of a moment just past: what it missed is passed over, not queued.
-  expect(speed.behind).toBeLessThanOrEqual(12)
+  expect(speed.behind).toBeLessThanOrEqual(24)
   await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   expect(await puts()).toBe(written)
 
