@@ -132,6 +132,30 @@ test('shows each branch its own output, and exports it as Studio does', async ({
   files.forEach(({ data }, i) => expect(data.equals(single[i]!)).toBe(true))
 })
 
+test('exports each branch with its own background, and says how many downloads it started', async ({ page }) => {
+  // Backgrounds are set behind a cutout, which the sample brings.
+  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
+  await openFlow(page)
+  await addBranch(page)
+  // The second branch has no background, and the first, which is open, has one.
+  const second = node(page, 'Style Halftone dots, branch 2')
+  await second.getByRole('button', { name: /^Background/ }).click()
+  await second.getByRole('combobox', { name: 'Mode', exact: true }).click()
+  await page.getByRole('option', { name: 'Transparent', exact: true }).click()
+  await button(node(page, 'Output, branch 2'), 'Export').click()
+  const own = await exported(page)
+  await page.keyboard.press('Escape')
+  await button(node(page, 'Output, branch 1'), 'Export').click()
+  const dialog = page.getByRole('dialog')
+  await button(dialog, 'All branches').click()
+  const files: Buffer[] = []
+  page.on('download', async (file) => files.push(await readFile(await file.path())))
+  await button(dialog, 'Download').click()
+  await expect.poll(() => files.length).toBe(2)
+  expect(files[1]!.equals(own.data)).toBe(true)
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Started 2 downloads. Allow several downloads if your browser asks.' })).toBeVisible()
+})
+
 test('runs an effect dropped anywhere in a branch in the fixed order, and says so', async ({ page }) => {
   await openFlow(page)
   await button(page, 'Effects').click()

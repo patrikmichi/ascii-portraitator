@@ -44,7 +44,10 @@ type FormProps = Omit<ExportDialogProps, 'open' | 'photo' | 'name' | 'opening'> 
 function Form({ photo, pending, cutting, name, recipe, branches, announce, onClose }: FormProps) {
   const [chosen, setFormat] = useState<Format>('png')
   const [size, setSize] = useState<PngSize>('4k')
-  const [transparent, setTransparent] = useState(recipe.backdrop === 'transparent')
+  /** Chosen with the switch; until then each look keeps its own background. */
+  const [choice, setTransparent] = useState<boolean>()
+  const transparentOf = (each: Recipe) => choice ?? each.backdrop === 'transparent'
+  const transparent = transparentOf(recipe)
   const [webp, setWebp] = useState(false)
   const [running, setRunning] = useState<'download' | 'copy'>()
   const [problem, setProblem] = useState('')
@@ -91,13 +94,15 @@ function Form({ photo, pending, cutting, name, recipe, branches, announce, onClo
         const latest = await settled(signal)
         for (const [index, each] of chosenRecipes.entries()) {
           // Each branch has layers of its own, of which a text holds the topmost.
-          const blob = await produce(latest, each, { ...settings, layer: undefined }, signal)
+          const blob = await produce(latest, each, { ...settings, transparent: clearable && transparentOf(each), layer: undefined }, signal)
           download(blob, fileName(name, each.style.id, format, index + 1))
         }
       } else {
         download(await produce(await settled(signal), recipe, settings, signal), file)
       }
-      const done = action === 'download' ? 'Export ready' : 'Copied to the clipboard'
+      // A browser may hold back every file but the first until it is allowed, which the page cannot see.
+      const sent = whole ? `Started ${chosenRecipes.length} downloads. Allow several downloads if your browser asks.` : 'Export ready'
+      const done = action === 'download' ? sent : 'Copied to the clipboard'
       toast.success(done)
       announce(done)
     } catch (error) {
