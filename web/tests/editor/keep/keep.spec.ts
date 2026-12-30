@@ -455,3 +455,30 @@ test('keeps no mask of a photo without a subject', async ({ page }) => {
   await expect(none).toBeVisible({ timeout: 180_000 })
   await expect.poll(() => pixels(page)).toBe(before)
 })
+
+test('brings the kept photo back after a file that cannot be opened was chosen while it loaded', async ({ page }) => {
+  await cutoutOff(page)
+  await open(page)
+  await openPhoto(page)
+  await type(page, '90')
+  await kept(page, '"columns":90')
+  await page.addInitScript((size) => {
+    const decode = window.createImageBitmap
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    Object.assign(window, { release })
+    window.createImageBitmap = (async (source: Blob, ...rest: []) => {
+      if (source.size === size) await held
+      return decode(source, ...rest)
+    }) as typeof createImageBitmap
+  }, (await readFile(file('studio-suit'))).length)
+  await page.goto('/')
+  await page.getByLabel('Photo file').setInputFiles({ name: 'bad.png', mimeType: 'image/png', buffer: Buffer.from('no picture') })
+  await expect(page.getByText('This file could not be opened').first()).toBeVisible()
+  await page.evaluate(() => (window as unknown as { release(): void }).release())
+  await expect(canvasOf(page, 'studio-suit.jpg')).toBeVisible()
+  await settled(page)
+  await expect(detail(page)).toHaveValue('90')
+  await page.waitForTimeout(500)
+  expect(await storedName(page)).toBe('studio-suit.jpg')
+})

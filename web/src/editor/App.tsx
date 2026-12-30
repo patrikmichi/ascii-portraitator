@@ -240,7 +240,7 @@ export function App({ session }: { session: Session }) {
     [setOn],
   )
   const [unopened, setUnopened] = useState(false)
-  useEffect(() => {
+  const bringKept = useCallback(() => {
     if (!kept) return
     void openKept(kept, (image) => {
       arriving.current = { image, doc: kept.doc }
@@ -248,6 +248,11 @@ export function App({ session }: { session: Session }) {
       setOn(kept.cutout)
     }).then((shown) => shown === false && setUnopened(true))
   }, [kept, openKept, setOn])
+  useEffect(bringKept, [bringKept])
+  // A file that cannot be opened takes the place of nothing, also while the kept photo is still loading.
+  useEffect(() => {
+    if (problem && !current && !unopened) bringKept()
+  }, [problem, current, unopened, bringKept])
   /** The photo whose settings the history holds. */
   const [settledOn, setSettledOn] = useState<ImageData>()
   const open = useCallback(
@@ -271,7 +276,7 @@ export function App({ session }: { session: Session }) {
     setView(fitted)
   }, [image])
   /** Whether the work of the visit before is still on its way. */
-  const restoring = kept !== undefined && !current && !problem
+  const restoring = kept !== undefined && !current && !unopened
   // The sample as it came is no work to keep.
   const untouched = introducing && actedOn !== image && !history.past.length
   const state: State | undefined =
