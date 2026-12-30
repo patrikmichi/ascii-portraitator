@@ -5,8 +5,9 @@ import { looks, motions } from '../../../src/looks'
 import { lookDoc } from '../../../src/editor/catalog'
 import { reduce, start } from '../../../src/editor/history'
 import { sectionReset } from '../../../src/editor/inspector/sections'
+import { added, nextLayer, stackOf, withLook } from '../../../src/editor/layers/stack'
 import { createClock } from '../../../src/editor/motion/clock'
-import { frameAt, keepingMotion, motionless, motionOf, moves, readyMade, shownPhase } from '../../../src/editor/motion/recipe'
+import { frameAt, keepingMotion, motionless, motionOf, moves, readyMade, shownPhase, withLayeredMotionOf } from '../../../src/editor/motion/recipe'
 
 const look = (id: string) => looks.find((each) => each.id === id)!.recipe
 const motion = (id: string) => motions.find((each) => each.id === id)!.recipe
@@ -56,6 +57,34 @@ describe('a look picked while the picture moves', () => {
     expect(moves(reduce(moving, { type: 'apply', doc, keepsMotion: true }).present.recipe)).toBe(true)
     expect(moves(reduce(moving, { type: 'apply', doc }).present.recipe)).toBe(false)
   })
+})
+
+describe('a moving look picked for one layer of two', () => {
+  const rateOf = (recipe: Recipe, layer: number) => Number(stackOf(recipe)[layer]!.style.params?.rate ?? 0)
+  const falling = (rate: number) => parseRecipe({ version: 1, style: { id: 'falling-code', params: { rate } } })
+  const below = { 'the same style': falling(1.5), 'another style': look('br-cyan') }
+
+  for (const [moved, id] of [
+    ['by its style', 'm-rain'],
+    ['by an effect', 'm-signal'],
+    ['by a motion effect', 'm-shimmer'],
+  ] as const) {
+    for (const [kind, under] of Object.entries(below)) {
+      for (const layer of [0, 1]) {
+        it(`moves ${moved} on layer ${layer + 1} beside ${kind}, and leaves the other as it was`, () => {
+          const now = added(under, nextLayer(under, under, false))
+          const picked = motion(id)
+          const next = withLayeredMotionOf(withLook(now, layer, picked), picked)
+          expect(rateOf(next, layer)).toBe(rateOf(picked, 0))
+          expect(rateOf(next, 1 - layer)).toBe(rateOf(now, 1 - layer))
+          expect(next.motion).toEqual(picked.motion)
+          const rated = (recipe: Recipe) => recipe.post.filter(({ params }) => Number(params.rate) > 0).map((each) => [each.id, each.params.rate])
+          expect(rated(next)).toEqual(rated(picked))
+          expect(moves(next)).toBe(true)
+        })
+      }
+    }
+  }
 })
 
 describe('resetting', () => {

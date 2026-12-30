@@ -44,7 +44,7 @@ import { onDragsEnd, settleDrags } from './inspector/useDragged'
 import type { Section } from './inspector/sections'
 import { moveFocus, shortScreen } from './layout'
 import { createClock, reducedMotion } from './motion/clock'
-import { keepingMotion, motionless, moves, shownPhase, withMotionOf } from './motion/recipe'
+import { keepingMotion, motionless, moves, shownPhase, withLayeredMotionOf } from './motion/recipe'
 import { looked, stackOf, withLook, withStack } from './layers/stack'
 import { Looks } from './Looks'
 import { onNewVersion } from './offline/register'
@@ -477,7 +477,7 @@ export function App({ session }: { session: Session }) {
       const update = (now: Recipe) => {
         const next = whole ? withStack(now, doc.recipe) : withLook(now, edited, doc.recipe)
         const lettered = doc.recipe.texts ? withTexts(next, doc.recipe.texts) : next
-        return moves(doc.recipe) ? withMotionOf(lettered, doc.recipe) : keepingMotion(lettered, now)
+        return moves(doc.recipe) ? withLayeredMotionOf(lettered, doc.recipe) : keepingMotion(lettered, now)
       }
       // A look the layers have already makes no step, and an Undo would take back the one before.
       const changes = JSON.stringify(update(settings.current)) !== JSON.stringify(settings.current)

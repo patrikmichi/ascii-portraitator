@@ -141,6 +141,25 @@ test('keeps the motion of a saved look picked for a layered picture', async ({ p
   await expect(moving(page, 'CRT screen')).toBeChecked()
 })
 
+test('moves the layer a saved code rain is picked for, and no other', async ({ page }) => {
+  await open(page)
+  await play(page, 'Code rain')
+  await button(page, 'Save look').click()
+  await page.getByRole('textbox', { name: 'Name' }).fill('Mine')
+  await button(page, 'Save').click()
+  await radio(page, 'None').click()
+  await section(page, 'Layers')
+  await button(page, 'Add layer').click()
+  await page.getByRole('menuitem', { name: 'Style' }).click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Saved' }).click()
+  await radio(page, 'Mine').click()
+  await section(page, 'Animation')
+  const rains = page.getByRole('list', { name: 'Moving effects' }).getByRole('switch', { name: /^Falling code/ })
+  await expect(rains.and(page.getByRole('switch', { name: /layer 2/ }))).toBeChecked()
+  await expect(page.getByRole('switch', { name: /^Falling code.*layer 1/ })).not.toBeChecked()
+})
+
 test('leaves Space alone while cropping, for a held key, and on a node of Flow', async ({ page }) => {
   await open(page)
   await play(page)

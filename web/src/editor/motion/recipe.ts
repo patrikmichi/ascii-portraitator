@@ -136,6 +136,15 @@ export const withMotionOf = (now: Recipe, own: Recipe): Recipe => {
   return moves(own) ? keepingMotion(still, own) : withSeconds(still, secondsOf(own))
 }
 
+/**
+ * As `withMotionOf`, for a look picked on layers: each keeps the rate of its own style, which for a
+ * layer that was given the look is the look's.
+ */
+export const withLayeredMotionOf = (now: Recipe, own: Recipe): Recipe => {
+  const stack = stackOf(now)
+  return rates(withMotionOf(now, own), postRate, (_, layer) => styleRate(stack[layer]!.style))
+}
+
 /** The ready-made motion a recipe moves like, if it was made from one. */
 export const readyMade = (recipe: Recipe, source: string): Look | undefined =>
   motions.find((look) => look.id === source && motionOf(look.recipe) === motionOf(recipe))
