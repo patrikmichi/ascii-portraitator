@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { forgetAttempts, heldUp } from './attempts'
+import { forgetAttempts } from './attempts'
 import { clearEntries, writeEntries } from './db'
 import { createKeeper, type State } from './keeper'
 import { own } from './owner'
@@ -67,7 +67,7 @@ export function useKeeping(session: Session, state: State | undefined, latest: (
     }
     const leave = () => {
       flush()
-      heldUp()
+      forgetAttempts()
     }
     const hide = () => document.visibilityState === 'hidden' && flush()
     addEventListener('pagehide', leave)
@@ -80,7 +80,7 @@ export function useKeeping(session: Session, state: State | undefined, latest: (
 
   useEffect(() => {
     if (restoring) return
-    const timer = setTimeout(heldUp, sound)
+    const timer = setTimeout(forgetAttempts, sound)
     return () => clearTimeout(timer)
   }, [restoring])
 

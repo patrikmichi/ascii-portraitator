@@ -3,7 +3,6 @@
  * work which breaks it is not brought back over and over.
  */
 const key = 'portraitator-restore'
-let broken = false
 
 export function failures(): number {
   try {
@@ -24,11 +23,5 @@ function write(count: number) {
 
 export const trying = (): void => write(failures() + 1)
 
-/** The interface failed, so this visit does not count as one that held up. */
-export const brokeDown = (): void => void (broken = true)
-
-export const heldUp = (): void => {
-  if (!broken) write(0)
-}
-
+/** The editor held up with the work, or the work was asked for again or removed. */
 export const forgetAttempts = (): void => write(0)

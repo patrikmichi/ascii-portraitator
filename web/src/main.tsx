@@ -1,17 +1,27 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './editor/App'
-import { trying } from './editor/keep/attempts'
+import { failures, trying } from './editor/keep/attempts'
+import { Boundary, Recovery } from './editor/keep/Recovery'
 import { openSession } from './editor/keep/session'
 import './index.css'
 
 const root = document.getElementById('root')
 if (root) {
   void openSession().then((session) => {
-    if (session.read.kind === 'work') trying()
+    const restores = session.read.kind === 'work'
+    // Work that the editor failed with twice is not brought back until that is asked for.
+    const stuck = restores && failures() >= 2
+    if (restores && !stuck) trying()
     createRoot(root).render(
       <StrictMode>
-        <App session={session} />
+        {stuck ? (
+          <Recovery repeated />
+        ) : (
+          <Boundary>
+            <App session={session} />
+          </Boundary>
+        )}
       </StrictMode>,
     )
   })
