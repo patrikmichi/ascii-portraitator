@@ -208,3 +208,9 @@ it('shows a switched off effect in the engine\'s order, and leaves it out of the
   expect(effects).toEqual(order.map((id) => [id, id === 'bloom']))
   expect(recipeOf(graph, 1).post).toEqual([grain])
 })
+
+it('carries what no node shows of a recipe', () => {
+  const recipe = { ...parseRecipe({ version: 1, style: { id: 'ascii' } }), later: { seconds: 3 } }
+  const output = graphOf(single({ recipe, source })).nodes.find((node) => node.type === 'output')!
+  expect(output.rest).toEqual({ later: { seconds: 3 } })
+})

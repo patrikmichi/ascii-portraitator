@@ -24,7 +24,8 @@ export type NodeContent =
   | { type: 'text'; branch: number; index: number; text: Text }
   /** `off` where the effect is switched off, which the recipe then does not hold. */
   | { type: 'effect'; branch: number; step: PostStep; off?: true }
-  | { type: 'output'; branch: number; seed: number }
+  /** `rest` holds what of the recipe no node shows, so that it is read back with it. */
+  | { type: 'output'; branch: number; seed: number; rest: object }
 
 export type FlowNode = NodeContent & {
   id: string
@@ -55,6 +56,13 @@ function backgroundOf(recipe: Recipe): Background {
     backdropPicture,
     ...(ground !== undefined && { ground }),
   }
+}
+
+/** The fields of a recipe that no node shows, whatever they are. */
+function restOf(recipe: Recipe): object {
+  const { version, adjust, faceDetail, font, style, intensity, color, ground, backdrop, backdropSoftness, backdropOpacity, backdropColor,
+    backdropGradient, backdropPicture, styleOpacity, blend, post, seed, layers, area, hidden, name, texts, ...rest } = recipe
+  return rest
 }
 
 export function graphOf({ list }: Branches): Graph {
@@ -98,7 +106,7 @@ export function graphOf({ list }: Branches): Graph {
       last = place(`${branch}:effect:${step.id}`, { type: 'effect', branch, step, ...off }, [last])
     }
     last = chain(last, (text) => !text.into && !text.effects)
-    place(`${branch}:output`, { type: 'output', branch, seed: recipe.seed }, [last])
+    place(`${branch}:output`, { type: 'output', branch, seed: recipe.seed, rest: restOf(recipe) }, [last])
   }
 
   const order = new Map(list.map(({ id }, i) => [id, i]))
@@ -114,7 +122,9 @@ export function recipeOf({ nodes }: Graph, branch: number): Recipe {
   const styles = all('style').sort((a, b) => a.index - b.index)
   const [bottom, ...layers] = styles.map(({ layer }) => layer)
   const { opacity, blend, ...first } = bottom!
+  const output = all('output')[0]!
   return parseRecipe({
+    ...output.rest,
     version: 1,
     adjust: developed.adjust,
     faceDetail: developed.faceDetail,
@@ -129,7 +139,7 @@ export function recipeOf({ nodes }: Graph, branch: number): Recipe {
     post: all('effect')
       .filter(({ off }) => !off)
       .map(({ step }) => step),
-    seed: all('output')[0]!.seed,
+    seed: output.seed,
   })
 }
 
