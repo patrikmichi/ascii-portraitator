@@ -2,7 +2,7 @@ import { DownloadIcon, UploadIcon } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { parseRecipe, registry } from '../../effects'
+import { registry } from '../../effects'
 import { exportSize } from '../../export'
 import { paint, type Picture } from '../bitmaps'
 import { needsMask } from '../catalog'
@@ -15,7 +15,6 @@ import { Field } from '../inspector/Field'
 import { Group } from '../inspector/Group'
 import { SearchSelect } from '../inspector/SearchSelect'
 import { SelectSetting } from '../inspector/SelectSetting'
-import { withoutStep, withStep } from '../inspector/steps'
 import { SwitchSetting } from '../inspector/SwitchSetting'
 import { sectionProps, useBranch, useFlow } from './context'
 import { offers, type FlowNode } from './graph'
@@ -92,10 +91,6 @@ export function EffectNode({ node }: { node: Of<'effect'> }) {
     .filter(({ id }) => id === effect.id || (free.includes(id) && (flow.cutout.has || !needsMask(id))))
     .map(({ id, label }) => ({ value: id, label }))
   const shared = sectionProps(flow, recipe, node.branch)
-  const replace = (id: string) => {
-    const next = shared.bypassed?.find((each) => each.id === id) ?? parseRecipe({ ...recipe, post: [{ id }] }).post[0]!
-    shared.change((now) => withStep(withoutStep(now, effect.id), next))
-  }
   return (
     <NodeCard
       title={effect.label}
@@ -109,7 +104,7 @@ export function EffectNode({ node }: { node: Of<'effect'> }) {
           <Field
             label="Effect"
             disabled={flow.disabled}
-            value={<SearchSelect label="Effect" value={effect.id} groups={[{ label: '', items: choices }]} disabled={flow.disabled || node.off === true} className="max-w-40 text-xs" onChange={replace} />}
+            value={<SearchSelect label="Effect" value={effect.id} groups={[{ label: '', items: choices }]} disabled={flow.disabled || node.off === true} className="max-w-40 text-xs" onChange={(id) => flow.replaceEffect(node.branch, effect.id, id)} />}
           />
           <Field
             label="Bypass"

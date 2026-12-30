@@ -20,7 +20,7 @@ import type { Recipe } from '../../engine'
 import { ActionBar } from '../ActionBar'
 import { styleById } from '../catalog'
 import type { Doc, Source } from '../history'
-import { ordered } from '../inspector/steps'
+import { ordered, withoutStep, withStep } from '../inspector/steps'
 import { added as addedLayer, nextLayer, stackOf, withLook } from '../layers/stack'
 import { addedText, newText } from '../text/texts'
 import { maxZoom, minZoom } from '../view'
@@ -148,11 +148,15 @@ function Canvas(props: Props) {
 
   useEffect(() => {
     if (!wanted || !sizes[wanted]) return
-    const element = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(wanted)}"]`)
-    if (!element) return
-    element.focus()
-    setWanted(undefined)
-  }, [wanted, sizes])
+    // In the frame after, once the library has drawn it and a list that closed has given up the focus.
+    const frame = requestAnimationFrame(() => {
+      const element = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(wanted)}"]`)
+      if (!element) return
+      element.focus()
+      setWanted(undefined)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [wanted, sizes, graph])
 
   const auto = layout(graph, branches.list.map(({ id }) => id))
   const nodes: CanvasNode[] = graph.nodes.map((node) => ({
@@ -238,6 +242,16 @@ function Canvas(props: Props) {
     setChosen(`${id}:style:0`)
   }
 
+  const replaceEffect: Flow['replaceEffect'] = (branch, effect, other) => {
+    const { recipe, bypassed } = selectedBranch(select(branches, branch))
+    const next = bypassed?.find(({ id }) => id === other) ?? parseRecipe({ ...recipe, post: [{ id: other }] }).post[0]!
+    change(branch, (now) => withStep(withoutStep(now, effect), next))
+    const node = `${branch}:effect:${other}`
+    setNoted(undefined)
+    setChosen(node)
+    setWanted(node)
+  }
+
   const flow: Flow = {
     ...props,
     graph,
@@ -245,6 +259,7 @@ function Canvas(props: Props) {
     noted,
     change,
     addEffect,
+    replaceEffect,
     addBranch: (style) => {
       const { adjust, faceDetail } = selectedBranch(branches).recipe
       const recipe = parseRecipe({ version: 1, style: { id: style }, adjust, faceDetail })

@@ -54,6 +54,8 @@ export interface Flow {
   step(branch: number, effect: string, to: 'off' | 'on' | 'gone'): void
   /** `after` is the node it was dropped at. */
   addEffect(branch: number, effect: string, after?: string): void
+  /** Puts another effect in the place of a node's. */
+  replaceEffect(branch: number, effect: string, other: string): void
   addBranch(style: string): void
   addLayer(branch: number, style: string): void
   addText(branch: number): void

@@ -223,6 +223,16 @@ test('gives a switched off effect its settings back, however it is switched on a
   await expect(value(grain, 'Coarseness')).toHaveValue(own)
 })
 
+test('leaves the focus on the node whose effect was chosen', async ({ page }) => {
+  await openFlow(page)
+  await add(page, 'Effect in branch 1', 'Grain')
+  const choice = node(page, 'Effect Grain, branch 1').getByRole('combobox', { name: 'Effect', exact: true })
+  await choice.focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('option', { name: 'Vignette', exact: true }).click()
+  await expect(node(page, 'Effect Vignette, branch 1')).toBeFocused()
+})
+
 /** Drags from a node's connector to a node, or to a place on the graph. */
 async function connect(page: Page, from: Locator, to: Locator | { x: number; y: number }) {
   const start = (await from.locator('.react-flow__handle.source').boundingBox())!
