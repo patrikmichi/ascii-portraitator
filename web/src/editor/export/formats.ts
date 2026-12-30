@@ -1,4 +1,4 @@
-import { layersOf, shows, type LayerStatus, type Recipe } from '../../engine'
+import { isMerged, layersOf, looksIn, shows, type AnyRecipe, type LayerStatus, type Recipe } from '../../engine'
 import { isTextStyle, type PictureFormat } from '../../export'
 import type { Format as AnimationFormat } from '../../motion/encode'
 import { stackOf, titles } from '../layers/stack'
@@ -27,8 +27,18 @@ export const animationOf = (format: Format) => animations.find((each) => each.va
 export const isPicture = (format: Format): format is PictureFormat =>
   format === 'png' || format === 'jpg' || format === 'webp'
 
-/** Why the drawn layers cannot be written in a format, or undefined when they can. */
-export function unavailable(format: Format, recipe: Recipe, photo: { mask?: unknown }): string | undefined {
+/** Why a picture cannot be written in a format, or undefined when it can. */
+export function unavailable(format: Format, recipe: AnyRecipe, photo: { mask?: unknown }): string | undefined {
+  if (isMerged(recipe)) {
+    if (format === 'grid') return 'The style grid shows one look, not a merged picture.'
+    // SVG and text take what of a merged picture they can, and need one side that they can.
+    const reasons = looksIn(recipe).map((look) => lookUnavailable(format, look, photo))
+    return reasons.includes(undefined) ? undefined : `No side of this merged picture has ${format === 'svg' ? 'an SVG' : 'a text'} form.`
+  }
+  return lookUnavailable(format, recipe, photo)
+}
+
+function lookUnavailable(format: Format, recipe: Recipe, photo: { mask?: unknown }): string | undefined {
   if (format !== 'svg' && format !== 'text') return
   const layers = layersOf(recipe, photo)
   const textual = ({ layer: { style } }: LayerStatus) => isTextStyle(style.id, style.params)

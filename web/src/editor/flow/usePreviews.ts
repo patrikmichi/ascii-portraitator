@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { RecipeError, type Recipe } from '../../engine'
+import { isMerged, RecipeError, type AnyRecipe } from '../../engine'
 import { paint, type Picture } from '../bitmaps'
 import type { Clock } from '../motion/clock'
 import { frameAt, frameCount, moves, secondsOf, shownPhase } from '../motion/recipe'
 import { useHeldTime, usePlaying } from '../motion/useClock'
 import type { EditorPhoto } from '../photo'
 import { createDrawer } from '../render'
-import type { Branches } from './branches'
 import { createPreviewQueue } from './previewQueue'
 
 /** The longest edge of a branch's preview. */
@@ -23,7 +22,9 @@ export interface Preview {
 
 interface Job {
   photo: EditorPhoto
-  recipe: Recipe
+  recipe: AnyRecipe
+  /** The nodes that go into merges, whose drawings are kept for one another. */
+  merging: readonly string[]
   life: object
   /** Where in its loop a moving branch is drawn. */
   phase?: number | undefined
@@ -33,19 +34,32 @@ interface Job {
 
 const partsOf = ({ image, mask, faces, picture, crop, turn }: EditorPhoto) => [image, mask, faces, picture, crop, turn]
 
+const mergingOf = (list: readonly Shown[]): string[] => [
+  ...new Set(list.flatMap(({ recipe }) => (isMerged(recipe) ? recipe.nodes.map((node) => node.id) : []))),
+]
+
 const close = (picture: Picture | undefined) => picture && 'close' in picture && picture.close()
 
+/** A branch or a merge, and the picture it draws. */
+export interface Shown {
+  id: number
+  recipe: AnyRecipe
+}
+
 /**
- * A live picture of every branch, drawn by the preview's renderer. While the clock runs, the frames
- * of the moving ones are painted on the canvases they are shown on, and nothing is rendered again.
+ * A live picture of every branch and merge, drawn by the preview's renderer. While the clock runs,
+ * the frames of the moving ones are painted on the canvases they are shown on, and nothing is
+ * rendered again.
  */
-export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: Branches, clock: Clock) {
+export function usePreviews(photo: EditorPhoto | undefined, list: readonly Shown[], selected: number, clock: Clock) {
   const playing = usePlaying(clock)
   const held = useHeldTime(clock)
-  const screens = useRef(new Map<number, HTMLCanvasElement>())
+  const screens = useRef(new Map<number, Set<HTMLCanvasElement>>())
   const attach = useCallback((id: number, canvas: HTMLCanvasElement) => {
-    screens.current.set(id, canvas)
-    return () => void screens.current.delete(id)
+    let shown = screens.current.get(id)
+    if (!shown) screens.current.set(id, (shown = new Set()))
+    shown.add(canvas)
+    return () => void shown.delete(canvas)
   }, [])
   /** What each branch was last asked to be drawn from. */
   const asked = useRef(new Map<number, readonly unknown[]>())
@@ -62,16 +76,25 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
   useEffect(() => {
     const drawer = createDrawer('preview')
     let gone = false
+    /** Whether the renderer may hold drawings for merges. */
+    let kept = false
     const set = (id: number, part: (last: Preview | undefined) => Preview) =>
       setPreviews((now) => new Map(now).set(id, part(now.get(id))))
     const created = createPreviewQueue<Job>(async (id, job) => {
       const stale = () => gone || lives.current.get(id) !== job.life
       try {
-        const picture = await drawer.draw(job.photo, job.recipe, { size, preview: true, ...(job.phase !== undefined && { phase: job.phase }) })
+        const merging = job.merging.length > 0 || isMerged(job.recipe)
+        const picture = await drawer.draw(job.photo, job.recipe, {
+          size,
+          preview: true,
+          ...(job.phase !== undefined && { phase: job.phase }),
+          // Said also when the last merge is gone, so that what it held is let go.
+          ...((merging || kept) && { sides: { owner: 'flow', nodes: [...job.merging], self: String(id) } }),
+        })
+        kept = merging
         if (stale()) return void close(picture)
         if (job.playing) {
-          const screen = screens.current.get(id)
-          if (screen) paint(screen, picture)
+          for (const screen of screens.current.get(id) ?? []) paint(screen, picture)
           close(picture)
           setPreviews((now) => {
             const last = now.get(id)
@@ -113,6 +136,7 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
     if (!queue || !photo) return
     if (!playing) queue.prefer(selected)
     const parts = partsOf(photo)
+    const merging = mergingOf(list)
     for (const { id, recipe } of list) {
       // Its frames are drawn as the clock says, and its still picture anew once that stands.
       if (playing && moves(recipe) && previews.get(id)?.picture) {
@@ -128,10 +152,10 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
       setPreviews((now) => new Map(now).set(id, { ...now.get(id), busy: true }))
       const life = lives.current.get(id) ?? {}
       lives.current.set(id, life)
-      queue.request(id, { photo, recipe, life, phase })
+      queue.request(id, { photo, recipe, merging, life, phase })
     }
     for (const id of lives.current.keys()) {
-      if (list.some((branch) => branch.id === id)) continue
+      if (list.some((node) => node.id === id)) continue
       asked.current.delete(id)
       lives.current.delete(id)
       queue.forget(id)
@@ -150,7 +174,7 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
     if (!queue || !photo || !playing) return
     queue.prefer(undefined)
     /** The frame and the settings each branch was last asked for. */
-    const sent = new Map<number, readonly [number, Recipe]>()
+    const sent = new Map<number, readonly [number, AnyRecipe]>()
     let tick: number
     const next = () => {
       for (const { id, recipe } of latest.current) {
@@ -162,7 +186,7 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
         const last = sent.get(id)
         if (last?.[0] === index && last[1] === recipe) continue
         sent.set(id, [index, recipe])
-        queue.request(id, { photo, recipe, life, phase: index / frameCount(seconds), playing: true })
+        queue.request(id, { photo, recipe, merging: mergingOf(latest.current), life, phase: index / frameCount(seconds), playing: true })
       }
       tick = requestAnimationFrame(next)
     }

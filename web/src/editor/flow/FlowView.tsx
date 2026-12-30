@@ -28,17 +28,19 @@ import { ordered, withoutStep, withStep } from '../inspector/steps'
 import { added as addedLayer, nextLayer, stackOf, withLook } from '../layers/stack'
 import { addedText, newText } from '../text/texts'
 import { maxZoom, minZoom } from '../view'
-import { added, branchName, changed, mostBranches, removed, select, selectedBranch, type Branches } from './branches'
+import { added, branchName, changed, mostBranches, removed, select, selectedBranch, unmerged, type Branches } from './branches'
+import { MaskNode, MergeEffectNode, MergeNode, ResultNode } from './mergeNodes'
+import { mergeById, mergeEffect, mergeName, merged, nodeIds, pictureOf, rewired, setMerge, shownOutput } from './merges'
 import { CombineNode } from './CombineNode'
 import { FlowContext, FlowStoreContext, type Flow } from './context'
 import { effectType, lookType } from './drag'
 import './flow.css'
 import { graphOf, type FlowNode, type Graph } from './graph'
 import { layout } from './layout'
-import { AddItems, EffectItems, StyleItems } from './menus'
+import { AddItems, EffectItems, MergeEffectItems, MergeWithItems, StyleItems } from './menus'
 import { AdjustNode, EffectNode, OutputNode, PhotoNode } from './nodes'
 import type { Positions } from './positions'
-import { joined, joining, removal } from './rules'
+import { finishedBy, joined, joining, removal, wiring } from './rules'
 import { createFlowStore, shownBy } from './store'
 import { StyleNode } from './StyleNode'
 import { TextNode } from './TextNode'
@@ -51,7 +53,7 @@ export interface FlowControl {
 
 type Given = Pick<
   Flow,
-  'branches' | 'disabled' | 'name' | 'small' | 'photo' | 'cutout' | 'faces' | 'tones' | 'picture' | 'frame' | 'turn' | 'onFrame' | 'onOpen' | 'onExport' | 'ownOf' | 'commit' | 'select' | 'step' | 'clock' | 'onStarted'
+  'branches' | 'disabled' | 'name' | 'small' | 'photo' | 'cutout' | 'faces' | 'tones' | 'picture' | 'frame' | 'turn' | 'onFrame' | 'onOpen' | 'onExport' | 'ownOf' | 'commit' | 'select' | 'show' | 'exportNode' | 'step' | 'clock' | 'onStarted'
 >
 
 interface Props extends Given {
@@ -62,7 +64,7 @@ interface Props extends Given {
   onPositions(update: (positions: Positions) => Positions): void
   /** A change to the selected branch. */
   onChange(update: (recipe: Recipe) => Recipe, transient?: boolean): void
-  onBranches(update: (branches: Branches) => Branches): void
+  onBranches(update: (branches: Branches) => Branches, transient?: boolean): void
   /** Puts a look on the selected branch. */
   onApply(doc: Pick<Doc, 'recipe' | 'source'>): void
   /** The look that was dragged, unless it is gone. */
@@ -111,6 +113,10 @@ const nodeTypes = {
   'flow-text': current(TextNode),
   'flow-effect': current(EffectNode),
   'flow-output': current(OutputNode),
+  'flow-merge': current(MergeNode),
+  'flow-mask': current(MaskNode),
+  'flow-merge-effect': current(MergeEffectNode),
+  'flow-result': current(ResultNode),
 }
 
 /** Room around a fitted graph, the dock's at the bottom included, and the time track's while there is one. */
@@ -133,6 +139,12 @@ function nameOf(node: FlowNode, branches: Branches, graph: Graph): string {
   const number = numberOf(node, graph)
   const nth = number ? ` ${number}` : ''
   const branch = 'branch' in node ? `, ${branchName(branches.list.findIndex(({ id }) => id === node.branch)).toLowerCase()}` : ''
+  if ('merge' in node) {
+    const merge = mergeName(branches.merges!.findIndex(({ id }) => id === node.merge)).toLowerCase()
+    if (node.type === 'merge') return mergeName(branches.merges!.findIndex(({ id }) => id === node.merge))
+    const kind = node.type === 'mask' ? 'Mask' : node.type === 'result' ? 'Output' : `Effect ${registry.post.find(({ id }) => id === node.step.id)!.label}`
+    return `${kind}, ${merge}`
+  }
   switch (node.type) {
     case 'style':
       return `Style ${styleById(node.layer.style.id).label}${nth}${branch}`
@@ -153,7 +165,7 @@ interface Offer {
 }
 
 function Canvas(props: Props) {
-  const { branches, positions, onPositions, onChange, onBranches, onApply, lookOf, control, onZoom, select: selectBranch, step } = props
+  const { branches, positions, onPositions, onChange, onBranches, onApply, lookOf, control, onZoom, select: selectBranch, show: showPicture, step } = props
   const reactFlow = useReactFlow()
   const graph = useMemo(() => graphOf(branches), [branches])
   const [chosen, setChosen] = useState<string>()
@@ -164,9 +176,10 @@ function Canvas(props: Props) {
   const [offer, setOffer] = useState<Offer>()
   /** The node to focus once it is there. */
   const [wanted, setWanted] = useState<string>()
-  const { previews, attach, retry } = usePreviews(props.photo, branches, props.clock)
+  const pictures = nodeIds(branches).map((id) => ({ id, recipe: pictureOf(branches, id) }))
+  const { previews, attach, retry } = usePreviews(props.photo, pictures, branches.selected, props.clock)
 
-  const playable = branches.list.some(({ recipe }) => moves(recipe))
+  const playable = pictures.some(({ recipe }) => moves(recipe))
   const room = useRef<HTMLDivElement>(null)
   /** Worked out here: the library's own fit waits for the nodes to be set again. */
   const fit = useCallback(() => {
@@ -210,9 +223,14 @@ function Canvas(props: Props) {
   }))
   const edges = graph.edges.map((edge) => ({ ...edge, focusable: false, selectable: false }))
 
+  const nodeAt = (id: string) => graph.nodes.find((each) => each.id === id)
   const branchOf = (id: string) => {
-    const node = graph.nodes.find((each) => each.id === id)
+    const node = nodeAt(id)
     return node && 'branch' in node ? node : undefined
+  }
+  const mergeOf = (id: string) => {
+    const node = nodeAt(id)
+    return node && 'merge' in node ? node : undefined
   }
 
   const onNodesChange = (changes: NodeChangeset<CanvasNode>) => {
@@ -234,6 +252,8 @@ function Canvas(props: Props) {
         setChosen((now) => (change.selected ? change.id : now === change.id ? undefined : now))
         const node = branchOf(change.id)
         if (change.selected && node) selectBranch(node.branch, node.type === 'style' ? node.index : undefined)
+        const merge = mergeOf(change.id)
+        if (change.selected && merge) showPicture(merge.merge)
       }
     }
   }
@@ -265,6 +285,21 @@ function Canvas(props: Props) {
     const added = bypassed?.find(({ id }) => id === effect) ?? parseRecipe({ ...recipe, post: [{ id: effect }] }).post[0]!
     const next = graphWith(branch, (now) => ({ ...now, post: ordered([...now.post, added]) }))
     // After the output there is nothing, so a drop on it asks for the end of the chain.
+    const anchor = after?.endsWith(':output') ? predecessor(graph, after) : after
+    setNoted(anchor !== undefined && predecessor(next, node) !== anchor ? node : undefined)
+    setChosen(node)
+    setWanted(node)
+  }
+
+  const addMergeEffect: Flow['addMergeEffect'] = (merge, effect, after) => {
+    const { post } = mergeById(branches, merge)!
+    if (post.some(({ id }) => id === effect)) {
+      toast(`This merge has ${registry.post.find(({ id }) => id === effect)!.label} already.`, { id: 'effect' })
+      return
+    }
+    onBranches((now) => mergeEffect(now, merge, effect, 'on'))
+    const node = `${merge}:effect:${effect}`
+    const next = graphOf(mergeEffect(branches, merge, effect, 'on'))
     const anchor = after?.endsWith(':output') ? predecessor(graph, after) : after
     setNoted(anchor !== undefined && predecessor(next, node) !== anchor ? node : undefined)
     setChosen(node)
@@ -312,6 +347,8 @@ function Canvas(props: Props) {
     noted,
     change,
     addEffect,
+    addMergeEffect,
+    merge: (update, transient) => onBranches(update, transient),
     replaceEffect,
     addBranch: (style) => {
       const { adjust, faceDetail } = selectedBranch(branches).recipe
@@ -331,7 +368,19 @@ function Canvas(props: Props) {
       if (!taken) return
       // The focus moves to what led to the node, which stays unless the whole branch goes.
       const before = predecessor(graph, id)
-      if (taken.kind === 'branch') {
+      if ('merge' in taken) {
+        const { merge } = taken
+        if (taken.kind === 'unmerge') {
+          onBranches((now) => unmerged(now, merge))
+          setWanted(`${mergeById(branches, merge)!.inputs[0]}:output`)
+        } else if (taken.kind === 'mask') {
+          onBranches((now) => setMerge(now, merge, { mask: null }))
+          setWanted(`${merge}:merge`)
+        } else {
+          onBranches((now) => mergeEffect(now, merge, taken.effect, 'gone'))
+          setWanted(before)
+        }
+      } else if (taken.kind === 'branch') {
         onBranches((now) => removed(now, taken.branch))
         setWanted('adjust')
       } else {
@@ -379,6 +428,8 @@ function Canvas(props: Props) {
     const id = (event.target as Element).closest('.react-flow__node')?.getAttribute('data-id') ?? undefined
     const node = id === undefined ? undefined : branchOf(id)
     const effect = event.dataTransfer.getData(effectType)
+    const merge = id === undefined ? undefined : mergeOf(id)
+    if (effect && merge) return addMergeEffect(merge.merge, effect, merge.id)
     if (effect) return addEffect(node?.branch ?? branches.selected, effect, node?.id)
     const [kind, lookId] = event.dataTransfer.getData(lookType).split(':') as [Source['kind'], string]
     const look = lookOf({ kind, id: lookId })
@@ -391,16 +442,33 @@ function Canvas(props: Props) {
     else onApply(look)
   }
 
-  const onConnectEnd: OnConnectEnd = (event, { fromHandle, toNode }) => {
-    if (toNode || fromHandle?.type !== 'source') return
+  const onConnectEnd: OnConnectEnd = (event, { fromHandle, toNode, toHandle, isValid }) => {
+    if (toNode) {
+      // What is refused says why.
+      const wired = !isValid && fromHandle && wiring(graph, branches, fromHandle.nodeId, toNode.id, toHandle?.id)
+      if (wired && 'refused' in wired) toast(wired.refused, { id: 'merge' })
+      return
+    }
+    if (fromHandle?.type !== 'source') return
     const { clientX, clientY } = 'changedTouches' in event ? event.changedTouches[0]! : event
     const from = fromHandle.nodeId
-    if (from !== 'adjust' && !branchOf(from)) return
+    if (from !== 'adjust' && !branchOf(from) && !mergeOf(from)) return
     if (from === 'adjust' && branches.list.length >= mostBranches) return
     setOffer({ from, x: clientX, y: clientY })
   }
 
   const offering = offer && branchOf(offer.from)
+  const merging = offer && mergeOf(offer.from)
+  const finished = offer && finishedBy(graph, offer.from)
+
+  const connect = (source: string, target: string, handle: string | null | undefined) => {
+    const join = joining(graph, branches, source, target)
+    if (join) return flow.join(join)
+    const wired = wiring(graph, branches, source, target, handle)
+    if (!wired || 'refused' in wired) return
+    if ('merge' in wired) onBranches((now) => merged(now, ...wired.merge))
+    else onBranches((now) => rewired(now, wired.rewire.merge, wired.rewire.slot, wired.rewire.from))
+  }
 
   return (
     <FlowStoreContext value={store}>
@@ -427,11 +495,11 @@ function Canvas(props: Props) {
               onPositions((now) => ({ ...now, ...Object.fromEntries(moved.map(({ id, position }) => [id, position])) }))
               setDragged({})
             }}
-              isValidConnection={({ source, target }) => joining(graph, branches, source, target) !== undefined}
-              onConnect={({ source, target }) => {
-                const join = joining(graph, branches, source, target)
-                if (join) flow.join(join)
+              isValidConnection={({ source, target, targetHandle }) => {
+                const wired = wiring(graph, branches, source, target, targetHandle)
+                return joining(graph, branches, source, target) !== undefined || (wired !== undefined && !('refused' in wired))
               }}
+              onConnect={({ source, target, targetHandle }) => connect(source, target, targetHandle)}
               onConnectEnd={onConnectEnd}
               onViewportChange={({ zoom }) => onZoom(zoom)}
               onInit={(instance) => onZoom(instance.getZoom())}
@@ -441,7 +509,7 @@ function Canvas(props: Props) {
           </div>
           <div className="@container pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 pb-4.5 short:pb-2">
             {playable && (
-              <PlayBar clock={props.clock} seconds={secondsOf(selectedBranch(branches).recipe)} className="pointer-events-auto max-w-[calc(100%-2rem)] rounded-lg border bg-background p-1.5 shadow-lg" />
+              <PlayBar clock={props.clock} seconds={secondsOf(pictureOf(branches, shownOutput(branches)))} className="pointer-events-auto max-w-[calc(100%-2rem)] rounded-lg border bg-background p-1.5 shadow-lg" />
             )}
             <ActionBar className="pointer-events-auto">
               {props.looks && (
@@ -484,7 +552,15 @@ function Canvas(props: Props) {
           {offer && (
             <DropdownMenu open onOpenChange={(open) => !open && setOffer(undefined)}>
               <DropdownMenuContent anchor={{ getBoundingClientRect: () => new DOMRect(offer.x, offer.y) }} onClick={() => setOffer(undefined)}>
-                {offering ? <EffectItems branch={offering.branch} after={offering.id} /> : <StyleItems onChoose={flow.addBranch} />}
+                {finished !== undefined ? (
+                  <MergeWithItems from={finished} />
+                ) : offering ? (
+                  <EffectItems branch={offering.branch} after={offering.id} />
+                ) : merging ? (
+                  <MergeEffectItems merge={merging.merge} />
+                ) : (
+                  <StyleItems onChoose={flow.addBranch} />
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}

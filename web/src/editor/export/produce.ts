@@ -1,4 +1,4 @@
-import { createRenderer, type Photo, type Recipe, type Renderer } from '../../engine'
+import { createRenderer, type AnyRecipe, type Photo, type Renderer } from '../../engine'
 import { registry } from '../../effects'
 import { backed, encodePicture, encodePng, longestEdge, renderGrid, renderPicture, toSvg, renderText, type PngSize } from '../../export'
 import { isPicture, type Format } from './formats'
@@ -28,7 +28,7 @@ const framed = (renderer: Renderer, phase: number | undefined): Renderer =>
  */
 export async function produce(
   photo: Photo,
-  recipe: Recipe,
+  recipe: AnyRecipe,
   { format, size, transparent, layer, phase }: Settings,
   signal: AbortSignal,
   copy = false,

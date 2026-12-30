@@ -6,7 +6,8 @@ import type { Frame } from '../frame/crop'
 import type { SectionProps } from '../inspector/context'
 import type { Clock } from '../motion/clock'
 import type { EditorPhoto } from '../photo'
-import { branchName, type Branches } from './branches'
+import { branchName, type Branches, type Merge } from './branches'
+import { changedStep, effectRecipe, mergeById } from './merges'
 import type { Graph } from './graph'
 import type { Join } from './rules'
 import type { FlowStore } from './store'
@@ -71,6 +72,14 @@ export interface Flow {
   addBranch(style: string): void
   addLayer(branch: number, style: string): void
   addText(branch: number): void
+  /** `after` is the node it was dropped at. */
+  addMergeEffect(merge: number, effect: string, after?: string): void
+  /** A change to the merges. */
+  merge(update: (branches: Branches) => Branches, transient?: boolean): void
+  /** Shows the picture of a merge in Studio. */
+  show(output: number): void
+  /** Exports what one node draws. */
+  exportNode(node: number): void
   join(join: Join): void
   remove(node: string): void
 }
@@ -102,6 +111,19 @@ export function sectionProps(flow: Flow, recipe: Recipe, branch: number | undefi
     cutout: flow.cutout.has,
     disabled: flow.disabled,
     change: (update, transient) => flow.change(branch, update, transient),
+    commit: flow.commit,
+  }
+}
+
+/** What the settings of a merge's effect take. */
+export function mergeSectionProps(flow: Flow, merge: Merge, effect: string): SectionProps {
+  const step = (recipe: Recipe) => recipe.post.find(({ id }) => id === effect)!
+  return {
+    recipe: effectRecipe(flow.branches, merge),
+    cutout: flow.cutout.has,
+    disabled: flow.disabled,
+    change: (update, transient) =>
+      flow.merge((now) => changedStep(now, merge.id, step(update(effectRecipe(now, mergeById(now, merge.id)!)))), transient),
     commit: flow.commit,
   }
 }

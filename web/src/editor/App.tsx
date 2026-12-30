@@ -28,7 +28,8 @@ import { readBranches, savedBranches, single, type Branches } from './flow/branc
 import { EffectList } from './flow/EffectList'
 import { FlowLoader } from './flow/FlowLoader'
 import type { FlowControl } from './flow/FlowView'
-import { nodeIds, shownPicture } from './flow/merges'
+import { leavesOf, nodeIds, outputs, pictureOf as nodePicture, shownOutput, shownPicture } from './flow/merges'
+import { SidePicker } from './SidePicker'
 import { carried, renumbered, type Positions } from './flow/positions'
 import { committed, openedDoc, presetDoc, reduce, showing, start, type Doc, type Source } from './history'
 import { showInPanel } from './inspector/showInPanel'
@@ -213,6 +214,8 @@ export function App({ session }: { session: Session }) {
   /** Keeps the crop being set, if one is, before anything that takes the picture as it stands. */
   const finishCrop = useCallback(() => dispatch({ type: 'cropped' }), [])
   const loaded = current !== undefined
+  /** The node of Flow whose picture is asked for, where that is not the one Studio shows. */
+  const [exportOf, setExportOf] = useState<number>()
   const openExport = useMemo(
     () =>
       loaded && !waiting
@@ -220,6 +223,7 @@ export function App({ session }: { session: Session }) {
             finishCrop()
             // A picture file holds the frame on screen.
             clock.pause()
+            setExportOf(undefined)
             setExporting(true)
           }
         : undefined,
@@ -546,7 +550,9 @@ export function App({ session }: { session: Session }) {
     },
     [ensurePhoto, act, travel, clock],
   )
-  const playable = flowing ? branches.list.some(({ recipe }) => moves(recipe)) : moves(present.recipe)
+  /** What Studio draws: the merged picture where the selected branch goes into one. */
+  const artwork = shownPicture(present)
+  const playable = flowing ? nodeIds(branches).some((id) => moves(nodePicture(branches, id))) : moves(artwork)
   // Nothing left to play: the picture is the still one again.
   useEffect(() => {
     if (!playable) clock.stop()
@@ -775,6 +781,22 @@ export function App({ session }: { session: Session }) {
     },
     [finishCrop],
   )
+  const exportNode = useCallback(
+    (node: number) => {
+      finishCrop()
+      clock.pause()
+      setExportOf(node)
+      setExporting(true)
+    },
+    [finishCrop, clock],
+  )
+  /** Shows the picture of a merge in Studio. */
+  const showOutput = useCallback((id: number) => {
+    dispatch({ type: 'output', id })
+    setLayer(0)
+    setBehind(false)
+    setTextAt(undefined)
+  }, [])
   /** Shows a branch in Studio, at one of its layers. */
   const selectBranch = useCallback((id: number, layer = 0) => {
     dispatch({ type: 'select', id })
@@ -1089,12 +1111,14 @@ export function App({ session }: { session: Session }) {
                       act()
                       dispatch({ type: 'step', id: effect, to })
                     }}
-                    onBranches={(update) => {
+                    onBranches={(update, transient) => {
                       act()
                       setLayer(0)
                       setBehind(false)
-                      dispatch({ type: 'branches', update })
+                      dispatch({ type: 'branches', update, transient })
                     }}
+                    show={showOutput}
+                    exportNode={exportNode}
                     onApply={(doc) => {
                       act()
                       dispatch({ type: 'apply', doc, keepsMotion: true })
@@ -1145,6 +1169,7 @@ export function App({ session }: { session: Session }) {
                   />
                 }
                 recipe={present.recipe}
+                artwork={artwork}
                 clock={clock}
                 opening={opening}
                 problem={problem}
@@ -1178,6 +1203,11 @@ export function App({ session }: { session: Session }) {
           </main>
           {!flowing && (
             <aside id="settings" aria-label="Settings" tabIndex={-1} className="relative min-h-0 min-w-0 border-l bg-background [grid-area:settings] narrow:border-t narrow:border-l-0">
+              <div className="flex h-full min-h-0 flex-col">
+              {present.branches?.merges && leavesOf(present.branches, shownOutput(present.branches)).length > 1 && (
+                <SidePicker branches={present.branches} onSelect={selectBranch} />
+              )}
+              <div className="relative min-h-0 flex-1">
               <HistogramPhoto value={photo}>
                 <Inspector
                   section={section}
@@ -1243,6 +1273,8 @@ export function App({ session }: { session: Session }) {
                   }
                 />
               </HistogramPhoto>
+              </div>
+              </div>
             </aside>
           )}
         </div>
@@ -1266,8 +1298,8 @@ export function App({ session }: { session: Session }) {
         pending={pending}
         cutting={cutting}
         name={current?.name}
-        recipe={present.recipe}
-        branches={flowing ? branches.list.map(({ recipe }) => recipe) : undefined}
+        recipe={exportOf !== undefined && nodeIds(branches).includes(exportOf) ? nodePicture(branches, exportOf) : artwork}
+        branches={flowing ? outputs(branches).map((id) => nodePicture(branches, id)) : undefined}
         phaseOf={(recipe) => shownPhase(recipe, clock.time())}
         onClose={closeExport}
         announce={announce}

@@ -3,9 +3,10 @@
  * shows all a recipe holds and nothing the engine cannot draw.
  */
 import { parseRecipe, registry } from '../../effects'
-import { layersOf, maxLayers, maxTexts, type Layer, type PostStep, type Recipe, type Text } from '../../engine'
+import { layersOf, maxLayers, maxTexts, type Layer, type MergeMask, type PostStep, type Recipe, type Text } from '../../engine'
 import { ordered } from '../inspector/steps'
-import type { Branches } from './branches'
+import type { Branches, Merge } from './branches'
+import { leavesOf, treeOf, outputs } from './merges'
 
 /** What lies under the layers of a branch. */
 export type Background = Pick<
@@ -26,6 +27,11 @@ export type NodeContent =
   | { type: 'effect'; branch: number; step: PostStep; off?: true }
   /** `rest` holds what of the recipe no node shows, so that it is read back with it. */
   | { type: 'output'; branch: number; seed: number; rest: object }
+  /** The nodes of a merge, placed in the rows of the branch `lane`. */
+  | { type: 'merge'; merge: number; lane: number; settings: Merge }
+  | { type: 'mask'; merge: number; lane: number; mask: MergeMask }
+  | { type: 'merge-effect'; merge: number; lane: number; step: PostStep; off?: true }
+  | { type: 'result'; merge: number; lane: number }
 
 export type FlowNode = NodeContent & {
   id: string
@@ -37,6 +43,8 @@ export interface Edge {
   id: string
   source: string
   target: string
+  /** Which input of a merge it goes into. */
+  targetHandle?: 'first' | 'second' | 'mask'
 }
 
 export interface Graph {
@@ -65,7 +73,8 @@ function restOf(recipe: Recipe): object {
   return rest
 }
 
-export function graphOf({ list }: Branches): Graph {
+export function graphOf(branches: Branches): Graph {
+  const { list } = branches
   const nodes = new Map<string, FlowNode>()
   const edges: Edge[] = []
   const place = (id: string, content: NodeContent, from: readonly string[]) => {
@@ -109,10 +118,41 @@ export function graphOf({ list }: Branches): Graph {
     place(`${branch}:output`, { type: 'output', branch, seed: recipe.seed, rest: restOf(recipe) }, [last])
   }
 
+  /** The node that holds the finished picture of a branch or a merge. */
+  const finished = (id: number) => `${id}:output`
+  // A merge comes after the merges it takes in.
+  const sorted = new Set(outputs(branches).flatMap((id) => treeOf(branches, id)))
+  for (const id of sorted) {
+    const settings = branches.merges?.find((merge) => merge.id === id)
+    if (!settings) continue
+    const lane = leavesOf(branches, id)[0]!
+    const node = `${id}:merge`
+    const [first, second] = settings.inputs.map(finished) as [string, string]
+    const column = Math.max(nodes.get(first)!.column, nodes.get(second)!.column) + 1
+    nodes.set(node, { type: 'merge', merge: id, lane, settings, id: node, column })
+    edges.push({ id: `${first}>${node}:first`, source: first, target: node, targetHandle: 'first' })
+    edges.push({ id: `${second}>${node}:second`, source: second, target: node, targetHandle: 'second' })
+    if (settings.mask) {
+      const mask = `${id}:mask`
+      nodes.set(mask, { type: 'mask', merge: id, lane, mask: settings.mask, id: mask, column: column - 1 })
+      edges.push({ id: `${mask}>${node}`, source: mask, target: node, targetHandle: 'mask' })
+    }
+    let last = node
+    const bypassed = settings.bypassed ?? []
+    for (const step of ordered([...settings.post, ...bypassed])) {
+      const off = bypassed.includes(step) ? ({ off: true } as const) : undefined
+      last = place(`${id}:effect:${step.id}`, { type: 'merge-effect', merge: id, lane, step, ...off }, [last])
+    }
+    place(finished(id), { type: 'result', merge: id, lane }, [last])
+  }
+
   const order = new Map(list.map(({ id }, i) => [id, i]))
-  const row = (node: FlowNode) => ('branch' in node ? order.get(node.branch)! : 0)
+  const row = (node: FlowNode) => order.get(laneOf(node)!) ?? 0
   return { nodes: [...nodes.values()].sort((a, b) => a.column - b.column || row(a) - row(b)), edges }
 }
+
+/** The branch in whose rows a node stands; none for what all branches share. */
+export const laneOf = (node: FlowNode): number | undefined => ('branch' in node ? node.branch : 'lane' in node ? node.lane : undefined)
 
 /** The recipe that the nodes of a branch stand for. Throws where the engine would not accept it. */
 export function recipeOf({ nodes }: Graph, branch: number): Recipe {

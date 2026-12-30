@@ -46,7 +46,7 @@ export const textNotice = 'Texts laid over the picture are not part of text outp
 export const mergedTextNotice = 'Text holds one layer of one side; the merges, their masks and effects are not part of it.'
 
 /** The topmost side of a picture that can be text, and its only one where it has no merge. */
-export function textSide(picture: AnyRecipe, photo: Photo): Recipe | undefined {
+export function textSide(picture: AnyRecipe, photo: Parameters<typeof layersOf>[1]): Recipe | undefined {
   return looksIn(picture).findLast((look) => layersOf(look, photo).some(({ omitted, layer }) => !omitted && isTextStyle(layer.style.id, layer.style.params)))
 }
 

@@ -22,13 +22,13 @@ import { MotionSettings } from '../motion/MotionSettings'
 import { moves, readyMade } from '../motion/recipe'
 import { sectionProps, useBranch, useFlow } from './context'
 import { offers, type FlowNode } from './graph'
-import { StyleItems, Submenu } from './menus'
+import { MergeWithItems, StyleItems, Submenu } from './menus'
 import { NodeCard } from './NodeCard'
 import { NodeItems } from './NodeItems'
 
 type Of<T extends FlowNode['type']> = FlowNode & { type: T }
 
-function Painted({ picture, label, className, attach }: { picture: Picture; label: string; className: string; attach?: (canvas: HTMLCanvasElement) => () => void }) {
+export function Painted({ picture, label, className, attach }: { picture: Picture; label: string; className: string; attach?: (canvas: HTMLCanvasElement) => () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => attach?.(canvas.current!), [attach])
   useEffect(() => {
@@ -168,55 +168,79 @@ function BranchMotion({ branch, recipe, children }: { branch: number; recipe: Re
   )
 }
 
-export function OutputNode({ node }: { node: Of<'output'> }) {
-  const { flow, name, recipe } = useBranch(node.branch)
+/** The finished picture of a branch or a merge, at the size it exports at, with its spinner and its failure. */
+export function PreviewBox({ id, name, className = 'max-h-60' }: { id: number; name: string; className?: string }) {
+  const flow = useFlow()
   const { photo, previews, attach } = flow
-  const show = useCallback((canvas: HTMLCanvasElement) => attach(node.branch, canvas), [attach, node.branch])
-  const preview = previews.get(node.branch)
+  const show = useCallback((canvas: HTMLCanvasElement) => attach(id, canvas), [attach, id])
+  const preview = previews.get(id)
   const size = photo && exportSize('original', photo)
   const busy = !preview || preview.busy
   return (
-    <NodeCard title="Output" branch={{ id: node.branch, name }} input menu={<NodeItems node={node} label="Delete branch" />}>
-      <Group>
-        {size && (
-          // As large before the first picture as with it, so that the card keeps its height.
-          <div data-testid="preview" aria-busy={busy} className="relative max-h-60 w-full overflow-hidden rounded-md" style={{ aspectRatio: `${size.width} / ${size.height}` }}>
-            {preview?.picture && <Painted picture={preview.picture} label={`Preview, ${name}`} className="absolute inset-0 size-full object-contain" attach={show} />}
-            {/* Late over a picture, so that quick changes do not make it flicker. */}
-            <div
-              aria-hidden="true"
-              className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-card/70 transition-opacity duration-150 ${busy ? 'opacity-100 delay-150' : 'opacity-0'}`}
-            >
-              {busy && <LoaderCircleIcon className="size-6 animate-spin text-muted-foreground" />}
-            </div>
-          </div>
-        )}
-        {preview?.problem && (
-          <div className="flex flex-col items-start gap-2">
-            <p role="alert" className="text-xs text-destructive">
-              The preview could not be drawn. {preview.problem}
-            </p>
-            {!preview.refused && (
-              <Button variant="outline" onClick={() => flow.retry(node.branch)}>
-                Try again
-              </Button>
-            )}
-          </div>
-        )}
-        {size && (
-          <p className="text-xs text-muted-foreground tabular-nums">
-            {size.width} × {size.height} pixels
-          </p>
-        )}
-        <BranchMotion branch={node.branch} recipe={recipe}>
-          <Button
-            variant="outline"
-            disabled={!flow.onExport}
-            onClick={() => {
-              flow.select(node.branch)
-              flow.onExport?.()
-            }}
+    <>
+      {size && (
+        // As large before the first picture as with it, so that the card keeps its height.
+        <div data-testid="preview" aria-busy={busy} className={`relative w-full overflow-hidden rounded-md ${className}`} style={{ aspectRatio: `${size.width} / ${size.height}` }}>
+          {preview?.picture && <Painted picture={preview.picture} label={`Preview, ${name}`} className="absolute inset-0 size-full object-contain" attach={show} />}
+          {/* Late over a picture, so that quick changes do not make it flicker. */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-card/70 transition-opacity duration-150 ${busy ? 'opacity-100 delay-150' : 'opacity-0'}`}
           >
+            {busy && <LoaderCircleIcon className="size-6 animate-spin text-muted-foreground" />}
+          </div>
+        </div>
+      )}
+      {preview?.problem && (
+        <div className="flex flex-col items-start gap-2">
+          <p role="alert" className="text-xs text-destructive">
+            The preview could not be drawn. {preview.problem}
+          </p>
+          {!preview.refused && (
+            <Button variant="outline" onClick={() => flow.retry(id)}>
+              Try again
+            </Button>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
+export function PictureSize() {
+  const { photo } = useFlow()
+  const size = photo && exportSize('original', photo)
+  return (
+    size && (
+      <p className="text-xs text-muted-foreground tabular-nums">
+        {size.width} × {size.height} pixels
+      </p>
+    )
+  )
+}
+
+export function OutputNode({ node }: { node: Of<'output'> }) {
+  const { flow, name, recipe } = useBranch(node.branch)
+  return (
+    <NodeCard
+      title="Output"
+      branch={{ id: node.branch, name }}
+      input
+      output
+      menu={
+        <>
+          <Submenu label="Merge with">
+            <MergeWithItems from={node.branch} />
+          </Submenu>
+          <NodeItems node={node} label="Delete branch" />
+        </>
+      }
+    >
+      <Group>
+        <PreviewBox id={node.branch} name={name} />
+        <PictureSize />
+        <BranchMotion branch={node.branch} recipe={recipe}>
+          <Button variant="outline" disabled={!flow.onExport} onClick={() => flow.exportNode(node.branch)}>
             <DownloadIcon />
             Export
           </Button>

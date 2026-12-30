@@ -16,7 +16,7 @@ import { CropStage } from './frame/CropStage'
 import { Level } from './frame/Level'
 import { matrix, turnedSize } from './frame/turn'
 import type { Stroke } from './cutout/mask'
-import { fitSize, maxSize, orientation, RecipeError, type Recipe, type Rect, type Turn } from '../engine'
+import { fitSize, maxSize, orientation, RecipeError, type AnyRecipe, type Recipe, type Rect, type Turn } from '../engine'
 import { Dock, type DockProps } from './Dock'
 import { DropArea, type DropProps } from './DropArea'
 import type { EditorPhoto } from './photo'
@@ -112,7 +112,10 @@ interface Props extends DropProps, DockProps, TextActions {
   /** Whether the photo is the sample the editor opened with, not yet acknowledged. */
   introducing: boolean
   onDismissIntro(): void
+  /** The settings of the branch that is edited, which the texts on the stage are of. */
   recipe: Recipe
+  /** What is drawn: those settings, or the merged picture they go into. */
+  artwork: AnyRecipe
   /** The time of the motion, which plays or stands. */
   clock: Clock
   /** Why the style's settings cannot be drawn, or undefined once they can. */
@@ -149,7 +152,7 @@ interface Props extends DropProps, DockProps, TextActions {
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling, clock } = props
+  const { photo, name, recipe, artwork, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling, clock } = props
   const [viewport, box] = useBox()
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
@@ -165,8 +168,8 @@ export const Stage = memo(function Stage(props: Props) {
   /** Compared with the photo or zoomed into, the artwork is looked at pixel by pixel. */
   const exact = useRef(false)
   exact.current = comparing || view.zoom !== undefined
-  const moving = moves(recipe)
-  const seconds = secondsOf(recipe)
+  const moving = moves(artwork)
+  const seconds = secondsOf(artwork)
   const playing = usePlaying(clock) && moving
   const held = useHeldTime(clock)
   /** Where in its loop the picture stands; absent while it plays, and for the still picture. */
@@ -255,11 +258,11 @@ export const Stage = memo(function Stage(props: Props) {
     if (!photo || !size || covered || playing) return
     // The settings are judged anew. A failure stays until a rendering succeeds.
     setProblem((last) => (last === 'refused' ? undefined : last))
-    const job = { photo, recipe, size, phase }
+    const job = { photo, recipe: artwork, size, phase }
     if (drawnEnough(asked.current, job)) return
     asked.current = job
     preview.current?.request(job)
-  }, [photo, recipe, size, covered, playing, phase])
+  }, [photo, artwork, size, covered, playing, phase])
   useEffect(request, [request])
 
   // While it plays, the frame that belongs to this moment is asked for. One that is not drawn in
@@ -274,29 +277,29 @@ export const Stage = memo(function Stage(props: Props) {
       const index = frameAt(clock.time()!, seconds)
       if (index !== last) {
         last = index
-        preview.current?.request({ photo, recipe, size, phase: index / frameCount(seconds), playing: true })
+        preview.current?.request({ photo, recipe: artwork, size, phase: index / frameCount(seconds), playing: true })
       }
       tick = requestAnimationFrame(next)
     }
     next()
     return () => cancelAnimationFrame(tick)
-  }, [playing, photo, recipe, size, covered, seconds, clock])
+  }, [playing, photo, artwork, size, covered, seconds, clock])
 
   useEffect(() => {
     if (!photo || !region || covered || playing) return
     let off = () => {}
     const timer = setTimeout(() => {
-      off = whenStill(() => preview.current?.request({ photo, recipe, size: shownSize, region: JSON.parse(region) as Rect, phase }))
+      off = whenStill(() => preview.current?.request({ photo, recipe: artwork, size: shownSize, region: JSON.parse(region) as Rect, phase }))
     }, rest)
     return () => {
       clearTimeout(timer)
       off()
     }
-  }, [photo, recipe, shownSize, region, covered, playing, phase])
+  }, [photo, artwork, shownSize, region, covered, playing, phase])
   // A part drawn earlier stays while the view moves, at the place it was drawn for.
   // While the stage changes size the part keeps its place by its share of the picture.
   const current =
-    !playing && sharp && sharp.photo === photo && sharp.recipe === recipe && sharp.phase === phase && (sharp.size === shownSize || resizing) && part
+    !playing && sharp && sharp.photo === photo && sharp.recipe === artwork && sharp.phase === phase && (sharp.size === shownSize || resizing) && part
       ? sharp
       : undefined
   // Laid on whole screen pixels, so that the sharp part and the hole under it meet exactly.

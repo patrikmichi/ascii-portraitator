@@ -3,7 +3,7 @@
  * of the styles and effects that have one.
  */
 import { parseRecipe, registry } from '../../effects'
-import { loopSeconds, type MotionStep, type Param, type Params, type PostStep, type Recipe } from '../../engine'
+import { isMerged, loopSeconds, looksIn, secondsIn, type AnyRecipe, type MotionStep, type Param, type Params, type PostStep, type Recipe } from '../../engine'
 import { motions, type Look } from '../../looks'
 import { stackOf, within } from '../layers/stack'
 import { withStep } from '../inspector/steps'
@@ -38,13 +38,17 @@ const styleRate = ({ id, params }: Recipe['style']): number => {
 
 const motionRate = ({ id, params }: MotionStep): number => params[rateParam(registry.motion.find((effect) => effect.id === id)!.params)!.id] as number
 
-/** Whether anything in the picture moves. */
-export const moves = (recipe: Recipe): boolean =>
+const lookMoves = (recipe: Recipe): boolean =>
   (recipe.motion?.effects.some((step) => motionRate(step) > 0) ?? false) ||
   recipe.post.some((step) => postRate(step) > 0) ||
   stackOf(recipe).some((layer) => !layer.hidden && styleRate(layer.style) > 0)
 
-export const secondsOf = (recipe: Recipe): number => recipe.motion?.seconds ?? loopSeconds.default
+/** Whether anything in the picture moves. */
+export const moves = (picture: AnyRecipe): boolean =>
+  looksIn(picture).some(lookMoves) ||
+  (isMerged(picture) && picture.nodes.some((node) => node.type === 'merge' && node.post.some((step) => postRate(step) > 0)))
+
+export const secondsOf = secondsIn
 
 export const frameCount = (seconds: number, fps = previewFps): number => seconds * fps
 
@@ -55,7 +59,7 @@ export const frameAt = (time: number, seconds: number, fps = previewFps): number
 export const phaseAt = (time: number, seconds: number, fps = previewFps): number => frameAt(time, seconds, fps) / frameCount(seconds, fps)
 
 /** The phase of the picture as it stands: none before it has moved, which draws it still. */
-export const shownPhase = (recipe: Recipe, time: number | undefined): number | undefined =>
+export const shownPhase = (recipe: AnyRecipe, time: number | undefined): number | undefined =>
   time === undefined || !moves(recipe) ? undefined : phaseAt(time, secondsOf(recipe))
 
 export function withMotion(recipe: Recipe, seconds: number, effects: readonly MotionStep[]): Recipe {

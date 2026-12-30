@@ -53,11 +53,8 @@ export function showOutput(branches: Branches, output: number): Branches {
   return shownOutput(branches) === output && selected === branches.selected ? branches : { ...branches, selected, output }
 }
 
-const composed = new WeakMap<Branches, Map<number, AnyRecipe>>()
-
 function compose(branches: Branches, id: number): AnyRecipe {
   const own = (leaf: number) => branches.list.find((branch) => branch.id === leaf)!.recipe
-  if (!mergeById(branches, id)) return own(id)
   const first = own(leavesOf(branches, id)[0]!)
   return parsePicture({
     version: 2,
@@ -76,12 +73,18 @@ function compose(branches: Branches, id: number): AnyRecipe {
   })
 }
 
-/** What a node draws, the same object for as long as the branches are. */
+/** What each node's picture was last composed of. */
+const composed = new Map<number, { parts: readonly unknown[]; picture: AnyRecipe }>()
+
+/** What a node draws, the same object for as long as nothing of it changes. */
 export function pictureOf(branches: Branches, id: number): AnyRecipe {
-  let held = composed.get(branches)
-  if (!held) composed.set(branches, (held = new Map()))
-  let picture = held.get(id)
-  if (!picture) held.set(id, (picture = compose(branches, id)))
+  const own = (node: number) => branches.list.find((branch) => branch.id === node)?.recipe
+  if (!mergeById(branches, id)) return own(id)!
+  const parts = treeOf(branches, id).flatMap((node) => [node, mergeById(branches, node) ?? own(node)])
+  const last = composed.get(id)
+  if (last?.parts.length === parts.length && parts.every((each, i) => each === last.parts[i])) return last.picture
+  const picture = compose(branches, id)
+  composed.set(id, { parts, picture })
   return picture
 }
 
