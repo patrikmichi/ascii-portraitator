@@ -46,6 +46,7 @@ export async function encodeVideo(job: Job, format: VideoFormat): Promise<Blob> 
     for (let index = 0; index < job.count; index++) {
       await paint(await takeFrame(job, index))
       await source.add(index / job.fps, 1 / job.fps)
+      job.signal?.throwIfAborted()
       job.progress?.(index + 1)
     }
     job.signal?.throwIfAborted()

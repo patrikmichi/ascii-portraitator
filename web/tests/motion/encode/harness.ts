@@ -38,7 +38,9 @@ async function readVideo(blob: Blob, expected: (index: number) => ImageData) {
   const height = await video.getDisplayHeight()
   let frames = 0
   let worst = 0
-  for await (const { canvas } of new CanvasSink(video).canvases()) {
+  const times: number[] = []
+  for await (const { canvas, timestamp } of new CanvasSink(video).canvases()) {
+    times.push(timestamp)
     const context = (canvas as OffscreenCanvas).getContext('2d')!
     worst = Math.max(worst, difference(context.getImageData(0, 0, width, height), expected(frames++)))
   }
@@ -47,6 +49,7 @@ async function readVideo(blob: Blob, expected: (index: number) => ImageData) {
     height,
     frames,
     worst,
+    times,
     seconds: await input.computeDuration(),
     codec: await video.getCodec(),
     audioTracks: (await input.getAudioTracks()).length,
@@ -69,7 +72,18 @@ async function readGif(blob: Blob): Promise<ImageData[]> {
   return images
 }
 
-const harness = { checkSupport, encode, frame, difference, readVideo, readGif }
+/** Every video encoder set up from now on. */
+function watchEncoders(): VideoEncoder[] {
+  const encoders: VideoEncoder[] = []
+  const configure = VideoEncoder.prototype.configure
+  VideoEncoder.prototype.configure = function (config) {
+    encoders.push(this)
+    configure.call(this, config)
+  }
+  return encoders
+}
+
+const harness = { watchEncoders, checkSupport, encode, frame, difference, readVideo, readGif }
 
 declare global {
   interface Window {

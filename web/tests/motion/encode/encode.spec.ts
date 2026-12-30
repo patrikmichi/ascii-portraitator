@@ -49,6 +49,7 @@ for (const [format, codec, size] of [
     expect(result.type).toBe(`video/${format}`)
     expect([result.codec, result.frames, result.width, result.height]).toEqual([codec, 72, ...size])
     expect(result.seconds).toBeCloseTo(3, 2)
+    expect(Math.max(...result.times.map((time, index) => Math.abs(time - index / 24)))).toBeLessThanOrEqual(0.001)
     expect(result.audioTracks).toBe(0)
     expect(result.worst).toBeLessThanOrEqual(8)
     expect(result.done).toEqual(Array.from({ length: 72 }, (_, i) => i + 1))
@@ -75,6 +76,122 @@ for (const [format, codec, size] of [
     expect(corner).toBeLessThanOrEqual(8)
   })
 }
+
+test('a background that lets through leaves no trace of the frame before', async ({ page, channel }) => {
+  await needsEncoder(page, channel, 'webm')
+  const worst = await page.evaluate(async () => {
+    const { encode, readVideo } = window.encoder
+    // A white square that moves over nothing.
+    const frame = (index: number) => {
+      const context = new OffscreenCanvas(64, 64).getContext('2d', { willReadFrequently: true })!
+      context.fillStyle = '#fff'
+      context.fillRect(index * 16, 0, 16, 16)
+      return context.canvas
+    }
+    const blob = await encode({ format: 'webm', width: 64, height: 64, fps: 12, count: 4, background: 'transparent', frame })
+    const expected = (index: number) => {
+      const context = new OffscreenCanvas(64, 64).getContext('2d')!
+      context.fillRect(0, 0, 64, 64)
+      context.drawImage(frame(index), 0, 0)
+      return context.getImageData(0, 0, 64, 64)
+    }
+    return (await readVideo(blob, expected)).worst
+  })
+  expect(worst).toBeLessThanOrEqual(2)
+})
+
+for (const format of ['mp4', 'webm'] as const) {
+  test(`the ${format} encoder is released when the job is canceled or fails`, async ({ page, channel }) => {
+    await needsEncoder(page, channel, format)
+    const result = await page.evaluate(async (format) => {
+      const { encode, frame, watchEncoders } = window.encoder
+      const encoders = watchEncoders()
+      const controller = new AbortController()
+      const job = { format, width: 160, height: 160, fps: 12, count: 12 }
+      const outcome = (promise: Promise<Blob>) =>
+        promise.then(
+          () => 'file',
+          (error: Error) => error.name,
+        )
+      const canceled = await outcome(
+        encode({
+          ...job,
+          signal: controller.signal,
+          frame: (index) => frame(index, 160, 160),
+          progress: () => controller.abort(),
+        }),
+      )
+      const failed = await outcome(
+        encode({
+          ...job,
+          frame: (index) => {
+            if (index === 3) throw new RangeError('No frame.')
+            return frame(index, 160, 160)
+          },
+        }),
+      )
+      return { canceled, failed, states: encoders.map((encoder) => encoder.state) }
+    }, format)
+    expect(result).toEqual({ canceled: 'AbortError', failed: 'RangeError', states: ['closed', 'closed'] })
+  })
+}
+
+test('frames are made no faster than the encoder takes them', async ({ page, channel }) => {
+  await needsEncoder(page, channel, 'webm')
+  const ahead = await page.evaluate(async () => {
+    const { encode, frame } = window.encoder
+    let taken = 0
+    let ahead = 0
+    const original = VideoEncoder.prototype.encode
+    VideoEncoder.prototype.encode = function (...args) {
+      original.apply(this, args)
+      taken++
+    }
+    // Made once, so that asking for a frame costs far less than encoding it.
+    const images = [frame(0, 1280, 1600), frame(9, 1280, 1600)]
+    await encode({
+      format: 'webm',
+      width: 1280,
+      height: 1600,
+      fps: 24,
+      count: 72,
+      frame: (index) => {
+        ahead = Math.max(ahead, index - taken)
+        return images[index % 2]!
+      },
+    })
+    return ahead
+  })
+  // Each frame reaches the encoder before the next one is asked for.
+  expect(ahead).toBe(0)
+})
+
+test('canceling while a frame is encoded does not count it as done', async ({ page, channel }) => {
+  await needsEncoder(page, channel, 'webm')
+  const done = await page.evaluate(async () => {
+    const { encode, frame } = window.encoder
+    const controller = new AbortController()
+    const original = VideoEncoder.prototype.encode
+    let taken = 0
+    VideoEncoder.prototype.encode = function (...args) {
+      original.apply(this, args)
+      if (++taken === 3) controller.abort()
+    }
+    const done: number[] = []
+    await encode({
+      format: 'webm',
+      width: 160,
+      height: 160,
+      fps: 12,
+      count: 12,
+      signal: controller.signal,
+      frame: (index) => frame(index, 160, 160),
+      progress: (count) => done.push(count),
+    }).catch(() => undefined)
+    return done
+  })
+  expect(done).toEqual([1, 2])
+})
 
 /** What the blocks of a GIF say: its frame times, palettes and repeat count. */
 function blocks(bytes: number[]) {
