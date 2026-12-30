@@ -277,6 +277,31 @@ test('takes a dragged look onto a style, and onto the empty graph as a new branc
   await expect(node(page, 'Output, branch 2')).toBeVisible()
 })
 
+test('never shows the picture of a branch that has gone in one that took its place', async ({ page }) => {
+  await openFlow(page)
+  await addBranch(page)
+  const old = await pixels(preview(page, 2))
+  await node(page, 'Output, branch 2').focus()
+  await page.keyboard.press('Delete')
+  await expect(preview(page, 2)).toHaveCount(0)
+  // Notes the first picture that the next branch shows.
+  await page.evaluate(() => {
+    const seen = new MutationObserver(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label="Preview, Branch 2"]')
+      if (!canvas) return
+      seen.disconnect()
+      requestAnimationFrame(() => Object.assign(window, { first: canvas.toDataURL() }))
+    })
+    seen.observe(document.body, { childList: true, subtree: true })
+  })
+  await add(page, 'New branch', 'Characters', 'Braille dots')
+  await expect(preview(page, 2)).toBeVisible()
+  await expect(page.getByText('Rendering…')).toHaveCount(0)
+  const first = await page.evaluate(() => (window as unknown as { first: string }).first)
+  expect(first).not.toBe(old)
+  expect(first).toBe(await pixels(preview(page, 2)))
+})
+
 test('leaves no node without a use when nodes are deleted', async ({ page }) => {
   await openFlow(page)
   await addBranch(page)
