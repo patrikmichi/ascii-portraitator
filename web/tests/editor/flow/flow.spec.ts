@@ -250,7 +250,9 @@ test('is used by keyboard alone', async ({ page }) => {
   await expect(page.getByRole('menuitem', { name: 'New branch' })).toBeFocused()
   // Into the submenu, and into the group it opens on.
   await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('menuitem', { name: 'Characters', exact: true })).toBeFocused()
   await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('menuitem', { name: 'ASCII', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(node(page, 'Output, branch 2')).toBeVisible()
   const added = nodes(page).and(page.locator('[data-id="2:style:0"]'))
@@ -271,6 +273,7 @@ test('is used by keyboard alone', async ({ page }) => {
   await page.keyboard.press('Enter')
   await expect(page.getByRole('menuitem', { name: 'Add effect' })).toBeFocused()
   await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('menu').last().getByRole('menuitem').first()).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(nodes(page).and(page.locator('[data-id^="2:effect:"]'))).toBeFocused()
   await page.keyboard.press('Delete')
