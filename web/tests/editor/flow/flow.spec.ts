@@ -278,6 +278,46 @@ test('takes a dragged look onto a style, and onto the empty graph as a new branc
   await expect(node(page, 'Output, branch 2')).toBeVisible()
 })
 
+test('covers a preview with a spinner while it is drawn, and keeps the height of its card', async ({ page }) => {
+  // A graphics processor that takes a while over every frame.
+  await page.route(/render\.worker/, async (route) => {
+    const response = await route.fetch()
+    const slow = `
+      const wait = WebGL2RenderingContext.prototype.clientWaitSync
+      const since = new WeakMap()
+      WebGL2RenderingContext.prototype.clientWaitSync = function (sync, ...rest) {
+        if (!since.has(sync)) since.set(sync, performance.now())
+        return performance.now() - since.get(sync) < 600 ? this.TIMEOUT_EXPIRED : wait.call(this, sync, ...rest)
+      }`
+    await route.fulfill({ response, body: `${slow}\n${await response.text()}` })
+  })
+  await openSample(page)
+  // Notes every height the card has, from before its first picture on.
+  await page.evaluate(() => {
+    const heights = new Set<number>()
+    Object.assign(window, { heights })
+    const look = () => {
+      const card = document.querySelector<HTMLElement>('.react-flow__node[aria-label="Output, branch 1"]')
+      if (card?.offsetHeight) heights.add(card.offsetHeight)
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  await button(page, 'Flow').click()
+  const box = node(page, 'Output, branch 1').getByTestId('preview')
+  const spinner = box.locator('.animate-spin')
+  await expect(spinner).toBeVisible()
+  await expect(preview(page, 1)).toHaveCount(0)
+  await expect(preview(page, 1)).toBeVisible()
+  await expect(spinner).toHaveCount(0)
+  const before = await pixels(preview(page, 1))
+  await node(page, 'Adjust').getByRole('slider').first().press('Shift+ArrowRight')
+  await expect(spinner).toBeVisible()
+  await expect(spinner).toHaveCount(0)
+  expect(await pixels(preview(page, 1))).not.toBe(before)
+  expect(await page.evaluate(() => [...(window as unknown as { heights: Set<number> }).heights])).toHaveLength(1)
+})
+
 test('never shows the picture of a branch that has gone in one that took its place', async ({ page }) => {
   await openFlow(page)
   await addBranch(page)
@@ -297,7 +337,7 @@ test('never shows the picture of a branch that has gone in one that took its pla
   })
   await add(page, 'New branch', 'Characters', 'Braille dots')
   await expect(preview(page, 2)).toBeVisible()
-  await expect(page.getByText('Rendering…')).toHaveCount(0)
+  await expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0)
   const first = await page.evaluate(() => (window as unknown as { first: string }).first)
   expect(first).not.toBe(old)
   expect(first).toBe(await pixels(preview(page, 2)))

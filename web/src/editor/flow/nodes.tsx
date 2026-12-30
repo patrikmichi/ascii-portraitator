@@ -1,4 +1,4 @@
-import { DownloadIcon, UploadIcon } from 'lucide-react'
+import { DownloadIcon, LoaderCircleIcon, UploadIcon } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -127,16 +127,27 @@ export function OutputNode({ node }: { node: Of<'output'> }) {
   const { photo, previews } = flow
   const preview = previews.get(node.branch)
   const size = photo && exportSize('original', photo)
+  const busy = !preview || preview.busy
   return (
     <NodeCard title="Output" branch={{ id: node.branch, name }} input menu={<NodeItems node={node} label="Delete branch" />}>
       <Group>
-        {preview?.picture && <Painted picture={preview.picture} label={`Preview, ${name}`} className="max-h-60 w-full object-contain" />}
-        {preview?.problem ? (
+        {size && (
+          // As large before the first picture as with it, so that the card keeps its height.
+          <div data-testid="preview" aria-busy={busy} className="relative max-h-60 w-full overflow-hidden rounded-md" style={{ aspectRatio: `${size.width} / ${size.height}` }}>
+            {preview?.picture && <Painted picture={preview.picture} label={`Preview, ${name}`} className="absolute inset-0 size-full object-contain" />}
+            {/* Late over a picture, so that quick changes do not make it flicker. */}
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-card/70 transition-opacity duration-150 ${busy ? 'opacity-100 delay-150' : 'opacity-0'}`}
+            >
+              {busy && <LoaderCircleIcon className="size-6 animate-spin text-muted-foreground" />}
+            </div>
+          </div>
+        )}
+        {preview?.problem && (
           <p role="alert" className="text-xs text-destructive">
             The preview could not be drawn. {preview.problem}
           </p>
-        ) : (
-          (!preview || preview.busy) && <p className="text-xs text-muted-foreground">Rendering…</p>
         )}
         {size && (
           <p className="text-xs text-muted-foreground tabular-nums">
