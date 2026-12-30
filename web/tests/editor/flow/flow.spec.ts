@@ -404,6 +404,28 @@ test('draws the branch that is not selected as the photo stands after a rotation
   await expect.poll(() => pixels(thumbnail)).toBe(upright)
 })
 
+test('keeps a switched off effect and its settings in a project of one branch', async ({ page }) => {
+  await openFlow(page)
+  await add(page, 'Effect in branch 1', 'Grain')
+  const grain = node(page, 'Effect Grain, branch 1')
+  await value(grain, 'Coarseness').fill('3')
+  await value(grain, 'Coarseness').press('Enter')
+  const own = await value(grain, 'Coarseness').inputValue()
+  await grain.getByRole('switch', { name: 'Bypass' }).click()
+  await button(page, 'Main menu').click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save project' }).click()])
+  const buffer = await readFile(await file.path())
+
+  await page.reload()
+  await expect(page.getByTestId('artwork')).toBeVisible()
+  await button(page, 'Flow').click()
+  await expect(node(page, 'Output, branch 1')).toBeVisible()
+  await page.getByLabel('Project file').setInputFiles({ name: 'kept.portraitator', mimeType: 'application/json', buffer })
+  await expect(grain.getByRole('switch', { name: 'Bypass' })).toBeChecked()
+  await grain.getByRole('switch', { name: 'Bypass' }).click()
+  await expect(value(grain, 'Coarseness')).toHaveValue(own)
+})
+
 test('keeps a node where it was dragged, also in a project', async ({ page }) => {
   await openFlow(page)
   const before = (await places(page))['Output, branch 1']
