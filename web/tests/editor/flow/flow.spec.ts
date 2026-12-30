@@ -194,6 +194,35 @@ test('runs an effect dropped anywhere in a branch in the fixed order, and says s
   await expect(page.getByRole('switch', { name: 'Grain' })).toBeChecked()
 })
 
+test('gives a switched off effect its settings back, however it is switched on again', async ({ page }) => {
+  await openFlow(page)
+  await add(page, 'Effect in branch 1', 'Grain')
+  const grain = node(page, 'Effect Grain, branch 1')
+  const set = async () => {
+    await value(grain, 'Coarseness').fill('3')
+    await value(grain, 'Coarseness').press('Enter')
+  }
+  await set()
+  const own = await value(grain, 'Coarseness').inputValue()
+  const bypass = () => grain.getByRole('switch', { name: 'Bypass' }).click()
+
+  // By the switch in Studio.
+  await bypass()
+  await button(page, 'Studio').click()
+  await page.getByRole('tab', { name: /^Effects/ }).click()
+  await page.getByRole('switch', { name: 'Grain' }).click()
+  await expect(value(page, 'Coarseness')).toHaveValue(own)
+
+  // By choosing it for another effect's node.
+  await button(page, 'Flow').click()
+  await bypass()
+  await add(page, 'Effect in branch 1', 'Vignette')
+  const vignette = node(page, 'Effect Vignette, branch 1')
+  await vignette.getByRole('combobox', { name: 'Effect', exact: true }).click()
+  await page.getByRole('option', { name: 'Grain', exact: true }).click()
+  await expect(value(grain, 'Coarseness')).toHaveValue(own)
+})
+
 /** Drags from a node's connector to a node, or to a place on the graph. */
 async function connect(page: Page, from: Locator, to: Locator | { x: number; y: number }) {
   const start = (await from.locator('.react-flow__handle.source').boundingBox())!

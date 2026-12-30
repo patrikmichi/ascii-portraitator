@@ -8,7 +8,7 @@ import { EffectSettings } from './EffectSettings'
 import { Reveal } from './Reveal'
 import { colorFilterId, withoutStep, withStep } from './steps'
 
-function EffectRow({ effect, recipe, cutout, disabled, change, commit }: SectionProps & { effect: PostEffect }) {
+function EffectRow({ effect, recipe, cutout, disabled, bypassed, change, commit }: SectionProps & { effect: PostEffect }) {
   const step = recipe.post.find(({ id }) => id === effect.id)
   const row = useRef<HTMLLIElement>(null)
   /** Switched on by hand here, which undo, a look or a project do not. */
@@ -26,7 +26,7 @@ function EffectRow({ effect, recipe, cutout, disabled, change, commit }: Section
     asked.current = next
     change((now) =>
       next
-        ? withStep(now, parseRecipe({ ...now, post: [{ id: effect.id }] }).post[0]!)
+        ? withStep(now, bypassed?.find(({ id }) => id === effect.id) ?? parseRecipe({ ...now, post: [{ id: effect.id }] }).post[0]!)
         : withoutStep(now, effect.id),
     )
   }

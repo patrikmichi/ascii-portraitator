@@ -69,14 +69,15 @@ export const useFlow = (): Flow => useContext(FlowContext)!
 export function useBranch(branch: number) {
   const flow = useFlow()
   const at = flow.branches.list.findIndex((each) => each.id === branch)
-  const { recipe } = flow.branches.list[at]!
-  return { flow, recipe, name: branchName(at) }
+  const { recipe, bypassed } = flow.branches.list[at]!
+  return { flow, recipe, bypassed, name: branchName(at) }
 }
 
 /** What the settings components take, for one branch or for what all share. */
 export function sectionProps(flow: Flow, recipe: Recipe, branch: number | undefined): SectionProps {
   return {
     recipe,
+    bypassed: flow.branches.list.find((each) => each.id === branch)?.bypassed,
     cutout: flow.cutout.has,
     disabled: flow.disabled,
     change: (update, transient) => flow.change(branch, update, transient),

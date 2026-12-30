@@ -92,8 +92,10 @@ export function EffectNode({ node }: { node: Of<'effect'> }) {
     .filter(({ id }) => id === effect.id || (free.includes(id) && (flow.cutout.has || !needsMask(id))))
     .map(({ id, label }) => ({ value: id, label }))
   const shared = sectionProps(flow, recipe, node.branch)
-  const replace = (id: string) =>
-    shared.change((now) => withStep(withoutStep(now, effect.id), parseRecipe({ ...now, post: [{ id }] }).post[0]!))
+  const replace = (id: string) => {
+    const next = shared.bypassed?.find((each) => each.id === id) ?? parseRecipe({ ...recipe, post: [{ id }] }).post[0]!
+    shared.change((now) => withStep(withoutStep(now, effect.id), next))
+  }
   return (
     <NodeCard
       title={effect.label}

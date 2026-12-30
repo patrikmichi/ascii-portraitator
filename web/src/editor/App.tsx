@@ -1059,6 +1059,7 @@ export function App() {
                   onDeleteText={deleteText}
                   onCutOut={off ? cutOut : undefined}
                   recipe={present.recipe}
+                  bypassed={present.bypassed}
                   cutout={hasCutout}
                   masked={mask !== undefined}
                   disabled={!current}

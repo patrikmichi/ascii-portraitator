@@ -15,7 +15,7 @@ const chips = [{ id: none, label: 'None' }, ...colorFilterPresets]
 const stepOf = (recipe: Recipe) => recipe.post.find(({ id }) => id === colorFilterId)
 
 /** The colors of the finished picture: named settings, and each of them by itself. */
-export function ColorFilter({ recipe, cutout, disabled, change, commit }: SectionProps) {
+export function ColorFilter({ recipe, cutout, disabled, bypassed, change, commit }: SectionProps) {
   const step = stepOf(recipe)
   const params = (step ?? usual).params
   const chosen = step
@@ -24,7 +24,7 @@ export function ColorFilter({ recipe, cutout, disabled, change, commit }: Sectio
 
   const update = (part: (step: PostStep) => Partial<PostStep>, transient?: boolean) =>
     change((now) => {
-      const current = stepOf(now) ?? usual
+      const current = stepOf(now) ?? bypassed?.find(({ id }) => id === colorFilterId) ?? usual
       return withStep(now, { ...current, ...part(current) })
     }, transient)
   const set = (id: string, value: ParamValue, transient?: boolean) =>
