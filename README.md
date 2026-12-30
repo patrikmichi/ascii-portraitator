@@ -1,6 +1,6 @@
 # ASCII Portraitator
 
-Turn photos into ASCII, pixel, print, and line-style art. Keep the whole scene or cut out a person, use the photo's colors or your own, and export PNG, JPG, WebP, SVG, text, or a grid of styles. Photos stay on your device.
+Turn photos into ASCII, pixel, print, and line-style art. Keep the whole scene or cut out a person, use the photo's colors or your own, and export PNG, JPG, WebP, SVG, text, or a grid of styles. Photos stay on your device unless you choose a fal.ai cutout model.
 
 ## Get started
 

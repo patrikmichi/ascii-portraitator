@@ -12,11 +12,11 @@
 | [`plugins/ascii-portraitator/`](../plugins/ascii-portraitator/) | Plugin manifests and the skill |
 | [`.claude/skills/`](../.claude/skills/) and [`.agents/skills/`](../.agents/skills/) | Project skill entry points for Claude Code and Codex |
 
-Styles and effects exist once, in the web app. The program opens the same renderer in Chrome, so the command line, the MCP server, and the editor draw the same picture.
+Styles and effects exist once, in the web app. The program opens the same renderer in Chrome, so the command line, the MCP server, and the editor draw the same picture. There is no script to embed in another website; [version 0.4.0](https://github.com/patrikmichi/ascii-portraitator/releases/tag/v0.4.0) is the last one with `renderer.js`.
 
 ## Build
 
-You need Go 1.27 or later, Node.js 24 or later, and pnpm. The web build comes first, because the program contains it.
+You need Go 1.26 or later, Node.js 24 or later, and pnpm. The web build comes first, because the program contains it.
 
 ```sh
 pnpm -C web install --frozen-lockfile

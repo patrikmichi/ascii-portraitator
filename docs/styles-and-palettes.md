@@ -94,7 +94,7 @@ Enter a color name or a hex value with or without the leading `#`.
 portraitator render headshot.jpg --style voxel --background white --ink "deep purple" --accent "#FF9292"
 ```
 
-To use presets of your own, pass a JSON file with `--palettes`. `default` names a preset, and the optional `aliases` give colors names.
+To use presets of your own in the CLI, pass a JSON file with `--palettes`. The palette file of version 0.4.0 works too. The editor and the MCP server do not read such files: pick the colors in the editor and save them as a look, or pass `background`, `ink`, and `accent` in MCP. `default` names a preset, and the optional `aliases` give colors names.
 
 ```json
 {

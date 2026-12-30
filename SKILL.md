@@ -1,6 +1,6 @@
 ---
 name: ascii-portraitator
-description: Convert a supplied headshot to ASCII, ordered dither, voxels, pixel punctuation, or Unicode block art using a named or custom palette. Use for team headshots and website portrait PNGs.
+description: Turn a supplied photo into ASCII, pixel, print, line or craft-style art with the portraitator program. Use for team headshots, avatar variations, style comparisons, and website portrait images from real photos.
 ---
 
 Read and follow [the bundled ASCII Portraitator skill](plugins/ascii-portraitator/skills/ascii-portraitator/SKILL.md). Resolve its links from the directory containing the bundled skill.

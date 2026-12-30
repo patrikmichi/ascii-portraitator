@@ -8,7 +8,7 @@
 portraitator render headshot.jpg --style dither --preset white-on-purple
 ```
 
-Results go to `portraits/`. Use `--out` to choose another folder.
+Photos can be PNG, JPEG, WebP, or another format that Chrome opens. Results go to `portraits/`. Use `--out` to choose another folder.
 
 ## Keep the scene or isolate the subject
 
@@ -20,7 +20,7 @@ portraitator render scene.jpg --style pixel --matte keep --aspect original --col
 
 Use `--color-mode photo-palette --palette-size 6` to reduce the source colors to a smaller palette. Use `--aspect 4:5` or another supported ratio to crop the frame.
 
-For busy backgrounds, cut out the person with the built-in model. It runs on this computer and needs no download.
+For busy backgrounds, cut out the person with the built-in model. It runs on this computer and needs no download. `--model u2netp` and `--model isnet-general-use` from version 0.4.0 are still accepted, but use this model, so a cutout can differ from the earlier one.
 
 ```sh
 portraitator render headshot.jpg --style pixel --matte person

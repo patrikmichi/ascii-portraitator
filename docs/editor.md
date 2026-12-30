@@ -18,7 +18,7 @@ Photos stay on your device. Only a fal.ai cutout model sends a photo away, and t
 2. **Choose a look** on the left. Search and categories narrow the list; the star keeps favorites. **Shuffle** varies the current look, and **Save look** keeps your own.
 3. **Change settings** on the right. Everything shows at once, and Undo takes back one step at a time.
    - **Style** — one of 40 styles with its settings, the background, and how the two blend
-   - **Layers** — up to four styles and four texts over each other, each on the whole picture, the person, or the background
+   - **Layers** — up to four styles over each other, each on the whole picture, the person, or the background, and up to four texts, plain or drawn in the picture's style
    - **Colors** — palettes, the photo's colors, and a color filter
    - **Effects** — bloom, grain, CRT screen, and others, with their strength and where they apply
    - **Photo** — exposure, contrast, face detail, and other adjustments before the style
@@ -28,7 +28,9 @@ Photos stay on your device. Only a fal.ai cutout model sends a photo away, and t
 
 ## Export and keep your work
 
-**Export** writes PNG, JPG, WebP, SVG, text, or a grid of six styles, up to 8192 pixels on the longest edge. SVG and text exist for the styles made of characters.
+**Export** writes PNG, JPG, WebP, SVG, text, or a grid of six styles. Pictures are 2K, 4K, or the size of the photo, up to 8192 pixels on the longest edge. SVG and text exist for the styles made of characters.
+
+The grid always shows the same six styles. To choose them, or to write one file for each style, use [`portraitator grid --styles` or `render --style all`](cli.md#compare-styles-and-export-text).
 
 A project file (`.portraitator`) keeps the photo, cutout, crop, and settings. Projects of version 0.4.0 open too. Share such a file with the same care as the photo, because it contains a copy of it.
 
