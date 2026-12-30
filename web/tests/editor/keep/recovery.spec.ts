@@ -8,7 +8,7 @@ const expect = baseExpect.configure({ timeout: 60_000 })
 const artwork = (page: Page) => page.getByTestId('artwork')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const detail = (page: Page) => page.getByRole('textbox', { name: 'Detail value' })
-const screen = (page: Page) => page.getByRole('alert').filter({ has: page.getByRole('button', { name: 'Start again' }) })
+const screen = (page: Page) => page.getByRole('main').filter({ has: page.getByRole('button', { name: 'Start again' }) })
 
 async function settled(page: Page) {
   await expect(artwork(page)).toBeVisible()

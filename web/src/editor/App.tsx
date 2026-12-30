@@ -922,9 +922,7 @@ export function App({ session }: { session: Session }) {
           onShortcuts={openShortcuts}
           onClearKept={askToClear}
         />
-        {keeping.trouble && (
-          <KeptNotice trouble={keeping.trouble} readable={keeping.readable} onTakeOver={keeping.takeOver} onRemove={keeping.remove} onSaveProject={current && save} />
-        )}
+        <KeptNotice trouble={keeping.trouble} readable={keeping.readable} onTakeOver={keeping.takeOver} onRemove={keeping.remove} onSaveProject={current && save} />
         <ClearDialog open={clearing} onClose={() => setClearing(false)} onClear={keeping.clear} />
         <input
           ref={pictureInput}

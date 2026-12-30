@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { saveKept } from './asFile'
 import type { Trouble } from './useKeeping'
 
@@ -32,7 +33,8 @@ export function KeptNotice({
   onRemove,
   onSaveProject,
 }: {
-  trouble: Trouble
+  /** Absent while the work is kept. */
+  trouble: Trouble | undefined
   /** Whether the store can be read at all, which one changed by a newer version cannot. */
   readable: boolean
   onTakeOver(): void
@@ -43,8 +45,13 @@ export function KeptNotice({
   const [asking, setAsking] = useState(false)
   const unread = readable && (trouble === 'newer' || trouble === 'damaged')
   return (
-    <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted px-3 py-1.5 text-xs">
-      <p className="min-w-0 flex-1">{words[trouble]}</p>
+    // There from the start, since what arrives together with its words is often not read out.
+    <div
+      role="status"
+      data-testid="kept-notice"
+      className={cn(trouble && 'flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted px-3 py-1.5 text-xs')}
+    >
+      {trouble && <p className="min-w-0 flex-1">{words[trouble]}</p>}
       {trouble === 'elsewhere' && (
         <Button variant="outline" className="h-7 text-xs" onClick={onTakeOver}>
           Keep this tab's work

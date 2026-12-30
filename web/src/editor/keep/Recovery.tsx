@@ -50,17 +50,19 @@ export function Recovery({ repeated = false }: { repeated?: boolean }) {
   }
 
   return (
-    <main role="alert" className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center">
-      <h1 className="text-base font-semibold">{repeated ? 'The editor failed twice with your work' : 'Something went wrong'}</h1>
-      {kept !== undefined && (
-        <p className="max-w-md text-sm text-muted-foreground">
-          {!kept
-            ? 'No work is kept on this device.'
-            : repeated
-              ? 'Your work is still kept on this device. Save it as a file before you start again.'
-              : 'Your work is kept on this device.'}
-        </p>
-      )}
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center">
+      <div role="alert" className="flex flex-col items-center gap-3">
+        <h1 className="text-base font-semibold">{repeated ? 'The editor failed twice with your work' : 'Something went wrong'}</h1>
+        {kept !== undefined && (
+          <p className="max-w-md text-sm text-muted-foreground">
+            {!kept
+              ? 'No work is kept on this device.'
+              : repeated
+                ? 'Your work is still kept on this device. Save it as a file before you start again.'
+                : 'Your work is kept on this device.'}
+          </p>
+        )}
+      </div>
       <div className="flex flex-wrap justify-center gap-2">
         {kept && (
           <>

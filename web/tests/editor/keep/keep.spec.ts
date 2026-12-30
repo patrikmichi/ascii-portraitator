@@ -482,3 +482,10 @@ test('brings the kept photo back after a file that cannot be opened was chosen w
   await page.waitForTimeout(500)
   expect(await storedName(page)).toBe('studio-suit.jpg')
 })
+
+test('has the place its notices are said in before there is one', async ({ page }) => {
+  await open(page)
+  const place = page.getByTestId('kept-notice')
+  await expect(place).toHaveAttribute('role', 'status')
+  await expect(place).toBeEmpty()
+})
