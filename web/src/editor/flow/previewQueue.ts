@@ -27,7 +27,8 @@ export function createPreviewQueue<Job>(draw: (id: number, job: Job) => Promise<
       // Not at once, so that all that is asked for in one turn is there to choose from.
       queueMicrotask(() => void next())
     },
-    prefer(id: number) {
+    /** Without one, the branches take turns. */
+    prefer(id: number | undefined) {
       preferred = id
     },
     forget(id: number) {

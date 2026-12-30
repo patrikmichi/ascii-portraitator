@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Recipe } from '../../engine'
-import type { Picture } from '../bitmaps'
+import { paint, type Picture } from '../bitmaps'
+import type { Clock } from '../motion/clock'
+import { frameAt, frameCount, moves, secondsOf, shownPhase } from '../motion/recipe'
+import { useHeldTime, usePlaying } from '../motion/useClock'
 import type { EditorPhoto } from '../photo'
 import { createDrawer } from '../render'
 import type { Branches } from './branches'
@@ -20,14 +23,28 @@ interface Job {
   photo: EditorPhoto
   recipe: Recipe
   life: object
+  /** Where in its loop a moving branch is drawn. */
+  phase?: number | undefined
+  /** A frame of what is playing, which goes to the screen and nowhere else. */
+  playing?: boolean
 }
 
 const partsOf = ({ image, mask, faces, picture, crop, turn }: EditorPhoto) => [image, mask, faces, picture, crop, turn]
 
 const close = (picture: Picture | undefined) => picture && 'close' in picture && picture.close()
 
-/** A live picture of every branch, drawn by the preview's renderer. */
-export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: Branches): ReadonlyMap<number, Preview> {
+/**
+ * A live picture of every branch, drawn by the preview's renderer. While the clock runs, the frames
+ * of the moving ones are painted on the canvases they are shown on, and nothing is rendered again.
+ */
+export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: Branches, clock: Clock) {
+  const playing = usePlaying(clock)
+  const held = useHeldTime(clock)
+  const screens = useRef(new Map<number, HTMLCanvasElement>())
+  const attach = useCallback((id: number, canvas: HTMLCanvasElement) => {
+    screens.current.set(id, canvas)
+    return () => void screens.current.delete(id)
+  }, [])
   const [previews, setPreviews] = useState<ReadonlyMap<number, Preview>>(new Map())
   const [queue, setQueue] = useState<ReturnType<typeof createPreviewQueue<Job>>>()
   /** What each branch was last asked to be drawn from. */
@@ -43,8 +60,15 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
     const created = createPreviewQueue<Job>(async (id, job) => {
       const stale = () => gone || lives.current.get(id) !== job.life
       try {
-        const picture = await drawer.draw(job.photo, job.recipe, { size, preview: true })
+        const picture = await drawer.draw(job.photo, job.recipe, { size, preview: true, ...(job.phase !== undefined && { phase: job.phase }) })
         if (stale()) return void close(picture)
+        if (job.playing) {
+          const screen = screens.current.get(id)
+          if (screen) paint(screen, picture)
+          close(picture)
+          setPreviews((now) => (now.get(id)?.busy ? new Map(now).set(id, { ...now.get(id), busy: false }) : now))
+          return
+        }
         set(id, (last) => {
           close(last?.picture)
           return { picture, busy: false }
@@ -71,19 +95,26 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
 
   useEffect(() => {
     if (!queue || !photo) return
-    queue.prefer(selected)
+    if (!playing) queue.prefer(selected)
     const parts = partsOf(photo)
     for (const { id, recipe } of list) {
-      const next = [...parts, recipe]
+      // Its frames are drawn as the clock says, and its still picture anew once that stands.
+      if (playing && moves(recipe) && previews.get(id)?.picture) {
+        asked.current.delete(id)
+        if (!lives.current.has(id)) lives.current.set(id, {})
+        continue
+      }
+      const phase = shownPhase(recipe, held)
+      const next = [...parts, recipe, phase]
       const last = asked.current.get(id)
       if (last?.length === next.length && next.every((each, i) => each === last[i])) continue
       asked.current.set(id, next)
       setPreviews((now) => new Map(now).set(id, { ...now.get(id), busy: true }))
       const life = lives.current.get(id) ?? {}
       lives.current.set(id, life)
-      queue.request(id, { photo, recipe, life })
+      queue.request(id, { photo, recipe, life, phase })
     }
-    for (const id of asked.current.keys()) {
+    for (const id of lives.current.keys()) {
       if (list.some((branch) => branch.id === id)) continue
       asked.current.delete(id)
       lives.current.delete(id)
@@ -97,5 +128,30 @@ export function usePreviews(photo: EditorPhoto | undefined, { list, selected }: 
     }
   })
 
-  return previews
+  const latest = useRef(list)
+  latest.current = list
+  useEffect(() => {
+    if (!queue || !photo || !playing) return
+    queue.prefer(undefined)
+    /** The frame and the settings each branch was last asked for. */
+    const sent = new Map<number, readonly [number, Recipe]>()
+    let tick: number
+    const next = () => {
+      for (const { id, recipe } of latest.current) {
+        const life = lives.current.get(id)
+        if (!life || !moves(recipe)) continue
+        const seconds = secondsOf(recipe)
+        const index = frameAt(clock.time()!, seconds)
+        const last = sent.get(id)
+        if (last?.[0] === index && last[1] === recipe) continue
+        sent.set(id, [index, recipe])
+        queue.request(id, { photo, recipe, life, phase: index / frameCount(seconds), playing: true })
+      }
+      tick = requestAnimationFrame(next)
+    }
+    next()
+    return () => cancelAnimationFrame(tick)
+  }, [queue, photo, playing, clock])
+
+  return { previews, attach }
 }

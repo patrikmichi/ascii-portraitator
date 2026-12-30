@@ -6,7 +6,7 @@ import { useMedia } from '@/lib/media'
 import { useTheme } from '@/lib/theme'
 import { fonts, loadFont, maxTexts, type Recipe, type Text } from '../engine'
 import { registry } from '../effects'
-import { looks as allLooks, shuffle } from '../looks'
+import { looks as allLooks, motions, shuffle } from '../looks'
 import type { CutMask, Mask } from '../masking/types'
 import { cutDoc, initialDoc, lookDoc, looksFor, styleById } from './catalog'
 import type { Brush } from './cutout/BrushBar'
@@ -43,6 +43,8 @@ import { Inspector } from './inspector/Inspector'
 import { onDragsEnd, settleDrags } from './inspector/useDragged'
 import type { Section } from './inspector/sections'
 import { moveFocus, shortScreen } from './layout'
+import { createClock, reducedMotion } from './motion/clock'
+import { keepingMotion, motionless, moves, shownPhase } from './motion/recipe'
 import { looked, stackOf, withLook, withStack } from './layers/stack'
 import { Looks } from './Looks'
 import { onNewVersion } from './offline/register'
@@ -65,6 +67,9 @@ import { decodePicture, pictureOf } from './background/picture'
 import { useDecoded } from './background/useDecoded'
 import { turnedSize, upright, type Turned } from './frame/turn'
 import { useRestedTurn } from './frame/useRestedTurn'
+
+/** The looks and the ready-made motions, which a document may have started from. */
+const everyLook = [...allLooks, ...motions]
 
 /** The graph and its library are loaded when first asked for. */
 
@@ -105,6 +110,7 @@ export function App({ session }: { session: Session }) {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color)
   }, [theme])
   const [message, announce] = useState('')
+  const [clock] = useState(() => createClock())
   const { current, sample, opening, problem, introducing, dismissIntro, openFile, openProject, openSample, openKept, lookFor, looking } = usePhotos(announce)
   const [history, dispatch] = useReducer(reduce, undefined, () => start(kept?.doc ?? (cutoutWanted() ? cutDoc : initialDoc)))
   const [presets, setPresets] = useState(loadPresets)
@@ -211,10 +217,12 @@ export function App({ session }: { session: Session }) {
       loaded && !waiting
         ? () => {
             finishCrop()
+            // A picture file holds the frame on screen.
+            clock.pause()
             setExporting(true)
           }
         : undefined,
-    [loaded, waiting, finishCrop],
+    [loaded, waiting, finishCrop, clock],
   )
   const closeExport = useCallback(() => setExporting(false), [])
 
@@ -335,7 +343,7 @@ export function App({ session }: { session: Session }) {
   }, [current, opening, openSample])
 
   const { source } = present
-  const look = source.kind === 'look' ? allLooks.find((each) => each.id === source.id) : undefined
+  const look = source.kind === 'look' ? everyLook.find((each) => each.id === source.id) : undefined
   const preset = source.kind === 'preset' ? presets.find((each) => each.id === source.id) : undefined
   const shown = source.opened
   const own = (look ?? preset ?? shown)?.recipe ?? present.recipe
@@ -462,11 +470,14 @@ export function App({ session }: { session: Session }) {
         kind === 'look'
           ? lookDoc(looks.find((each) => each.id === id)!)
           : { recipe: presets.find((each) => each.id === id)!.recipe, source: { kind, id } }
-      if (!layered) return dispatch({ type: 'apply', doc })
+      // A look that brings a motion plays it.
+      if (moves(doc.recipe) && !reducedMotion()) clock.restart()
+      if (!layered) return dispatch({ type: 'apply', doc, keepsMotion: true })
       const whole = doc.recipe.layers !== undefined
       const update = (now: Recipe) => {
         const next = whole ? withStack(now, doc.recipe) : withLook(now, edited, doc.recipe)
-        return doc.recipe.texts ? withTexts(next, doc.recipe.texts) : next
+        const lettered = doc.recipe.texts ? withTexts(next, doc.recipe.texts) : next
+        return moves(doc.recipe) ? { ...lettered, motion: doc.recipe.motion } : keepingMotion(lettered, now)
       }
       // A look the layers have already makes no step, and an Undo would take back the one before.
       const changes = JSON.stringify(update(settings.current)) !== JSON.stringify(settings.current)
@@ -475,11 +486,11 @@ export function App({ session }: { session: Session }) {
       const made = whole ? 'Changed the layers' : `Changed layer ${edited + 1}`
       toast(changes ? made : whole ? 'The layers have this look' : `Layer ${edited + 1} has this look`, {
         id: offerId,
-        action: { label: 'Use whole look', onClick: () => dispatch({ type: 'apply', doc }) },
+        action: { label: 'Use whole look', onClick: () => dispatch({ type: 'apply', doc, keepsMotion: true }) },
         cancel: changes ? { label: 'Undo', onClick: () => travel('undo') } : undefined,
       })
     },
-    [ensurePhoto, act, looks, presets, layered, edited, travel],
+    [ensurePhoto, act, looks, presets, layered, edited, travel, clock],
   )
   /** The look the gallery marks: of layers, the one that the chosen layer is drawn as. */
   const marked = useMemo(() => {
@@ -507,9 +518,48 @@ export function App({ session }: { session: Session }) {
     if (layered) {
       shuffled.current.set(JSON.stringify(looked(stackOf(withLook(settings.current, edited, next))[edited]!)), base.id)
       dispatch({ type: 'edit', update: (now) => withLook(now, edited, next) })
-    } else dispatch({ type: 'apply', doc: { recipe: next, source: { kind: 'look', id: base.id } } })
+    } else dispatch({ type: 'apply', doc: { recipe: next, source: { kind: 'look', id: base.id } }, keepsMotion: true })
     announce(layered ? `Shuffled layer ${edited + 1}` : `Shuffled ${base.name}`)
   }, [ensurePhoto, act, look, looks, hasCutout, layered, marked, edited])
+
+  const startMotion = useCallback(() => {
+    if (!reducedMotion()) clock.play()
+  }, [clock])
+  const chooseMotion = useCallback(
+    (id: string | undefined) => {
+      ensurePhoto()
+      act()
+      if (id === undefined) {
+        clock.stop()
+        dispatch({ type: 'edit', update: motionless })
+        return
+      }
+      const doc = lookDoc(motions.find((each) => each.id === id)!)
+      const replaces = (settings.current.layers?.length ?? 0) > 0
+      dispatch({ type: 'apply', doc })
+      if (!reducedMotion()) clock.restart()
+      if (replaces) toast('Replaced the layers', { id: offerId, cancel: undefined, action: { label: 'Undo', onClick: () => travel('undo') } })
+    },
+    [ensurePhoto, act, travel, clock],
+  )
+  const playable = flowing ? branches.list.some(({ recipe }) => moves(recipe)) : moves(present.recipe)
+  // Nothing left to play: the picture is the still one again.
+  useEffect(() => {
+    if (!playable) clock.stop()
+  }, [playable, clock])
+  useEffect(() => {
+    if (!playable) return
+    const press = (event: KeyboardEvent) => {
+      if (event.key !== ' ' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+      // A focused field or button keeps the key for itself.
+      const own = 'a, button, input, textarea, select, [contenteditable], [role="dialog"], [role="menu"], [role="listbox"], [role="slider"], [role="button"], [role="switch"], [role="radio"], [role="tab"], [role="checkbox"], [role="combobox"]'
+      if (event.target instanceof Element && event.target.closest(own)) return
+      event.preventDefault()
+      clock.toggle()
+    }
+    addEventListener('keydown', press)
+    return () => removeEventListener('keydown', press)
+  }, [playable, clock])
 
   const keep = useCallback((next: Preset[]) => {
     setPresets(next)
@@ -683,10 +733,11 @@ export function App({ session }: { session: Session }) {
   )
   const startCrop = useCallback(() => {
     dispatch({ type: 'crop' })
+    clock.pause()
     setBrush(undefined)
     setComparing(false)
     setSection('crop')
-  }, [])
+  }, [clock])
   const cancelCrop = useCallback(() => dispatch({ type: 'cancel' }), [])
   const draft = useMemo<Frame | undefined>(
     () => (cropping && size ? (frame ?? { aspect: 'free', crop: whole(size) }) : undefined),
@@ -703,8 +754,9 @@ export function App({ session }: { session: Session }) {
   const refine = useCallback(() => {
     finishCrop()
     setComparing(false)
+    clock.pause()
     setBrush((now) => (now ? undefined : { erase: true, size: 40 }))
-  }, [finishCrop])
+  }, [finishCrop, clock])
 
   const changeMode = useCallback(
     (next: 'studio' | 'flow') => {
@@ -736,7 +788,7 @@ export function App({ session }: { session: Session }) {
   )
   /** The look, saved look or opened file that settings started from, as made. */
   const originOf = ({ kind, id, opened }: Source): Recipe | undefined =>
-    (kind === 'look' ? allLooks.find((each) => each.id === id) : kind === 'preset' ? presets.find((each) => each.id === id) : opened)?.recipe
+    (kind === 'look' ? everyLook.find((each) => each.id === id) : kind === 'preset' ? presets.find((each) => each.id === id) : opened)?.recipe
   const effectsPanel = useMemo(
     () => (flowing ? <EffectList cutout={hasCutout} onAdd={addEffect} /> : undefined),
     [flowing, hasCutout, addEffect],
@@ -1036,7 +1088,7 @@ export function App({ session }: { session: Session }) {
                     }}
                     onApply={(doc) => {
                       act()
-                      dispatch({ type: 'apply', doc })
+                      dispatch({ type: 'apply', doc, keepsMotion: true })
                     }}
                     lookOf={({ kind, id }) => {
                       const recipe = originOf({ kind, id })
@@ -1054,6 +1106,8 @@ export function App({ session }: { session: Session }) {
                       />
                     }
                     looks={shortLooks ? { open: looksOpen, onToggle: toggleLooks } : undefined}
+                    clock={clock}
+                    onStarted={startMotion}
                   />
               </HistogramPhoto>
             ) : (
@@ -1082,6 +1136,7 @@ export function App({ session }: { session: Session }) {
                   />
                 }
                 recipe={present.recipe}
+                clock={clock}
                 opening={opening}
                 problem={problem}
                 dragging={dragging}
@@ -1122,6 +1177,9 @@ export function App({ session }: { session: Session }) {
                   own={own}
                   strength={present.strength?.value ?? 100}
                   onStrength={strength}
+                  source={source.id}
+                  onMotion={chooseMotion}
+                  onStarted={startMotion}
                   photo={small}
                   layer={layer}
                   onLayer={setLayer}
@@ -1201,6 +1259,7 @@ export function App({ session }: { session: Session }) {
         name={current?.name}
         recipe={present.recipe}
         branches={flowing ? branches.list.map(({ recipe }) => recipe) : undefined}
+        phaseOf={(recipe) => shownPhase(recipe, clock.time())}
         onClose={closeExport}
         announce={announce}
       />

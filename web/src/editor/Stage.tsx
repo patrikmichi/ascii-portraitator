@@ -20,6 +20,10 @@ import { fitSize, maxSize, orientation, RecipeError, type Recipe, type Rect, typ
 import { Dock, type DockProps } from './Dock'
 import { DropArea, type DropProps } from './DropArea'
 import type { EditorPhoto } from './photo'
+import type { Clock } from './motion/clock'
+import { PlayBar } from './motion/PlayBar'
+import { frameAt, frameCount, moves, phaseAt, secondsOf } from './motion/recipe'
+import { useHeldTime, usePlaying } from './motion/useClock'
 import { whenStill } from './slide'
 import { TextFrames, type TextActions } from './text/TextFrames'
 import { createPreview, supportsWebGl2, type PreviewJob } from './preview'
@@ -109,6 +113,8 @@ interface Props extends DropProps, DockProps, TextActions {
   introducing: boolean
   onDismissIntro(): void
   recipe: Recipe
+  /** The time of the motion, which plays or stands. */
+  clock: Clock
   /** Why the style's settings cannot be drawn, or undefined once they can. */
   onStyleError(error: StyleError | undefined): void
   /** The brush, while edges are refined. */
@@ -143,7 +149,7 @@ interface Props extends DropProps, DockProps, TextActions {
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling } = props
+  const { photo, name, recipe, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling, clock } = props
   const [viewport, box] = useBox()
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
@@ -159,6 +165,12 @@ export const Stage = memo(function Stage(props: Props) {
   /** Compared with the photo or zoomed into, the artwork is looked at pixel by pixel. */
   const exact = useRef(false)
   exact.current = comparing || view.zoom !== undefined
+  const moving = moves(recipe)
+  const seconds = secondsOf(recipe)
+  const playing = usePlaying(clock) && moving
+  const held = useHeldTime(clock)
+  /** Where in its loop the picture stands; absent while it plays, and for the still picture. */
+  const phase = moving && !playing && held !== undefined ? phaseAt(held, seconds) : undefined
 
   useEffect(() => {
     if (!supported) return
@@ -170,6 +182,7 @@ export const Stage = memo(function Stage(props: Props) {
         paint(target, picture)
         if ('close' in picture) picture.close()
         if (job.region) return setSharp(job)
+        target.dataset.phase = job.phase === undefined ? '' : String(job.phase)
         // In the frame that shows the picture, so that no tilt made for the one before lies on it.
         flushSync(() => setDrawn(job.photo))
         setProblem(undefined)
@@ -177,6 +190,7 @@ export const Stage = memo(function Stage(props: Props) {
       },
       failed: (error) => {
         asked.current = undefined
+        clock.pause()
         console.warn('The preview could not be drawn', error)
         // `style.params` is the bottom layer's, `layers[n].style.params` that of the one `n + 1` up.
         const at = error instanceof RecipeError ? /^(?:layers\[(\d+)\]\.)?style\.params$/.exec(error.field) : null
@@ -189,9 +203,10 @@ export const Stage = memo(function Stage(props: Props) {
       },
       lost: () => {
         asked.current = undefined
+        clock.pause()
         setProblem('lost')
       },
-      mayShrink: () => controlDragged() && !exact.current,
+      mayShrink: () => (controlDragged() || clock.playing()) && !exact.current,
     })
     preview.current = created
     const off = onDragsEnd(created.settle)
@@ -200,7 +215,7 @@ export const Stage = memo(function Stage(props: Props) {
       asked.current = undefined
       created.dispose()
     }
-  }, [onStyleError])
+  }, [onStyleError, clock])
 
   const image = photo?.image
   const cropped = photo?.crop
@@ -219,7 +234,7 @@ export const Stage = memo(function Stage(props: Props) {
   const resting = useResting(room)
   const fitting = picture && resting && place({ ...view, zoom: undefined }, picture, resting)
   const atRest = picture && resting && place(view, picture, resting)
-  const moving = room !== undefined && (room.width !== resting!.width || room.height !== resting!.height)
+  const resizing = room !== undefined && (room.width !== resting!.width || room.height !== resting!.height)
   const size = fitting
     ? Math.min(previewLimit, Math.max(64, Math.round(Math.max(fitting.width, fitting.height) * devicePixelRatio)))
     : 0
@@ -237,30 +252,53 @@ export const Stage = memo(function Stage(props: Props) {
   // The crop overlay hides the artwork, which is drawn once for the crop that is kept.
   const covered = cropping !== undefined
   const request = useCallback(() => {
-    if (!photo || !size || covered) return
+    if (!photo || !size || covered || playing) return
     // The settings are judged anew. A failure stays until a rendering succeeds.
     setProblem((last) => (last === 'refused' ? undefined : last))
-    const job = { photo, recipe, size }
+    const job = { photo, recipe, size, phase }
     if (drawnEnough(asked.current, job)) return
     asked.current = job
     preview.current?.request(job)
-  }, [photo, recipe, size, covered])
+  }, [photo, recipe, size, covered, playing, phase])
   useEffect(request, [request])
 
+  // While it plays, the frame that belongs to this moment is asked for. One that is not drawn in
+  // time is passed over, which keeps the speed.
   useEffect(() => {
-    if (!photo || !region || covered) return
+    if (!playing || !photo || !size || covered) return
+    setProblem((last) => (last === 'refused' ? undefined : last))
+    asked.current = undefined
+    let tick: number
+    let last: number | undefined
+    const next = () => {
+      const index = frameAt(clock.time()!, seconds)
+      if (index !== last) {
+        last = index
+        preview.current?.request({ photo, recipe, size, phase: index / frameCount(seconds), playing: true })
+      }
+      tick = requestAnimationFrame(next)
+    }
+    next()
+    return () => cancelAnimationFrame(tick)
+  }, [playing, photo, recipe, size, covered, seconds, clock])
+
+  useEffect(() => {
+    if (!photo || !region || covered || playing) return
     let off = () => {}
     const timer = setTimeout(() => {
-      off = whenStill(() => preview.current?.request({ photo, recipe, size: shownSize, region: JSON.parse(region) as Rect }))
+      off = whenStill(() => preview.current?.request({ photo, recipe, size: shownSize, region: JSON.parse(region) as Rect, phase }))
     }, rest)
     return () => {
       clearTimeout(timer)
       off()
     }
-  }, [photo, recipe, shownSize, region, covered])
+  }, [photo, recipe, shownSize, region, covered, playing, phase])
   // A part drawn earlier stays while the view moves, at the place it was drawn for.
   // While the stage changes size the part keeps its place by its share of the picture.
-  const current = sharp && sharp.photo === photo && sharp.recipe === recipe && (sharp.size === shownSize || moving) && part ? sharp : undefined
+  const current =
+    !playing && sharp && sharp.photo === photo && sharp.recipe === recipe && sharp.phase === phase && (sharp.size === shownSize || resizing) && part
+      ? sharp
+      : undefined
   // Laid on whole screen pixels, so that the sharp part and the hole under it meet exactly.
   const laid = placed && {
     left: onPixels(placed.left, devicePixelRatio),
@@ -525,6 +563,11 @@ export const Stage = memo(function Stage(props: Props) {
             </div>
           </div>
         </div>
+        {photo && moving && !cropping && !brush && (
+          <div className="flex shrink-0 justify-center px-4 pb-2">
+            <PlayBar clock={clock} seconds={seconds} />
+          </div>
+        )}
         {/* The bars fit themselves to the width of the stage, which the panels beside it take from. */}
         <div className="@container flex shrink-0 justify-center pb-4.5 narrow:pb-2.5 short:pb-2">
           {photo &&

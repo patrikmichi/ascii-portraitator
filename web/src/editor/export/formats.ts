@@ -1,8 +1,9 @@
 import { layersOf, shows, type LayerStatus, type Recipe } from '../../engine'
 import { isTextStyle, type PictureFormat } from '../../export'
+import type { Format as AnimationFormat } from '../../motion/encode'
 import { stackOf, titles } from '../layers/stack'
 
-export type Format = PictureFormat | 'svg' | 'text' | 'grid'
+export type Format = PictureFormat | 'svg' | 'text' | 'grid' | AnimationFormat
 
 export const formats: readonly { value: Format; label: string; extension: string }[] = [
   { value: 'png', label: 'PNG', extension: 'png' },
@@ -12,6 +13,16 @@ export const formats: readonly { value: Format; label: string; extension: string
   { value: 'text', label: 'Text', extension: 'txt' },
   { value: 'grid', label: 'Style grid', extension: 'png' },
 ]
+
+/** What a picture that moves can also be written as, and the sizes and frame rates of each, the usual first. */
+export const animations: readonly { value: AnimationFormat; label: string; extension: string; edges: readonly number[]; rates: readonly number[] }[] = [
+  { value: 'mp4', label: 'MP4', extension: 'mp4', edges: [1280, 1920], rates: [24, 12, 30] },
+  { value: 'webm', label: 'WebM', extension: 'webm', edges: [1280, 1920], rates: [24, 12, 30] },
+  // A GIF times its frames in hundredths of a second, and grows fast with its size.
+  { value: 'gif', label: 'GIF', extension: 'gif', edges: [480, 640], rates: [20, 10] },
+]
+
+export const animationOf = (format: Format) => animations.find((each) => each.value === format)
 
 export const isPicture = (format: Format): format is PictureFormat =>
   format === 'png' || format === 'jpg' || format === 'webp'
@@ -35,6 +46,6 @@ export const baseName = (name: string): string => name.replace(/(?<=.)\.[^.]*$/,
 
 /** `branch` numbers the files of several branches, which may share a style. */
 export function fileName(photo: string, style: string, format: Format, branch?: number): string {
-  const { extension } = formats.find((each) => each.value === format)!
+  const { extension } = animationOf(format) ?? formats.find((each) => each.value === format)!
   return `${baseName(photo)}-${format === 'grid' ? 'grid' : style}${branch ? `-${branch}` : ''}.${extension}`
 }

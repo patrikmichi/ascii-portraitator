@@ -4,6 +4,7 @@ import type { PictureProps } from '../background/BackgroundSettings'
 import type { Tones } from '../background/contrast'
 import type { Frame } from '../frame/crop'
 import type { SectionProps } from '../inspector/context'
+import type { Clock } from '../motion/clock'
 import type { EditorPhoto } from '../photo'
 import { branchName, type Branches } from './branches'
 import type { Graph } from './graph'
@@ -43,6 +44,14 @@ export interface Flow {
   /** Absent while there is nothing to export. */
   onExport: (() => void) | undefined
   previews: ReadonlyMap<number, Preview>
+  /** The canvas a branch's preview is shown on, which its frames are painted on. */
+  attach(branch: number, canvas: HTMLCanvasElement): () => void
+  /** The time of the motion, which plays or stands. */
+  clock: Clock
+  /** Something was set moving by hand. */
+  onStarted(): void
+  /** Puts a ready-made motion on a branch, or without one stops it. */
+  chooseMotion(branch: number, id: string | undefined): void
   /** The node that took another place in the chain than it was dropped at. */
   noted: string | undefined
   /** The look as made that a branch's settings go back to. */

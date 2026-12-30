@@ -1,4 +1,4 @@
-import { createRenderer, type Photo, type Recipe } from '../../engine'
+import { createRenderer, type Photo, type Recipe, type Renderer } from '../../engine'
 import { registry } from '../../effects'
 import { backed, encodePicture, encodePng, longestEdge, renderGrid, renderPicture, toSvg, renderText, type PngSize } from '../../export'
 import { isPicture, type Format } from './formats'
@@ -9,10 +9,18 @@ export interface Settings {
   transparent: boolean
   /** The layer a text holds, the topmost that is text by default. */
   layer?: number | undefined
+  /** Where in its loop a picture file holds a moving picture; absent for the still one. */
+  phase?: number | undefined
 }
 
 /** Lets the dialog paint what it says before drawing holds the page. */
 const painted = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)))
+
+/** The renderer drawing at one moment of the loop. */
+const framed = (renderer: Renderer, phase: number | undefined): Renderer =>
+  phase === undefined
+    ? renderer
+    : Object.create(renderer, { render: { value: (...[photo, recipe, options]: Parameters<Renderer['render']>) => renderer.render(photo, recipe, { ...options, phase }) } })
 
 /**
  * The whole file, or nothing: once `signal` is aborted no file comes out of it. With `copy` the
@@ -21,7 +29,7 @@ const painted = () => new Promise<void>((done) => requestAnimationFrame(() => se
 export async function produce(
   photo: Photo,
   recipe: Recipe,
-  { format, size, transparent, layer }: Settings,
+  { format, size, transparent, layer, phase }: Settings,
   signal: AbortSignal,
   copy = false,
 ): Promise<Blob> {
@@ -32,7 +40,7 @@ export async function produce(
   try {
     let blob: Blob
     if (isPicture(format)) {
-      const image = await renderPicture(renderer, photo, recipe, { size, format, transparent })
+      const image = await renderPicture(framed(renderer, phase), photo, recipe, { size, format, transparent })
       signal.throwIfAborted()
       blob = await encodePicture(image, copy ? 'png' : format)
     } else if (format === 'grid') {

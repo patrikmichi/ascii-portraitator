@@ -625,3 +625,33 @@ test('renders neither the editor nor a node while a node is dragged', async ({ p
   expect(await renderedOf(page, '.h-dvh, .react-flow__node .bg-card, .react-flow__node .bg-card *')).toBe(0)
   await page.mouse.up()
 })
+
+const playFor = (page: Page) => page.waitForTimeout(3000)
+
+/** The editor playing a ready-made motion, with the picture moving. */
+async function play(page: Page) {
+  await open(page)
+  await page.getByRole('tab', { name: 'Animation' }).click()
+  await page.getByRole('radio', { name: 'Shimmering ASCII', exact: true }).click()
+  // The pointer would keep the small preview moving.
+  await page.mouse.move(0, 0)
+  await expect.poll(() => artwork(page).getAttribute('data-phase')).not.toBe('')
+  await playFor(page)
+}
+
+test('renders nothing again while a motion plays', async ({ page }) => {
+  await noteRenders(page)
+  await play(page)
+  await still(page)
+  await page.evaluate(() => (window as unknown as { rendered: Set<Element> }).rendered.clear())
+  const before = await artwork(page).getAttribute('data-phase')
+  // Half a loop, so that the picture on screen is another one.
+  await page.waitForTimeout(1500)
+  expect(await artwork(page).getAttribute('data-phase')).not.toBe(before)
+  expect(await page.evaluate(() => [...(window as unknown as { rendered: Set<Element> }).rendered].map((each) => each.outerHTML.slice(0, 120)))).toEqual([])
+})
+
+test('has no long task while a motion plays', async ({ browser, page }) => {
+  await play(page)
+  await judge(browser, page, 'playing', () => playFor(page))
+})
