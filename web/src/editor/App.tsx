@@ -22,7 +22,9 @@ import { replaces } from './cutout/stale'
 import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
-import { committed, openedDoc, reduce, start, type Doc, type Source } from './history'
+import { readBranches, savedBranches } from './flow/branches'
+import type { Positions } from './flow/positions'
+import { committed, openedDoc, reduce, showing, start, type Doc, type Source } from './history'
 import { showInPanel } from './inspector/showInPanel'
 import { contentField } from './text/TextSettings'
 import { addedText, changedText, newText, removedText, textsOf, withTexts } from './text/texts'
@@ -192,9 +194,14 @@ export function App() {
   /** The settings of a project whose photo is about to be shown. */
   const arriving = useRef<Arrival>(undefined)
   const { setOn } = cutout
+  /** Where nodes were put by hand. No step of the history, which is one of the settings. */
+  const [positions, setPositions] = useState<Positions>({})
   const restore = useCallback(
-    ({ recipe, frame, turn, picture, cutout }: Project, image: ImageData) => {
-      arriving.current = { image, doc: openedDoc('Saved project', recipe, frame, turn, picture && pictureOf(picture)) }
+    ({ recipe, frame, turn, picture, cutout, branches, positions }: Project, image: ImageData) => {
+      const doc = openedDoc('Saved project', recipe, frame, turn, picture && pictureOf(picture))
+      const source = (recipe: Recipe) => openedDoc('Saved project', recipe).source
+      arriving.current = { image, doc: branches ? showing(doc, readBranches(branches, source)) : doc }
+      setPositions(positions ?? {})
       setOn(cutout)
     },
     [setOn],
@@ -468,7 +475,8 @@ export function App() {
     // A picture that has just come back may still be decoding.
     const own = held && (decoding ? await decodePicture(held.file, held) : picture)
     const brushed = strokes && cutout.kept ? await paintOver(cutout.kept, strokes) : undefined
-    const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own)
+    const graph = settled.branches && { branches: savedBranches(settled.branches), positions }
+    const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own, graph)
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
 

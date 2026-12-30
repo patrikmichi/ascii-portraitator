@@ -3,6 +3,8 @@ import { parseRecipe } from '../../effects'
 import { framing, maxSize, orientation, type Bitmap, type Recipe, type Rect, type Turn } from '../../engine'
 import { encodePicture, encodePng } from '../../export'
 import type { Mask } from '../../masking/types'
+import { readBranches, savedBranches, type SavedBranches } from '../flow/branches'
+import { readPositions, type Positions } from '../flow/positions'
 import { aspects, bounded, masked, type Frame, type FrameAspect } from '../frame/crop'
 import { decodePicture } from '../background/picture'
 import { changing, turnedSize } from '../frame/turn'
@@ -22,7 +24,12 @@ export interface Project {
   turn?: Turn | undefined
   /** The user's own background picture. */
   picture?: Bitmap | undefined
+  /** The selected branch's, where there are several. */
   recipe: Recipe
+  /** The looks tried side by side. Left out where there is one. */
+  branches?: SavedBranches | undefined
+  /** Where the nodes of the branches were put. */
+  positions?: Positions | undefined
 }
 
 /** Why a file is no project that can be opened, in words for whoever chose it. */
@@ -46,13 +53,16 @@ const grey = ({ width, height, data }: Mask): Bitmap => {
   return { width, height, data: pixels }
 }
 
-export async function writeProject(image: Bitmap, { name, mask, cutout, frame, turn, picture, recipe }: Project): Promise<Blob> {
+export async function writeProject(image: Bitmap, project: Project): Promise<Blob> {
+  const { name, mask, cutout, frame, turn, picture, recipe, branches, positions } = project
+  // An older version refuses what it would otherwise open without its branches.
+  const several = branches && branches.branches.length > 1 ? { ...branches, positions: positions ?? {} } : undefined
   const file = async (encode: (pixels: Bitmap) => Promise<Blob>) =>
     new Blob(
       [
         JSON.stringify({
           format,
-          version: 2,
+          version: several ? 3 : 2,
           name,
           photo: await dataUrl(await encode(image)),
           mask: mask ? await dataUrl(await encodePng(grey(mask))) : null,
@@ -61,6 +71,7 @@ export async function writeProject(image: Bitmap, { name, mask, cutout, frame, t
           turn: turn ?? null,
           picture: picture ? await dataUrl(await encode(picture)) : null,
           recipe,
+          ...several,
         }),
       ],
       { type: 'application/json' },
@@ -220,7 +231,7 @@ function recipeOf(input: unknown): Recipe {
 }
 
 /**
- * Opens versions 1 and 2. `photo` is the image file to open as the project's photo. A background
+ * Opens versions 1 to 3. `photo` is the image file to open as the project's photo. A background
  * picture is decoded as one that was chosen is, unless `given` says how pictures are.
  */
 export async function readProject(file: Blob, given?: Decode): Promise<Project & { photo: Blob }> {
@@ -233,7 +244,7 @@ export async function readProject(file: Blob, given?: Decode): Promise<Project &
     throw invalid()
   }
   if (fields?.format !== format) throw invalid()
-  if (fields.version !== 1 && fields.version !== 2) {
+  if (fields.version !== 1 && fields.version !== 2 && fields.version !== 3) {
     throw new ProjectError('This project was made by a newer version of ASCII Portraitator.')
   }
   const old = fields.version === 1
@@ -265,5 +276,16 @@ export async function readProject(file: Blob, given?: Decode): Promise<Project &
       ? await (given ?? decodePicture)(await withinLimit(await blobOf(fields.picture, ['image/png', 'image/jpeg'])))
       : undefined
   const frame = framed && bounded(framed, turnedSize(pixels, turn))
-  return { name, photo, mask, cutout, frame, turn, picture, recipe: recipeOf(old ? oldRecipe(fields) : fields.recipe) }
+  const read = { name, photo, mask, cutout, frame, turn, picture }
+  if (fields.version === 3) return { ...read, ...branchesOf(fields) }
+  return { ...read, recipe: recipeOf(old ? oldRecipe(fields) : fields.recipe) }
+}
+
+function branchesOf(fields: Fields): Pick<Project, 'recipe' | 'branches' | 'positions'> {
+  try {
+    const branches = savedBranches(readBranches(fields, (recipe) => ({ kind: 'opened', id: '', opened: { name: 'Saved project', recipe } })))
+    return { recipe: branches.branches[branches.selected]!, branches, positions: readPositions(fields.positions) }
+  } catch {
+    throw new ProjectError('The project holds branches that this version cannot draw.')
+  }
 }
