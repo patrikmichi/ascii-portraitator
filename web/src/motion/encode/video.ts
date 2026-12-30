@@ -3,9 +3,12 @@ import type { Job, Size, Support } from '.'
 import { context2d, painter, takeFrame } from './frames'
 
 // Characters are fine detail with hard edges, so both get far more bits than camera footage needs.
+// VP9 aimed at a bitrate drifts from a picture that changes much from frame to frame, more on some
+// systems than on others, so it gets a fixed quantizer, on Chrome's scale of 0 to 255. The bitrate
+// is for a browser that does not take one.
 const formats = {
-  mp4: { codec: 'avc', name: 'H.264', bitsPerPixel: 0.25, type: 'video/mp4' },
-  webm: { codec: 'vp9', name: 'VP9', bitsPerPixel: 0.2, type: 'video/webm' },
+  mp4: { codec: 'avc', name: 'H.264', bitsPerPixel: 0.25, quantizer: undefined, type: 'video/mp4' },
+  webm: { codec: 'vp9', name: 'VP9', bitsPerPixel: 0.2, quantizer: 120, type: 'video/webm' },
 } as const
 
 type VideoFormat = keyof typeof formats
@@ -13,8 +16,9 @@ type VideoFormat = keyof typeof formats
 function settings(format: VideoFormat, { width, height, fps }: Size) {
   // H.264 takes only even sides.
   if (format === 'mp4') [width, height] = [width - (width % 2), height - (height % 2)]
-  const bitrate = Math.round(width * height * fps * formats[format].bitsPerPixel)
-  return { width, height, quality: new Quality({ bitrate }) }
+  const { bitsPerPixel, quantizer } = formats[format]
+  const bitrate = Math.round(width * height * fps * bitsPerPixel)
+  return { width, height, quality: new Quality({ bitrate, quantizer }) }
 }
 
 export async function videoSupport(format: VideoFormat, size: Size): Promise<Support> {
