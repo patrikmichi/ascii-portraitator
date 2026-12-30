@@ -419,3 +419,14 @@ test('keeps work again once work whose photo cannot be opened is removed', async
   await expect(notice(page, /left as it is/)).toHaveCount(0)
   expect((await stored(page, 'photo'))?.name).toBe('grey-studio.jpg')
 })
+
+test('opens where the browser refuses the lock along with the storage', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.locks.request = () => Promise.reject(new DOMException('Denied', 'SecurityError'))
+    indexedDB.open = () => {
+      throw new DOMException('Denied', 'SecurityError')
+    }
+  })
+  await open(page)
+  await expect(notice(page, /does not let the editor keep your work/)).toBeVisible()
+})

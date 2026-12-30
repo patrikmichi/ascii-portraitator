@@ -9,11 +9,15 @@ export function own(lost: () => void, take = false): Promise<boolean> {
   // Without locks there is no telling, and one tab is the common case.
   if (!navigator.locks) return Promise.resolve(true)
   return new Promise((resolve) => {
+    let granted = false
     navigator.locks
       .request(lock, take ? { steal: true } : { ifAvailable: true }, (held) => {
-        resolve(held !== null)
+        granted = held !== null
+        resolve(granted)
         if (held) return new Promise<never>(() => {})
       })
-      .catch(lost)
+      // It is refused where storage is, and then there is no telling either. A tab that asked to
+      // take over is not the one for that.
+      .catch(() => (granted ? lost() : resolve(!take)))
   })
 }
