@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Progress } from '@/components/ui/progress'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { isMerged, layersOf, looksIn, type AnyRecipe, type Photo } from '../../engine'
-import { exportSize, isTextStyle, mergedTextNotice, postNotice, textLayer, textSide, uncutNotices, writesType, type PngSize } from '../../export'
+import { exportSize, isTextStyle, mergedTextNotice, postNotice, textLayer, textSide, seeThrough, uncutNotices, writesType, type PngSize } from '../../export'
 import { SelectSetting } from '../inspector/SelectSetting'
 import { SwitchSetting } from '../inspector/SwitchSetting'
 import { shortName, styleById } from '../catalog'
@@ -180,7 +180,6 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
         : []
     return [...left, ...(awaited.mask ? [] : uncutNotices(each))].map((note) => `${of(index)}${note}`)
   })
-  const seeThrough = (each: AnyRecipe) => looksIn(each).some((look) => look.backdrop === 'transparent')
   const fill = chosenRecipes.some(isMerged) ? "the first side's background color" : "the look's background color"
   const sized = isPicture(format) || format === 'svg'
   // The clipboard holds one thing.

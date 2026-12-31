@@ -92,9 +92,40 @@ test.each([
   const shown = present.branches ? pictureOf(present.branches, shownOutput(present.branches)) : present.recipe
   expect(looksIn(shown).flatMap((look) => look.texts ?? [])).toEqual(texts.texts)
   if (!present.branches) return
-  // On the side on top, where they are not covered.
+  // On the side on top, where they are not covered, which is selected so that they can be edited.
   expect((shown as MergedRecipe).nodes.map((node) => node.type === 'look' && node.texts !== undefined)).toEqual([false, true, false])
-  expect(present.recipe).toBe(present.branches.list.find(({ id }) => id === present.branches!.selected)!.recipe)
+  expect(present.branches.selected).toBe(2)
+  expect(present.recipe).toBe(present.branches.list.find(({ id }) => id === 2)!.recipe)
+  expect(present.recipe.texts).toEqual(texts.texts)
+})
+
+const lettered = (...contents: string[]) =>
+  parseRecipe({ version: 1, style: { id: 'ascii' }, texts: contents.map((content) => ({ content, x: 0.5, y: 0.5 })) }).texts!
+const shownTexts = ({ branches, recipe }: Doc) =>
+  looksIn(branches ? pictureOf(branches, shownOutput(branches)) : recipe).flatMap((look) => look.texts ?? []).map(({ content }) => content)
+const apply = (history: ReturnType<typeof start>, recipe: Parameters<typeof presetDoc>[0]['recipe']) =>
+  reduce(history, { type: 'apply', doc: presetDoc({ id: 'x', name: 'x', recipe }) })
+
+test('a second merged look keeps the texts that the first one took, and each is one step to undo', () => {
+  const before = start({ recipe: { ...content('ascii').recipe, texts: lettered('Name') }, source })
+  const first = apply(before, picture())
+  const second = apply(first, picture())
+  expect(shownTexts(second.present)).toEqual(['Name'])
+  const once = reduce(second, { type: 'undo' })
+  expect(shownTexts(once.present)).toEqual(['Name'])
+  expect(reduce(once, { type: 'undo' }).present.branches).toBeUndefined()
+})
+
+test('a merged look takes the texts of every side of the shown picture, those on top first', () => {
+  const all = branches()
+  const sided: Branches = {
+    ...all,
+    selected: 1,
+    list: all.list.map((branch) => ({ ...branch, recipe: { ...branch.recipe, texts: lettered(branch.id === 1 ? 'Below' : 'Above') } })),
+  }
+  const { present } = apply(start(showing({ ...sided.list[0]! }, sided)), picture())
+  expect(shownTexts(present)).toEqual(['Above', 'Below'])
+  expect(present.recipe.texts?.map(({ content }) => content)).toEqual(['Above', 'Below'])
 })
 
 test('a mask made of the cutout says what it does without one', () => {

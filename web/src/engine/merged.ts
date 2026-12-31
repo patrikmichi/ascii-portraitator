@@ -60,6 +60,8 @@ interface Kept {
 interface Made {
   drawn: Drawn
   key: string
+  /** The context it was drawn in, which alone can release it: it may be replaced during a rendering. */
+  gpu: Gpu
   /** Not kept, so that whoever asked for it releases it. */
   temporary: boolean
 }
@@ -151,20 +153,21 @@ export function createMerger(host: MergeHost) {
     if (!entry || entry.key !== key || entry.gpu !== host.context()) return
     slots!.delete(slot)
     slots!.set(slot, entry)
-    return { drawn: entry.drawn, key, temporary: false }
+    return { drawn: entry.drawn, key, gpu: entry.gpu, temporary: false }
   }
 
   function keep(sides: Sides | undefined, slot: string, node: string, key: string, drawn: Drawn): Made {
-    if (!sides || !sides.nodes.includes(node)) return { drawn, key, temporary: true }
+    const gpu = host.context()
+    if (!sides || !sides.nodes.includes(node)) return { drawn, key, gpu, temporary: true }
     drop(sides.owner, slot)
     let slots = kept.get(sides.owner)
     if (!slots) kept.set(sides.owner, (slots = new Map()))
-    slots.set(slot, { gpu: host.context(), node, key, drawn, bytes: bytesOf(drawn) })
-    return { drawn, key, temporary: false }
+    slots.set(slot, { gpu, node, key, drawn, bytes: bytesOf(drawn) })
+    return { drawn, key, gpu, temporary: false }
   }
 
-  const done = ({ drawn, temporary }: Made) => {
-    if (temporary) release(drawn, host.context())
+  const done = ({ drawn, gpu, temporary }: Made) => {
+    if (temporary) release(drawn, gpu)
   }
 
   /** The size of the whole picture, as the renderer takes it from the photo. */
@@ -341,6 +344,7 @@ export function createMerger(host: MergeHost) {
       const made = (slot !== undefined && found(sides, slot, key)) || {
         drawn: blend(first.drawn, second.drawn, each, matte, size),
         key,
+        gpu: host.context(),
         temporary: true,
       }
       done(first)

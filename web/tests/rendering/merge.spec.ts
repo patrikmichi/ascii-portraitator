@@ -280,3 +280,48 @@ test('lets go of the masks of a merge that is gone, and of a mask that was taken
   expect(bytes.back).toBe(bytes.masked)
   expect(bytes.gone).toBe(0)
 })
+
+test('a merged picture comes through a graphics context lost at any of its draws', async ({ page }) => {
+  const results = await page.evaluate(
+    async ({ left, right }) => {
+      const { engine, effects, portrait, compare } = window.studio
+      let count = 0
+      let lost = 0
+      for (const name of ['drawArrays', 'drawArraysInstanced'] as const) {
+        const draw = WebGL2RenderingContext.prototype[name] as (...args: number[]) => void
+        WebGL2RenderingContext.prototype[name] = function (this: WebGL2RenderingContext, ...args: number[]) {
+          if (++count === lost) this.getExtension('WEBGL_lose_context')!.loseContext()
+          draw.apply(this, args)
+        } as never
+      }
+      const merge = (id: string, inputs: [string, string], post: object[] = []) => ({ id, type: 'merge', inputs, post })
+      const pictures = {
+        'a shared node': [left, right, merge('m', ['left', 'right']), merge('top', ['m', 'left'])],
+        'bloom over a merge': [left, right, merge('top', ['left', 'right'], [{ id: 'bloom' }])],
+      }
+      const renderer = engine.createRenderer(effects.registry)
+      const failures: string[] = []
+      for (const [name, nodes] of Object.entries(pictures)) {
+        const picture = effects.parsePicture({ version: 2, adjust: { auto: false }, nodes })
+        const draw = async () => (await renderer.render(portrait(), picture, { size: 300 })).image
+        lost = 0
+        count = 0
+        const whole = await draw()
+        const draws = count
+        for (let at = 1; at <= draws; at++) {
+          count = 0
+          lost = at
+          try {
+            const differing = compare(await draw(), whole).differing
+            if (differing) failures.push(`${name}, draw ${at}: ${differing} pixels differ`)
+          } catch (error) {
+            failures.push(`${name}, draw ${at}: ${(error as Error).message}`)
+          }
+        }
+      }
+      return failures
+    },
+    { left, right },
+  )
+  expect(results).toEqual([])
+})

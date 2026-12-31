@@ -1,4 +1,4 @@
-import { groundOf, isMerged, looksIn, rgb, type AnyRecipe, type Bitmap, type Photo, type Renderer, type Rgb } from '../engine'
+import { groundOf, isMerged, looksIn, nodeById, rgb, type AnyRecipe, type Bitmap, type Photo, type Renderer, type Rgb } from '../engine'
 import { encodePng, longestEdge, type PngOptions } from './png'
 
 export type PictureFormat = 'png' | 'jpg' | 'webp'
@@ -21,6 +21,21 @@ export function flatten(data: Uint8ClampedArray, [r, g, b]: Rgb): void {
 
 /** The color that stands in a file for what is transparent: of a merged picture, its first look's. */
 export const fillOf = (renderer: Renderer, recipe: AnyRecipe): string => groundOf(renderer.parse(looksIn(recipe)[0]!))
+
+/**
+ * Whether a file without transparency has anything to fill. A merged picture is opaque wherever
+ * its first input is, and where the second covers it whole.
+ */
+export function seeThrough(picture: AnyRecipe): boolean {
+  if (!isMerged(picture)) return picture.backdrop === 'transparent'
+  const through = (id: string): boolean => {
+    const node = nodeById(picture, id)
+    if (node.type === 'look') return node.backdrop === 'transparent'
+    const [first, second] = node.inputs
+    return through(first) && (node.mask !== undefined || node.opacity < 1 || through(second))
+  }
+  return through(picture.nodes.at(-1)!.id)
+}
 
 /**
  * The look as a file holds it: without a backdrop when asked, and over its background color

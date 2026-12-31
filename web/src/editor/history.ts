@@ -1,4 +1,4 @@
-import { isMerged, type AnyRecipe, type PostStep, type Recipe, type Turn } from '../engine'
+import { isMerged, maxTexts, type AnyRecipe, type PostStep, type Recipe, type Turn } from '../engine'
 import { parseRecipe, registry } from '../effects'
 import type { Picture } from './background/picture'
 import type { Stroke } from './cutout/mask'
@@ -7,7 +7,7 @@ import { branchesFrom, mergeById, showOutput, shownOutput } from './flow/merges'
 import type { Frame } from './frame/crop'
 import { colorFilterId, withoutStep, withStep } from './inspector/steps'
 import { keepingMotion, motionless } from './motion/recipe'
-import { keepingTexts } from './text/texts'
+import { keepingTexts, textsOf } from './text/texts'
 
 /** The look, saved look or opened file the settings started from. */
 export interface Source {
@@ -103,14 +103,27 @@ export function pictureDoc(picture: AnyRecipe, source: (look: Recipe) => Source)
 export const presetDoc = ({ id, name, recipe: picture }: { id: string; name: string; recipe: AnyRecipe }): Doc =>
   pictureDoc(picture, (recipe) => ({ kind: 'preset', id, ...(isMerged(picture) && { opened: { name, recipe } }) }))
 
-/** A merged look without texts of its own takes those there are onto its topmost side. */
-function keepingBranchTexts(doc: Doc, now: Recipe): Doc {
+/** The branches a picture is made of, the one on top first. */
+function sidesOf(branches: Branches, id: number): number[] {
+  const merge = mergeById(branches, id)
+  return merge ? [...new Set([...sidesOf(branches, merge.inputs[1]), ...sidesOf(branches, merge.inputs[0])])] : [id]
+}
+
+/**
+ * A merged look without texts of its own takes those of every side of the picture that was shown
+ * onto its topmost side, which is selected so that they can be edited.
+ */
+function keepingBranchTexts(doc: Doc, now: Doc): Doc {
   const branches = doc.branches!
   if (branches.list.some(({ recipe }) => recipe.texts)) return doc
-  let top = shownOutput(branches)
-  for (let merge = mergeById(branches, top); merge; merge = mergeById(branches, top)) top = merge.inputs[1]
-  const list = branches.list.map((branch) => (branch.id === top ? { ...branch, recipe: keepingTexts(branch.recipe, now) } : branch))
-  return showing(doc, { ...branches, list })
+  const shown = now.branches
+    ? sidesOf(now.branches, shownOutput(now.branches)).map((id) => now.branches!.list.find((branch) => branch.id === id)!.recipe)
+    : [now.recipe]
+  const texts = shown.flatMap(textsOf).slice(0, maxTexts)
+  if (!texts.length) return doc
+  const [top] = sidesOf(branches, shownOutput(branches))
+  const list = branches.list.map((branch) => (branch.id === top ? { ...branch, recipe: { ...branch.recipe, texts } } : branch))
+  return showing(doc, { ...branches, list, selected: top! })
 }
 
 export const openedDoc = (name: string, picture: AnyRecipe, frame?: Frame, turn?: Turn, own?: Picture): Doc => ({
@@ -267,7 +280,7 @@ export function reduce(history: History, action: Action): History {
       const { strokes, frame, turn, picture, branches, recipe: now } = history.present
       // A merged picture comes with branches of its own, which take the place of all there were.
       if (action.doc.branches) {
-        const doc = keepingBranchTexts({ ...action.doc, strokes, frame, turn, picture }, now)
+        const doc = keepingBranchTexts({ ...action.doc, strokes, frame, turn, picture }, history.present)
         return commit(change(commit(history), doc))
       }
       const recipe = keepingTexts(action.doc.recipe, now)

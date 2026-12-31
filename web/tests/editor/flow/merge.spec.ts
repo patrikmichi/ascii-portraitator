@@ -353,7 +353,9 @@ test('a saved merged look asks for a picture any side needs, and tells that JPG 
   await page.addInitScript(() => {
     const look = (id: string, backdrop: string) => ({ id, type: 'look', style: { id: 'ascii' }, backdrop })
     const recipe = { version: 2, nodes: [look('a', 'transparent'), look('b', 'picture'), { id: 'm', type: 'merge', inputs: ['a', 'b'], mask: { source: 'person' } }] }
-    localStorage.setItem('portraitator-merged-presets', JSON.stringify([{ id: 'x', name: 'Two sides', recipe }]))
+    const opaque = { ...recipe, nodes: [look('a', 'palette'), look('b', 'transparent'), recipe.nodes[2]] }
+    const saved = [{ id: 'x', name: 'Two sides', recipe }, { id: 'y', name: 'Opaque below', recipe: opaque }]
+    localStorage.setItem('portraitator-merged-presets', JSON.stringify(saved))
   })
   await openSample(page)
   await page.getByRole('tab', { name: 'Saved' }).click()
@@ -364,4 +366,11 @@ test('a saved merged look asks for a picture any side needs, and tells that JPG 
   await dialog.getByRole('button', { name: 'JPG', exact: true }).click()
   await expect(dialog).toContainText("JPG has no transparency, so the transparent background is filled with the first side's background color.")
   await expect(dialog).toContainText('The photo is not cut out, so the person mask covers everything')
+  // An opaque picture below leaves nothing to fill, whatever is laid over it.
+  await button(dialog, 'Close').first().click()
+  await page.getByRole('radio', { name: 'Opaque below' }).click()
+  await button(page, 'Export').click()
+  await dialog.getByRole('button', { name: 'JPG', exact: true }).click()
+  await expect(dialog).toContainText('the person mask covers everything')
+  await expect(dialog).not.toContainText('JPG has no transparency')
 })

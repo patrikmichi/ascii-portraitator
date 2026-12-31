@@ -28,7 +28,7 @@ Photos stay on your device. Only a fal.ai cutout model sends a photo away, and t
 
 ## Merge finished pictures
 
-In **Flow**, each branch ends in an output. Drag one output onto another, or choose **Merge with** in its menu, to draw one over the other. The **Merge** node sets the order, blend mode and opacity, takes effects, and takes a **Mask** that says where the top input shows: the person, the background, light or dark areas, a gradient, or a shape painted by pointer or by arrows and Space. A merged picture can be merged again, up to four merges.
+In **Flow**, each branch ends in an output. Drag one output onto another, or choose **Merge with** in its menu, to draw one over the other. The **Merge** node sets the order, blend mode and opacity, takes effects, and takes a **Mask** that says where the top input shows: the person, the background, light or dark areas, a gradient, or a shape painted by pointer or by arrows and Space. A merge's mask and opacity apply to everything in its top input, its texts too. A merged picture can be merged again, up to four merges.
 
 Studio shows the merged picture and lets you choose which side its settings belong to. **All outputs** in the export dialog writes each picture that nothing else takes in; the Export button of a node writes that node's picture. Projects, saved looks and the work kept in the browser hold merges. A share link leaves out painted shapes. Versions of the program from before merges refuse such a project or recipe. They do not list such a saved look, and leave it in place.
 
