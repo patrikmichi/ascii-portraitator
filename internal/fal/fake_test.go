@@ -47,6 +47,9 @@ type fake struct {
 	resultDelay  time.Duration
 	// forgets makes a result unavailable when its submit asked for no history.
 	forgets bool
+	// estimate is the answer to a price estimate, and estimateStatus its status.
+	estimate       string
+	estimateStatus int
 	// image is the result address. Empty means the fake's own file.
 	image string
 	file  http.HandlerFunc
@@ -83,6 +86,14 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/files/result":
 		f.file(w, r)
+	case r.URL.Path == fal.EstimatePath:
+		if f.estimateStatus != 0 {
+			w.Header().Set("Location", f.urls["location"])
+			w.WriteHeader(f.estimateStatus)
+			io.WriteString(w, echo)
+			return
+		}
+		io.WriteString(w, f.estimate)
 	case r.Method == http.MethodPost:
 		time.Sleep(f.submitDelay)
 		if f.submitStatus != 0 {

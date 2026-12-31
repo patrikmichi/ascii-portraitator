@@ -1,5 +1,6 @@
-// Package fal cuts out subjects with models on fal.ai. The API key goes only to
-// the fal.ai queue, and no error carries the key, photo data or a response body.
+// Package fal cuts out subjects and makes pictures with models on fal.ai. The API
+// key goes only to the fal.ai queue and its price estimate, and no error carries
+// the key, a prompt, photo data or a response body.
 package fal
 
 import (
@@ -100,6 +101,8 @@ type Client struct {
 	base      *url.URL
 	queue     *http.Client
 	downloads *http.Client
+	// estimate is the address of the price estimate.
+	estimate string
 	// allowed decides which addresses results may be downloaded from.
 	allowed func(netip.AddrPort) bool
 	timeout time.Duration
@@ -161,7 +164,7 @@ func New(key func() (string, error)) *Client {
 	if err != nil {
 		panic(err) // the URL is a constant
 	}
-	c := &Client{key: key, base: base, timeout: timeout, poll: 500 * time.Millisecond, jobs: make(chan struct{}, MaxJobs)}
+	c := &Client{key: key, base: base, estimate: estimateURL, timeout: timeout, poll: 500 * time.Millisecond, jobs: make(chan struct{}, MaxJobs)}
 	c.allowed = func(address netip.AddrPort) bool { return public(address.Addr()) }
 	c.connect(nil)
 	return c
