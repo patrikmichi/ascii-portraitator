@@ -381,7 +381,8 @@ test('a saved merged look asks for a picture any side needs, and tells that JPG 
   await expect(dialog).not.toContainText('JPG has no transparency')
 })
 
-test('a merged look that cannot take all the texts says how many it left out, and Undo brings them back', async ({ page }) => {
+/** Two merged looks to choose from, one with more texts than a picture takes and one with none. */
+async function saveLettered(page: Page) {
   await page.addInitScript(() => {
     const texts = ['One', 'Two', 'Three'].map((content) => ({ content, x: 0.5, y: 0.5 }))
     const look = (id: string, own: object = {}) => ({ id, type: 'look', style: { id: 'ascii' }, ...own })
@@ -389,6 +390,10 @@ test('a merged look that cannot take all the texts says how many it left out, an
     const saved = [{ id: 'x', name: 'Lettered', recipe: of({ texts }) }, { id: 'y', name: 'Bare', recipe: of({}) }]
     localStorage.setItem('portraitator-merged-presets', JSON.stringify(saved))
   })
+}
+
+test('a merged look that cannot take all the texts says how many it left out, and Undo brings them back', async ({ page }) => {
+  await saveLettered(page)
   await openSample(page)
   await showSaved(page)
   await page.getByRole('radio', { name: 'Lettered' }).click()
@@ -397,4 +402,25 @@ test('a merged look that cannot take all the texts says how many it left out, an
   await expect(told).toBeVisible()
   await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
   await expect(page.getByRole('radio', { name: 'Lettered' })).toBeChecked()
+})
+
+test('says what a merged look left out right after a text was deleted, whose own message it replaces', async ({ page }) => {
+  await saveLettered(page)
+  await openSample(page)
+  await showSaved(page)
+  await page.getByRole('radio', { name: 'Lettered' }).click()
+  const frames = page.locator('[data-text]')
+  await expect(frames).toHaveCount(3)
+  await frames.last().focus()
+  await page.keyboard.press('Backspace')
+  await expect(page.getByText('Deleted text')).toBeVisible()
+  await page.getByRole('radio', { name: 'Bare' }).click()
+  const told = page.getByText('Left out 1 text', { exact: true })
+  await expect(told).toBeVisible()
+  // A message taken back at once would still be fading out here.
+  await page.waitForTimeout(1000)
+  await expect(told).toBeVisible()
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
+  await expect(page.getByRole('radio', { name: 'Lettered' })).toBeChecked()
+  await expect(frames).toHaveCount(2)
 })

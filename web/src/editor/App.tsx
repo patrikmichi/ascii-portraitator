@@ -99,7 +99,7 @@ const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Fi
 
 const pictureLost = () => void toast.error('The background picture could not be opened again. Choose it once more.')
 
-/** The one toast that offers the whole of a look. */
+/** The one toast that offers something for the last step, such as an Undo or the whole of a look. */
 const offerId = 'layer-look'
 
 export function App({ session }: { session: Session }) {
@@ -196,12 +196,16 @@ export function App({ session }: { session: Session }) {
   )
   const undo = useCallback(() => travel('undo'), [travel])
   const latest = useRef(present)
+  /** The offer in the toast, such as an Undo, and the step it was made at. */
+  const offer = useRef<{ after?: Doc }>(undefined)
   /** Applies a whole picture, and says what of the texts on the one before did not fit into it. */
   const apply = useCallback(
     (doc: Doc, keepsMotion?: boolean) => {
       const left = textsLeftOut(doc, latest.current)
       dispatch({ type: 'apply', doc, ...(keepsMotion && { keepsMotion }) })
-      if (left) toast(`Left out ${left} ${left === 1 ? 'text' : 'texts'}`, { id: offerId, cancel: undefined, action: { label: 'Undo', onClick: () => travel('undo') } })
+      if (!left) return
+      offer.current = {}
+      toast(`Left out ${left} ${left === 1 ? 'text' : 'texts'}`, { id: offerId, cancel: undefined, action: { label: 'Undo', onClick: () => travel('undo') } })
     },
     [travel],
   )
@@ -391,8 +395,6 @@ export function App({ session }: { session: Session }) {
   const count = 1 + (present.recipe.layers?.length ?? 0)
   const layered = count > 1
   const edited = Math.min(layer, count - 1)
-  /** The offer to take the whole of a look after all, and the step it was made at. */
-  const offer = useRef<{ after?: Doc }>(undefined)
   const settings = useRef(present.recipe)
   useEffect(() => {
     settings.current = present.recipe
@@ -557,7 +559,9 @@ export function App({ session }: { session: Session }) {
       const replaces = (settings.current.layers?.length ?? 0) > 0
       dispatch({ type: 'apply', doc })
       if (!reducedMotion()) clock.restart()
-      if (replaces) toast('Replaced the layers', { id: offerId, cancel: undefined, action: { label: 'Undo', onClick: () => travel('undo') } })
+      if (!replaces) return
+      offer.current = {}
+      toast('Replaced the layers', { id: offerId, cancel: undefined, action: { label: 'Undo', onClick: () => travel('undo') } })
     },
     [ensurePhoto, act, travel, clock],
   )
