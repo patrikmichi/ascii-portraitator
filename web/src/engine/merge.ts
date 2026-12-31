@@ -6,7 +6,7 @@
  */
 import type { Registry } from './effect'
 import { loopSeconds } from './motion'
-import { blends, choice, number, object, or, postSteps, RecipeError, type Blend, type Fields, type PostStep, type Recipe } from './recipe'
+import { blends, choice, number, object, or, postSteps, RecipeError, type Blend, type Fields, type PostStep, type Recipe, type Motion } from './recipe'
 
 /** How many merges one picture holds. */
 export const maxMerges = 4
@@ -55,7 +55,10 @@ export const usualSoftness: Readonly<Record<MaskSource, number>> = {
 }
 
 /** What a look node holds of a recipe: all but what the whole picture shares. */
-export type LookFields = Omit<Recipe, 'version' | 'adjust' | 'faceDetail'>
+export type LookFields = Omit<Recipe, 'version' | 'adjust' | 'faceDetail' | 'motion'> & {
+  /** Without a loop length, which is the whole picture's. */
+  motion?: Pick<Motion, 'effects'>
+}
 
 export type LookNode = { id: string; type: 'look' } & LookFields
 
@@ -184,14 +187,17 @@ function lookNode(node: Fields, field: string, seconds: number, read: (input: un
   const own = shared.find((key) => key in fields)
   if (own) throw new RecipeError(`${field}.${own}`, 'is set for the whole picture, beside the nodes')
   const moving = object(motion, `${field}.motion`, ['effects', 'seconds'])
-  if (moving.seconds !== undefined) throw new RecipeError(`${field}.motion.seconds`, 'is set for the whole picture, as seconds')
+  // Merged pictures were once saved with the picture's loop length in their looks too.
+  if (moving.seconds !== undefined && moving.seconds !== seconds) {
+    throw new RecipeError(`${field}.motion.seconds`, 'is set for the whole picture, as seconds')
+  }
   try {
     const { version: ___, adjust: ____, faceDetail: _____, motion: moved, ...parsed } = read({
       ...fields,
       version: 1,
       ...(motion !== undefined && { motion: { ...moving, seconds } }),
     })
-    return { ...parsed, ...(moved?.effects.length && { motion: { seconds, effects: moved.effects } }) }
+    return { ...parsed, ...(moved?.effects.length && { motion: { effects: moved.effects } }) }
   } catch (error) {
     if (!(error instanceof RecipeError)) throw error
     // A text is named by what it says, which its node still has to be told of.

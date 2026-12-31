@@ -2,7 +2,7 @@
  * The looks tried on one photo side by side. They share how the photo is developed, `adjust` and
  * `faceDetail`, and each holds everything else of its recipe.
  */
-import { parsePicture, parseRecipe } from '../../effects'
+import { parseRecipe } from '../../effects'
 import { maxLooks, maxMerges, type Blend, type MergedRecipe, type MergeMask, type MergeNode, type PostStep, type Recipe } from '../../engine'
 import { readSteps } from '../document/lens'
 import type { Doc } from '../history'
@@ -155,7 +155,8 @@ function readMerges(branches: Branches, saved: unknown, output: unknown): Branch
   if (merges.some(({ id }) => takes(id, new Set()))) throw new Error('A merge takes in its own picture.')
   const joined: Branches = { ...branches, merges }
   const checked = merges.map((merge): Merge => {
-    const { nodes } = parsePicture(pictureOf(joined, merge.id)) as MergedRecipe
+    // Composing the picture checks it.
+    const { nodes } = pictureOf(joined, merge.id) as MergedRecipe
     const { blend, opacity, mask, post, seed } = nodes.at(-1) as MergeNode
     return { id: merge.id, inputs: merge.inputs, blend, opacity, ...(mask && { mask }), post, seed, ...(merge.bypassed && { bypassed: merge.bypassed }) }
   })
