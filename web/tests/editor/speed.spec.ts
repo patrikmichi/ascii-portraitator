@@ -697,4 +697,42 @@ test('holds the page up for no long task while a side of four branches in three 
   const before = await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
   await judge(browser, page, 'a slider of one side of three merges', () => drag(page))
   expect(await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(before)
+
+  // The page stays free however much the worker draws, so what it draws is counted: a change of
+  // one side draws that side and the merges, and not the other three sides.
+  for (const worker of page.workers()) {
+    await worker.evaluate(() => {
+      const counted = self as unknown as { draws: number }
+      counted.draws = 0
+      if (typeof WebGL2RenderingContext === 'undefined') return
+      for (const name of ['drawArrays', 'drawArraysInstanced'] as const) {
+        const draw = WebGL2RenderingContext.prototype[name] as (...args: number[]) => void
+        WebGL2RenderingContext.prototype[name] = function (this: WebGL2RenderingContext, ...args: number[]) {
+          counted.draws++
+          draw.apply(this, args)
+        } as never
+      }
+    })
+  }
+  const counts = () => Promise.all(page.workers().map((worker) => worker.evaluate(() => (self as unknown as { draws?: number }).draws ?? 0)))
+  const drawsOf = async (change: () => Promise<unknown>) => {
+    await still(page)
+    await Promise.all(page.workers().map((worker) => worker.evaluate(() => void ((self as unknown as { draws: number }).draws = 0))))
+    const shown = await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+    await change()
+    await expect.poll(() => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(shown)
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+    await still(page)
+    return (await counts()).reduce((sum, count) => sum + count, 0)
+  }
+  const side = await drawsOf(() => page.locator('[data-slot="slider-thumb"] input').first().press('ArrowLeft'))
+  // The light of the photo is every side's, so all four are drawn again.
+  await page.getByRole('tab', { name: /^Photo/ }).click()
+  const exposure = page.getByRole('textbox', { name: 'Exposure value' })
+  const all = await drawsOf(async () => {
+    await exposure.fill('1')
+    await exposure.press('Enter')
+  })
+  console.log('draws, one side and every side', side, all)
+  expect(side).toBeLessThan(all * 0.7)
 })
