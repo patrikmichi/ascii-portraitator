@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import { graphOf, parseGraph, parsePicture, parseRecipe, recipeOf, registry } from '../../src/effects'
 import { looks } from '../../src/looks'
-import { checkCost, compile, looksOf, mostNodes, mostStyles, picturesHeld, RecipeError, type Graph } from '../../src/engine'
+import { compile, looksOf, memoryBudget, mostNodes, mostStyles, RecipeError, type Graph } from '../../src/engine'
+import { createMerger, type MergeHost } from '../../src/engine/merged'
 
 type Node = Record<string, unknown> & { id: string; type: string }
 
@@ -81,7 +82,6 @@ test('what no recipe can say stays a graph', () => {
     [photo, style('a'), effect('grain', 'a'), effect('more', 'grain', 'grain')],
     [photo, effect('grain', 'photo')],
     [photo, style('a'), merge('m', ['photo', 'a'])],
-    [photo, style('a'), { id: 't', type: 'text', input: 'a', text: { content: 'x' } }, merge('m', ['a', 't'])],
   ]
   for (const nodes of unsaid) expect(recipeOf(graph(nodes))).toBeUndefined()
 })
@@ -95,10 +95,29 @@ test('effects wired in the fixed order join their style, and others are drawn on
   expect(reversed.out).toMatchObject({ kind: 'finish', id: 'two', post: [{ id: first }], from: { kind: 'look', id: 'a' } })
 })
 
-test('a style whose picture is taken twice is drawn once, without the effects of one taker', () => {
-  const { out } = plan(graph([photo, style('a'), effect('g', 'a', 'grain'), merge('m', ['a', 'g'])]))
-  expect(out).toMatchObject({ kind: 'blend', base: { kind: 'look', recipe: { post: [] } }, over: [{ step: { kind: 'finish' } }] })
-  expect(out.kind === 'blend' && out.over[0]!.step.kind === 'finish' && out.over[0]!.step.from === out.base).toBe(true)
+test('a second wire from a node never changes what it draws', () => {
+  /** The step of one input of a merge at the end. */
+  const under = (out: ReturnType<typeof plan>['out']) => (out.kind === 'blend' ? out.base : out)
+  const text = { id: 't', type: 'text', input: 'a', text: { content: 'x', into: true } }
+  for (const taker of [text, effect('g', 'a', 'grain')]) {
+    const alone = plan(graph([photo, style('a'), taker])).out
+    const taken = plan(graph([photo, style('a'), taker, merge('m', [taker.id, 'a'])])).out
+    // The same drawing under another name, beside the style as it is.
+    expect(under(taken)).toEqual({ ...alone, id: taker.id })
+    expect(taken.kind === 'blend' && taken.over[0]!.step).toEqual(plan(graph([photo, style('a')])).out)
+  }
+  const twice = recipeOf(graph([photo, style('a'), effect('g', 'a', 'grain'), merge('m', ['a', 'g'])]))
+  expect(twice).toMatchObject({ version: 2, nodes: [{ id: 'a' }, { id: 'g', post: [{ id: 'grain' }] }, { id: 'm' }] })
+})
+
+test('one input that is faded or masked lies on nothing, and one as it is goes on', () => {
+  const one = (input: object, more: object[] = []) => plan(graph([photo, style('a'), ...more, merge('m', [input])])).out
+  expect(one({ from: 'a' })).toEqual(plan(graph([photo, style('a')])).out)
+  expect(one({ from: 'a', opacity: 0.5, blend: 'screen' })).toMatchObject({ kind: 'blend', base: { kind: 'empty' }, over: [{ opacity: 0.5, blend: 'normal' }] })
+  expect(one({ from: 'a', mask: 'p' }, [{ id: 'p', type: 'mask', source: 'person' }])).toMatchObject({ base: { kind: 'empty' }, over: [{ mask: { settings: { source: 'person' } } }] })
+  // The first of two, when it is faded, lies on nothing too.
+  const two = plan(graph([photo, style('a'), merge('m', [{ from: 'a', opacity: 0.5 }, 'photo'])])).out
+  expect(two).toMatchObject({ kind: 'blend', base: { kind: 'empty' }, over: [{ opacity: 0.5 }, { opacity: 1 }] })
 })
 
 test('a text wired before a style is part of the photo, and one wired after effects lies over them', () => {
@@ -172,16 +191,31 @@ describe('a graph is refused with the node and field', () => {
   })
 })
 
-test('a graph that would hold too many pictures at a size is refused before it is drawn', () => {
-  /** Each merge lies on the photo, inside the next one: every level holds one picture more. */
+/** What drawing a graph holds at most, at a square size, counted without drawing anything. */
+const held = (nodes: object[], size: number) => {
+  const host = { registry, context: () => ({ maxTexture: 16384 }) } as unknown as MergeHost<unknown>
+  const image = { width: size, height: size, data: new Uint8ClampedArray() }
+  return createMerger(host).cost({ image }, plan(graph(nodes)), { size, tileSize: 1024 })
+}
+
+test('what a graph holds at a size grows with the pictures kept waiting, and not with a chain', async () => {
+  const picture = 8192 * 8192 * 4
+  const grain = (id: string, input: string) => ({ id, type: 'effect', input, effect: 'grain' })
+  /** A chain with a light on each step, so that none joins the one before. */
+  const chained = (length: number) => {
+    const nodes: object[] = [photo]
+    for (let i = 1; i <= length; i++) nodes.push(merge(`m${i}`, [i === 1 ? 'photo' : `m${i - 1}`, 'photo']))
+    return nodes
+  }
+  expect(await held(chained(3), 8192)).toBeLessThanOrEqual(4 * picture)
+  expect(await held(chained(60), 8192)).toBe(await held(chained(3), 8192))
+  /** Each merge lies on a picture of its own, inside the next one: every level holds one more. */
   const nested = (depth: number) => {
     const nodes: object[] = [photo, style('a')]
-    for (let i = 1; i <= depth; i++) nodes.push(merge(`m${i}`, ['photo', i === 1 ? 'a' : `m${i - 1}`]))
-    return plan(graph(nodes)).out
+    for (let i = 1; i <= depth; i++) nodes.push(grain(`g${i}`, 'photo'), merge(`m${i}`, [`g${i}`, i === 1 ? 'a' : `m${i - 1}`]))
+    return nodes
   }
-  const largest = { width: 8192, height: 8192 }
-  expect(picturesHeld(nested(1))).toBeLessThanOrEqual(4)
-  expect(() => checkCost(nested(3), largest)).not.toThrow()
-  expect(() => checkCost(nested(8), largest)).toThrow('pictures held at once')
-  expect(() => checkCost(nested(8), { width: 2048, height: 2048 })).not.toThrow()
+  expect(await held(nested(3), 8192)).toBeLessThanOrEqual(memoryBudget)
+  expect(await held(nested(8), 8192)).toBeGreaterThan(memoryBudget)
+  expect(await held(nested(8), 2048)).toBeLessThanOrEqual(memoryBudget)
 })

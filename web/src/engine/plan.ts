@@ -1,7 +1,9 @@
 /**
  * A graph or a merged recipe as the steps that draw it. Nodes that one rendering can draw are
  * joined: a style takes the adjustments before it and the texts and effects behind it, as a
- * recipe of version 1 does. What a recipe of version 1 or 2 can say is found here too.
+ * recipe of version 1 does. What a node draws depends on the nodes wired into it alone, so a
+ * second wire from a node never changes it. What a recipe of version 1 or 2 can say is found
+ * here too.
  */
 import type { Params, Registry } from './effect'
 import { wiresOf, type Graph, type GraphNode, type NodeOf } from './graph'
@@ -31,6 +33,8 @@ export interface Over {
 /** One drawing. `id` is the node it is kept under. */
 export type Step = { id: string } & (
   | { kind: 'photo' }
+  /** Nothing: what an input of a merge that is faded or masked lies on when no other is under it. */
+  | { kind: 'empty' }
   | { kind: 'image'; picture: string; fit: 'cover' | 'contain'; x: number; y: number; size: number }
   /** The photo, or the picture of `from`, with adjustments. */
   | ({ kind: 'adjust'; from?: Step } & Developing)
@@ -105,6 +109,8 @@ export function compile(graph: Graph, registry: Registry, read: Read, has: (pict
 
   const left: Need[] = []
   const made = new Map<string, { value: Value | undefined; sole: boolean }>()
+  /** The id of a step that joins another: a second taker of the other keeps the two apart. */
+  const joined = (id: string, value: Step, sole: boolean) => (sole ? value.id : id)
   const drawn = new WeakMap<Source, Step>()
 
   /** A value as a picture: the photo as it is developed, with its texts laid over it. */
@@ -134,7 +140,7 @@ export function compile(graph: Graph, registry: Registry, read: Read, has: (pict
     return undefined
   }
 
-  /** What a node gives, and whether one wire alone leads on from it, so that the next may join it. */
+  /** What a node gives, and whether one wire alone leads on from it, so that the next may take over its name. */
   function at(id: string): { value: Value | undefined; sole: boolean } {
     let found = made.get(id)
     if (!found) {
@@ -209,13 +215,15 @@ export function compile(graph: Graph, registry: Registry, read: Read, has: (pict
 
   function lettered({ id, text }: NodeOf<'text'>, value: Value, sole: boolean): Value {
     if (isSource(value) && value.texts.length < maxTexts) return { ...value, texts: [...value.texts, { id, text }] }
-    if (!isSource(value) && value.kind === 'look' && sole && (value.recipe.texts?.length ?? 0) < maxTexts) {
+    if (!isSource(value) && value.kind === 'look' && (value.recipe.texts?.length ?? 0) < maxTexts) {
       // Behind the style itself, the text says whether it is part of the photo and takes the effects.
       const behind = !value.recipe.post.length
       const texts = [...(value.recipe.texts ?? []), behind ? text : laid(text)]
-      return { ...value, recipe: read({ ...value.recipe, texts }), ...(!behind && { sealed: true }) }
+      return { ...value, id: joined(id, value, sole), recipe: read({ ...value.recipe, texts }), ...(!behind && { sealed: true }) }
     }
-    if (!isSource(value) && value.kind === 'finish' && sole && value.texts.length < maxTexts) return { ...value, texts: [...value.texts, laid(text)] }
+    if (!isSource(value) && value.kind === 'finish' && value.texts.length < maxTexts) {
+      return { ...value, id: joined(id, value, sole), texts: [...value.texts, laid(text)] }
+    }
     return finished(id, step(value), [], [laid(text)])
   }
 
@@ -224,11 +232,11 @@ export function compile(graph: Graph, registry: Registry, read: Read, has: (pict
     const place = (of: string) => registry.post.findIndex((each) => each.id === of)
     /** Whether the fixed order of one rendering is the order of the wires. */
     const follows = (post: readonly PostStep[]) => !post.length || place(effect) > place(post.at(-1)!.id)
-    if (!isSource(value) && sole) {
-      if (value.kind === 'look' && !value.sealed && follows(value.recipe.post)) {
-        return { ...value, recipe: read({ ...value.recipe, post: [...value.recipe.post, added] }) }
-      }
-      if (value.kind === 'finish' && !value.texts.length && follows(value.post)) return { ...value, post: [...value.post, added] }
+    if (!isSource(value) && value.kind === 'look' && !value.sealed && follows(value.recipe.post)) {
+      return { ...value, id: joined(id, value, sole), recipe: read({ ...value.recipe, post: [...value.recipe.post, added] }) }
+    }
+    if (!isSource(value) && value.kind === 'finish' && !value.texts.length && follows(value.post)) {
+      return { ...value, id: joined(id, value, sole), post: [...value.post, added] }
     }
     return finished(id, step(value), [added], [])
   }
@@ -241,13 +249,17 @@ export function compile(graph: Graph, registry: Registry, read: Read, has: (pict
     })
     const [first, ...others] = given
     if (!first) return needs(node, 'inputs', 'need a picture: wire one into them')
-    // One picture alone goes on as it is.
-    if (!others.length) return first
-    const over = others.map(({ input, value }): Over => {
-      const { blend, opacity, mask } = input
+    const faded = first.input.opacity < 1 || first.input.mask !== undefined
+    // One picture as it is goes on as it is.
+    if (!others.length && !faded) return first
+    // An input lies on those before it; the first on nothing, where its blend says nothing.
+    const over = (faded ? given : others).map(({ input, value }, i): Over => {
+      const { opacity, mask } = input
+      const blend = faded && i === 0 ? 'normal' : input.blend
       return { step: step(value), blend, opacity, ...(mask !== undefined && { mask: masked(mask) }) }
     })
-    return { value: { kind: 'blend', id: node.id, base: step(first.value), over, seed: node.seed } }
+    const base: Step = faded ? { kind: 'empty', id: node.id } : step(first.value)
+    return { value: { kind: 'blend', id: node.id, base, over, seed: node.seed } }
   }
 
   function masked(id: string): StepMask {
@@ -406,47 +418,21 @@ export function recipeOf(graph: Graph, registry: Registry, read: Read, has?: (pi
   return recipeOfPlan(compile(graph, registry, read, has), registry, read, graph.nodes.map(({ id }) => id))
 }
 
-/** Bytes that the drawings of one rendering may take up together. */
+/** Whether a picture of its own is part of what a step draws, beside the photo. */
+export function holdsImage(out: Step): boolean {
+  const seen = new Set<Step>()
+  const holds = (step: Step): boolean => {
+    if (step.kind === 'image') return true
+    if (seen.has(step)) return false
+    seen.add(step)
+    // What a mask reads says where an input shows, and puts nothing of its own there.
+    const inputs = step.kind === 'blend' ? [step.base, ...step.over.map((over) => over.step)] : inputsOf(step)
+    return inputs.some(holds)
+  }
+  return holds(out)
+}
+
+/** Bytes that the drawings of a graph's rendering may take up together. */
 export const memoryBudget = 1536 * 1024 * 1024
 /** Longest edge of a drawn picture as a style or an adjustment reads it. */
 export const readSize = 2048
-/** A drawn picture that is read: its pixels, the person in them, and the frame made of them. */
-const readBytes = 3 * readSize * readSize * 4
-
-/** How many pictures of the output's size are held at once, at most, while a plan is drawn. */
-export function picturesHeld(out: Step): number {
-  const uses = new Map<Step, number>()
-  for (const step of stepsOf(out)) {
-    for (const input of step.kind === 'blend' ? [step.base, ...step.over.map((over) => over.step)] : step.kind === 'finish' ? [step.from] : []) {
-      uses.set(input, (uses.get(input) ?? 0) + 1)
-    }
-  }
-  const peaks = new Map<Step, number>()
-  const peak = (step: Step): number => {
-    let found = peaks.get(step)
-    if (found === undefined) peaks.set(step, (found = peakOf(step)))
-    return found
-  }
-  const peakOf = (step: Step): number => {
-    if (step.kind === 'finish') return Math.max(peak(step.from), 2)
-    if (step.kind !== 'blend') return 1
-    // What lies below, the input laid on it and what the two give.
-    return step.over.reduce((most, over) => Math.max(most, 1 + peak(over.step), 3), peak(step.base))
-  }
-  // A picture that several steps take is held until the end.
-  return peak(out) + [...uses.values()].filter((count) => count > 1).length
-}
-
-/** Refuses a graph that would take more memory at a size than a rendering may, before any of it is drawn. */
-export function checkCost(out: Step, { width, height }: { width: number; height: number }): void {
-  const pictures = picturesHeld(out)
-  const read = new Set(stepsOf(out).flatMap((step) => (step.kind === 'blend' ? step.over.map(({ mask }) => mask?.from) : 'from' in step && step.kind !== 'finish' ? [step.from] : [])))
-  read.delete(undefined)
-  const bytes = pictures * width * height * 4 + read.size * readBytes
-  if (bytes <= memoryBudget) return
-  const megabytes = (value: number) => Math.round(value / (1024 * 1024))
-  throw new RecipeError(
-    'nodes',
-    `take ${megabytes(bytes)} MB at ${width}×${height}px, with ${pictures} pictures held at once, and a rendering may take ${megabytes(memoryBudget)} MB: draw it smaller, or merge one input after another instead of merges into merges`,
-  )
-}

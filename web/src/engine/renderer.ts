@@ -1371,19 +1371,30 @@ export function createRenderer(registry: Registry) {
     const { gl } = current
     const held = photo && upload(current, photo, main)
     const texture = held ? (held.original ??= photoTexture(current, image)) : photoTexture(current, image)
-    const { drawn, take } = stageFor(current, area, 1)
     const side = 1024
-    const target = current.target(Math.min(side, area.width), Math.min(side, area.height))
-    for (const part of planTiles(area.width, area.height, side)) {
-      const uniforms = { u_origin: [area.x + part.x, area.y + part.y], u_at: at, u_drawn: size }
-      current.draw(placeShader, target, [part.width, part.height], { u_photo: texture }, uniforms, { seed: 1, grid: [1, 1] })
-      gl.enable(gl.SCISSOR_TEST)
-      take(target, part, [0, 0], [part.x, part.y])
-      gl.disable(gl.SCISSOR_TEST)
+    const targets: Target[] = []
+    let drawn: Stage | undefined
+    let whole = false
+    try {
+      const staged = stageFor(current, area, 1)
+      drawn = staged.drawn
+      const target = current.target(Math.min(side, area.width), Math.min(side, area.height))
+      targets.push(target)
+      for (const part of planTiles(area.width, area.height, side)) {
+        const uniforms = { u_origin: [area.x + part.x, area.y + part.y], u_at: at, u_drawn: size }
+        current.draw(placeShader, target, [part.width, part.height], { u_photo: texture }, uniforms, { seed: 1, grid: [1, 1] })
+        gl.enable(gl.SCISSOR_TEST)
+        staged.take(target, part, [0, 0], [part.x, part.y])
+        gl.disable(gl.SCISSOR_TEST)
+      }
+      current.check(`a picture of ${area.width}×${area.height}px`)
+      whole = true
+      return drawn
+    } finally {
+      // A drawing that failed is no one's to release.
+      if (!whole && drawn && 'target' in drawn) targets.push(drawn.target)
+      current.release(targets, held ? [] : [texture])
     }
-    current.release([target], held ? [] : [texture])
-    current.check(`a picture of ${area.width}×${area.height}px`)
-    return drawn
   }
 
   const merger = createMerger<Source>({
@@ -1451,7 +1462,7 @@ export function createRenderer(registry: Registry) {
         input,
         ({ gpu, recipe, ready, upload }) => {
           const own = source.whole.reuse({ ...ready.photo, mask: undefined, foreground: undefined })
-          return source.whole.develop(gpu, own, recipe, undefined, upload.mask, undefined).adjusted
+          return source.whole.develop(gpu, own, recipe, ready.photo.faces, upload.mask, undefined).frame
         },
         { longest: preview ? readSize : undefined, source },
       ),
@@ -1480,20 +1491,23 @@ export function createRenderer(registry: Registry) {
     store.discard((name) => name.startsWith(cellsNamed(owner)))
   }
 
+  const given = (photo: Photo) => (name: string) => photo.pictures !== undefined && Object.hasOwn(photo.pictures, name)
+
   /**
    * What draws an input: the steps of a graph or of a merged picture, or the recipe itself where it
-   * can be drawn alone. A graph that a recipe can say is drawn as that recipe.
+   * can be drawn alone. A graph that a recipe can say is drawn as that recipe. `limited` marks a
+   * graph of its own, which is refused where it would hold too much memory; a recipe is always drawn.
    */
-  function resolve(photo: Photo, input: Picturable, { sides }: RenderOptions): { plan: Plan } | { recipe: Recipe } {
+  function resolve(photo: Photo, input: Picturable, { sides }: RenderOptions): { plan: Plan; limited?: boolean } | { recipe: Recipe } {
     if (sides) merger.retain(sides)
     let recipe: AnyRecipe
     let self = sides?.self
     if (isGraph(input)) {
       const read = (each: unknown) => parseRecipe(each, registry)
       const graph = parseGraph(input, registry, read)
-      const plan = compile(graph, registry, read, (name) => photo.pictures?.[name] !== undefined)
+      const plan = compile(graph, registry, read, given(photo))
       const said = recipeOfPlan(plan, registry, read, graph.nodes.map(({ id }) => id))
-      if (!said) return { plan }
+      if (!said) return { plan, limited: true }
       recipe = said
       self = plan.out.id
     } else {
@@ -1507,12 +1521,12 @@ export function createRenderer(registry: Registry) {
 
   async function mergedPicture<T>(
     photo: Photo,
-    plan: Plan,
+    { plan, limited }: { plan: Plan; limited?: boolean },
     { size, tileSize = 1024, region, preview, phase, sides }: RenderOptions,
     take: (drawn: Stage) => T,
   ): Promise<T> {
     const options = { size, tileSize, region, preview, phase }
-    merger.check(photo, plan, options)
+    if (limited) await merger.check(photo, plan, options)
     return merger.draw(photo, plan, options, sides, take)
   }
 
@@ -1637,7 +1651,7 @@ export function createRenderer(registry: Registry) {
     async render(photo: Photo, input: Picturable, options: RenderOptions): Promise<Rendering> {
       const resolved = resolve(photo, input, options)
       if ('plan' in resolved) {
-        const image = await mergedPicture(photo, resolved.plan, options, (drawn) => cropped(merger.read(drawn), drawn, options.region))
+        const image = await mergedPicture(photo, resolved, options, (drawn) => cropped(merger.read(drawn), drawn, options.region))
         return { image, cells: createCellGrid(1, 1) }
       }
       const { recipe } = resolved
@@ -1656,7 +1670,7 @@ export function createRenderer(registry: Registry) {
       if ('recipe' in resolved) return lettered(photo, resolved.recipe, options)
       const turn = ++asked
       forgetBelow()
-      const shown = await mergedPicture(photo, resolved.plan, options, (drawn) => {
+      const shown = await mergedPicture(photo, resolved, options, (drawn) => {
         if (turn === asked) began = performance.now()
         const { region } = options
         if ('image' in drawn) return createImageBitmap(cropped(drawn.image, drawn, region))
@@ -1682,6 +1696,12 @@ export function createRenderer(registry: Registry) {
         gl.deleteSync(sync)
       }
       return performance.now() - began
+    },
+
+    /** The most bytes that the drawings of a graph or a merged picture take at once, at a size. */
+    async cost(photo: Photo, input: Picturable, { size, tileSize = 1024, preview }: RenderOptions): Promise<number> {
+      const resolved = resolve(photo, input, { size })
+      return 'plan' in resolved ? merger.cost(photo, resolved.plan, { size, tileSize, preview }) : 0
     },
 
     /** The bytes of samples and cells that are kept for the next rendering. */

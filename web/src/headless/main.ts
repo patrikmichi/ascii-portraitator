@@ -26,7 +26,7 @@ import { encodePng, graphVectorNotice, gridStyles, isTextStyle, mergedTextNotice
 import { looks } from '../looks'
 import { hasTransparency } from '../masking'
 import { preparePhoto, readPhoto, Refusal, request, withFaces, type Cutting } from './photo'
-import { buildPicture, exportName, leftOut, sidesOf, styleIds, writtenSides, type Choices } from './recipe'
+import { buildPicture, exportName, leftOut, sidesOf, styleIds, wantsFaces, writtenSides, type Choices } from './recipe'
 
 type Format = 'png' | 'svg' | 'text'
 
@@ -229,7 +229,7 @@ async function run(job: Job): Promise<Report> {
     : undefined
   if (job.grid) return report([await drawGrid(job, photo, styles as string[], recipes as Recipe[])], missing)
 
-  if (recipes.some((recipe) => sidesOf(recipe, job).some((look) => look.faceDetail > 0))) photo = await withFaces(photo)
+  if (recipes.some((recipe) => wantsFaces(recipe, job))) photo = await withFaces(photo)
   const outputs: Output[] = []
   const notices = new Set([...(missing ? [missing] : []), ...leftOut(job)])
   for (const [i, recipe] of recipes.entries()) {

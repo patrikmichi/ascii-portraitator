@@ -295,8 +295,11 @@ test('an image lies where its node puts it, and is left out without its picture'
 
 test('a graph too large for a size is refused before anything of it is drawn', async ({ page }) => {
   await countDraws(page)
+  /** Each merge lies on a picture of its own, inside the next one: every level holds one more. */
   const nodes: object[] = [photo, style('a', 'photo', 'ascii')]
-  for (let i = 1; i <= 8; i++) nodes.push(merge(`m${i}`, [{ from: i === 1 ? 'a' : `m${i - 1}` }]))
+  for (let i = 1; i <= 8; i++) {
+    nodes.push(effect(`g${i}`, 'photo', 'grain'), merge(`m${i}`, [{ from: i === 1 ? 'a' : `m${i - 1}` }], `g${i}`))
+  }
   const results = await page.evaluate(async (given) => {
     const { effects, engine, portrait } = window.studio
     const counted = window as unknown as { draws: number }
@@ -311,7 +314,7 @@ test('a graph too large for a size is refused before anything of it is drawn', a
     const { image } = await renderer.render(portrait(), picture, { size: 600 })
     return { refused, draws, small: image.height }
   }, graph(nodes))
-  expect(results.refused).toContain('pictures held at once')
+  expect(results.refused).toContain('and a rendering may take 1536 MB')
   expect(results.draws).toBe(0)
   expect(results.small).toBe(600)
 })
@@ -504,4 +507,261 @@ test('a kept drawing is drawn again when a color of its gradient changes', async
     return compare(red, await shown('#00FF00')).differing
   })
   expect(differing).toBeGreaterThan(1000)
+})
+
+/** A chain of effects that each read a copy of what is under them, from the photo or a style. */
+const chain = (length: number, names: readonly string[], head: object[] = []) => {
+  const nodes: object[] = [photo, ...head]
+  for (let i = 1; i <= length; i++) nodes.push(effect(`e${i}`, (nodes.at(-1) as { id: string }).id, names[i % names.length]!))
+  return nodes
+}
+
+test('the draws grow with the length of a chain of effects that read copies, and no faster', async ({ page }) => {
+  await countDraws(page)
+  const counts = await page.evaluate(
+    async (graphs) => {
+      const { effects, engine, portrait } = window.studio
+      const counted = window as unknown as { draws: number }
+      const results: number[][] = []
+      for (const given of graphs) {
+        const renderer = engine.createRenderer(effects.registry)
+        const picture = effects.parseGraph(given)
+        const sides = { owner: 'flow', nodes: given.nodes.map((node) => (node as { id: string }).id) }
+        counted.draws = 0
+        await renderer.render(portrait(), picture, { size: 400 })
+        const exported = counted.draws
+        counted.draws = 0
+        ;(await renderer.renderBitmap(portrait(), picture, { size: 600, sides, preview: true })).close()
+        results.push([exported, counted.draws])
+      }
+      return results
+    },
+    [4, 8, 12].map((length) => graph(chain(length, ['kaleidoscope', 'bloom']))),
+  )
+  for (const each of [0, 1]) {
+    const [four, eight, twelve] = counts.map((count) => count[each]!)
+    expect(twelve! - eight!).toBeLessThanOrEqual(eight! - four!)
+  }
+})
+
+/** Keeps in `window.textures` the bytes of the textures that exist, and in `window.most` their most. */
+const countBytes = (page: Page) =>
+  page.evaluate(() => {
+    const counted = window as unknown as { textures: number; most: number }
+    counted.textures = counted.most = 0
+    const proto = WebGL2RenderingContext.prototype
+    const sizes = new WeakMap<WebGLTexture, number>()
+    const image = proto.texImage2D as (...args: unknown[]) => void
+    proto.texImage2D = function (this: WebGL2RenderingContext, ...args: unknown[]) {
+      const texture = this.getParameter(this.TEXTURE_BINDING_2D) as WebGLTexture
+      if (args[1] === 0) {
+        const bytes = (args[3] as number) * (args[4] as number) * (args[2] === this.R8 ? 1 : 4)
+        counted.textures += bytes - (sizes.get(texture) ?? 0)
+        counted.most = Math.max(counted.most, counted.textures)
+        sizes.set(texture, bytes)
+      }
+      image.apply(this, args)
+    } as typeof proto.texImage2D
+    const remove = proto.deleteTexture
+    proto.deleteTexture = function (this: WebGL2RenderingContext, texture) {
+      if (texture) counted.textures -= sizes.get(texture) ?? 0
+      if (texture) sizes.delete(texture)
+      remove.call(this, texture)
+    }
+  })
+
+test('a long graph holds about what its cost says, and not a picture for every node', async ({ page }) => {
+  await countBytes(page)
+  const head = [style('a', 'photo', 'ascii')]
+  /** Effects under a style, which is read of a picture drawn at another size than the one asked. */
+  const read = [...chain(60, ['grain'], head), style('b', 'e60', 'mosaic')]
+  const graphs = { chain: graph(chain(60, ['grain'], head)), read: graph(read) }
+  const results = await page.evaluate(async (graphs) => {
+    const { effects, engine, portrait } = window.studio
+    const counted = window as unknown as { textures: number; most: number }
+    const found: Record<string, { cost: number; exported: number; shown: number }> = {}
+    for (const [name, given] of Object.entries(graphs)) {
+      const renderer = engine.createRenderer(effects.registry)
+      const picture = effects.parseGraph(given)
+      const photo = portrait()
+      const cost = await renderer.cost(photo, picture, { size: 2048 })
+      counted.most = counted.textures
+      const before = counted.textures
+      await renderer.render(photo, picture, { size: 2048 })
+      const exported = counted.most - before
+      counted.most = counted.textures
+      const sides = { owner: 'flow', nodes: given.nodes.map((node) => (node as { id: string }).id) }
+      const from = counted.textures
+      ;(await renderer.renderBitmap(photo, picture, { size: 2048, sides })).close()
+      found[name] = { cost, exported, shown: counted.most - from }
+      renderer.dispose()
+    }
+    return found
+  }, graphs)
+  const megabytes = (value: number) => Math.round(value / 1024 / 1024)
+  console.log(Object.entries(results).map(([name, each]) => `${name}: ${Object.entries(each).map(([key, value]) => `${key} ${megabytes(value)} MB`).join(', ')}`).join('; '))
+  /** What a drawing takes to make beside what is counted: tiles, cells, masks and uploads. */
+  const working = 128 * 1024 * 1024
+  for (const { cost, exported, shown } of Object.values(results)) {
+    // Sixty drawings of this size would be 800 MB: the cost itself must not count them.
+    expect(cost).toBeLessThanOrEqual(working)
+    expect(exported).toBeLessThanOrEqual(cost + working)
+    // The screen also keeps drawings for the next one, up to their budget.
+    expect(shown).toBeLessThanOrEqual(Math.max(cost, 384 * 1024 * 1024) + working)
+  }
+})
+
+test('an adjust node brings out the faces with no style behind it', async ({ page }) => {
+  const differing = await page.evaluate(async () => {
+    const { effects, engine, portrait, compare } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const point = (x: number, y: number) => ({ x, y })
+    const box = { x: 200, y: 150, width: 200, height: 220 }
+    const face = { box, score: 1, eyes: [point(250, 220), point(350, 220)] as const, mouth: point(300, 320) }
+    const photo = { ...portrait(), faces: [face] }
+    const draw = async (faceDetail: number, more: object[] = []) => {
+      const nodes = [{ id: 'photo', type: 'photo' }, { id: 'adj', type: 'adjust', input: 'photo', faceDetail }, ...more]
+      const picture = effects.parseGraph({ version: 3, nodes, output: (nodes.at(-1) as { id: string }).id })
+      return (await renderer.render(photo, picture, { size: 600 })).image
+    }
+    const grain = [{ id: 'g', type: 'effect', input: 'adj', effect: 'vignette' }]
+    return [compare(await draw(0), await draw(1)).differing, compare(await draw(0, grain), await draw(1, grain)).differing]
+  })
+  expect(Math.min(...differing)).toBeGreaterThan(100)
+})
+
+test('a picture name that no one gave is not found among what every object has', async ({ page }) => {
+  const message = await page.evaluate(async () => {
+    const { effects, engine, portrait } = window.studio
+    const picture = effects.parseGraph({ version: 3, nodes: [{ id: 'i', type: 'image', picture: 'toString' }], output: 'i' })
+    return engine
+      .createRenderer(effects.registry)
+      .render({ ...portrait(), pictures: {} }, picture, { size: 300 })
+      .then(
+        () => 'drawn',
+        (error: Error) => error.message,
+      )
+  })
+  expect(message).toContain('needs the picture')
+})
+
+test('a style on a picture of its own covers all of it, and one on the photo alone keeps to the person', async ({ page }) => {
+  const results = await page.evaluate(async () => {
+    const { effects, engine, portrait } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const sand = new ImageData(400, 500)
+    for (let i = 0; i < sand.data.length; i += 4) sand.data.set([200, 170, (i / 4) % 400 > 200 ? 120 : 90, 255], i)
+    // Clear down one side, which the style leaves clear.
+    for (let y = 0; y < 500; y++) for (let x = 0; x < 100; x++) sand.data[(y * 400 + x) * 4 + 3] = 0
+    const corner = async (nodes: object[]) => {
+      const picture = effects.parseGraph({ version: 3, nodes, output: (nodes.at(-1) as { id: string }).id })
+      const { image } = await renderer.render({ ...portrait(), pictures: { sand } }, picture, { size: 500 })
+      const opaque = (from: number, to: number) => {
+        let count = 0
+        for (let y = 0; y < 60; y++) for (let x = from; x < to; x++) if (image.data[(y * image.width + x) * 4 + 3]! > 0) count++
+        return count
+      }
+      return { clear: opaque(0, 60), corner: opaque(image.width - 60, image.width) }
+    }
+    const style = (input: string) => ({ id: 's', type: 'style', input, style: { id: 'mosaic' }, backdrop: 'transparent' })
+    const image = { id: 'sand', type: 'image', picture: 'sand' }
+    const grain = (input: string) => ({ id: 'g', type: 'effect', input, effect: 'grain' })
+    const photo = { id: 'photo', type: 'photo' }
+    return {
+      own: await corner([image, style('sand')]),
+      mixed: await corner([photo, image, { id: 'm', type: 'merge', inputs: [{ from: 'photo', opacity: 0.5 }, { from: 'sand' }] }, style('m')]),
+      alone: await corner([photo, grain('photo'), style('g')]),
+    }
+  })
+  expect(results.own.corner).toBeGreaterThan(3000)
+  expect(results.own.clear).toBe(0)
+  expect(results.mixed.corner).toBeGreaterThan(3000)
+  expect(results.alone.corner).toBe(0)
+})
+
+test('a second wire from a node leaves its pixels as they were, for texts and effects of every scope', async ({ page }) => {
+  const results = await page.evaluate(async () => {
+    const { effects, engine, portrait, compare } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const head = [
+      { id: 'photo', type: 'photo' },
+      { id: 'a', type: 'style', input: 'photo', style: { id: 'ascii' } },
+    ]
+    const draw = async (nodes: object[], output: string) =>
+      (await renderer.render(portrait(), effects.parseGraph({ version: 3, nodes, output }), { size: 500 })).image
+    const takers = {
+      'a text in the photo': { type: 'text', text: { content: 'IN', size: 0.3, into: true, effects: true } },
+      'a text on top': { type: 'text', text: { content: 'ON', size: 0.3 } },
+      ...Object.fromEntries(
+        ['all', 'subject', 'background'].map((scope) => [`an effect on ${scope}`, { type: 'effect', effect: 'grain', scope }]),
+      ),
+      'a bloom': { type: 'effect', effect: 'bloom' },
+    }
+    const differing: [string, number, number][] = []
+    for (const [name, taker] of Object.entries(takers)) {
+      const node = { id: 't', input: 'a', ...taker }
+      // A second wire from the style, and one from the node on it.
+      const other = { id: 'o', type: 'effect', input: 't', effect: 'vignette' }
+      const merge = { id: 'm', type: 'merge', inputs: [{ from: 'a' }, { from: 'o' }] }
+      const own = compare(await draw([...head, node], 't'), await draw([...head, node, other, merge], 't')).differing
+      const style = compare(await draw(head, 'a'), await draw([...head, node, other, merge], 'a')).differing
+      // Read through a merge that shows the node alone.
+      const through = { id: 'n', type: 'merge', inputs: [{ from: 'a', opacity: 0 }, { from: 't' }] }
+      const seen = compare(await draw([...head, node], 't'), await draw([...head, node, through], 'n')).differing
+      differing.push([name, own + style, seen])
+    }
+    return differing
+  })
+  expect(results.filter(([, own, seen]) => own || seen)).toEqual([])
+})
+
+test('an input of a merge that is faded or masked lies on nothing when it is the only one', async ({ page }) => {
+  const alphas = await page.evaluate(async () => {
+    const { effects, engine, portrait } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const middle = async (input: object) => {
+      const nodes = [{ id: 'photo', type: 'photo' }, { id: 'p', type: 'mask', source: 'person' }, { id: 'm', type: 'merge', inputs: [input] }]
+      const { image } = await renderer.render(portrait(), effects.parseGraph({ version: 3, nodes, output: 'm' }), { size: 500 })
+      const alpha = (x: number, y: number) => image.data[(y * image.width + x) * 4 + 3]!
+      return [alpha(3, 3), alpha(image.width >> 1, image.height >> 1)]
+    }
+    return { faded: await middle({ from: 'photo', opacity: 0.5 }), masked: await middle({ from: 'photo', mask: 'p' }) }
+  })
+  expect(alphas.faded).toEqual([128, 128])
+  expect(alphas.masked).toEqual([0, 255])
+})
+
+test('a light mask over a picture that moves is read again when the loop gets another length', async ({ page }) => {
+  const differing = await page.evaluate(async () => {
+    const { effects, engine, portrait, compare } = window.studio
+    const picture = (seconds: number) =>
+      effects.parseGraph({
+        version: 3,
+        seconds,
+        nodes: [
+          { id: 'photo', type: 'photo' },
+          { id: 'a', type: 'style', input: 'photo', style: { id: 'ascii' } },
+          // On the photo itself: a step whose settings do not hold the loop's length.
+          { id: 'g', type: 'effect', input: 'photo', effect: 'grain', params: { amount: 1, rate: 12 } },
+          { id: 'light', type: 'mask', source: 'light', softness: 0, input: 'g' },
+          { id: 'm', type: 'merge', inputs: [{ from: 'photo' }, { from: 'a', mask: 'light' }] },
+        ],
+        output: 'm',
+      })
+    const sides = { owner: 'flow', nodes: ['photo', 'a', 'g', 'light', 'm'] }
+    const options = { size: 300, sides, phase: 0.3, preview: true }
+    const renderer = engine.createRenderer(effects.registry)
+    // One photo throughout: what is kept is kept for it.
+    const photo = portrait()
+    const shown = async (from: ReturnType<typeof engine.createRenderer>, seconds: number) => {
+      const bitmap = await from.renderBitmap(photo, picture(seconds), options)
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', { willReadFrequently: true })!
+      context.drawImage(bitmap, 0, 0)
+      return context.getImageData(0, 0, bitmap.width, bitmap.height)
+    }
+    await renderer.renderBitmap(photo, picture(2), options)
+    const kept = await shown(renderer, 7)
+    return compare(kept, await shown(engine.createRenderer(effects.registry), 7)).differing
+  })
+  expect(differing).toBe(0)
 })

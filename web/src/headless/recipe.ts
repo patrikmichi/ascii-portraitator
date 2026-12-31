@@ -188,10 +188,21 @@ const composedGiven = (given: unknown): 'merged recipe' | 'graph' | undefined =>
 /** The recipe a job starts from: a look's, or the one that was given. */
 const givenOf = ({ recipe }: Choices): unknown => (typeof recipe === 'string' ? findLook(recipe).recipe : recipe)
 
-const has = ({ images }: Choices) => (name: string) => images?.[name] !== undefined
+const has = ({ images }: Choices) => (name: string) => images !== undefined && Object.hasOwn(images, name)
 
 /** The steps of a graph with the pictures of a job. */
 export const planOf = (graph: Picturable & { version: 3 }, choices: Choices): Plan => compile(graph, registry, parseRecipe, has(choices))
+
+/** Whether anything in a picture brings out the faces. */
+export function wantsFaces(picture: Picturable, choices: Choices): boolean {
+  if (!isGraph(picture)) return looksIn(picture).some((look) => look.faceDetail > 0)
+  return stepsOf(planOf(picture, choices).out).some(
+    (step) =>
+      (step.kind === 'look' && step.recipe.faceDetail > 0) ||
+      (step.kind === 'adjust' && step.faceDetail > 0) ||
+      (step.kind === 'blend' && step.over.some(({ mask }) => mask !== undefined && mask.faceDetail > 0)),
+  )
+}
 
 /** The recipes of every style in a picture. */
 export const sidesOf = (picture: Picturable, choices: Choices): Recipe[] =>

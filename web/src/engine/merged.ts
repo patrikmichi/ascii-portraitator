@@ -10,8 +10,8 @@ import type { Registry } from './effect'
 import type { Gpu, Target } from './gpu'
 import type { Matte } from './matte'
 import { movesIn, type MergeMask } from './merge'
-import { checkCost, inputsOf, readSize, stepsOf, type Developing, type Over, type Plan, type Step, type StepMask } from './plan'
-import { blends, parseRecipe, type Recipe } from './recipe'
+import { holdsImage, inputsOf, memoryBudget, readSize, stepsOf, type Developing, type Over, type Plan, type Step, type StepMask } from './plan'
+import { blends, parseRecipe, RecipeError, type Recipe } from './recipe'
 import type { Photo } from './renderer'
 import { mergeShader } from './shaders'
 import { margin, planTiles } from './tiles'
@@ -88,26 +88,55 @@ interface Made {
   drawn: Drawn
   /** The context it was drawn in, which alone can release it: it may be replaced during a rendering. */
   gpu: Gpu
-  /** Not kept, so that whoever asked for it releases it. */
-  temporary: boolean
 }
 
-/** One rendering of a plan. */
+type Size = { width: number; height: number }
+
+/** One drawing of a step, at one size and area, and how many are still to take it. */
+interface Job {
+  options: SideOptions
+  whole: Size
+  readers: number
+  made?: Made | undefined
+  /** Set where the drawing is kept, which the merger releases and not the rendering. */
+  entry?: Kept | undefined
+}
+
+/** A step's picture as a photo, and how many are still to read it. */
+interface Reading<S> {
+  at: SideOptions
+  readers: number
+  value?: Read<S>
+  entry?: Kept | undefined
+}
+
+/**
+ * One rendering of a plan. Which drawings it needs is found first; then each step is drawn once
+ * for every size and area asked of it, and a drawing is let go of as soon as its last reader has
+ * had it.
+ */
 interface Rendering<S> {
   photo: Photo
   plan: Plan
   sides: Sides | undefined
-  /** The longest edge asked of the rendering itself; effects and styles read copies of other sizes. */
-  size: number
-  /** How many steps take each step. */
-  uses: Map<Step, number>
-  /** What this rendering has drawn that it may ask for again. */
-  steps: Map<Step, Map<string, Made>>
-  reads: Map<Step, Read<S>>
+  /** Draws nothing, and only counts what drawing would hold. */
+  dry: boolean
+  jobs: Map<Step, Map<string, Job>>
+  reads: Map<Step, Reading<S>>
   mattes: Map<string, Matte>
-  /** Sources that nothing keeps, released when the rendering ends. */
-  sources: S[]
+  /** The masks that a picture is to be read for. */
+  wanted: Set<string>
+  produced: Set<Step>
+  digests: Map<Step, string>
+  /** Drawings in the middle of being laid over one another, which nothing else holds. */
+  scratch: Set<Made>
+  /** Bytes held that are not kept, and the most of them at once. */
+  loose: number
+  peak: number
 }
+
+/** A drawn picture that is read: its pixels, the person in them, and the frame made of them. */
+const readLayers = 3
 
 /** Bytes of drawings kept for the next rendering. */
 const budget = 384 * 1024 * 1024
@@ -153,10 +182,10 @@ export function createMerger<S>(host: MergeHost<S>) {
   const kept = new Map<string, Map<string, Kept>>()
   /** By owner, node, input and size, the mask last drawn there. */
   const mattes = new Map<string, { owner: string; node: string; key: string; matte: Matte }>()
+  /** What the rendering under way still takes, which nothing may let go of. */
+  const pinned = new Set<Kept>()
   /** One rendering at a time, so that none releases what another still reads. */
   let queue: Promise<unknown> = Promise.resolve()
-  /** What says that a step draws the same as before. */
-  const digests = new WeakMap<Step, string>()
   const moves = new WeakMap<Step, boolean>()
 
   function release(drawn: Drawn, gpu: Gpu) {
@@ -174,8 +203,9 @@ export function createMerger<S>(host: MergeHost<S>) {
 
   /** Lets go of the drawings and masks of nodes that are no longer there. */
   function retain({ owner, nodes }: Sides) {
-    for (const [slot, { node }] of kept.get(owner) ?? []) {
-      if (nodes.includes(node)) continue
+    for (const [slot, entry] of kept.get(owner) ?? []) {
+      const { node } = entry
+      if (nodes.includes(node) || pinned.has(entry)) continue
       drop(owner, slot)
       host.forget(`${owner} ${node}`)
     }
@@ -186,39 +216,41 @@ export function createMerger<S>(host: MergeHost<S>) {
 
   const held = () => [...kept.values()].flatMap((slots) => [...slots.values()]).reduce((sum, { bytes }) => sum + bytes, 0)
 
-  function trim() {
-    let over = held() - budget
+  /** Lets go of the drawings used longest ago, until they and the `loose` bytes fit the budget. */
+  function trim(loose: number) {
+    let over = held() + loose - budget
     for (const [owner, slots] of kept) {
-      for (const [slot, { bytes }] of slots) {
+      for (const [slot, entry] of slots) {
         if (over <= 0) return
+        if (pinned.has(entry)) continue
         drop(owner, slot)
-        over -= bytes
+        over -= entry.bytes
       }
     }
   }
 
-  /** The kept value of a slot, if it still is what `key` says. */
-  function found<T>(sides: Sides | undefined, slot: string, key: string): T | undefined {
+  /** The kept entry of a slot, if it still is what `key` says. */
+  function found(sides: Sides | undefined, slot: string, key: string): Kept | undefined {
     const slots = sides && kept.get(sides.owner)
     const entry = slots?.get(slot)
     if (!entry || entry.key !== key) return
     slots!.delete(slot)
     slots!.set(slot, entry)
-    return entry.value as T
+    return entry
   }
 
-  /** Whether the node's work is kept, and if so keeps `entry`. */
-  function keep(sides: Sides | undefined, slot: string, entry: Kept): boolean {
+  /** Whether the node's work is kept, and if so keeps `entry`, taken by the rendering under way. */
+  function keep(sides: Sides | undefined, slot: string, entry: Kept, loose: number): boolean {
     if (!sides || !sides.nodes.includes(entry.node)) return false
-    drop(sides.owner, slot)
     let slots = kept.get(sides.owner)
+    const last = slots?.get(slot)
+    if (last && pinned.has(last)) return false
+    drop(sides.owner, slot)
     if (!slots) kept.set(sides.owner, (slots = new Map()))
     slots.set(slot, entry)
+    pinned.add(entry)
+    trim(loose)
     return true
-  }
-
-  const done = ({ drawn, gpu, temporary }: Made) => {
-    if (temporary) release(drawn, gpu)
   }
 
   /** The size of the whole picture, as the renderer takes it from the photo. */
@@ -240,8 +272,8 @@ export function createMerger<S>(host: MergeHost<S>) {
     return found
   }
 
-  function digestOf(step: Step, photo: Photo): string {
-    let found = digests.get(step)
+  function digestOf(step: Step, rendering: Rendering<S>): string {
+    let found = rendering.digests.get(step)
     if (found === undefined) {
       // The steps under this one are told by their own digests, and the node's name by the slot.
       const settings = JSON.stringify(step, function (this: unknown, key, value: unknown) {
@@ -249,14 +281,15 @@ export function createMerger<S>(host: MergeHost<S>) {
         // A gradient's `from` is a color, which is part of the settings.
         return typeof value === 'object' && (key === 'from' || key === 'base' || key === 'step') ? undefined : value
       })
-      const picture = step.kind === 'image' ? idOf(photo.pictures![step.picture]) : 0
-      digests.set(step, (found = digest(JSON.stringify([settings, picture, inputsOf(step).map((input) => digestOf(input, photo))]))))
+      const picture = step.kind === 'image' ? idOf(rendering.photo.pictures![step.picture]) : 0
+      const inputs = inputsOf(step).map((input) => digestOf(input, rendering))
+      rendering.digests.set(step, (found = digest(JSON.stringify([settings, picture, inputs]))))
     }
     return found
   }
 
-  const keyOf = (step: Step, { photo, plan }: Rendering<S>, { size, tileSize, preview, region, phase }: SideOptions) =>
-    JSON.stringify([digestOf(step, photo), size, tileSize, preview, region, movesWith(step) ? phase : undefined, plan.seconds, photoKey(photo)])
+  const keyOf = (step: Step, rendering: Rendering<S>, { size, tileSize, preview, region, phase }: SideOptions) =>
+    JSON.stringify([digestOf(step, rendering), size, tileSize, preview, region, movesWith(step) ? phase : undefined, rendering.plan.seconds, photoKey(rendering.photo)])
 
   /** What the effects and texts over a picture, and its masks, are drawn as: a recipe of them alone. */
   function chainOf(
@@ -336,63 +369,203 @@ export function createMerger<S>(host: MergeHost<S>) {
     }
   }
 
-  /**
-   * A step drawn once in a rendering for each size and area asked for. What more than one step
-   * takes in, and the copies that effects and styles read, stay until the rendering ends.
-   */
-  async function node(step: Step, options: SideOptions, rendering: Rendering<S>): Promise<Made> {
-    const { photo, sides } = rendering
-    const whole = wholeOf(photo, options)
-    const { region } = options
-    const place = `${whole.width}×${whole.height}${region ? ` ${region.x},${region.y},${region.width},${region.height}` : ''}`
-    let drawings = rendering.steps.get(step)
-    const before = drawings?.get(place)
-    if (before) return { ...before, temporary: false }
+  const placeOf = (whole: Size, region: Rect | undefined) =>
+    `${whole.width}×${whole.height}${region ? ` ${region.x},${region.y},${region.width},${region.height}` : ''}`
 
-    const slot = `${step.id} ${step.kind} ${place}`
-    const key = keyOf(step, rendering, options)
-    let made = found<Made>(sides, slot, key)
-    if (made && made.gpu !== host.context()) made = undefined
-    if (!made) {
-      const drawn = await nodeAt(step, options, whole, rendering)
-      const gpu = host.context()
-      made = { drawn, gpu, temporary: false }
-      const entry = { node: step.id, key, value: made, bytes: bytesOf(drawn), drop: () => release(drawn, gpu) }
-      if (!keep(sides, slot, entry)) made = { drawn, gpu, temporary: true }
-    }
-    if ((rendering.uses.get(step) ?? 0) < 2 && options.size === rendering.size) return made
-    // What the merger keeps is its own to release, after the rendering.
-    if (!drawings) rendering.steps.set(step, (drawings = new Map()))
-    drawings.set(place, made)
-    return { ...made, temporary: false }
+  const jobAt = (rendering: Rendering<S>, step: Step, options: SideOptions): Job =>
+    rendering.jobs.get(step)!.get(placeOf(wholeOf(rendering.photo, options), options.region))!
+
+  const readingAt = ({ tileSize, preview, phase }: SideOptions): SideOptions => ({ size: readSize, tileSize, preview, phase })
+
+  /** How far the effects of a step reach around a part, and the sizes of the copies they read. */
+  function effectsOf(step: Step & { kind: 'finish' }, { region }: SideOptions, whole: Size) {
+    const unit = Math.max(whole.width, whole.height)
+    const effects = step.post.map((added) => ({ added, effect: registry.post.find((effect) => effect.id === added.id)! }))
+    const reaches = effects.flatMap(({ added, effect }) => effect.passes.map((pass) => pass.reach?.(added.params) ?? 0))
+    const area = grown(region ?? { x: 0, y: 0, ...whole }, margin(reaches, unit), whole)
+    const gpu = host.context()
+    const sizes = new Set(
+      effects.flatMap(({ effect }) => {
+        const own = effect.passes.flatMap(({ reduced }) => (reduced ? [reduced === true ? 512 : reduced] : []))
+        return own.length ? [Math.min(Math.max(...own), unit, gpu.maxTexture)] : []
+      }),
+    )
+    return { area, sizes }
   }
 
-  /** The picture of a step, drawn at the size it is read at, as a photo. */
-  async function read(step: Step, options: SideOptions, rendering: Rendering<S>): Promise<Read<S>> {
-    const before = rendering.reads.get(step)
-    if (before) return before
-    const at = { size: readSize, tileSize: options.tileSize, preview: options.preview, phase: options.phase }
-    const { sides, photo } = rendering
-    const slot = `${step.id} ${step.kind} read`
-    const key = keyOf(step, rendering, at)
-    let value = found<Read<S>>(sides, slot, key)
-    if (!value) {
-      const made = await node(step, at, rendering)
-      let pixels: ImageData
-      try {
-        pixels = pixelsOf(made.drawn)
-      } finally {
-        done(made)
+  /** The drawings that effects over a step read: the picture itself and its reduced copies. */
+  function copiesOf(step: Step & { kind: 'finish' }, options: SideOptions, whole: Size): { base: SideOptions; reduced: SideOptions[] } {
+    const { area, sizes } = effectsOf(step, options, whole)
+    return {
+      base: { ...options, region: options.region && area },
+      reduced: [...sizes].map((size) => ({ ...options, size, region: undefined })),
+    }
+  }
+
+  const matteKey = ({ settings, from, adjust, faceDetail }: StepMask, options: SideOptions, rendering: Rendering<S>) => {
+    const drawn = from && [digestOf(from, rendering), movesWith(from) ? options.phase : undefined]
+    const longest = options.preview ? options.size : undefined
+    return JSON.stringify([settings, adjust, faceDetail, drawn, rendering.plan.seconds, longest, photoKey(rendering.photo)])
+  }
+
+  /** Counts one more taker of a drawing. What is kept of it from before is not drawn again. */
+  function want(rendering: Rendering<S>, step: Step, options: SideOptions): void {
+    const whole = wholeOf(rendering.photo, options)
+    const place = placeOf(whole, options.region)
+    let places = rendering.jobs.get(step)
+    if (!places) rendering.jobs.set(step, (places = new Map()))
+    let job = places.get(place)
+    if (!job) {
+      places.set(place, (job = { options, whole, readers: 0 }))
+      const entry = found(rendering.sides, `${step.id} ${step.kind} ${place}`, keyOf(step, rendering, options))
+      const made = entry?.value as Made | undefined
+      if (made && made.gpu === host.context()) {
+        job.made = made
+        job.entry = entry
+        pinned.add(entry!)
       }
-      const longest = options.preview ? readSize : undefined
+    }
+    job.readers++
+  }
+
+  /** Counts one more reader of a step's picture. */
+  function wantRead(rendering: Rendering<S>, step: Step, options: SideOptions): void {
+    let reading = rendering.reads.get(step)
+    if (!reading) {
+      const at = readingAt(options)
+      const entry = found(rendering.sides, `${step.id} ${step.kind} read`, keyOf(step, rendering, at))
+      rendering.reads.set(step, (reading = { at, readers: 0, ...(entry && { entry, value: entry.value as Read<S> }) }))
+      if (entry) pinned.add(entry)
+      else want(rendering, step, at)
+    }
+    reading.readers++
+  }
+
+  /** Finds what drawing `root` takes, from the picture back to what it is made of. */
+  function demand(rendering: Rendering<S>, root: Step): void {
+    for (const step of stepsOf(root).reverse()) {
+      for (const job of rendering.jobs.get(step)?.values() ?? []) {
+        if (job.made) continue
+        const { options, whole } = job
+        if ((step.kind === 'look' || step.kind === 'adjust') && step.from) wantRead(rendering, step.from, options)
+        if (step.kind === 'finish') {
+          const { base, reduced } = copiesOf(step, options, whole)
+          for (const each of [base, ...reduced]) want(rendering, step.from, each)
+        }
+        if (step.kind !== 'blend') continue
+        want(rendering, step.base, options)
+        for (const { step: over, mask } of step.over) {
+          want(rendering, over, options)
+          if (!mask?.from) continue
+          const key = matteKey(mask, options, rendering)
+          if (rendering.wanted.has(key) || rendering.mattes.has(key)) continue
+          const before = !rendering.dry && [...mattes.values()].find((each) => each.key === key)
+          if (before) rendering.mattes.set(key, before.matte)
+          else {
+            rendering.wanted.add(key)
+            wantRead(rendering, mask.from, options)
+          }
+        }
+      }
+    }
+  }
+
+  function hold(rendering: Rendering<S>, bytes: number): void {
+    rendering.loose += bytes
+    rendering.peak = Math.max(rendering.peak, rendering.loose)
+  }
+
+  /** One taker has had a drawing; the last one lets go of it. */
+  function give(rendering: Rendering<S>, step: Step, options: SideOptions): void {
+    const job = jobAt(rendering, step, options)
+    if (--job.readers) return
+    if (job.entry) pinned.delete(job.entry)
+    else {
+      release(job.made!.drawn, job.made!.gpu)
+      rendering.loose -= bytesOf(job.made!.drawn)
+    }
+    job.made = undefined
+  }
+
+  const readBytes = ({ image }: Photo) => readLayers * image.width * image.height * 4
+
+  function giveRead(rendering: Rendering<S>, step: Step): void {
+    const reading = rendering.reads.get(step)!
+    if (--reading.readers) return
+    if (reading.entry) pinned.delete(reading.entry)
+    else {
+      if (!rendering.dry) host.drop(reading.value!.source)
+      rendering.loose -= readBytes(reading.value!.photo)
+    }
+    reading.value = undefined
+  }
+
+  /** Takes a new drawing into the rendering, kept where its node is. */
+  function made(rendering: Rendering<S>, step: Step, job: Job, drawn: Drawn): void {
+    const gpu = host.context()
+    const value: Made = { drawn, gpu }
+    job.made = value
+    const place = placeOf(job.whole, job.options.region)
+    const entry = rendering.sides && {
+      node: step.id,
+      key: keyOf(step, rendering, job.options),
+      value,
+      bytes: bytesOf(drawn),
+      drop: () => release(drawn, gpu),
+    }
+    if (entry && keep(rendering.sides, `${step.id} ${step.kind} ${place}`, entry, rendering.loose)) job.entry = entry
+    else hold(rendering, bytesOf(drawn))
+  }
+
+  /** Reads the picture of a step, drawn at the size it is read at, as a photo. */
+  function readInto(rendering: Rendering<S>, step: Step, reading: Reading<S>): void {
+    const { photo, sides, dry } = rendering
+    const { at } = reading
+    const { drawn } = jobAt(rendering, step, at).made!
+    const longest = at.preview ? readSize : undefined
+    let value: Read<S>
+    if (dry) {
+      const { width, height } = drawn.area
+      value = { photo: { image: { width, height, data: new Uint8ClampedArray() } }, source: undefined as S }
+    } else {
+      const pixels = pixelsOf(drawn)
       const { image, crop } = turnedPhoto(photo, longest)
       const source = host.source(crop ?? image)
-      value = { photo: asPhoto(photo, pixels, longest), source }
-      const bytes = 3 * pixels.data.byteLength
-      if (!keep(sides, slot, { node: step.id, key, value, bytes, drop: () => host.drop(source) })) rendering.sources.push(source)
+      // The person is in the pictures made of the photo alone, and lies there as in the photo.
+      const given = holdsImage(step) ? { ...photo, mask: undefined, foreground: undefined } : photo
+      value = { photo: asPhoto(given, pixels, longest), source }
     }
-    rendering.reads.set(step, value)
-    return value
+    reading.value = value
+    const bytes = readBytes(value.photo)
+    const entry = sides && { node: step.id, key: keyOf(step, rendering, at), value, bytes, drop: () => host.drop(value.source) }
+    if (entry && keep(sides, `${step.id} ${step.kind} read`, entry, rendering.loose)) reading.entry = entry
+    else hold(rendering, bytes)
+    give(rendering, step, at)
+  }
+
+  /** Draws every drawing asked of a step, after what it takes in. */
+  async function produce(rendering: Rendering<S>, step: Step): Promise<void> {
+    if (rendering.produced.has(step)) return
+    rendering.produced.add(step)
+    const todo = [...(rendering.jobs.get(step)?.values() ?? [])].filter((job) => !job.made)
+    if (todo.length) {
+      if (step.kind === 'blend') await blended(rendering, step, todo)
+      else {
+        for (const input of inputsOf(step)) await produce(rendering, input)
+        for (const job of todo) {
+          const area = job.options.region ?? { x: 0, y: 0, ...job.whole }
+          made(rendering, step, job, rendering.dry ? { area, image: undefined as never } : await nodeAt(step, job, rendering))
+          if (step.kind === 'finish') {
+            const { base, reduced } = copiesOf(step, job.options, job.whole)
+            for (const each of [base, ...reduced]) give(rendering, step.from, each)
+          } else if ((step.kind === 'look' || step.kind === 'adjust') && step.from) {
+            giveRead(rendering, step.from)
+          }
+        }
+      }
+    }
+    const reading = rendering.reads.get(step)
+    if (reading && !reading.value) readInto(rendering, step, reading)
   }
 
   /**
@@ -426,14 +599,19 @@ export function createMerger<S>(host: MergeHost<S>) {
     return host.place({ image, at: [step.x * whole.width - width / 2, step.y * whole.height - height / 2], drawn: [width, height] }, area)
   }
 
-  async function nodeAt(step: Step, options: SideOptions, whole: { width: number; height: number }, rendering: Rendering<S>): Promise<Drawn> {
-    const { photo, sides, plan } = rendering
+  async function nodeAt(step: Exclude<Step, { kind: 'blend' }>, { options, whole }: Job, rendering: Rendering<S>): Promise<Drawn> {
+    const { photo, sides, plan, reads } = rendering
     switch (step.kind) {
+      case 'empty':
+        return host.place(
+          { image: { width: 1, height: 1, data: new Uint8ClampedArray(4) }, at: [0, 0], drawn: [whole.width, whole.height] },
+          options.region ?? { x: 0, y: 0, ...whole },
+        )
       case 'photo':
       case 'image':
         return placed(step, options, whole, photo)
       case 'adjust': {
-        const input = step.from && (await read(step.from, options, rendering))
+        const input = step.from && reads.get(step.from)!.value!
         const developing = { adjust: step.adjust, faceDetail: step.faceDetail }
         const adjusted = await host.developed(input?.photo ?? photo, chainOf(plan, developing), options, input?.source)
         return host.place({ image: adjusted, at: [0, 0], drawn: [whole.width, whole.height] }, options.region ?? { x: 0, y: 0, ...whole })
@@ -442,32 +620,37 @@ export function createMerger<S>(host: MergeHost<S>) {
         const phase = options.phase !== undefined && movesIn(step.recipe, registry) ? options.phase : undefined
         const own = { ...options, phase, owner: sides && `${sides.owner} ${step.id}` }
         if (!step.from) return host.paint(photo, step.recipe, own)
-        const input = await read(step.from, options, rendering)
+        const input = reads.get(step.from)!.value!
         return host.paint(input.photo, step.recipe, own, input.source)
       }
-      case 'blend':
-        return blended(step, options, whole, rendering)
       case 'finish':
         return finished(step, options, whole, rendering)
     }
   }
 
   async function matteFor(
-    { settings, from, adjust, faceDetail }: StepMask,
+    mask: StepMask,
     options: SideOptions,
     rendering: Rendering<S>,
     at?: { owner: string; node: string; input: number },
-  ): Promise<Matte> {
-    const { photo, plan } = rendering
-    const longest = options.preview ? options.size : undefined
-    const drawn = from && [digestOf(from, photo), movesWith(from) ? options.phase : undefined]
-    const key = JSON.stringify([settings, adjust, faceDetail, drawn, longest, photoKey(photo)])
-    const slot = at && `${at.owner} ${at.node} ${at.input} ${longest}`
-    let matte = rendering.mattes.get(key) ?? [...mattes.values()].find((each) => each.key === key)?.matte
+  ): Promise<Matte | undefined> {
+    const { photo, plan, dry } = rendering
+    const { settings, from, adjust, faceDetail } = mask
+    const key = matteKey(mask, options, rendering)
+    const slot = at && `${at.owner} ${at.node} ${at.input} ${options.preview ? options.size : undefined}`
+    let matte = rendering.mattes.get(key) ?? (dry ? undefined : [...mattes.values()].find((each) => each.key === key)?.matte)
     if (!matte) {
-      const input = from && (await read(from, options, rendering))
-      const recipe: Recipe = { ...chainOf(plan, { adjust, faceDetail }), backdrop: 'palette' }
-      matte = await host.matte(input?.photo ?? photo, recipe, settings, options, input?.source)
+      const input = from && rendering.reads.get(from)!.value!
+      if (dry) {
+        const { width, height } = wholeOf(photo, { ...options, size: readSize })
+        matte = { width, height, data: new Uint8Array() }
+        hold(rendering, width * height)
+      } else {
+        const recipe: Recipe = { ...chainOf(plan, { adjust, faceDetail }), backdrop: 'palette' }
+        matte = await host.matte(input?.photo ?? photo, recipe, settings, options, input?.source)
+        hold(rendering, matte.data.byteLength)
+      }
+      if (from) giveRead(rendering, from)
     }
     rendering.mattes.set(key, matte)
     if (at && slot) {
@@ -479,63 +662,66 @@ export function createMerger<S>(host: MergeHost<S>) {
   }
 
   /** The inputs of a merge laid over one another, two at a time. */
-  async function blended(step: Step & { kind: 'blend' }, options: SideOptions, whole: { width: number; height: number }, rendering: Rendering<S>): Promise<Drawn> {
+  async function blended(rendering: Rendering<S>, step: Step & { kind: 'blend' }, todo: readonly Job[]): Promise<void> {
     const at = rendering.sides?.nodes.includes(step.id) ? { owner: rendering.sides.owner, node: step.id } : undefined
     if (at && !step.over.some(({ mask }) => mask)) {
       for (const [key, entry] of mattes) if (entry.owner === at.owner && entry.node === at.node) mattes.delete(key)
     }
-    const found: (Matte | undefined)[] = []
-    for (const [input, { mask }] of step.over.entries()) found.push(mask && (await matteFor(mask, options, rendering, at && { ...at, input })))
-
-    let under = await node(step.base, options, rendering)
-    // The inputs are let go of also when another one or a blend fails, as after a lost context.
-    try {
-      for (const [i, over] of step.over.entries()) {
-        const second = await node(over.step, options, rendering)
-        try {
-          const drawn = blend(under.drawn, second.drawn, over, step.seed, found[i], whole)
-          done(under)
-          under = { drawn, gpu: host.context(), temporary: true }
-        } finally {
-          done(second)
-        }
+    const found: (Matte | undefined)[][] = []
+    for (const { options } of todo) {
+      const own: (Matte | undefined)[] = []
+      for (const [input, { mask }] of step.over.entries()) {
+        if (mask?.from) await produce(rendering, mask.from)
+        own.push(mask && (await matteFor(mask, options, rendering, at && { ...at, input })))
       }
-    } catch (error) {
-      done(under)
-      throw error
+      found.push(own)
     }
-    return under.drawn
+
+    await produce(rendering, step.base)
+    const unders: Made[] = todo.map(({ options }) => jobAt(rendering, step.base, options).made!)
+    for (const [i, over] of step.over.entries()) {
+      await produce(rendering, over.step)
+      for (const [j, { options, whole }] of todo.entries()) {
+        const under = unders[j]!
+        const second = jobAt(rendering, over.step, options).made!
+        const drawn: Drawn = rendering.dry
+          ? { area: under.drawn.area, image: undefined as never }
+          : blend(under.drawn, second.drawn, over, step.seed, found[j]![i], whole)
+        const next = { drawn, gpu: host.context() }
+        rendering.scratch.add(next)
+        hold(rendering, bytesOf(drawn))
+        // The first lies on a drawing of a step, the others on what the merge itself has made.
+        if (rendering.scratch.delete(under)) {
+          release(under.drawn, under.gpu)
+          rendering.loose -= bytesOf(under.drawn)
+        } else {
+          give(rendering, step.base, options)
+        }
+        give(rendering, over.step, options)
+        unders[j] = next
+      }
+    }
+    for (const [j, job] of todo.entries()) {
+      const under = unders[j]!
+      rendering.scratch.delete(under)
+      rendering.loose -= bytesOf(under.drawn)
+      made(rendering, step, job, under.drawn)
+    }
   }
 
   /** Effects and texts over the picture of another step. */
-  async function finished(step: Step & { kind: 'finish' }, options: SideOptions, whole: { width: number; height: number }, rendering: Rendering<S>): Promise<Drawn> {
-    const unit = Math.max(whole.width, whole.height)
-    const effects = step.post.map((added) => ({ added, effect: registry.post.find((effect) => effect.id === added.id)! }))
-    const reaches = effects.flatMap(({ added, effect }) => effect.passes.map((pass) => pass.reach?.(added.params) ?? 0))
-    const { region } = options
-    const area = grown(region ?? { x: 0, y: 0, ...whole }, margin(reaches, unit), whole)
-
-    // Effects that read a reduced copy of the whole picture have it drawn at that size.
-    const gpu = host.context()
-    const sizes = new Set(
-      effects.flatMap(({ effect }) => {
-        const own = effect.passes.flatMap(({ reduced }) => (reduced ? [reduced === true ? 512 : reduced] : []))
-        return own.length ? [Math.min(Math.max(...own), unit, gpu.maxTexture)] : []
-      }),
-    )
-    const base = await node(step.from, { ...options, region: region && area }, rendering)
-    const reduced: { made: Made; width: number; height: number }[] = []
+  async function finished(step: Step & { kind: 'finish' }, options: SideOptions, whole: Size, rendering: Rendering<S>): Promise<Drawn> {
+    const copies = copiesOf(step, options, whole)
+    const drawnAt = (each: SideOptions) => jobAt(rendering, step.from, each).made!.drawn
+    const base = drawnAt(copies.base)
+    const reduced = copies.reduced.map((each) => ({ drawn: drawnAt(each), ...fitSize(whole, each.size) }))
     const resized: Drawn[] = []
     try {
-      for (const size of sizes) {
-        const small = fitSize(whole, size)
-        reduced.push({ made: await node(step.from, { ...options, size, region: undefined }, rendering), ...small })
-      }
       const recipe = chainOf(rendering.plan, undefined, step)
       return await host.effects(rendering.photo, recipe, options, (width, height) => {
-        if (width === whole.width && height === whole.height) return base.drawn
+        if (width === whole.width && height === whole.height) return base
         const near = reduced.find((small) => Math.abs(small.width - width) < 2 && Math.abs(small.height - height) < 2) ?? reduced[0]
-        const source = near?.made.drawn ?? base.drawn
+        const source = near?.drawn ?? base
         if (source.area.width === width && source.area.height === height) return source
         const sized = fitted(source, width, height)
         resized.push(sized)
@@ -543,8 +729,6 @@ export function createMerger<S>(host: MergeHost<S>) {
       })
     } finally {
       for (const each of resized) release(each, host.context())
-      done(base)
-      for (const { made } of reduced) done(made)
     }
   }
 
@@ -586,22 +770,41 @@ export function createMerger<S>(host: MergeHost<S>) {
     return next
   }
 
-  function newRendering(photo: Photo, plan: Plan, size: number, sides: Sides | undefined): Rendering<S> {
-    const uses = new Map<Step, number>()
-    for (const step of stepsOf(plan.out)) for (const input of inputsOf(step)) uses.set(input, (uses.get(input) ?? 0) + 1)
-    return { photo, plan, sides, size, uses, steps: new Map(), reads: new Map(), mattes: new Map(), sources: [] }
+  function newRendering(photo: Photo, plan: Plan, sides: Sides | undefined, dry = false): Rendering<S> {
+    return {
+      photo,
+      plan,
+      sides,
+      dry,
+      jobs: new Map(),
+      reads: new Map(),
+      mattes: new Map(),
+      wanted: new Set(),
+      produced: new Set(),
+      digests: new Map(),
+      scratch: new Set(),
+      loose: 0,
+      peak: 0,
+    }
   }
 
-  function end({ steps, sources }: Rendering<S>) {
-    for (const drawings of steps.values()) for (const made of drawings.values()) done(made)
-    for (const source of sources) host.drop(source)
-    trim()
+  /** Lets go of what a rendering still holds, which is something only when it has failed. */
+  function end({ jobs, reads, scratch, dry }: Rendering<S>) {
+    if (dry) return
+    for (const places of jobs.values()) {
+      for (const { made, entry } of places.values()) if (made && !entry) release(made.drawn, made.gpu)
+    }
+    for (const made of scratch) release(made.drawn, made.gpu)
+    for (const { value, entry } of reads.values()) if (value && !entry) host.drop(value.source)
+    pinned.clear()
+    trim(0)
   }
 
   function clear() {
     for (const [owner, slots] of kept) for (const slot of slots.keys()) drop(owner, slot)
     kept.clear()
     mattes.clear()
+    pinned.clear()
   }
 
   /**
@@ -610,30 +813,58 @@ export function createMerger<S>(host: MergeHost<S>) {
    */
   function draw<T>(photo: Photo, plan: Plan, options: SideOptions, sides: Sides | undefined, take: (drawn: Drawn) => T): Promise<T> {
     return alone(async () => {
-      const rendering = newRendering(photo, plan, options.size, sides)
+      const rendering = newRendering(photo, plan, sides)
       try {
-        const made = await node(plan.out, options, rendering)
-        try {
-          return take(made.drawn)
-        } finally {
-          done(made)
-        }
+        want(rendering, plan.out, options)
+        demand(rendering, plan.out)
+        await produce(rendering, plan.out)
+        const result = take(jobAt(rendering, plan.out, options).made!.drawn)
+        give(rendering, plan.out, options)
+        return result
       } finally {
         end(rendering)
       }
     })
   }
 
+  /**
+   * The most bytes that drawing a plan holds at once: its drawings, the pictures read of them and
+   * its masks, by the same steps as the drawing takes and with nothing kept from before.
+   */
+  async function cost(photo: Photo, plan: Plan, options: SideOptions): Promise<number> {
+    const rendering = newRendering(photo, plan, undefined, true)
+    want(rendering, plan.out, options)
+    demand(rendering, plan.out)
+    await produce(rendering, plan.out)
+    return rendering.peak
+  }
+
   return {
     draw,
     read: pixelsOf,
-    /** Refuses a plan that takes too much memory at a size. */
-    check: (photo: Photo, { out }: Plan, options: SideOptions) => checkCost(out, wholeOf(photo, options)),
+    cost,
+    /** Refuses a plan that takes too much memory at a size, before anything of it is drawn. */
+    async check(photo: Photo, plan: Plan, options: SideOptions): Promise<void> {
+      const bytes = await cost(photo, plan, options)
+      if (bytes <= memoryBudget) return
+      const { width, height } = wholeOf(photo, options)
+      const megabytes = (value: number) => Math.round(value / (1024 * 1024))
+      throw new RecipeError(
+        'nodes',
+        `take ${megabytes(bytes)} MB at ${width}×${height}px, and a rendering may take ${megabytes(memoryBudget)} MB: draw it smaller, or merge one input after another instead of merges into merges`,
+      )
+    },
     matte: (photo: Photo, plan: Plan, mask: StepMask) =>
       alone(async () => {
-        const rendering = newRendering(photo, plan, 0, undefined)
+        const rendering = newRendering(photo, plan, undefined)
+        const options = { size: 0, tileSize: tile }
         try {
-          return await matteFor(mask, { size: 0, tileSize: tile }, rendering)
+          if (mask.from) {
+            wantRead(rendering, mask.from, options)
+            demand(rendering, mask.from)
+            await produce(rendering, mask.from)
+          }
+          return (await matteFor(mask, options, rendering))!
         } finally {
           end(rendering)
         }

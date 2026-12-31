@@ -130,9 +130,11 @@ A recipe of version 3 is a graph: each tool is a node of its own, takes finished
 | `preview`, `export` | `input`, `name` (the file name of an export) |
 
 - A graph holds up to 300 nodes and eight styles. A wire from a node that is not there, between types that differ, or in a loop is refused with the node and field.
-- A style on a drawn picture reads it at up to 2048 pixels, with its colors and transparency and no exposure or face correction; the person cutout still applies.
+- A style on a drawn picture reads it at up to 2048 pixels, with its colors and transparency and no exposure or face correction. The person cutout applies where the picture is made of the photo alone; with an image node among its sources, the style covers the whole picture with the picture's own transparency.
+- What a node draws depends on what is wired into it: a second wire from a node never changes it.
+- An input of a merge takes its `opacity` and `mask` also when it is the first or the only one: it then lies on nothing, its `blend` says nothing, and the rest is transparent.
 - A node with nothing wired to it is left out; the output must give a picture.
-- A size at which the drawing would take more than 1536 MB is refused.
+- A size at which the drawing would hold more than 1536 MB of pictures at once is refused. Recipes of version 1 and 2 are drawn at every size.
 - An `image` node takes its picture from `--image <name>=<file>`.
 - A graph that a recipe of version 1 or 2 can say is drawn as that recipe. Any other graph has SVG and text of one style drawn from the photo.
 
