@@ -8,8 +8,8 @@ import { loadPresets, storePresets } from '../../../src/editor/presets'
 import { readProject, writeProject, type Decode } from '../../../src/editor/project/file'
 import { painted, readLink, readLook, shareLink } from '../../../src/editor/project/share'
 import { uncutNotices } from '../../../src/export'
-import { parseRecipe } from '../../../src/effects'
-import { looksIn, type MergedRecipe, type MergeMask } from '../../../src/engine'
+import { parseRecipe, stylesIn } from '../../../src/effects'
+import { type MergedRecipe, type MergeMask } from '../../../src/engine'
 import { pictureOfDoc } from '../../../src/editor/document/picture'
 import { savedNodes } from '../../../src/editor/document/saved'
 import { showing, viewOf } from '../../../src/editor/document/state'
@@ -87,7 +87,7 @@ test.each([
   const before = start({ recipe: texts, source })
   const { present } = reduce(before, { type: 'apply', doc: presetDoc({ id: 'x', name: 'x', recipe }) })
   const shown = pictureOfDoc(present)
-  expect(looksIn(shown).flatMap((look) => look.texts ?? [])).toEqual(texts.texts)
+  expect(stylesIn(shown).flatMap((look) => look.texts ?? [])).toEqual(texts.texts)
   if (!present.canvas) return
   // On the side on top, where they are not covered, which is selected so that they can be edited.
   expect((shown as MergedRecipe).nodes.map((node) => node.type === 'look' && node.texts !== undefined)).toEqual([false, true, false])
@@ -99,7 +99,7 @@ test.each([
 const lettered = (...contents: string[]) =>
   parseRecipe({ version: 1, style: { id: 'ascii' }, texts: contents.map((content) => ({ content, x: 0.5, y: 0.5 })) }).texts!
 const shownTexts = (doc: Doc) =>
-  looksIn(pictureOfDoc(doc)).flatMap((look) => look.texts ?? []).map(({ content }) => content)
+  stylesIn(pictureOfDoc(doc)).flatMap((look) => look.texts ?? []).map(({ content }) => content)
 const apply = (history: ReturnType<typeof start>, recipe: Parameters<typeof presetDoc>[0]['recipe']) =>
   reduce(history, { type: 'apply', doc: presetDoc({ id: 'x', name: 'x', recipe }) })
 

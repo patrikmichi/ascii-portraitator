@@ -1,4 +1,4 @@
-import { createRenderer, fitSize, isMerged, type AnyRecipe, type Photo } from '../../engine'
+import { createRenderer, fitSize, isGraph, isMerged, type Picturable, type Photo } from '../../engine'
 import { registry } from '../../effects'
 import { backed, fillOf } from '../../export'
 import { encode, type Format } from '../../motion/encode'
@@ -19,7 +19,7 @@ export const pixelsOf = (photo: Photo, edge: number) => fitSize(photo.crop ?? tu
 /** Every frame of one loop drawn and written as a file, or nothing once `signal` is aborted. */
 export async function animate(
   photo: Photo,
-  recipe: AnyRecipe,
+  recipe: Picturable,
   { format, edge, fps, transparent }: AnimationSettings,
   signal: AbortSignal,
   progress: (done: number, count: number) => void,
@@ -30,7 +30,7 @@ export async function animate(
   const drawn = format === 'gif' ? backed(recipe, transparent) : recipe
   let last: ImageBitmap | undefined
   // A side of a merged picture that stands still is drawn once for all the frames.
-  const sides = isMerged(recipe) ? { owner: 'export', nodes: recipe.nodes.map(({ id }) => id) } : undefined
+  const sides = isMerged(recipe) || isGraph(recipe) ? { owner: 'export', nodes: recipe.nodes.map(({ id }) => id) } : undefined
   try {
     return await encode({
       format,

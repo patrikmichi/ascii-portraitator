@@ -85,7 +85,8 @@ export interface MergedRecipe {
 
 export type AnyRecipe = Recipe | MergedRecipe
 
-export const isMerged = (recipe: AnyRecipe): recipe is MergedRecipe => recipe.version === 2
+/** Takes any picture, a graph too, by its version. */
+export const isMerged = (recipe: { version: number }): recipe is MergedRecipe => recipe.version === 2
 
 export const nodeById = ({ nodes }: MergedRecipe, id: string): PictureNode => nodes.find((node) => node.id === id)!
 

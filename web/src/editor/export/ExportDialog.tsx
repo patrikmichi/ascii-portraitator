@@ -1,3 +1,4 @@
+import { parseRecipe, stylesIn } from '../../effects'
 import { ClipboardCopyIcon, DownloadIcon, LoaderCircleIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -5,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Progress } from '@/components/ui/progress'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { isMerged, layersOf, looksIn, type AnyRecipe, type Photo } from '../../engine'
+import { isGraph, isMerged, layersOf, looksIn, type Picturable, type Photo } from '../../engine'
 import { exportSize, isTextStyle, mergedTextNotice, postNotice, textLayer, textSide, seeThrough, uncutNotices, writesType, type PngSize } from '../../export'
 import { SelectSetting } from '../inspector/SelectSetting'
 import { SwitchSetting } from '../inspector/SwitchSetting'
@@ -30,11 +31,11 @@ export interface ExportDialogProps {
   /** A cutout is on its way, with which the layers behind the person are drawn too. */
   cutting: boolean
   name: string | undefined
-  recipe: AnyRecipe
+  recipe: Picturable
   /** Every output's picture, where all of them can be exported at once. */
-  branches?: readonly AnyRecipe[] | undefined
+  branches?: readonly Picturable[] | undefined
   /** Where in its loop a recipe's picture stands on screen; absent for the still one. */
-  phaseOf(recipe: AnyRecipe): number | undefined
+  phaseOf(recipe: Picturable): number | undefined
   onClose(): void
   announce(message: string): void
 }
@@ -102,7 +103,7 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
   /** Chosen with the switch; until then each look keeps its own background. */
   const [choice, setTransparent] = useState<boolean>()
   // The sides of a merged picture keep the backdrops they were merged with.
-  const transparentOf = (each: AnyRecipe) => !isMerged(each) && (choice ?? each.backdrop === 'transparent')
+  const transparentOf = (each: Picturable) => !isMerged(each) && !isGraph(each) && (choice ?? each.backdrop === 'transparent')
   const transparent = transparentOf(recipe)
   const [webp, setWebp] = useState(false)
   const [running, setRunning] = useState<'download' | 'copy'>()
@@ -142,16 +143,16 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
   const asking = animated !== undefined && supportOf(animated.value, edgeOf(animated.value)) === undefined
   const unwritable = moving ? [...new Set(animations.flatMap(({ value }) => refused(value) ?? []))] : []
   const reason = refused('text') ?? refused('svg')
-  const sides = looksIn(recipe)
+  const sides = stylesIn(recipe)
   const merged = isMerged(recipe)
   // The layers a text can be made of, one of which it holds.
-  const side = (merged && textSide(recipe, awaited)) || sides[0]!
+  const side = (merged && textSide(recipe, awaited)) || sides[0] || parseRecipe({ version: 1, style: { id: 'ascii' } })
   const layers = layersOf(side, awaited)
   const textual = layers.filter(({ omitted, layer }) => !omitted && isTextStyle(layer.style.id, layer.style.params))
   const [picked, setLayer] = useState<number>()
   const written = format === 'text' ? textLayer(layers, textual.some(({ index }) => index === picked) ? picked : undefined) : undefined
   const names = titles(stackOf(side))
-  const clearable = !merged && (format === 'png' || format === 'webp' || format === 'svg' || format === 'gif')
+  const clearable = !merged && !isGraph(recipe) && (format === 'png' || format === 'webp' || format === 'svg' || format === 'gif')
   const settings: Settings = { format, size, transparent: clearable && transparent, layer: written?.index }
   const pixels = animated ? fileSize(animated.value, pixelsOf(photo, edgeOf(animated.value))) : exportSize(size, photo)
   /** Why what moves on screen is not all in this file. */
@@ -165,7 +166,7 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
           ? 'Text holds characters alone, so motion of light and of effects stays still in it.'
           : undefined
   const whole = chosenRecipes.length > 1
-  const styleOf = (each: AnyRecipe) => (isMerged(each) ? 'merged' : each.style.id)
+  const styleOf = (each: Picturable) => (isMerged(each) ? 'merged' : isGraph(each) ? 'canvas' : each.style.id)
   const file = fileName(name, format === 'text' && written ? written.layer.style.id : styleOf(recipe), format)
   /** Where a note is about one of several outputs, it names which. */
   const of = (index: number) => (whole ? `${noun} ${index + 1}: ` : '')
@@ -190,7 +191,7 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
     setRunning(action)
     setProblem('')
     /** One file of one recipe. */
-    const make = async (latest: Photo, each: AnyRecipe, part: Settings) => {
+    const make = async (latest: Photo, each: Picturable, part: Settings) => {
       if (!animated) return produce(latest, each, { ...part, phase: phaseOf(each) }, signal)
       const since = performance.now()
       setMade({ done: 0, count: 1, since })
@@ -350,7 +351,7 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
             JPG has no transparency, so the transparent background is filled with {fill}.
           </p>
         )}
-        {format === 'svg' && chosenRecipes.some((each) => isMerged(each) || each.post.length > 0) && <p className="text-xs text-muted-foreground">{postNotice}</p>}
+        {format === 'svg' && chosenRecipes.some((each) => isMerged(each) || (!isGraph(each) && each.post.length > 0)) && <p className="text-xs text-muted-foreground">{postNotice}</p>}
         {lost.map((note) => (
           <p key={note} className="text-xs text-muted-foreground">
             {note}

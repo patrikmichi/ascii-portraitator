@@ -1,4 +1,4 @@
-import { isMerged, layersOf, looksIn, shows, type AnyRecipe, type LayerStatus, type Recipe } from '../../engine'
+import { isGraph, isMerged, layersOf, looksIn, shows, type Picturable, type LayerStatus, type Recipe } from '../../engine'
 import { isTextStyle, type PictureFormat } from '../../export'
 import type { Format as AnimationFormat } from '../../motion/encode'
 import { stackOf, titles } from '../layers/stack'
@@ -28,7 +28,11 @@ export const isPicture = (format: Format): format is PictureFormat =>
   format === 'png' || format === 'jpg' || format === 'webp'
 
 /** Why a picture cannot be written in a format, or undefined when it can. */
-export function unavailable(format: Format, recipe: AnyRecipe, photo: { mask?: unknown }): string | undefined {
+export function unavailable(format: Format, recipe: Picturable, photo: { mask?: unknown }): string | undefined {
+  if (isGraph(recipe)) {
+    const plain = format === 'svg' || format === 'text' || format === 'grid'
+    return plain ? 'A canvas of nodes is written as a picture or an animation.' : undefined
+  }
   if (isMerged(recipe)) {
     if (format === 'grid') return 'The style grid shows one look, not a merged picture.'
     // SVG and text take what of a merged picture they can, and need one side that they can.

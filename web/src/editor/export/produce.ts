@@ -1,4 +1,4 @@
-import { createRenderer, type AnyRecipe, type Photo, type Renderer } from '../../engine'
+import { createRenderer, isGraph, type AnyRecipe, type Picturable, type Photo, type Renderer } from '../../engine'
 import { registry } from '../../effects'
 import { backed, encodePicture, encodePng, longestEdge, renderGrid, renderPicture, toSvg, renderText, type PngSize } from '../../export'
 import { isPicture, type Format } from './formats'
@@ -28,7 +28,7 @@ const framed = (renderer: Renderer, phase: number | undefined): Renderer =>
  */
 export async function produce(
   photo: Photo,
-  recipe: AnyRecipe,
+  recipe: Picturable,
   { format, size, transparent, layer, phase }: Settings,
   signal: AbortSignal,
   copy = false,
@@ -43,12 +43,14 @@ export async function produce(
       const image = await renderPicture(framed(renderer, phase), photo, recipe, { size, format, transparent })
       signal.throwIfAborted()
       blob = await encodePicture(image, copy ? 'png' : format)
+    } else if (isGraph(recipe)) {
+      throw new Error('A canvas of nodes is written as a picture or an animation.')
     } else if (format === 'grid') {
       const image = await renderGrid(renderer, photo, recipe)
       signal.throwIfAborted()
       blob = await encodePng(image)
     } else if (format === 'svg') {
-      const { svg } = await toSvg(renderer, photo, backed(recipe, transparent), { size: longestEdge(size, photo), phase })
+      const { svg } = await toSvg(renderer, photo, backed(recipe, transparent) as AnyRecipe, { size: longestEdge(size, photo), phase })
       blob = new Blob([svg], { type: 'image/svg+xml' })
     } else {
       blob = new Blob([await renderText(renderer, photo, recipe, layer, phase)], { type: 'text/plain' })

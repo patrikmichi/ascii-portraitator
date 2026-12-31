@@ -16,7 +16,7 @@ import { CropStage } from './frame/CropStage'
 import { Level } from './frame/Level'
 import { drawPhoto, turnedSize } from './frame/turn'
 import type { Stroke } from './cutout/mask'
-import { fitSize, maxSize, orientation, RecipeError, type AnyRecipe, type PostStep, type Recipe, type Rect, type Turn } from '../engine'
+import { fitSize, maxSize, orientation, RecipeError, type Picturable, type PostStep, type Recipe, type Rect, type Turn } from '../engine'
 import { Dock, type DockProps } from './Dock'
 import { DropArea, type DropProps } from './DropArea'
 import type { EditorPhoto } from './photo'
@@ -118,7 +118,7 @@ interface Props extends DropProps, DockProps, TextActions, GuideActions {
   /** The settings of the branch that is edited, which the texts on the stage are of. */
   recipe: Recipe
   /** What is drawn: those settings, or the merged picture they go into. */
-  artwork: AnyRecipe
+  artwork: Picturable
   /** The time of the motion, which plays or stands. */
   clock: Clock
   /** Why the style's settings cannot be drawn, or undefined once they can. */

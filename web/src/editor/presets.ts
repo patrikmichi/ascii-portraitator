@@ -1,10 +1,10 @@
-import { isMerged, type AnyRecipe } from '../engine'
-import { parsePicture } from '../effects'
+import { isGraph, isMerged, type Picturable } from '../engine'
+import { parsePicturable } from '../effects'
 
 export interface Preset {
   id: string
   name: string
-  recipe: AnyRecipe
+  recipe: Picturable
 }
 
 const key = 'portraitator-presets'
@@ -13,9 +13,13 @@ const key = 'portraitator-presets'
  * list it writes back, and so never writes this one.
  */
 const mergedKey = 'portraitator-merged-presets'
+/** For the same reason, those of a canvas of nodes are apart from the merged ones. */
+const canvasKey = 'portraitator-canvas-presets'
 
-/** The saved presets, the merged ones last. One that no longer passes validation is left out. */
-export const loadPresets = (): Preset[] => [...read(key), ...read(mergedKey)]
+const keyOf = (recipe: Picturable) => (isGraph(recipe) ? canvasKey : isMerged(recipe) ? mergedKey : key)
+
+/** The saved presets, the merged ones and then those of a canvas last. One that no longer passes validation is left out. */
+export const loadPresets = (): Preset[] => [...read(key), ...read(mergedKey), ...read(canvasKey)]
 
 function read(key: string): Preset[] {
   let stored: unknown
@@ -29,7 +33,7 @@ function read(key: string): Preset[] {
     const { id, name, recipe } = (entry ?? {}) as Record<string, unknown>
     if (typeof id !== 'string' || typeof name !== 'string') return []
     try {
-      return [{ id, name, recipe: parsePicture(recipe) }]
+      return [{ id, name, recipe: parsePicturable(recipe) }]
     } catch {
       return []
     }
@@ -39,10 +43,10 @@ function read(key: string): Preset[] {
 /** False when the browser keeps nothing, for example when its storage is full. */
 export function storePresets(presets: readonly Preset[]): boolean {
   try {
-    for (const [under, merged] of [[mergedKey, true], [key, false]] as const) {
-      const own = presets.filter(({ recipe }) => isMerged(recipe) === merged)
-      // A browser that never held a merged look gets no list of them.
-      if (!merged || own.length || localStorage.getItem(under) !== null) localStorage.setItem(under, JSON.stringify(own))
+    for (const under of [canvasKey, mergedKey, key]) {
+      const own = presets.filter(({ recipe }) => keyOf(recipe) === under)
+      // A browser that never held a look of one kind gets no list of them.
+      if (under === key || own.length || localStorage.getItem(under) !== null) localStorage.setItem(under, JSON.stringify(own))
     }
     return true
   } catch {

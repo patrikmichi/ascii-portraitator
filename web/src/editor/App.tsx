@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type DragEvent } from 'react'
+import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useMedia } from '@/lib/media'
 import { useTheme } from '@/lib/theme'
-import { fonts, isMerged, loadFont, looksIn, maxTexts, type AnyRecipe, type Params, type Recipe, type Text } from '../engine'
-import { registry } from '../effects'
+import { fonts, isGraph, isMerged, loadFont, maxTexts, type Picturable, type Params, type Recipe, type Text } from '../engine'
+import { registry, stylesIn } from '../effects'
 import { looks as allLooks, motions, shuffle } from '../looks'
 import type { CutMask, Mask } from '../masking/types'
 import { cutDoc, initialDoc, lookDoc, looksFor, styleById } from './catalog'
@@ -149,12 +150,15 @@ export function App({ session }: { session: Session }) {
   const graphView = viewOf(present)
   const branches = useMemo(() => graphView?.branches ?? single(present), [graphView, present])
   const positions = graphView?.positions ?? none
+  /** The canvas holds more than Studio and the branches of the Flow screen can say. */
+  const free = present.canvas !== undefined && !graphView
+  const styled = !free || present.canvas!.graph.nodes.some((node) => node.type === 'style')
   const { added, local, reload } = useModels()
   const providers = useMemo(() => [...added, ...(local?.providers ?? [])], [added, local])
   const cutout = useCutout(current, providers, announce)
   const [brush, setBrush] = useState<Brush>()
   const [exporting, setExporting] = useState(false)
-  const [shared, setShared] = useState<AnyRecipe>()
+  const [shared, setShared] = useState<Picturable>()
   const [importing, setImporting] = useState(false)
   const [listing, setListing] = useState(false)
   const [comparing, setComparing] = useState(false)
@@ -375,7 +379,7 @@ export function App({ session }: { session: Session }) {
   const shown = source.opened
   // A saved merged picture is no one branch's look, which its source then holds.
   const origin = (look ?? preset)?.recipe
-  const own = (origin && !isMerged(origin) ? origin : shown?.recipe) ?? present.recipe
+  const own = (origin && !isMerged(origin) && !isGraph(origin) ? origin : shown?.recipe) ?? present.recipe
   const { transparent } = cutout
   // Switched only when it is off, which leaves a chosen model and its mask alone.
   const off = !transparent && !cutout.on
@@ -643,7 +647,7 @@ export function App({ session }: { session: Session }) {
     setPresets(next)
     if (naming === 'new') {
       apply(presetDoc(saved))
-      const pictured = looksIn(saved.recipe).some((each) => each.backdrop === 'picture')
+      const pictured = stylesIn(saved.recipe).some((each) => each.backdrop === 'picture')
       toast.success('Look saved', pictured ? { description: 'Your background picture is not part of it.' } : undefined)
     }
     setNaming(undefined)
@@ -756,7 +760,7 @@ export function App({ session }: { session: Session }) {
     }
   }
   // A look that was opened or chosen may want a picture, which it cannot bring.
-  const missing = current !== undefined && looksIn(artwork).some((look) => look.backdrop === 'picture') && !held
+  const missing = current !== undefined && stylesIn(artwork).some((look) => look.backdrop === 'picture') && !held
   useEffect(() => {
     if (!missing) return
     const asked = toast('This look uses a background picture of your own.', {
@@ -865,14 +869,14 @@ export function App({ session }: { session: Session }) {
   /** The look, saved look or opened file that settings started from, as made. */
   const originOf = ({ kind, id, opened }: Source): Recipe | undefined => {
     const made = (kind === 'look' ? everyLook.find((each) => each.id === id) : kind === 'preset' ? presets.find((each) => each.id === id) : opened)?.recipe
-    return made && !isMerged(made) ? made : opened?.recipe
+    return made && !isMerged(made) && !isGraph(made) ? made : opened?.recipe
   }
   const effectsPanel = useMemo(
     () => (flowing ? <EffectList cutout={hasCutout} onAdd={addEffect} /> : undefined),
     [flowing, hasCutout, addEffect],
   )
 
-  const bring = useCallback((recipe: AnyRecipe) => {
+  const bring = useCallback((recipe: Picturable) => {
     apply(openedDoc('Shared look', recipe))
     announce('Shared look opened')
   }, [apply])
@@ -1114,7 +1118,12 @@ export function App({ session }: { session: Session }) {
             />
           </nav>
           <main id="flow" tabIndex={-1} className="min-h-0 min-w-0 bg-canvas [grid-area:stage]" style={flowing && !shortLooks ? { gridColumnEnd: 'settings' } : flowing ? { gridColumn: '1 / -1' } : undefined}>
-            {flowing ? (
+            {flowing && free ? (
+              <div role="note" className="flex size-full flex-col items-center justify-center gap-3 p-6 text-center">
+                <p className="max-w-sm text-sm">This canvas holds nodes that Flow cannot show yet. Studio shows its picture and the settings of its chosen style.</p>
+                <Button onClick={() => changeMode('studio')}>Back to Studio</Button>
+              </div>
+            ) : flowing ? (
               <HistogramPhoto value={photo}>
               <PadPhoto value={current?.small}>
               <CancelChange value={cancel}>
@@ -1261,6 +1270,12 @@ export function App({ session }: { session: Session }) {
               {graphView?.branches.merges && leavesOf(graphView.branches, shownOutput(graphView.branches)).length > 1 && (
                 <SidePicker branches={graphView.branches} onSelect={selectBranch} />
               )}
+              {free && (
+                <p role="note" className="border-b px-4 py-3 text-xs text-muted-foreground">
+                  The canvas holds more than Studio shows. The picture is drawn as the canvas has it, and{' '}
+                  {styled ? `these settings belong to its ${styleById(present.recipe.style.id).label} style node.` : 'it has no style node to set here.'}
+                </p>
+              )}
               <div className="relative min-h-0 flex-1">
               <HistogramPhoto value={photo}>
               <PadPhoto value={current?.small}>
@@ -1291,7 +1306,7 @@ export function App({ session }: { session: Session }) {
                   bypassed={present.bypassed}
                   cutout={hasCutout}
                   masked={mask !== undefined}
-                  disabled={!current}
+                  disabled={!current || !styled}
                   faces={faces}
                   styleError={styleError && styleById(stackOf(present.recipe)[styleError.layer]?.style.id ?? '')?.characters ? styleError : undefined}
                   look={layered ? looks.find((each) => each.id === marked.id)?.recipe : undefined}
@@ -1359,7 +1374,7 @@ export function App({ session }: { session: Session }) {
         cutting={cutting}
         name={current?.name}
         recipe={exportOf !== undefined && nodeIds(branches).includes(exportOf) ? nodePicture(branches, exportOf) : artwork}
-        branches={flowing ? outputs(branches).map((id) => nodePicture(branches, id)) : undefined}
+        branches={flowing && !free ? outputs(branches).map((id) => nodePicture(branches, id)) : undefined}
         phaseOf={(recipe) => shownPhase(recipe, clock.time())}
         onClose={closeExport}
         announce={announce}

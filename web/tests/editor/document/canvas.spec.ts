@@ -1,0 +1,73 @@
+/** A canvas that holds more than Studio says, shared by a link: drawn, set, kept and saved. */
+import { readFile } from 'node:fs/promises'
+import { expect as baseExpect, test, type Page } from '@playwright/test'
+
+// Software WebGL draws slowly.
+const expect = baseExpect.configure({ timeout: 60_000 })
+
+test.beforeEach(({ page }) =>
+  page.addInitScript(() => {
+    if (!localStorage.getItem('portraitator-cutout')) localStorage.setItem('portraitator-cutout', 'off')
+  }),
+)
+
+/** A style over the picture of another, which no recipe says. */
+const graph = {
+  version: 3,
+  nodes: [
+    { id: 'photo', type: 'photo' },
+    { id: 'under', type: 'style', input: 'photo', style: { id: 'halftone' } },
+    { id: 'over', type: 'style', input: 'under', style: { id: 'ascii' } },
+  ],
+  output: 'over',
+}
+const link = `/#look=${Buffer.from(JSON.stringify(graph)).toString('base64url')}`
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const artwork = (page: Page) => page.getByTestId('artwork')
+const pixels = (page: Page) => artwork(page).evaluate((element) => (element as HTMLElement).querySelector('canvas')?.toDataURL() ?? (element as HTMLCanvasElement).toDataURL())
+const note = (page: Page) => page.getByRole('note')
+
+async function drawn(page: Page) {
+  await expect(artwork(page)).toBeVisible()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+}
+
+test('draws a shared canvas, sets its chosen style, keeps it and saves it', async ({ page }) => {
+  await page.goto('/')
+  await drawn(page)
+  await button(page, 'Close').click()
+  const before = await pixels(page)
+
+  await page.goto(link)
+  await expect(note(page)).toContainText('belong to its Halftone dots style node')
+  await drawn(page)
+  await expect.poll(() => pixels(page)).not.toBe(before)
+
+  // A setting is written into the chosen style's node, and undo takes it back.
+  const opacity = page.getByRole('textbox', { name: 'Style opacity value' })
+  const own = await opacity.inputValue()
+  const shown = await pixels(page)
+  await opacity.fill('40')
+  await opacity.press('Enter')
+  await expect.poll(() => pixels(page)).not.toBe(shown)
+  await button(page, 'Undo').click()
+  await expect(opacity).toHaveValue(own)
+  await button(page, 'Redo').click()
+  await expect(opacity).toHaveValue('40')
+
+  await button(page, 'Flow').click()
+  await expect(note(page)).toContainText('nodes that Flow cannot show yet')
+  await button(page, 'Back to Studio').click()
+
+  await page.reload()
+  await expect(note(page)).toContainText('belong to its Halftone dots style node')
+  await drawn(page)
+
+  await button(page, 'Main menu').click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save project' }).click()])
+  const project = JSON.parse(await readFile(await file.path(), 'utf8'))
+  expect(project.version).toBe(5)
+  expect(project.canvas.graph.nodes.map((node: { id: string }) => node.id)).toEqual(['photo', 'under', 'over'])
+
+})

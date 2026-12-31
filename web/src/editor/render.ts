@@ -2,7 +2,7 @@
  * Draws for the screen in a worker, so that the page stays free for the pointer. Where a worker
  * cannot have WebGL2, the page draws.
  */
-import { createRenderer, RecipeError, type AnyRecipe, type Photo, type RenderOptions } from '../engine'
+import { createRenderer, RecipeError, type Picturable, type Photo, type RenderOptions } from '../engine'
 import { registry } from '../effects'
 import { shrink, type Picture } from './bitmaps'
 
@@ -31,7 +31,7 @@ export type Message =
   | { type: 'part'; key: number; at: number; data: ArrayBuffer }
   | { type: 'drop'; key: number }
   | { type: 'dispose'; channel: Channel }
-  | { type: 'draw'; id: number; channel: Channel; photo: SentPhoto; recipe: AnyRecipe; options: DrawOptions; count: boolean }
+  | { type: 'draw'; id: number; channel: Channel; photo: SentPhoto; recipe: Picturable; options: DrawOptions; count: boolean }
 
 export type Reply =
   | { type: 'ready'; supported: boolean }
@@ -149,7 +149,7 @@ function start() {
       }
       post({ type: 'dispose', channel })
     },
-    ask(channel: Channel, photo: Photo, recipe: AnyRecipe, options: DrawOptions, tally: boolean, timed?: (ms: number) => void): Promise<ImageBitmap | Uint32Array> {
+    ask(channel: Channel, photo: Photo, recipe: Picturable, options: DrawOptions, tally: boolean, timed?: (ms: number) => void): Promise<ImageBitmap | Uint32Array> {
       const now: number[] = []
       const sent: SentPhoto = {
         image: send(photo.image, now)!,
@@ -177,9 +177,9 @@ export interface Drawer {
   /** Where the loss of the graphics context between two renderings is told. */
   readonly context: { canvas: EventTarget }
   /** `timed` is told what the drawing took, only where it can be measured. */
-  draw(photo: Photo, recipe: AnyRecipe, options: DrawOptions, timed?: (ms: number) => void): Promise<Picture>
+  draw(photo: Photo, recipe: Picturable, options: DrawOptions, timed?: (ms: number) => void): Promise<Picture>
   /** How many pixels of the picture have each brightness. Counted in the worker alone, so not without one. */
-  count(photo: Photo, recipe: AnyRecipe, options: DrawOptions): Promise<Uint32Array | undefined>
+  count(photo: Photo, recipe: Picturable, options: DrawOptions): Promise<Uint32Array | undefined>
   dispose(): void
 }
 

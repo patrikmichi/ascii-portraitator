@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
-import type { AnyRecipe } from '../engine'
+import type { Picturable } from '../engine'
 import type { EditorPhoto } from './photo'
 import { createDrawer } from './render'
 
@@ -8,7 +8,7 @@ export type Thumbnail = ImageBitmap | 'failed' | undefined
 interface Job {
   photo: EditorPhoto
   slot: string
-  recipe: AnyRecipe
+  recipe: Picturable
   /** The shorter edge it is shown at. */
   edge: number
   listeners: Set<() => void>
@@ -91,7 +91,7 @@ function pump() {
 }
 
 /** The picture of a recipe on a photo. `slot` names the recipe, which never changes under one name. */
-export function useThumbnail(photo: EditorPhoto | undefined, slot: string, recipe: AnyRecipe, edge = cardEdge): Thumbnail {
+export function useThumbnail(photo: EditorPhoto | undefined, slot: string, recipe: Picturable, edge = cardEdge): Thumbnail {
   const subscribe = useCallback(
     (changed: () => void) => {
       if (!photo) return () => {}

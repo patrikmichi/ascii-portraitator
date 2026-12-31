@@ -2,8 +2,8 @@
  * What of a recipe makes its picture move: the motion effects, the loop's length, and the rates
  * of the styles and effects that have one.
  */
-import { parseRecipe, registry } from '../../effects'
-import { isMerged, loopSeconds, looksIn, secondsIn, type AnyRecipe, type MotionStep, type Param, type Params, type PostStep, type Recipe } from '../../engine'
+import { parseRecipe, registry, stylesIn } from '../../effects'
+import { isGraph, isMerged, loopSeconds, secondsIn, type Picturable, type MotionStep, type Param, type Params, type PostStep, type Recipe } from '../../engine'
 import { motions, type Look } from '../../looks'
 import { stackOf, within } from '../layers/stack'
 import { withStep } from '../inspector/steps'
@@ -43,12 +43,16 @@ const lookMoves = (recipe: Recipe): boolean =>
   recipe.post.some((step) => postRate(step) > 0) ||
   stackOf(recipe).some((layer) => !layer.hidden && styleRate(layer.style) > 0)
 
-/** Whether anything in the picture moves. */
-export const moves = (picture: AnyRecipe): boolean =>
-  looksIn(picture).some(lookMoves) ||
-  (isMerged(picture) && picture.nodes.some((node) => node.type === 'merge' && node.post.some((step) => postRate(step) > 0)))
+/** The effects over pictures already drawn. */
+const finishing = (picture: Picturable): readonly PostStep[] => {
+  if (isGraph(picture)) return picture.nodes.flatMap((node) => (node.type === 'effect' ? [{ id: node.effect, scope: node.scope, params: node.params }] : []))
+  return isMerged(picture) ? picture.nodes.flatMap((node) => (node.type === 'merge' ? node.post : [])) : []
+}
 
-export const secondsOf = secondsIn
+/** Whether anything in the picture moves. */
+export const moves = (picture: Picturable): boolean => stylesIn(picture).some(lookMoves) || finishing(picture).some((step) => postRate(step) > 0)
+
+export const secondsOf = (picture: Picturable): number => (isGraph(picture) ? (picture.seconds ?? loopSeconds.default) : secondsIn(picture))
 
 export const frameCount = (seconds: number, fps = previewFps): number => seconds * fps
 
@@ -59,7 +63,7 @@ export const frameAt = (time: number, seconds: number, fps = previewFps): number
 export const phaseAt = (time: number, seconds: number, fps = previewFps): number => frameAt(time, seconds, fps) / frameCount(seconds, fps)
 
 /** The phase of the picture as it stands: none before it has moved, which draws it still. */
-export const shownPhase = (recipe: AnyRecipe, time: number | undefined): number | undefined =>
+export const shownPhase = (recipe: Picturable, time: number | undefined): number | undefined =>
   time === undefined || !moves(recipe) ? undefined : phaseAt(time, secondsOf(recipe))
 
 export function withMotion(recipe: Recipe, seconds: number, effects: readonly MotionStep[]): Recipe {

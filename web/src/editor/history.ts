@@ -1,10 +1,11 @@
-import { isMerged, type AnyRecipe, type PostStep, type Recipe, type Turn } from '../engine'
+import { isGraph, isMerged, type Graph, type Picturable, type PostStep, type Recipe, type Turn } from '../engine'
 import { parseRecipe, registry } from '../effects'
 import type { Picture } from './background/picture'
 import type { Stroke } from './cutout/mask'
 import type { Canvas } from './canvas/types'
 import type { Marks, Positions } from './document/branches'
-import { branchChanged, developedAs, movedCards, onCanvas, showing, written } from './document/state'
+import { branchChanged, developedAs, movedCards, onCanvas, showing, withCanvas, written } from './document/state'
+import { chainOf, chosenStyle } from './document/lens'
 import { canvasTexts, hasTexts, takenOver } from './document/texts'
 import { select, type Branches } from './flow/branches'
 import { branchesFrom, showOutput } from './flow/merges'
@@ -102,15 +103,24 @@ export type Action =
 const limit = 200
 
 /** A picked picture as a document: one recipe, or the nodes of the branches it was made of. */
-export function pictureDoc(picture: AnyRecipe, source: (look: Recipe) => Source): Doc {
+export function pictureDoc(picture: Picturable, source: (look: Recipe) => Source): Doc {
+  if (isGraph(picture)) return graphDoc(picture, source)
   if (!isMerged(picture)) return { recipe: picture, source: source(picture) }
   const branches = branchesFrom(picture, source)
   return showing({ recipe: branches.list[0]!.recipe, source: branches.list[0]!.source }, branches)
 }
 
+/** A graph as a document, whose nodes have no places yet. */
+function graphDoc(graph: Graph, source: (look: Recipe) => Source): Doc {
+  const chosen = chosenStyle(graph, undefined)
+  const recipe = chainOf(graph, chosen)?.recipe ?? parseRecipe({ version: 1, style: { id: 'ascii' } })
+  const canvas = { graph, positions: {}, ...(chosen !== undefined && { chosen }) }
+  return withCanvas({ recipe, source: source(recipe) }, canvas, chosen === undefined ? {} : { [chosen]: { source: source(recipe) } })
+}
+
 /** A saved look as a document. Of a merged one, each branch holds its look to go back to. */
-export const presetDoc = ({ id, name, recipe: picture }: { id: string; name: string; recipe: AnyRecipe }): Doc =>
-  pictureDoc(picture, (recipe) => ({ kind: 'preset', id, ...(isMerged(picture) && { opened: { name, recipe } }) }))
+export const presetDoc = ({ id, name, recipe: picture }: { id: string; name: string; recipe: Picturable }): Doc =>
+  pictureDoc(picture, (recipe) => ({ kind: 'preset', id, ...((isGraph(picture) || isMerged(picture)) && { opened: { name, recipe } }) }))
 
 /**
  * What a picture of several styles without texts of its own takes over from the one that was
@@ -121,7 +131,7 @@ const takenTexts = (doc: Doc, now: Doc) => (doc.canvas && !hasTexts(doc) ? taken
 /** How many texts of the shown picture applying `doc` would leave out. */
 export const textsLeftOut = (doc: Doc, now: Doc): number => takenTexts(doc, now).left
 
-export const openedDoc = (name: string, picture: AnyRecipe, frame?: Frame, turn?: Turn, own?: Picture): Doc => ({
+export const openedDoc = (name: string, picture: Picturable, frame?: Frame, turn?: Turn, own?: Picture): Doc => ({
   ...pictureDoc(picture, (recipe) => ({ kind: 'opened', id: '', opened: { name, recipe } })),
   frame,
   turn,

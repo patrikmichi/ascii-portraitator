@@ -1,16 +1,17 @@
+import { stylesIn } from '../../effects'
 import { ClipboardCopyIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { looksIn, type AnyRecipe } from '../../engine'
-import { painted, readLook, shareLink } from './share'
+import type { Picturable } from '../../engine'
+import { holdsPictures, painted, readLook, shareLink } from './share'
 
 /** Where the editor is public, for links made where the editor runs on the user's own computer. */
 const publicAddress = import.meta.env.VITE_PUBLIC_URL as string | undefined
 
 interface Props {
-  onImport(recipe: AnyRecipe): void
+  onImport(recipe: Picturable): void
   onClose(): void
   announce(message: string): void
 }
@@ -73,7 +74,7 @@ function showFromStart(input: HTMLInputElement) {
   requestAnimationFrame(() => (input.scrollLeft = 0))
 }
 
-function Form({ recipe, onImport, onClose, announce }: Props & { recipe: AnyRecipe }) {
+function Form({ recipe, onImport, onClose, announce }: Props & { recipe: Picturable }) {
   const link = shareLink(recipe, location, publicAddress)
   const text = link ?? JSON.stringify(recipe)
   const [state, setState] = useState<'copied' | 'failed'>()
@@ -95,9 +96,10 @@ function Form({ recipe, onImport, onClose, announce }: Props & { recipe: AnyReci
         <DialogTitle>Share this look</DialogTitle>
         <DialogDescription>
           {link ? 'The link' : 'The copied look'} carries the style and its settings, never your photo or its name.
-          {looksIn(recipe).some((look) => look.texts) && ' The words of your texts are in it too.'}
-          {looksIn(recipe).some((look) => look.backdrop === 'picture') && ' Your background picture is not in it: whoever opens it is asked for one.'}
-          {link && painted(recipe) && ' A painted mask is not in it: the second side of that merge then covers the whole picture.'}
+          {stylesIn(recipe).some((look) => look.texts) && ' The words of your texts are in it too.'}
+          {stylesIn(recipe).some((look) => look.backdrop === 'picture') && ' Your background picture is not in it: whoever opens it is asked for one.'}
+          {link && painted(recipe) && ' A painted mask is not in it: what it held back then shows everywhere.'}
+          {holdsPictures(recipe) && ' Your pictures on the canvas are not in it.'}
           {!link && ' This editor runs on your computer, so a link to it would open nowhere else.'}
         </DialogDescription>
       </DialogHeader>
@@ -118,7 +120,7 @@ function Form({ recipe, onImport, onClose, announce }: Props & { recipe: AnyReci
   )
 }
 
-export function ShareDialog({ recipe, ...props }: Props & { recipe: AnyRecipe | undefined }) {
+export function ShareDialog({ recipe, ...props }: Props & { recipe: Picturable | undefined }) {
   return (
     <Dialog open={recipe !== undefined} onOpenChange={(next) => !next && props.onClose()}>
       <DialogContent>{recipe && <Form recipe={recipe} {...props} />}</DialogContent>

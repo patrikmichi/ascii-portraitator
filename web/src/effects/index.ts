@@ -9,6 +9,11 @@ import {
   type AnyRecipe,
   type Graph,
   type Recipe,
+  compile,
+  isGraph,
+  looksIn,
+  looksOf,
+  type Picturable,
 } from '../engine'
 import { adjustments } from './adjust'
 import { motion } from './motion'
@@ -65,3 +70,15 @@ export const graphOf = (recipe: AnyRecipe): Graph => open(recipe, registry, pars
 /** The recipe of version 1 or 2 that draws a graph's output, when one does. */
 export const recipeOf = (graph: Graph, has?: (picture: string) => boolean): AnyRecipe | undefined =>
   said(graph, registry, parseRecipe, has)
+
+/** A recipe of either version, or a graph that draws one picture. Throws where the input is none. */
+export function parsePicturable(input: unknown): Picturable {
+  if (!isGraph(input)) return parsePicture(input)
+  const graph = parseGraph(input)
+  compile(graph, registry, parseRecipe)
+  return graph
+}
+
+/** The recipes of the styles in a picture. */
+export const stylesIn = (picture: Picturable): Recipe[] =>
+  isGraph(picture) ? looksOf(compile(picture, registry, parseRecipe).out) : looksIn(picture)

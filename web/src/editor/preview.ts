@@ -1,4 +1,4 @@
-import { RecipeError, type AnyRecipe, type Rect } from '../engine'
+import { RecipeError, type Picturable, type Rect } from '../engine'
 import type { Picture } from './bitmaps'
 import type { EditorPhoto } from './photo'
 import { createPreviewScale } from './previewScale'
@@ -8,7 +8,7 @@ export { supportsWebGl2 } from './bitmaps'
 
 export interface PreviewJob {
   photo: EditorPhoto
-  recipe: AnyRecipe
+  recipe: Picturable
   /** Longest edge to draw. */
   size: number
   /** The part to draw of an image of that size, all of it when absent. */
@@ -59,7 +59,7 @@ export function createPreview(events: PreviewEvents) {
   let merged = false
 
   /** What the renderer may keep for the next picture, said while there is or was a merge. */
-  const kept = (recipe: AnyRecipe) => {
+  const kept = (recipe: Picturable) => {
     const nodes = recipe?.version === 2 ? recipe.nodes.map(({ id }) => id) : []
     const had = merged
     merged = nodes.length > 0
