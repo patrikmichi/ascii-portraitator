@@ -476,7 +476,7 @@ export function App({ session }: { session: Session }) {
         const step = now.post.find((each) => each.id === id)
         const effect = registry.post.find((each) => each.id === id)!
         if (!step) return now
-        const params = Object.entries(part).reduce((all, [key, value]) => withSetting(effect, all, key, value), step.params)
+        const params = Object.entries(part).reduce((all, [key, value]) => withSetting(effect, all, key, value, transient), step.params)
         return withStep(now, { ...step, params })
       }, transient),
     [change],
