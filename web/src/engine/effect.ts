@@ -1,10 +1,12 @@
 import type { Bitmap } from './bitmap'
 import type { Painter } from './color'
-import type { Curve } from './curve'
+import { sameValue, type Curve } from './curve'
 import type { CellGrid } from './grid'
 import type { Time } from './motion'
 
-export type ParamValue = number | string | boolean | Curve
+/** A place in a picture, as shares of its width and height, each from 0 to 1. */
+export type Place = readonly [x: number, y: number]
+export type ParamValue = number | string | boolean | Curve | Place
 export type Params = Readonly<Record<string, ParamValue>>
 
 /** One setting of an effect. Controls, validation, presets and the command line are built from it. */
@@ -15,6 +17,11 @@ export type Param = {
   primary?: boolean
   /** A rate a second at which the effect moves, 0 for still. An effect has at most one. */
   motion?: boolean
+  /**
+   * Left out of a recipe at its default, so that a recipe that does not use the setting is written
+   * as it was before the effect had it, and older copies of the app still read it.
+   */
+  leftOut?: boolean
 } & (
   | { type: 'number'; default: number; min: number; max: number; step?: number; integer?: boolean }
   | { type: 'choice'; default: string; options: readonly { value: string; label: string }[] }
@@ -22,7 +29,19 @@ export type Param = {
   | { type: 'color'; default: string }
   | { type: 'text'; default: string; maxLength: number }
   | { type: 'curve'; default: Curve }
+  | { type: 'point'; default: Place }
 )
+
+/** The value of every setting of a schema, those a recipe leaves out included. */
+export const allParams = (schema: readonly Param[], params: Params): Params =>
+  schema.every((param) => param.id in params) ? params : { ...Object.fromEntries(schema.map((param) => [param.id, param.default])), ...params }
+
+/** `params` with one setting changed, as a recipe holds them. */
+export function withParam(schema: readonly Param[], params: Params, id: string, value: ParamValue): Params {
+  const { [id]: _, ...rest } = params
+  const param = schema.find((each) => each.id === id)
+  return param?.leftOut && sameValue(value, param.default) ? rest : { ...params, [id]: value }
+}
 
 export interface PassInput {
   params: Params
@@ -34,7 +53,7 @@ export interface PassInput {
  * One full-image draw. `shader` is GLSL that defines `vec4 effect(vec2 position)`, where
  * position is in pixels of the whole image, and may use the declarations in `shaders.ts`.
  * Number, boolean, choice and color params arrive as uniforms named `u_<id>`: a float, a
- * float 0 or 1, the float index of the option, and a vec3. Curve and text params do not: a pass
+ * float 0 or 1, the float index of the option, and a vec3. A point is a vec2. Curve and text params do not: a pass
  * that needs them makes its own uniforms.
  */
 export interface Pass {

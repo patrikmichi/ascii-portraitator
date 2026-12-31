@@ -8,6 +8,19 @@ interface Size {
   height: number
 }
 
+/** Draws the cropped part of the turned photo to a canvas, which it makes `width` pixels wide. */
+export function drawPhoto(target: HTMLCanvasElement, image: ImageData, crop: Rect, turn: Turn | undefined, width: number): void {
+  const source = new OffscreenCanvas(image.width, image.height)
+  source.getContext('2d')!.putImageData(image, 0, 0)
+  const scale = width / crop.width
+  target.width = width
+  target.height = Math.round(crop.height * scale)
+  const context = target.getContext('2d')!
+  context.setTransform(scale, 0, 0, scale, -crop.x * scale, -crop.y * scale)
+  context.transform(...matrix(image, turn))
+  context.drawImage(source, 0, 0)
+}
+
 /** The size of the turned picture, which crops are in. */
 export function turnedSize(image: Size, turn?: Turn): Size {
   const { width, height } = orientation(image, turn)

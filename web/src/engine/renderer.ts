@@ -6,7 +6,7 @@ import type { Bitmap, Rect } from './bitmap'
 import { createCellCache } from './cellCache'
 import { createPainter, detectSwatches, rgb, type Rgb } from './color'
 import { loopSeconds, timeOf } from './motion'
-import type { AdjustEffect, CellContext, Param, Params, Pass, Registry, StyleEffect } from './effect'
+import { allParams, type AdjustEffect, type CellContext, type Param, type Params, type Pass, type Place, type Registry, type StyleEffect } from './effect'
 import { drawAtlas, fontById, loadFont, type Font, type LoadedFont } from './font'
 import { checkCrop, fitSize, maxSize , type Turn } from './geometry'
 import { turnedPhoto } from './turn'
@@ -168,6 +168,7 @@ function paramUniforms(schema: readonly Param[], params: Params): Uniforms {
     if (param.type === 'number' || param.type === 'boolean') uniforms[name] = Number(value)
     else if (param.type === 'choice') uniforms[name] = param.options.findIndex((option) => option.value === value)
     else if (param.type === 'color') uniforms[name] = rgb(value as string).map((channel) => channel / 255)
+    else if (param.type === 'point') uniforms[name] = value as Place
   }
   return uniforms
 }
@@ -615,7 +616,10 @@ function drawImage(
   const effectOf = (id: string) => registry.post.find((each) => each.id === id)!
   // The coverage of the letters is drawn by the effects that move the picture, and by no other.
   const chain = scene.covering ? recipe.post.filter((step) => effectOf(step.id).moves) : recipe.post
-  const posts = chain.slice(0, postCount).map((step) => ({ step, effect: effectOf(step.id) }))
+  const posts = chain.slice(0, postCount).map((step) => {
+    const effect = effectOf(step.id)
+    return { step: { ...step, params: allParams(effect.params, step.params) }, effect }
+  })
   const seconds = recipe.motion?.seconds ?? loopSeconds.default
   const timed = (schema: readonly Param[], params: Params) => timeOf(schema, params, scene.phase, seconds)
   // Motion effects at rest have no passes to run.

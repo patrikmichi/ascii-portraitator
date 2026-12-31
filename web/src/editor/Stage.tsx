@@ -14,7 +14,7 @@ import { SampleBar } from './SampleBar'
 import { CropBar } from './frame/CropBar'
 import { CropStage } from './frame/CropStage'
 import { Level } from './frame/Level'
-import { matrix, turnedSize } from './frame/turn'
+import { drawPhoto, turnedSize } from './frame/turn'
 import type { Stroke } from './cutout/mask'
 import { fitSize, maxSize, orientation, RecipeError, type AnyRecipe, type Recipe, type Rect, type Turn } from '../engine'
 import { Dock, type DockProps } from './Dock'
@@ -326,15 +326,7 @@ export const Stage = memo(function Stage(props: Props) {
   useEffect(() => {
     const target = original.current
     if (!(bare || brush || compared) || !target || !image || !crop || !width) return
-    const source = new OffscreenCanvas(image.width, image.height)
-    source.getContext('2d')!.putImageData(image, 0, 0)
-    const scale = width / crop.width
-    target.width = width
-    target.height = Math.round(crop.height * scale)
-    const context = target.getContext('2d')!
-    context.setTransform(scale, 0, 0, scale, -crop.x * scale, -crop.y * scale)
-    context.transform(...matrix(image, drawnTurn))
-    context.drawImage(source, 0, 0)
+    drawPhoto(target, image, crop, drawnTurn, width)
   }, [bare, compared, brush, image, drawnTurn, crop?.x, crop?.y, crop?.width, crop?.height, width])
 
   // Until a new angle is drawn, and while it is dragged, what was drawn at another is tilted to it,

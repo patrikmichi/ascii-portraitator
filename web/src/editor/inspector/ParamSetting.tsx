@@ -1,11 +1,12 @@
 import { memo, useRef } from 'react'
 import { Input } from '@/components/ui/input'
-import type { Param, ParamValue } from '../../engine'
+import type { Param, ParamValue, Place } from '../../engine'
 import { stepOf } from '../catalog'
 import { ColorSetting } from './ColorSetting'
 import { CurveSetting } from './CurveSetting'
 import { Field } from './Field'
 import { NumberSetting } from './NumberSetting'
+import { PointSetting } from './PointSetting'
 import { SelectSetting } from './SelectSetting'
 import { SwitchSetting } from './SwitchSetting'
 
@@ -80,6 +81,8 @@ export const ParamSetting = memo(function ParamSetting(props: Props) {
       return <ColorSetting {...common} value={value as string} initial={param.default} onChange={onChange} />
     case 'text':
       return <TextSetting {...props} param={param} />
+    case 'point':
+      return <PointSetting {...common} value={value as Place} initial={param.default} onChange={onChange} />
     case 'curve':
       return <CurveSetting params={[param]} values={{ [param.id]: value }} disabled={disabled ?? false} onChange={props.onChange} onCommit={onCommit} />
   }
