@@ -26,7 +26,7 @@ go build ./cmd/portraitator
 
 This writes `portraitator`, or `portraitator.exe` on Windows. Put it in a folder on your `PATH`.
 
-To work on the editor, run `pnpm -C web exec vite` and open the address it prints. Folder models and fal.ai need the program and are not offered there.
+To work on the editor, run `pnpm -C web exec vite` and open the address it prints. Folder models and fal.ai need the program and are not offered there. The program offers them over its [local API](api.md).
 
 ## Test
 

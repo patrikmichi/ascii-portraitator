@@ -29,6 +29,9 @@ type call struct {
 	body                        []byte
 }
 
+// submit reports whether the call asked the queue to run a model.
+func (c call) submit() bool { return c.method == http.MethodPost && c.path != fal.EstimatePath }
+
 // fake is a fal.ai queue and file store. Its fields change one answer each.
 type fake struct {
 	*httptest.Server
@@ -47,6 +50,19 @@ type fake struct {
 	resultDelay  time.Duration
 	// forgets makes a result unavailable when its submit asked for no history.
 	forgets bool
+	// afterCancel replaces the states once a cancellation arrives, and
+	// gone makes the status of the request disappear.
+	afterCancel []string
+	gone        bool
+	wasCanceled atomic.Bool
+	// flaky holds the failures of the next "submit", "status", "result" or
+	// "file" calls: an HTTP status, or 0 to drop the connection.
+	flaky map[string][]int
+	// holdEstimate keeps a price estimate unanswered until its caller leaves.
+	holdEstimate bool
+	// estimate is the answer to a price estimate, and estimateStatus its status.
+	estimate       string
+	estimateStatus int
 	// image is the result address. Empty means the fake's own file.
 	image string
 	file  http.HandlerFunc
@@ -80,9 +96,49 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 	// A real service might echo what it was sent, which must not reach the user.
 	echo := "upstream says " + r.Header.Get("Authorization") + " " + string(body)
 
+	kind := "result"
+	switch {
+	case r.URL.Path == fal.EstimatePath:
+		kind = "estimate"
+	case r.URL.Path == "/files/result":
+		kind = "file"
+	case r.Method == http.MethodPost:
+		kind = "submit"
+	case r.Method == http.MethodPut:
+		kind = "cancel"
+	case strings.HasSuffix(r.URL.Path, "/status"):
+		kind = "status"
+	}
+	f.mu.Lock()
+	failures := f.flaky[kind]
+	if len(failures) > 0 {
+		f.flaky[kind] = failures[1:]
+	}
+	f.mu.Unlock()
+	if len(failures) > 0 {
+		if failures[0] == 0 {
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(failures[0])
+		io.WriteString(w, echo)
+		return
+	}
+
 	switch {
 	case r.URL.Path == "/files/result":
 		f.file(w, r)
+	case r.URL.Path == fal.EstimatePath:
+		if f.holdEstimate {
+			<-r.Context().Done()
+			return
+		}
+		if f.estimateStatus != 0 {
+			w.Header().Set("Location", f.urls["location"])
+			w.WriteHeader(f.estimateStatus)
+			io.WriteString(w, echo)
+			return
+		}
+		io.WriteString(w, f.estimate)
 	case r.Method == http.MethodPost:
 		time.Sleep(f.submitDelay)
 		if f.submitStatus != 0 {
@@ -97,6 +153,12 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(answer)
 	case r.Method == http.MethodPut:
+		f.wasCanceled.Store(true)
+		f.mu.Lock()
+		if f.afterCancel != nil {
+			f.states = f.afterCancel
+		}
+		f.mu.Unlock()
 		select {
 		case <-time.After(f.cancelDelay):
 			f.cancelAnswered.Add(1)
@@ -104,6 +166,10 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusAccepted)
 	case strings.HasSuffix(r.URL.Path, "/status"):
+		if f.gone && f.wasCanceled.Load() {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		if f.statusCode != 0 {
 			w.Header().Set("Location", f.urls["location"])
 			w.WriteHeader(f.statusCode)
@@ -136,6 +202,11 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 		if address == "" {
 			address = f.URL + "/files/result"
 		}
+		// Models that take a prompt answer with a list.
+		if _, prompted := f.sent()["prompt"]; prompted {
+			json.NewEncoder(w).Encode(map[string]any{"images": []any{map[string]string{"url": address}}})
+			return
+		}
 		json.NewEncoder(w).Encode(map[string]any{"image": map[string]string{"url": address}})
 	}
 }
@@ -150,7 +221,7 @@ func (f *fake) recorded() []call {
 func (f *fake) submitted() http.Header {
 	calls := f.recorded()
 	for i := len(calls) - 1; i >= 0; i-- {
-		if calls[i].method == http.MethodPost {
+		if calls[i].submit() {
 			return calls[i].header
 		}
 	}
@@ -181,7 +252,7 @@ func (f *fake) cancelled() bool {
 func (f *fake) sent() map[string]any {
 	f.t.Helper()
 	for _, c := range f.recorded() {
-		if c.method == http.MethodPost {
+		if c.submit() {
 			var input map[string]any
 			if err := json.Unmarshal(c.body, &input); err != nil {
 				f.t.Fatal(err)
