@@ -14,7 +14,6 @@ import type { Canvas, Place } from '../canvas/types'
 import { freeId } from '../canvas/edit'
 import { mostBranches, type Branch, type Branches, type Merge } from '../flow/branches'
 import { outputs, shownOutput, treeOf } from '../flow/merges'
-import { moves } from '../motion/recipe'
 import type { Source } from '../history'
 import { chainOf, chosenStyle, follower, kept, nodeOf } from './lens'
 
@@ -43,13 +42,6 @@ interface Shape {
   adjust: boolean
   /** The outputs, by their numbers, that have an export node. */
   exports: ReadonlySet<number>
-}
-
-/** The loop of the graph: the shown branch's where it moves, or of the first that does. */
-function secondsOfAll({ list, selected }: Branches): number | undefined {
-  const ordered = [...list].sort((a, b) => Number(b.id === selected) - Number(a.id === selected))
-  const found = ordered.find(({ recipe }) => moves(recipe))
-  return found && secondsIn(found.recipe)
 }
 
 export function graphFor(branches: Branches, { ids, adjust: kept, exports }: Shape): { graph: Graph; ids: Ids } {
@@ -85,7 +77,15 @@ export function graphFor(branches: Branches, { ids, adjust: kept, exports }: Sha
     )
   for (const { id, recipe } of list) {
     const { version: _, adjust: __, faceDetail: ___, post, texts = [], motion, ...settings } = recipe
-    const style = add({ id: node(`${id}:style:0`), type: 'style', input: developed, ...settings, ...(motion?.effects.length && { motion: motion.effects }) })
+    const seconds = secondsIn(recipe)
+    const style = add({
+      id: node(`${id}:style:0`),
+      type: 'style',
+      input: developed,
+      ...settings,
+      ...(motion?.effects.length && { motion: motion.effects }),
+      ...(seconds !== loopSeconds.default && { seconds }),
+    })
     const lettered = texts.reduce((input, text, i) => add({ id: node(`${id}:text:${i}`), type: 'text', input, text }), style)
     ends.set(id, affected(id, lettered, post))
   }
@@ -106,13 +106,11 @@ export function graphFor(branches: Branches, { ids, adjust: kept, exports }: Sha
   for (const id of outputs(branches)) {
     if (exports.has(id)) ends.set(id, add({ id: node(`${id}:output`), type: 'export', input: ends.get(id)! }))
   }
-  const seconds = secondsOfAll(branches)
   // The merges stand in the order of their list, whichever was wired first.
   const order = (branches.merges ?? []).map(({ id }) => node(`${id}:merge`))
   const listed = order.map((id) => nodes.find((each) => each.id === id)!)
   const sorted = nodes.map((each) => (order.includes(each.id) ? listed.shift()! : each))
-  const length = seconds !== undefined && seconds !== loopSeconds.default ? { seconds } : {}
-  return { graph: { version: 3, ...length, nodes: sorted, output: ends.get(shown)! }, ids: made }
+  return { graph: { version: 3, nodes: sorted, output: ends.get(shown)! }, ids: made }
 }
 
 /** The positions, saved under cards, under the nodes of those cards. */
@@ -141,8 +139,17 @@ export interface Branched {
   positions: Positions
 }
 
-const canonical = ({ nodes, output, seconds }: Graph) =>
-  JSON.stringify([seconds, output, nodes.map((node) => JSON.stringify(node, Object.keys(flat(node)).sort())).sort()])
+/** A graph written one way, whether a style's loop length is its own or the graph's. */
+function canonical({ nodes, output, seconds = loopSeconds.default }: Graph): string {
+  const timed = nodes.map((node) => {
+    if (node.type !== 'style') return node
+    const { seconds: own = seconds, ...rest } = node
+    return { ...rest, ...(own !== loopSeconds.default && { seconds: own }) }
+  })
+  // With no style, the loop is the graph's alone.
+  const loop = nodes.some((node) => node.type === 'style') ? undefined : seconds
+  return JSON.stringify([loop, output, timed.map((node) => JSON.stringify(node, Object.keys(flat(node)).sort())).sort()])
+}
 
 /** Every key of a value and of what it holds, which a stable writing of it lists. */
 function flat(value: unknown, keys: Record<string, true> = {}): Record<string, true> {

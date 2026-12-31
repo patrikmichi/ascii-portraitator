@@ -6,9 +6,8 @@
  * here too.
  */
 import type { Params, Registry } from './effect'
-import { wiresOf, type Graph, type GraphNode, type NodeOf } from './graph'
+import { loopOf, wiresOf, type Graph, type GraphNode, type NodeOf } from './graph'
 import { longestId, parseMerged, secondsIn, sideRecipe, type MergedRecipe, type MergeMask, type MergeNode } from './merge'
-import { loopSeconds } from './motion'
 import { maxTexts, RecipeError, type Blend, type PostStep, type Recipe, type Text } from './recipe'
 
 /** The photo's development: what an adjust node says, or what a recipe has without one. */
@@ -95,7 +94,7 @@ const developedBy = (read: Read, registry: Registry): Developing => {
  * graph whose output gives nothing is refused with what the first node in the way needs.
  */
 export function compile(graph: Graph, registry: Registry, read: Read, has: (picture: string) => boolean = () => true): Plan {
-  const seconds = graph.seconds ?? loopSeconds.default
+  const seconds = loopOf(graph)
   const places = new Map(graph.nodes.map((node, i) => [node.id, i]))
   const nodeOf = (id: string) => graph.nodes[places.get(id)!]!
   const usual = developedBy(read, registry)
@@ -204,7 +203,7 @@ export function compile(graph: Graph, registry: Registry, read: Read, has: (pict
     return { kind: 'adjust', id, adjust, faceDetail, from: step(value) }
   }
 
-  function styled({ id, type: _, input: __, motion, ...settings }: NodeOf<'style'>, value: Value): Step {
+  function styled({ id, type: _, input: __, motion, seconds: ___, ...settings }: NodeOf<'style'>, value: Value): Step {
     const source = isSource(value) ? value : undefined
     const from = source ? undefined : step(value)
     const recipe = read({

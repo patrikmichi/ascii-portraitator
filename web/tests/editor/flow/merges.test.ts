@@ -93,11 +93,10 @@ test('all that is merged loops as long as the branch that was changed', () => {
     update: (now) => parseRecipe({ ...now, motion: { seconds: 6, effects: [{ id: 'shimmer' }] } }),
   })
   const seconds = viewOf(moving.present)!.branches.list.map((branch) => secondsIn(branch.recipe))
-  // One loop for the whole canvas; a branch that does not move looks the same in any.
-  expect(seconds).toEqual([6, 6, 6])
+  expect(seconds).toEqual([6, 6, 3])
   expect(secondsIn(pictureOf(viewOf(moving.present)!.branches, 4))).toBe(6)
   const joined = merged(viewOf(moving.present)!.branches, 3, 4)
-  expect(joined.list.map((branch) => secondsIn(branch.recipe))).toEqual([6, 6, 6])
+  expect(joined.list.map((branch) => secondsIn(branch.recipe))).toEqual([3, 3, 3])
 })
 
 test('the output shown holds the selected branch', () => {

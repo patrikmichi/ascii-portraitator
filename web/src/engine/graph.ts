@@ -24,6 +24,8 @@ export type PortType = 'picture' | 'mask'
 export type StyleFields = Omit<Recipe, 'version' | 'adjust' | 'faceDetail' | 'post' | 'texts' | 'motion'> & {
   /** Motion effects over the style's marks. */
   motion?: readonly MotionStep[]
+  /** The length of the loop its picture moves in, where that is not the graph's. */
+  seconds?: number
 }
 
 export interface MergeInput {
@@ -72,6 +74,27 @@ export interface Graph {
 }
 
 export const isGraph = (input: unknown): input is Graph => (input as { version?: unknown } | null | undefined)?.version === 3
+
+/**
+ * The length of the loop that the output's picture moves in: that of the first style on the way
+ * back from it, through the first inputs first, or the graph's own.
+ */
+export function loopOf({ nodes, output, seconds = loopSeconds.default }: Graph): number {
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const seen = new Set<string>()
+  const find = (id: string | undefined): NodeOf<'style'> | undefined => {
+    const node = id === undefined || seen.has(id) ? undefined : byId.get(id)
+    if (!node) return
+    seen.add(node.id)
+    if (node.type === 'style') return node
+    const wires = node.type === 'switch' ? [node.inputs[node.on] ?? undefined] : wiresOf(node).flatMap((wire) => (wire.type === 'picture' ? [wire.from] : []))
+    for (const from of wires) {
+      const found = find(from)
+      if (found) return found
+    }
+  }
+  return find(output)?.seconds ?? seconds
+}
 
 /** What each type gives. The others are ends of a graph: nothing can be wired from them. */
 const outputs: Partial<Record<NodeType, PortType>> = {
@@ -183,10 +206,11 @@ function parseNode(node: Fields, field: string, registry: Registry, read: (input
       for (const [key, holder] of Object.entries(elsewhere)) {
         if (key in fields) throw new RecipeError(`${field}.${key}`, `belongs to ${holder}`)
       }
-      const { motion, ...look } = fields
+      const { motion, seconds, ...look } = fields
+      const loop = seconds === undefined ? {} : { seconds: number(seconds, `${field}.seconds`, loopSeconds.min, loopSeconds.max, true) }
       const parsed = within(field, () => read({ ...look, version: 1, ...(motion !== undefined && { motion: { effects: motion } }) }))
       const { version: ___, adjust: ____, faceDetail: _____, post: ______, motion: moved, ...settings } = parsed
-      return { id, type, ...wired(input, field), ...settings, ...(moved?.effects.length && { motion: moved.effects }) }
+      return { id, type, ...wired(input, field), ...settings, ...(moved?.effects.length && { motion: moved.effects }), ...loop }
     }
     case 'effect': {
       const given = only('input', 'effect', 'scope', 'params')

@@ -106,7 +106,7 @@ portraitator render headshot.jpg --recipe merged.json
 
 ### Graphs of nodes
 
-A recipe of version 3 is a graph: each tool is a node of its own, takes finished pictures and gives one. `output` names the node whose picture is drawn, and `seconds` is the loop's length.
+A recipe of version 3 is a graph: each tool is a node of its own, takes finished pictures and gives one. `output` names the node whose picture is drawn, and `seconds` is the loop's length. A style node may have `seconds` of its own: a picture loops as long as the first style found back from the output, through the first inputs first.
 
 ```json
 {

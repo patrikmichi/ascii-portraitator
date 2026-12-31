@@ -29,7 +29,8 @@ describe('a chain', () => {
     expect(chainOf(made, 'a')!.recipe).toEqual(parseRecipe({ ...chainOf(two, 'a')!.recipe, ...change }))
     expect(parseGraph(made)).toEqual(made)
     expect(recipeOf(made)).toBeDefined()
-    expect(node(made, 'b')).toEqual({ ...node(two, 'b'), ...('adjust' in change && { input: 'adjust' }) })
+    // What shares the development, or the loop of the merged picture, takes those with it.
+    expect(node(made, 'b')).toEqual({ ...node(two, 'b'), ...('adjust' in change && { input: 'adjust' }), ...('motion' in change && { seconds: 6 }) })
   })
 
   test('keeps the names of its nodes and what takes its picture', () => {

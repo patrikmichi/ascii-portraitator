@@ -3,7 +3,7 @@
  * of the styles and effects that have one.
  */
 import { parseRecipe, registry, stylesIn } from '../../effects'
-import { isGraph, isMerged, loopSeconds, secondsIn, type Picturable, type MotionStep, type Param, type Params, type PostStep, type Recipe } from '../../engine'
+import { isGraph, isMerged, loopOf, loopSeconds, secondsIn, type Picturable, type MotionStep, type Param, type Params, type PostStep, type Recipe } from '../../engine'
 import { motions, type Look } from '../../looks'
 import { stackOf, within } from '../layers/stack'
 import { withStep } from '../inspector/steps'
@@ -52,7 +52,7 @@ const finishing = (picture: Picturable): readonly PostStep[] => {
 /** Whether anything in the picture moves. */
 export const moves = (picture: Picturable): boolean => stylesIn(picture).some(lookMoves) || finishing(picture).some((step) => postRate(step) > 0)
 
-export const secondsOf = (picture: Picturable): number => (isGraph(picture) ? (picture.seconds ?? loopSeconds.default) : secondsIn(picture))
+export const secondsOf = (picture: Picturable): number => (isGraph(picture) ? loopOf(picture) : secondsIn(picture))
 
 export const frameCount = (seconds: number, fps = previewFps): number => seconds * fps
 
