@@ -218,3 +218,61 @@ export function takers(type: PortType): NodeType[] {
 export function update<T extends NodeType>(graph: Graph, id: string, settings: Partial<Omit<NodeOf<T>, 'id' | 'type'>>): Graph {
   return withNodes(graph, graph.nodes.map((node) => (node.id === id ? ({ ...node, ...settings } as GraphNode) : node)))
 }
+
+/** With the inputs `a` and `b` of a merge in each other's places, each with its settings. */
+export function swapInputs(graph: Graph, id: string, a: number, b: number): Graph {
+  const node = nodeOf(graph, id)
+  if (node?.type !== 'merge' || a === b) return graph
+  const count = Math.max(node.inputs.length, a + 1, b + 1)
+  const inputs: MergeInput[] = Array.from({ length: count }, (_, i) => node.inputs[i] ?? { blend: 'normal', opacity: 1 })
+  ;[inputs[a], inputs[b]] = [inputs[b]!, inputs[a]!]
+  while (inputs.length && isBlank(inputs.at(-1)!)) inputs.pop()
+  return update<'merge'>(graph, id, { inputs })
+}
+
+/** The first port of a node that takes this type and has nothing wired to it. */
+export const freePort = (graph: Graph, id: string, type: PortType): Port | undefined => {
+  const node = nodeOf(graph, id)
+  return node && portsOf(node).find((port) => port.type === type && !port.from)
+}
+
+/**
+ * With nodes that belong together, such as those of a look, added under new names. Their photo is
+ * the one `source` names, or the graph's own, or a new one. `entry` are the ports that took the
+ * photo, and `end` is the node whose picture is the group's.
+ */
+export function addGroup(graph: Graph, group: Graph, source?: string): { graph: Graph; ids: string[]; entry: Omit<Wire, 'from'>[]; end: string } | undefined {
+  const theirs = new Set(group.nodes.filter((node) => node.type === 'photo').map(({ id }) => id))
+  let base = graph
+  let photo = source ?? graph.nodes.find((node) => node.type === 'photo')?.id
+  const added: string[] = []
+  if (photo === undefined) {
+    const made = add(base, 'photo')
+    if (!made.id) return
+    base = made.graph
+    photo = made.id
+    added.push(photo)
+  }
+  const rest = group.nodes.filter((node) => !theirs.has(node.id))
+  const taken = idsOf(base)
+  const ids = new Map<string, string>()
+  for (const { id } of rest) {
+    const next = freeId(taken, id)
+    ids.set(id, next)
+    taken.add(next)
+  }
+  if (full(base, 'photo', rest.length) || full(base, 'style', rest.filter((node) => node.type === 'style').length)) return
+  const entry: Omit<Wire, 'from'>[] = []
+  const nodes = rest.map((node) =>
+    portsOf(node).reduce(
+      (now, port) => {
+        if (!port.from) return now
+        const from = theirs.has(port.from) ? photo : ids.get(port.from)
+        if (theirs.has(port.from)) entry.push({ to: ids.get(node.id)!, port: port.id })
+        return wired(now, port.id, from)
+      },
+      { ...node, id: ids.get(node.id)! } as GraphNode,
+    ),
+  )
+  return { graph: withNodes(base, [...base.nodes, ...nodes]), ids: [...added, ...nodes.map(({ id }) => id)], entry, end: ids.get(group.output!)! }
+}
