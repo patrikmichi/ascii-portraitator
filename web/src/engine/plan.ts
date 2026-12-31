@@ -59,6 +59,11 @@ export interface Plan {
   seconds: number
   /** The nodes on the way to the output that are left out of the picture. */
   left: readonly Need[]
+  /**
+   * Refused where it would hold too much memory. Said of a graph; a recipe of version 1 or 2 is
+   * drawn at every size.
+   */
+  limited?: boolean
 }
 
 /** Checks a recipe of version 1 and fills it in. */
@@ -278,7 +283,7 @@ export function compile(graph: Graph, registry: Registry, read: Read, has: (pict
     const [first] = left
     throw new RecipeError(first!.field, first!.problem)
   }
-  return { out: step(value), seconds, left }
+  return { out: step(value), seconds, left, limited: true }
 }
 
 /** The steps that draw a merged recipe. */

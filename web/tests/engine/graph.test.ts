@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { graphOf, parseGraph, parsePicture, parseRecipe, recipeOf, registry } from '../../src/effects'
 import { looks } from '../../src/looks'
-import { compile, looksOf, memoryBudget, mostNodes, mostStyles, RecipeError, type Graph } from '../../src/engine'
+import { compile, looksOf, planOfMerged, memoryBudget, mostNodes, mostStyles, RecipeError, type Graph } from '../../src/engine'
 import { createMerger, type MergeHost } from '../../src/engine/merged'
 
 type Node = Record<string, unknown> & { id: string; type: string }
@@ -197,6 +197,42 @@ const held = (nodes: object[], size: number) => {
   const image = { width: size, height: size, data: new Uint8ClampedArray() }
   return createMerger(host).cost({ image }, plan(graph(nodes)), { size, tileSize: 1024 })
 }
+
+test('a graph is refused where it holds too much, and a recipe of version 1 or 2 nowhere', async () => {
+  expect(plan(graph([photo, style('a')])).limited).toBe(true)
+  const looked = ['a', 'b', 'c', 'd'].map((id) => ({ id, type: 'look', style: { id: 'ascii' } }))
+  expect(planOfMerged(parsePicture({ version: 2, nodes: [...looked.slice(0, 2), { id: 'm', type: 'merge', inputs: ['a', 'b'] }] }) as never).limited).toBeUndefined()
+})
+
+test('no merged recipe holds as much as a graph may, at the largest size', async () => {
+  const host = { registry, context: () => ({ maxTexture: 16384 }) } as unknown as MergeHost<unknown>
+  const merger = createMerger(host)
+  const image = { width: 8192, height: 8192, data: new Uint8ClampedArray() }
+  const looks = ['a', 'b', 'c', 'd'].map((id) => ({ id, type: 'look', style: { id: 'ascii' } }))
+  let most = 0
+  /** Every way of laying four looks and up to four merges over one another. */
+  const walk = async (ids: string[], merges: [string, string][]) => {
+    if (merges.length) {
+      // Effects that read copies of the picture, which are held beside it.
+      const post = [{ id: 'kaleidoscope' }, { id: 'bloom' }]
+      const nodes = [...looks, ...merges.map((inputs, i) => ({ id: `m${i}`, type: 'merge', inputs, post }))]
+      let picture
+      try {
+        picture = parsePicture({ version: 2, nodes })
+      } catch {
+        picture = undefined
+      }
+      if (picture) most = Math.max(most, await merger.cost({ image }, planOfMerged(picture as never), { size: 8192, tileSize: 1024 }))
+    }
+    if (merges.length === 4) return
+    for (const a of ids) for (const b of ids) if (a < b) await walk([...ids, `m${merges.length}`], [...merges, [a, b]])
+    for (const a of ids) for (const b of ids) if (a > b) await walk([...ids, `m${merges.length}`], [...merges, [a, b]])
+  }
+  await walk(['a', 'b', 'c', 'd'], [])
+  // Above what one picture and a blend take, so that the walk has found merges that wait.
+  expect(most).toBeGreaterThan(4 * 8192 * 8192 * 4)
+  expect(most).toBeLessThanOrEqual(memoryBudget)
+}, 120_000)
 
 test('what a graph holds at a size grows with the pictures kept waiting, and not with a chain', async () => {
   const picture = 8192 * 8192 * 4

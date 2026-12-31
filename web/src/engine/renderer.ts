@@ -1495,10 +1495,9 @@ export function createRenderer(registry: Registry) {
 
   /**
    * What draws an input: the steps of a graph or of a merged picture, or the recipe itself where it
-   * can be drawn alone. A graph that a recipe can say is drawn as that recipe. `limited` marks a
-   * graph of its own, which is refused where it would hold too much memory; a recipe is always drawn.
+   * can be drawn alone. A graph that a recipe can say is drawn as that recipe.
    */
-  function resolve(photo: Photo, input: Picturable, { sides }: RenderOptions): { plan: Plan; limited?: boolean } | { recipe: Recipe } {
+  function resolve(photo: Photo, input: Picturable, { sides }: RenderOptions): { plan: Plan } | { recipe: Recipe } {
     if (sides) merger.retain(sides)
     let recipe: AnyRecipe
     let self = sides?.self
@@ -1507,7 +1506,7 @@ export function createRenderer(registry: Registry) {
       const graph = parseGraph(input, registry, read)
       const plan = compile(graph, registry, read, given(photo))
       const said = recipeOfPlan(plan, registry, read, graph.nodes.map(({ id }) => id))
-      if (!said) return { plan, limited: true }
+      if (!said) return { plan }
       recipe = said
       self = plan.out.id
     } else {
@@ -1519,14 +1518,13 @@ export function createRenderer(registry: Registry) {
     return { plan: { out, seconds: secondsIn(recipe), left: [] } }
   }
 
-  async function mergedPicture<T>(
+  function mergedPicture<T>(
     photo: Photo,
-    { plan, limited }: { plan: Plan; limited?: boolean },
+    plan: Plan,
     { size, tileSize = 1024, region, preview, phase, sides }: RenderOptions,
     take: (drawn: Stage) => T,
   ): Promise<T> {
     const options = { size, tileSize, region, preview, phase }
-    if (limited) await merger.check(photo, plan, options)
     return merger.draw(photo, plan, options, sides, take)
   }
 
@@ -1651,7 +1649,7 @@ export function createRenderer(registry: Registry) {
     async render(photo: Photo, input: Picturable, options: RenderOptions): Promise<Rendering> {
       const resolved = resolve(photo, input, options)
       if ('plan' in resolved) {
-        const image = await mergedPicture(photo, resolved, options, (drawn) => cropped(merger.read(drawn), drawn, options.region))
+        const image = await mergedPicture(photo, resolved.plan, options, (drawn) => cropped(merger.read(drawn), drawn, options.region))
         return { image, cells: createCellGrid(1, 1) }
       }
       const { recipe } = resolved
@@ -1670,7 +1668,7 @@ export function createRenderer(registry: Registry) {
       if ('recipe' in resolved) return lettered(photo, resolved.recipe, options)
       const turn = ++asked
       forgetBelow()
-      const shown = await mergedPicture(photo, resolved, options, (drawn) => {
+      const shown = await mergedPicture(photo, resolved.plan, options, (drawn) => {
         if (turn === asked) began = performance.now()
         const { region } = options
         if ('image' in drawn) return createImageBitmap(cropped(drawn.image, drawn, region))

@@ -124,8 +124,8 @@ interface Rendering<S> {
   jobs: Map<Step, Map<string, Job>>
   reads: Map<Step, Reading<S>>
   mattes: Map<string, Matte>
-  /** The masks that a picture is to be read for. */
-  wanted: Set<string>
+  /** The masks that a picture is to be read for, and the step that each is read of. */
+  wanted: Map<string, Step>
   produced: Set<Step>
   digests: Map<Step, string>
   /** Drawings in the middle of being laid over one another, which nothing else holds. */
@@ -182,8 +182,17 @@ export function createMerger<S>(host: MergeHost<S>) {
   const kept = new Map<string, Map<string, Kept>>()
   /** By owner, node, input and size, the mask last drawn there. */
   const mattes = new Map<string, { owner: string; node: string; key: string; matte: Matte }>()
-  /** What the rendering under way still takes, which nothing may let go of. */
-  const pinned = new Set<Kept>()
+  /**
+   * What the rendering under way still takes, which nothing may let go of, and how many of its
+   * drawings and reads do: steps with the same name and content share one kept entry.
+   */
+  const pinned = new Map<Kept, number>()
+  const pin = (entry: Kept) => pinned.set(entry, (pinned.get(entry) ?? 0) + 1)
+  const unpin = (entry: Kept) => {
+    const holders = pinned.get(entry)! - 1
+    if (holders) pinned.set(entry, holders)
+    else pinned.delete(entry)
+  }
   /** One rendering at a time, so that none releases what another still reads. */
   let queue: Promise<unknown> = Promise.resolve()
   const moves = new WeakMap<Step, boolean>()
@@ -248,7 +257,7 @@ export function createMerger<S>(host: MergeHost<S>) {
     drop(sides.owner, slot)
     if (!slots) kept.set(sides.owner, (slots = new Map()))
     slots.set(slot, entry)
-    pinned.add(entry)
+    pin(entry)
     trim(loose)
     return true
   }
@@ -422,7 +431,7 @@ export function createMerger<S>(host: MergeHost<S>) {
       if (made && made.gpu === host.context()) {
         job.made = made
         job.entry = entry
-        pinned.add(entry!)
+        pin(entry!)
       }
     }
     job.readers++
@@ -435,7 +444,7 @@ export function createMerger<S>(host: MergeHost<S>) {
       const at = readingAt(options)
       const entry = found(rendering.sides, `${step.id} ${step.kind} read`, keyOf(step, rendering, at))
       rendering.reads.set(step, (reading = { at, readers: 0, ...(entry && { entry, value: entry.value as Read<S> }) }))
-      if (entry) pinned.add(entry)
+      if (entry) pin(entry)
       else want(rendering, step, at)
     }
     reading.readers++
@@ -462,7 +471,7 @@ export function createMerger<S>(host: MergeHost<S>) {
           const before = !rendering.dry && [...mattes.values()].find((each) => each.key === key)
           if (before) rendering.mattes.set(key, before.matte)
           else {
-            rendering.wanted.add(key)
+            rendering.wanted.set(key, mask.from)
             wantRead(rendering, mask.from, options)
           }
         }
@@ -479,7 +488,7 @@ export function createMerger<S>(host: MergeHost<S>) {
   function give(rendering: Rendering<S>, step: Step, options: SideOptions): void {
     const job = jobAt(rendering, step, options)
     if (--job.readers) return
-    if (job.entry) pinned.delete(job.entry)
+    if (job.entry) unpin(job.entry)
     else {
       release(job.made!.drawn, job.made!.gpu)
       rendering.loose -= bytesOf(job.made!.drawn)
@@ -492,7 +501,7 @@ export function createMerger<S>(host: MergeHost<S>) {
   function giveRead(rendering: Rendering<S>, step: Step): void {
     const reading = rendering.reads.get(step)!
     if (--reading.readers) return
-    if (reading.entry) pinned.delete(reading.entry)
+    if (reading.entry) unpin(reading.entry)
     else {
       if (!rendering.dry) host.drop(reading.value!.source)
       rendering.loose -= readBytes(reading.value!.photo)
@@ -640,7 +649,11 @@ export function createMerger<S>(host: MergeHost<S>) {
     const slot = at && `${at.owner} ${at.node} ${at.input} ${options.preview ? options.size : undefined}`
     let matte = rendering.mattes.get(key) ?? (dry ? undefined : [...mattes.values()].find((each) => each.key === key)?.matte)
     if (!matte) {
-      const input = from && rendering.reads.get(from)!.value!
+      // A mask of the same content may read another step, which draws the same; one read is asked
+      // for, of the step that was met first.
+      const source = from && rendering.wanted.get(key)!
+      if (source) await produce(rendering, source)
+      const input = source && rendering.reads.get(source)!.value!
       if (dry) {
         const { width, height } = wholeOf(photo, { ...options, size: readSize })
         matte = { width, height, data: new Uint8Array() }
@@ -650,7 +663,7 @@ export function createMerger<S>(host: MergeHost<S>) {
         matte = await host.matte(input?.photo ?? photo, recipe, settings, options, input?.source)
         hold(rendering, matte.data.byteLength)
       }
-      if (from) giveRead(rendering, from)
+      if (source) giveRead(rendering, source)
     }
     rendering.mattes.set(key, matte)
     if (at && slot) {
@@ -671,7 +684,6 @@ export function createMerger<S>(host: MergeHost<S>) {
     for (const { options } of todo) {
       const own: (Matte | undefined)[] = []
       for (const [input, { mask }] of step.over.entries()) {
-        if (mask?.from) await produce(rendering, mask.from)
         own.push(mask && (await matteFor(mask, options, rendering, at && { ...at, input })))
       }
       found.push(own)
@@ -779,7 +791,7 @@ export function createMerger<S>(host: MergeHost<S>) {
       jobs: new Map(),
       reads: new Map(),
       mattes: new Map(),
-      wanted: new Set(),
+      wanted: new Map(),
       produced: new Set(),
       digests: new Map(),
       scratch: new Set(),
@@ -813,6 +825,8 @@ export function createMerger<S>(host: MergeHost<S>) {
    */
   function draw<T>(photo: Photo, plan: Plan, options: SideOptions, sides: Sides | undefined, take: (drawn: Drawn) => T): Promise<T> {
     return alone(async () => {
+      // In the queue, so that pictures come in the order they were asked for.
+      if (plan.limited) await check(photo, plan, options)
       const rendering = newRendering(photo, plan, sides)
       try {
         want(rendering, plan.out, options)
@@ -839,21 +853,22 @@ export function createMerger<S>(host: MergeHost<S>) {
     return rendering.peak
   }
 
+  /** Refuses a plan that takes too much memory at a size, before anything of it is drawn. */
+  async function check(photo: Photo, plan: Plan, options: SideOptions): Promise<void> {
+    const bytes = await cost(photo, plan, options)
+    if (bytes <= memoryBudget) return
+    const { width, height } = wholeOf(photo, options)
+    const megabytes = (value: number) => Math.round(value / (1024 * 1024))
+    throw new RecipeError(
+      'nodes',
+      `take ${megabytes(bytes)} MB at ${width}×${height}px, and a rendering may take ${megabytes(memoryBudget)} MB: draw it smaller, or merge one input after another instead of merges into merges`,
+    )
+  }
+
   return {
     draw,
     read: pixelsOf,
     cost,
-    /** Refuses a plan that takes too much memory at a size, before anything of it is drawn. */
-    async check(photo: Photo, plan: Plan, options: SideOptions): Promise<void> {
-      const bytes = await cost(photo, plan, options)
-      if (bytes <= memoryBudget) return
-      const { width, height } = wholeOf(photo, options)
-      const megabytes = (value: number) => Math.round(value / (1024 * 1024))
-      throw new RecipeError(
-        'nodes',
-        `take ${megabytes(bytes)} MB at ${width}×${height}px, and a rendering may take ${megabytes(memoryBudget)} MB: draw it smaller, or merge one input after another instead of merges into merges`,
-      )
-    },
     matte: (photo: Photo, plan: Plan, mask: StepMask) =>
       alone(async () => {
         const rendering = newRendering(photo, plan, undefined)
@@ -861,8 +876,8 @@ export function createMerger<S>(host: MergeHost<S>) {
         try {
           if (mask.from) {
             wantRead(rendering, mask.from, options)
+            rendering.wanted.set(matteKey(mask, options, rendering), mask.from)
             demand(rendering, mask.from)
-            await produce(rendering, mask.from)
           }
           return (await matteFor(mask, options, rendering))!
         } finally {

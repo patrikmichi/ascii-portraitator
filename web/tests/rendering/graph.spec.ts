@@ -765,3 +765,149 @@ test('a light mask over a picture that moves is read again when the loop gets an
   })
   expect(differing).toBe(0)
 })
+
+test('two chains of texts share a kept drawing until both have had it', async ({ page }) => {
+  const made = await page.evaluate(async () => {
+    const { effects, engine, portrait } = window.studio
+    let contexts = 0
+    const get = OffscreenCanvas.prototype.getContext
+    OffscreenCanvas.prototype.getContext = function (this: OffscreenCanvas, ...args: unknown[]) {
+      if (args[0] === 'webgl2') contexts++
+      return (get as (...args: unknown[]) => unknown).apply(this, args)
+    } as typeof get
+    const picture = (words: string, amount: number) => {
+      const text = (id: string, content: string) => ({ id, type: 'text', input: 'photo', text: { content, size: 0.2 } })
+      // Drawings enough between the two that the first is trimmed away, unless it is still held.
+      const chain = Array.from({ length: 43 }, (_, i) => ({ id: `g${i}`, type: 'effect', input: i ? `g${i - 1}` : 'photo', effect: 'grain', params: { amount } }))
+      const nodes = [
+        { id: 'photo', type: 'photo' },
+        text('one', words),
+        text('two', `${words} ${words}`),
+        ...chain,
+        { id: 'm', type: 'merge', inputs: [{ from: 'one' }, { from: 'g42', opacity: 0.5 }, { from: 'two', opacity: 0.5 }] },
+      ]
+      return { picture: effects.parseGraph({ version: 3, nodes, output: 'm' }), sides: { owner: 'flow', nodes: nodes.map(({ id }) => id) } }
+    }
+    const photo = portrait()
+    const renderer = engine.createRenderer(effects.registry)
+    for (const [words, amount] of [['A', 0.3], ['B', 0.6]] as const) {
+      const { picture: given, sides } = picture(words, amount)
+      ;(await renderer.renderBitmap(photo, given, { size: 2048, sides })).close()
+    }
+    return contexts
+  })
+  // A drawing released too soon fails the picture, which is then drawn again on a new context.
+  expect(made).toBe(1)
+})
+
+test('pictures come in the order asked, and a refused graph leaves the queue going', async ({ page }) => {
+  const results = await page.evaluate(async () => {
+    const { effects, engine, portrait } = window.studio
+    const parse = (nodes: object[]) => effects.parseGraph({ version: 3, nodes, output: (nodes.at(-1) as { id: string }).id })
+    const photo = { id: 'photo', type: 'photo' }
+    const grain = (id: string, input: string) => ({ id, type: 'effect', input, effect: 'grain' })
+    const long: object[] = [photo]
+    for (let i = 0; i < 60; i++) long.push(grain(`g${i}`, i ? `g${i - 1}` : 'photo'))
+    const large: object[] = [photo, { id: 'm0', type: 'effect', input: 'photo', effect: 'grain' }]
+    for (let i = 1; i <= 8; i++) {
+      large.push(grain(`g${i}`, 'photo'), { id: `m${i}`, type: 'merge', inputs: [{ from: `g${i}` }, { from: `m${i - 1}` }] })
+    }
+    const renderer = engine.createRenderer(effects.registry)
+    const order: string[] = []
+    const draw = (name: string, nodes: object[], size: number) =>
+      renderer.renderBitmap(portrait(), parse(nodes), { size }).then(
+        () => order.push(name),
+        () => order.push(`${name} refused`),
+      )
+    await Promise.all([draw('long', long, 600), draw('refused', large, 8192), draw('short', [photo, grain('g', 'photo')], 300)])
+    return order
+  })
+  expect(results).toEqual(['long', 'refused refused', 'short'])
+})
+
+/** A graph as copying and pasting makes them: nodes again with their wires, shared ones, masks. */
+function generated(seed: number) {
+  let state = seed
+  const random = (below: number) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return Math.floor((state / 2 ** 32) * below)
+  }
+  const pick = <T,>(from: readonly T[]) => from[random(from.length)]!
+  type Node = Record<string, unknown> & { id: string; type: string }
+  const nodes: Node[] = [{ id: 'photo', type: 'photo' }]
+  /** The nodes that give a picture. */
+  const pictures = ['photo']
+  let styles = 0
+  let next = 0
+  const add = (node: Record<string, unknown> & { type: string }, picture = true) => {
+    const id = `n${++next}`
+    nodes.push({ ...node, id })
+    if (picture) pictures.push(id)
+    return id
+  }
+  /** Few inputs to choose from, so that nodes with the same content arise. */
+  const input = () => (random(2) ? pick(pictures.slice(0, 3)) : pick(pictures))
+  for (let i = 0; i < 14; i++) {
+    const kind = pick(['effect', 'effect', 'style', 'text', 'adjust', 'copy', 'copy', 'merge', 'merge'])
+    if (kind === 'effect') add({ type: kind, input: input(), effect: pick(['grain', 'vignette', 'bloom']) })
+    if (kind === 'style' && styles < 4) {
+      styles++
+      add({ type: kind, input: input(), style: { id: pick(['ascii', 'mosaic']) } })
+    }
+    if (kind === 'text') add({ type: kind, input: input(), text: { content: pick(['A', 'B']), size: 0.2 } })
+    if (kind === 'adjust') add({ type: kind, input: input(), adjust: { auto: false } })
+    if (kind === 'copy' && nodes.length > 1) {
+      const node = pick(nodes.slice(1))
+      if (node.type !== 'style' && node.type !== 'mask') add(node)
+    }
+    if (kind === 'merge') {
+      const inputs = Array.from({ length: 2 + random(3) }, () => {
+        const mask = random(3) ? undefined : add({ type: 'mask', source: pick(['light', 'dark', 'person']), input: pick(pictures) }, false)
+        return { from: input(), opacity: pick([1, 0.5]), blend: pick(['normal', 'multiply', 'screen']), ...(mask && { mask }) }
+      })
+      add({ type: kind, inputs })
+    }
+  }
+  // Several sides at the end: two of the same kind over different steps, and what came last.
+  const twins = ['x', 'y'].map(() => add({ type: 'effect', input: 'photo', effect: 'grain' }))
+  const [first, second] = twins.map((twin) => add({ type: 'mask', source: 'light', input: twin }, false))
+  const left = add({ type: 'merge', inputs: [{ from: 'photo' }, { from: pick(pictures), mask: first }] })
+  const right = add({ type: 'merge', inputs: [{ from: 'photo' }, { from: pick(pictures), mask: second }] })
+  const output = add({ type: 'merge', inputs: [{ from: left }, { from: right, opacity: 0.5 }, { from: pick(pictures), opacity: 0.5 }] })
+  return { version: 3, nodes, output }
+}
+
+test('generated graphs of copied and shared nodes, masks and several sides draw the same twice', async ({ page }) => {
+  test.setTimeout(180_000)
+  const failed = await page.evaluate(
+    async (graphs) => {
+      const { effects, engine, portrait, compare } = window.studio
+      const photo = portrait()
+      const failed: string[] = []
+      for (const [i, given] of graphs.entries()) {
+        try {
+          const picture = effects.parseGraph(given)
+          const renderer = engine.createRenderer(effects.registry)
+          const sides = { owner: 'flow', nodes: given.nodes.map(({ id }) => id) }
+          const shown = async () => {
+            const bitmap = await renderer.renderBitmap(photo, picture, { size: 240, sides, preview: true })
+            const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', { willReadFrequently: true })!
+            context.drawImage(bitmap, 0, 0)
+            return context.getImageData(0, 0, bitmap.width, bitmap.height)
+          }
+          const exported = async () => (await renderer.render(photo, picture, { size: 240 })).image
+          for (const draw of [shown, exported]) {
+            const { differing } = compare(await draw(), await draw())
+            if (differing) failed.push(`graph ${i}: ${differing} pixels differ`)
+          }
+          renderer.dispose()
+        } catch (error) {
+          failed.push(`graph ${i}: ${(error as Error).message}`)
+        }
+      }
+      return failed
+    },
+    Array.from({ length: 24 }, (_, i) => generated(i + 1)),
+  )
+  expect(failed).toEqual([])
+})
