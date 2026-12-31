@@ -252,41 +252,50 @@ export function createMerger(host: MergeHost) {
         { seed: node.seed, grid: [1, 1] },
       )
     let result: Drawn
-    if ('target' in under && 'target' in over) {
-      const target = gpu.target(area.width, area.height)
-      draw(target, under.target.texture, over.target.texture, [area.x, area.y], [area.width, area.height])
-      result = { area, target }
-    } else {
-      const image = new ImageData(area.width, area.height)
-      const target = gpu.target(Math.min(tile, area.width), Math.min(tile, area.height))
-      for (const part of planTiles(area.width, area.height, tile)) {
-        const [first, second] = [under, over].map((each) => {
-          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, area.width)
-          gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, part.x)
-          gl.pixelStorei(gl.UNPACK_SKIP_ROWS, part.y)
-          const { data } = (each as { image: ImageData }).image
-          const texture = gpu.texture('RGBA8', part.width, part.height, new Uint8Array(data.buffer))
-          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0)
-          gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0)
-          gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0)
-          return texture
-        })
-        draw(target, first!, second!, [area.x + part.x, area.y + part.y], [part.width, part.height])
-        gl.pixelStorei(gl.PACK_ROW_LENGTH, area.width)
-        gl.pixelStorei(gl.PACK_SKIP_PIXELS, part.x)
-        gl.pixelStorei(gl.PACK_SKIP_ROWS, part.y)
-        gl.readPixels(0, 0, part.width, part.height, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(image.data.buffer))
-        gl.pixelStorei(gl.PACK_ROW_LENGTH, 0)
-        gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0)
-        gl.pixelStorei(gl.PACK_SKIP_ROWS, 0)
-        gpu.release([], [first, second])
+    /** What the blend has made and not handed on, which goes also when it fails. */
+    const scratch: { targets: Target[]; textures: (WebGLTexture | undefined)[] } = { targets: [], textures: [coverage] }
+    try {
+      if ('target' in under && 'target' in over) {
+        const target = gpu.target(area.width, area.height)
+        scratch.targets.push(target)
+        draw(target, under.target.texture, over.target.texture, [area.x, area.y], [area.width, area.height])
+        result = { area, target }
+      } else {
+        const image = new ImageData(area.width, area.height)
+        const target = gpu.target(Math.min(tile, area.width), Math.min(tile, area.height))
+        scratch.targets.push(target)
+        for (const part of planTiles(area.width, area.height, tile)) {
+          const [first, second] = [under, over].map((each) => {
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, area.width)
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, part.x)
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, part.y)
+            const { data } = (each as { image: ImageData }).image
+            const texture = gpu.texture('RGBA8', part.width, part.height, new Uint8Array(data.buffer))
+            scratch.textures.push(texture)
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0)
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0)
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0)
+            return texture
+          })
+          draw(target, first!, second!, [area.x + part.x, area.y + part.y], [part.width, part.height])
+          gl.pixelStorei(gl.PACK_ROW_LENGTH, area.width)
+          gl.pixelStorei(gl.PACK_SKIP_PIXELS, part.x)
+          gl.pixelStorei(gl.PACK_SKIP_ROWS, part.y)
+          gl.readPixels(0, 0, part.width, part.height, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(image.data.buffer))
+          gl.pixelStorei(gl.PACK_ROW_LENGTH, 0)
+          gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0)
+          gl.pixelStorei(gl.PACK_SKIP_ROWS, 0)
+          gpu.release([], scratch.textures.splice(1))
+        }
+        result = { area, image }
       }
-      gpu.release([target], [])
-      result = { area, image }
+      gpu.check(`a merge of ${whole.width}×${whole.height}px`)
+      // A drawing on the card is the result itself, and stays.
+      if ('target' in result) scratch.targets.pop()
+      return result
+    } finally {
+      gpu.release(scratch.targets, scratch.textures)
     }
-    gpu.release([], [coverage])
-    gpu.check(`a merge of ${whole.width}×${whole.height}px`)
-    return result
   }
 
   /**
@@ -338,18 +347,23 @@ export function createMerger(host: MergeHost) {
 
     /** The two inputs laid over one another at one size, or what `slot` still holds of them. */
     const merged = async (at: SideOptions, size: { width: number; height: number }, slot?: string): Promise<Made> => {
-      const first = await node(photo, picture, each.inputs[0], at, sides, rendering)
-      const second = await node(photo, picture, each.inputs[1], at, sides, rendering)
-      const key = JSON.stringify([first.key, second.key, each.blend, each.opacity, each.mask])
-      const made = (slot !== undefined && found(sides, slot, key)) || {
-        drawn: blend(first.drawn, second.drawn, each, matte, size),
-        key,
-        gpu: host.context(),
-        temporary: true,
+      const inputs: Made[] = []
+      // The inputs are let go of also when the other one or the blend fails, as after a lost context.
+      try {
+        for (const input of each.inputs) inputs.push(await node(photo, picture, input, at, sides, rendering))
+        const [first, second] = inputs as [Made, Made]
+        const key = JSON.stringify([first.key, second.key, each.blend, each.opacity, each.mask])
+        return (
+          (slot !== undefined && found(sides, slot, key)) || {
+            drawn: blend(first.drawn, second.drawn, each, matte, size),
+            key,
+            gpu: host.context(),
+            temporary: true,
+          }
+        )
+      } finally {
+        for (const input of inputs) done(input)
       }
-      done(first)
-      done(second)
-      return made
     }
 
     const full = { ...options, region: region && area }
@@ -368,14 +382,15 @@ export function createMerger(host: MergeHost) {
     )
     const base = await merged(full, whole)
     const reduced: { made: Made; width: number; height: number }[] = []
-    for (const size of sizes) {
-      const small = fitSize(whole, size)
-      reduced.push({ made: await merged({ ...options, size, region: undefined }, wholeOf(photo, { ...options, size })), ...small })
-    }
-    const moving = options.phase !== undefined
-    const key = JSON.stringify([base.key, reduced.map(({ made }) => made.key), each.post, each.seed, moving && options.phase, secondsIn(picture), options.tileSize])
-    let result = found(sides, slot, key)
-    if (!result) {
+    try {
+      for (const size of sizes) {
+        const small = fitSize(whole, size)
+        reduced.push({ made: await merged({ ...options, size, region: undefined }, wholeOf(photo, { ...options, size })), ...small })
+      }
+      const moving = options.phase !== undefined
+      const key = JSON.stringify([base.key, reduced.map(({ made }) => made.key), each.post, each.seed, moving && options.phase, secondsIn(picture), options.tileSize])
+      const same = found(sides, slot, key)
+      if (same) return same
       const resized: Drawn[] = []
       const drawn = await host.effects(photo, chainOf(picture, each.post, each.seed), options, (width, height) => {
         if (width === whole.width && height === whole.height) return base.drawn
@@ -387,11 +402,11 @@ export function createMerger(host: MergeHost) {
         return sized
       })
       for (const each of resized) release(each, host.context())
-      result = keep(sides, slot, id, key, drawn)
+      return keep(sides, slot, id, key, drawn)
+    } finally {
+      done(base)
+      for (const { made } of reduced) done(made)
     }
-    done(base)
-    for (const { made } of reduced) done(made)
-    return result
   }
 
   /** A drawing of the whole picture at another size, which rounding or a limit of the card asks for. */

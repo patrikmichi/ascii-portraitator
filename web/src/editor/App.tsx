@@ -31,7 +31,7 @@ import type { FlowControl } from './flow/FlowView'
 import { leavesOf, nodeIds, outputs, pictureOf as nodePicture, shownOutput, shownPicture } from './flow/merges'
 import { SidePicker } from './SidePicker'
 import { carried, renumbered, type Positions } from './flow/positions'
-import { committed, openedDoc, presetDoc, reduce, showing, start, type Doc, type Source } from './history'
+import { committed, openedDoc, presetDoc, reduce, showing, start, textsLeftOut, type Doc, type Source } from './history'
 import { showInPanel } from './inspector/showInPanel'
 import { contentField } from './text/TextSettings'
 import { addedText, changedText, newText, removedText, textsOf, withTexts } from './text/texts'
@@ -195,6 +195,15 @@ export function App({ session }: { session: Session }) {
     [act],
   )
   const undo = useCallback(() => travel('undo'), [travel])
+  /** Applies a whole picture, and says what of the texts on the one before did not fit into it. */
+  const apply = useCallback(
+    (doc: Doc, keepsMotion?: boolean) => {
+      const left = textsLeftOut(doc, latest.current)
+      dispatch({ type: 'apply', doc, ...(keepsMotion && { keepsMotion }) })
+      if (left) toast(`Left out ${left} ${left === 1 ? 'text' : 'texts'}`, { id: offerId, cancel: undefined, action: { label: 'Undo', onClick: () => travel('undo') } })
+    },
+    [travel],
+  )
   const redo = useCallback(() => travel('redo'), [travel])
   const { result } = cutout
   const { mask, painting, failed: unpainted } = useBrushed(result, strokes)
@@ -384,8 +393,10 @@ export function App({ session }: { session: Session }) {
   /** The offer to take the whole of a look after all, and the step it was made at. */
   const offer = useRef<{ after?: Doc }>(undefined)
   const settings = useRef(present.recipe)
+  const latest = useRef(present)
   useEffect(() => {
     settings.current = present.recipe
+    latest.current = present
     if (!offer.current) return
     if (!offer.current.after) offer.current.after = present
     else if (offer.current.after !== present) {
@@ -480,7 +491,7 @@ export function App({ session }: { session: Session }) {
       // A look that brings a motion plays it.
       if ((doc.branches?.list ?? [doc]).some(({ recipe }) => moves(recipe)) && !reducedMotion()) clock.restart()
       // A merged look takes the place of the branches, layers and all.
-      if (!layered || doc.branches) return dispatch({ type: 'apply', doc, keepsMotion: true })
+      if (!layered || doc.branches) return apply(doc, true)
       const whole = doc.recipe.layers !== undefined
       const update = (now: Recipe) => {
         const next = whole ? withStack(now, doc.recipe) : withLook(now, edited, doc.recipe)
@@ -494,11 +505,11 @@ export function App({ session }: { session: Session }) {
       const made = whole ? 'Changed the layers' : `Changed layer ${edited + 1}`
       toast(changes ? made : whole ? 'The layers have this look' : `Layer ${edited + 1} has this look`, {
         id: offerId,
-        action: { label: 'Use whole look', onClick: () => dispatch({ type: 'apply', doc, keepsMotion: true }) },
+        action: { label: 'Use whole look', onClick: () => apply(doc, true) },
         cancel: changes ? { label: 'Undo', onClick: () => travel('undo') } : undefined,
       })
     },
-    [ensurePhoto, act, looks, presets, layered, edited, travel, clock],
+    [ensurePhoto, act, apply, looks, presets, layered, edited, travel, clock],
   )
   /** The look the gallery marks: of layers, the one that the chosen layer is drawn as. */
   const marked = useMemo(() => {
@@ -593,7 +604,7 @@ export function App({ session }: { session: Session }) {
     if (!storePresets(next)) return false
     setPresets(next)
     if (naming === 'new') {
-      dispatch({ type: 'apply', doc: presetDoc(saved) })
+      apply(presetDoc(saved))
       const pictured = looksIn(saved.recipe).some((each) => each.backdrop === 'picture')
       toast.success('Look saved', pictured ? { description: 'Your background picture is not part of it.' } : undefined)
     }
@@ -662,9 +673,9 @@ export function App({ session }: { session: Session }) {
       .then(() => navigator.clipboard.readText())
       .then(readLook, () => 'malformed' as const)
     if (read === 'malformed') return setImporting(true)
-    dispatch({ type: 'apply', doc: openedDoc('Pasted settings', read) })
+    apply(openedDoc('Pasted settings', read))
     toast.success('Settings pasted')
-  }, [])
+  }, [apply])
   const openShortcuts = useCallback(() => setListing(true), [])
 
   const openSaving = useCallback(() => {
@@ -826,9 +837,9 @@ export function App({ session }: { session: Session }) {
   )
 
   const bring = useCallback((recipe: AnyRecipe) => {
-    dispatch({ type: 'apply', doc: openedDoc('Shared look', recipe) })
+    apply(openedDoc('Shared look', recipe))
     announce('Shared look opened')
-  }, [])
+  }, [apply])
 
   // A shared look is taken from the address once, which then holds it no longer.
   useEffect(() => {
@@ -1121,7 +1132,7 @@ export function App({ session }: { session: Session }) {
                     exportNode={exportNode}
                     onApply={(doc) => {
                       act()
-                      dispatch({ type: 'apply', doc, keepsMotion: true })
+                      apply(doc, true)
                     }}
                     lookOf={({ kind, id }) => {
                       const recipe = originOf({ kind, id })

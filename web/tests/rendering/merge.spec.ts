@@ -325,3 +325,72 @@ test('a merged picture comes through a graphics context lost at any of its draws
   )
   expect(results).toEqual([])
 })
+
+test('a graphics context lost at any draw of a merged picture leaves no drawing behind in the next one', async ({ page }) => {
+  const results = await page.evaluate(
+    async ({ left, right }) => {
+      const { engine, effects, portrait } = window.studio
+      let count = 0
+      let lost = 0
+      const proto = WebGL2RenderingContext.prototype as unknown as Record<string, (...args: unknown[]) => unknown>
+      for (const name of ['drawArrays', 'drawArraysInstanced']) {
+        const draw = proto[name]!
+        proto[name] = function (this: WebGL2RenderingContext, ...args: unknown[]) {
+          if (++count === lost) this.getExtension('WEBGL_lose_context')!.loseContext()
+          return draw.apply(this, args)
+        }
+      }
+      /** The textures and framebuffers that each context holds. */
+      const live = new WeakMap<object, Set<object>>()
+      const held = (gl: object) => live.get(gl) ?? live.set(gl, new Set()).get(gl)!
+      for (const kind of ['Texture', 'Framebuffer']) {
+        const [create, remove] = [proto[`create${kind}`]!, proto[`delete${kind}`]!]
+        proto[`create${kind}`] = function (this: object) {
+          const made = create.apply(this) as object
+          held(this).add(made)
+          return made
+        }
+        proto[`delete${kind}`] = function (this: object, ...args: unknown[]) {
+          held(this).delete(args[0] as object)
+          return remove.apply(this, args)
+        }
+      }
+      const merge = (id: string, inputs: [string, string], post: object[] = []) => ({ id, type: 'merge', inputs, post })
+      const pictures = {
+        'a shared node': [left, right, merge('m', ['left', 'right']), merge('top', ['m', 'left'])],
+        'bloom over a merge': [left, right, merge('top', ['left', 'right'], [{ id: 'bloom' }])],
+      }
+      const leftOver: string[] = []
+      for (const [name, nodes] of Object.entries(pictures)) {
+        const renderer = engine.createRenderer(effects.registry)
+        const picture = effects.parsePicture({ version: 2, adjust: { auto: false }, nodes })
+        const draw = async () => {
+          await renderer.render(portrait(), picture, { size: 300 })
+          return held(renderer.context).size
+        }
+        /** What a rendering leaves in a context that was new when it started. */
+        const fresh = async () => {
+          renderer.context.getExtension('WEBGL_lose_context')!.loseContext()
+          await new Promise((done) => setTimeout(done, 50))
+          return draw()
+        }
+        lost = 0
+        count = 0
+        await draw()
+        const draws = count
+        const clean = await fresh()
+        for (let at = 1; at <= draws; at++) {
+          await fresh()
+          count = 0
+          lost = at
+          const after = await draw()
+          lost = 0
+          if (after > clean) leftOver.push(`${name}, draw ${at}: ${after - clean} objects more`)
+        }
+      }
+      return leftOver
+    },
+    { left, right },
+  )
+  expect(results).toEqual([])
+})

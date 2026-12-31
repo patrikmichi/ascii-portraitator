@@ -1,4 +1,4 @@
-import { isMerged, maxTexts, type AnyRecipe, type PostStep, type Recipe, type Turn } from '../engine'
+import { isMerged, maxTexts, type AnyRecipe, type PostStep, type Recipe, type Text, type Turn } from '../engine'
 import { parseRecipe, registry } from '../effects'
 import type { Picture } from './background/picture'
 import type { Stroke } from './cutout/mask'
@@ -110,17 +110,34 @@ function sidesOf(branches: Branches, id: number): number[] {
 }
 
 /**
- * A merged look without texts of its own takes those of every side of the picture that was shown
- * onto its topmost side, which is selected so that they can be edited.
+ * What a merged look without texts of its own takes over from the picture that was shown: the
+ * texts of every side of it, as many as one look holds. Those on top are kept first, and they are
+ * listed last, so that what lay on top is still drawn over the rest.
  */
-function keepingBranchTexts(doc: Doc, now: Doc): Doc {
-  const branches = doc.branches!
-  if (branches.list.some(({ recipe }) => recipe.texts)) return doc
+function takenTexts(doc: Doc, now: Doc): { texts: Text[]; left: number } {
+  if (!doc.branches || doc.branches.list.some(({ recipe }) => recipe.texts)) return { texts: [], left: 0 }
   const shown = now.branches
     ? sidesOf(now.branches, shownOutput(now.branches)).map((id) => now.branches!.list.find((branch) => branch.id === id)!.recipe)
     : [now.recipe]
-  const texts = shown.flatMap(textsOf).slice(0, maxTexts)
+  let texts: Text[] = []
+  let left = 0
+  for (const recipe of shown) {
+    const own = textsOf(recipe)
+    const room = Math.min(own.length, maxTexts - texts.length)
+    texts = [...own.slice(own.length - room), ...texts]
+    left += own.length - room
+  }
+  return { texts, left }
+}
+
+/** How many texts of the shown picture applying `doc` would leave out. */
+export const textsLeftOut = (doc: Doc, now: Doc): number => takenTexts(doc, now).left
+
+/** Puts the texts taken over onto the topmost side, which is selected so that they can be edited. */
+function keepingBranchTexts(doc: Doc, now: Doc): Doc {
+  const { texts } = takenTexts(doc, now)
   if (!texts.length) return doc
+  const branches = doc.branches!
   const [top] = sidesOf(branches, shownOutput(branches))
   const list = branches.list.map((branch) => (branch.id === top ? { ...branch, recipe: { ...branch.recipe, texts } } : branch))
   return showing(doc, { ...branches, list, selected: top! })

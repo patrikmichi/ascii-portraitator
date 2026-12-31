@@ -374,3 +374,21 @@ test('a saved merged look asks for a picture any side needs, and tells that JPG 
   await expect(dialog).toContainText('the person mask covers everything')
   await expect(dialog).not.toContainText('JPG has no transparency')
 })
+
+test('a merged look that cannot take all the texts says how many it left out, and Undo brings them back', async ({ page }) => {
+  await page.addInitScript(() => {
+    const texts = ['One', 'Two', 'Three'].map((content) => ({ content, x: 0.5, y: 0.5 }))
+    const look = (id: string, own: object = {}) => ({ id, type: 'look', style: { id: 'ascii' }, ...own })
+    const of = (own: object) => ({ version: 2, nodes: [look('a', own), look('b', own), { id: 'm', type: 'merge', inputs: ['a', 'b'] }] })
+    const saved = [{ id: 'x', name: 'Lettered', recipe: of({ texts }) }, { id: 'y', name: 'Bare', recipe: of({}) }]
+    localStorage.setItem('portraitator-merged-presets', JSON.stringify(saved))
+  })
+  await openSample(page)
+  await page.getByRole('tab', { name: 'Saved' }).click()
+  await page.getByRole('radio', { name: 'Lettered' }).click()
+  await page.getByRole('radio', { name: 'Bare' }).click()
+  const told = page.getByText('Left out 2 texts')
+  await expect(told).toBeVisible()
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
+  await expect(page.getByRole('radio', { name: 'Lettered' })).toBeChecked()
+})

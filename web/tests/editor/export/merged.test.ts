@@ -2,7 +2,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { added, savedBranches, single, type Branches } from '../../../src/editor/flow/branches'
 import { mergeEffect, merged, pictureOf, setMerge, shownOutput } from '../../../src/editor/flow/merges'
-import { presetDoc, reduce, showing, start, type Doc } from '../../../src/editor/history'
+import { presetDoc, reduce, showing, start, textsLeftOut, type Doc } from '../../../src/editor/history'
 import { readKept, settingsEntry } from '../../../src/editor/keep/record'
 import { loadPresets, storePresets } from '../../../src/editor/presets'
 import { readProject, writeProject, type Decode } from '../../../src/editor/project/file'
@@ -124,8 +124,23 @@ test('a merged look takes the texts of every side of the shown picture, those on
     list: all.list.map((branch) => ({ ...branch, recipe: { ...branch.recipe, texts: lettered(branch.id === 1 ? 'Below' : 'Above') } })),
   }
   const { present } = apply(start(showing({ ...sided.list[0]! }, sided)), picture())
-  expect(shownTexts(present)).toEqual(['Above', 'Below'])
-  expect(present.recipe.texts?.map(({ content }) => content)).toEqual(['Above', 'Below'])
+  // The one on top is last, so that it is still drawn over the other.
+  expect(shownTexts(present)).toEqual(['Below', 'Above'])
+  expect(present.recipe.texts?.map(({ content }) => content)).toEqual(['Below', 'Above'])
+})
+
+test('what does not fit is left out from below, and told', () => {
+  const all = branches()
+  const sided: Branches = {
+    ...all,
+    list: all.list.map((branch) => ({ ...branch, recipe: { ...branch.recipe, texts: branch.id === 1 ? lettered('a', 'b', 'c') : lettered('x', 'y', 'z') } })),
+  }
+  const now = showing({ ...sided.list[0]! }, sided)
+  const doc = presetDoc({ id: 'x', name: 'x', recipe: picture() })
+  expect(textsLeftOut(doc, now)).toBe(2)
+  // The three on top and the topmost of those below, in the order they are drawn in.
+  expect(shownTexts(apply(start(now), picture()).present)).toEqual(['c', 'x', 'y', 'z'])
+  expect(textsLeftOut(presetDoc({ id: 'x', name: 'x', recipe: content('ascii').recipe }), now)).toBe(0)
 })
 
 test('a mask made of the cutout says what it does without one', () => {
