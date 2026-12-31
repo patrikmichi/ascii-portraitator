@@ -1,0 +1,108 @@
+import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react'
+import { DownloadIcon, EllipsisIcon } from 'lucide-react'
+import { memo, useContext, useEffect } from 'react'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { outputOf, type GraphNode, type PortType } from '../../engine'
+import { CardContext } from './context'
+import { portName } from './describe'
+import { portsOf } from './edit'
+import { cardWidth } from './layout'
+import { CompareBox, PreviewBox, usePreview } from './PreviewBox'
+
+export type CardData = { node: GraphNode; name: string; output: boolean; chosen: boolean }
+export type CardNode = Node<CardData, 'card'>
+
+/** How each type of wire is called; its shape on the port is in the style sheet. */
+export const portLabels: Record<PortType, string> = { picture: 'picture', mask: 'mask' }
+
+/** What a port's row says beside its name. */
+function summary(node: GraphNode, port: string): string | undefined {
+  if (node.type !== 'merge') return
+  const [kind, at] = port.split('.')
+  const input = node.inputs[Number(at)]
+  if (kind !== 'inputs' || !input?.from) return
+  return `${Number(at) ? `${input.blend.replace('-', ' ')}, ` : ''}${Math.round(input.opacity * 100)}%`
+}
+
+/** Nodes whose one picture can be the photo's at a press. */
+const takesPhoto = (node: GraphNode) => 'input' in node ? node.input === undefined && node.type !== 'mask' : ['text', 'adjust', 'style', 'effect', 'preview', 'export'].includes(node.type)
+
+function Body({ node, name }: { node: GraphNode; name: string }) {
+  const { need } = usePreview(node.id)
+  if (node.type === 'compare') return <CompareBox left={node.inputs[0]} right={node.inputs[1]} at={node.at} need={need} name={name} />
+  return <PreviewBox id={node.id} name={name} />
+}
+
+export const CanvasNode = memo(function CanvasNode({ data: { node, name, output, chosen } }: NodeProps<CardNode>) {
+  const { actions, disabled } = useContext(CardContext)!
+  const ports = portsOf(node)
+  const gives = outputOf(node.type)
+  const update = useUpdateNodeInternals()
+  // Ports that come or go move the others, which the wires have to follow.
+  useEffect(() => update(node.id), [ports.length, node.id, update])
+  return (
+    <div className={`rounded-xl border bg-card text-card-foreground shadow-md ${output ? 'border-foreground' : ''}`} style={{ width: cardWidth }}>
+      <div className="relative flex h-10 items-center gap-2 border-b pr-2 pl-3 pointer-coarse:h-12">
+        <h3 className="truncate text-sm font-semibold" title={name}>
+          {name}
+        </h3>
+        {output && <span className="shrink-0 rounded-sm bg-muted px-1 text-xs">Shown</span>}
+        {chosen && <span className="shrink-0 rounded-sm bg-muted px-1 text-xs">In Studio</span>}
+        <div className="nodrag nopan nokey ml-auto">
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label={`${name} menu`} className="pointer-coarse:size-10" />}>
+              <EllipsisIcon />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {(gives === 'picture' || node.type === 'preview' || node.type === 'export') && (
+                <DropdownMenuItem disabled={disabled || output} onClick={() => actions.show(node.id)}>
+                  Show in Studio
+                </DropdownMenuItem>
+              )}
+              {node.type === 'style' && (
+                <DropdownMenuItem disabled={disabled || chosen} onClick={() => actions.edit(node.id)}>
+                  Edit in Studio
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onClick={() => actions.copy(node.id)}>Copy</DropdownMenuItem>
+              <DropdownMenuItem disabled={disabled} onClick={() => actions.duplicate(node.id)}>
+                Duplicate
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={disabled} onClick={() => actions.remove(node.id)}>
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        {gives && <Handle type="source" id="out" position={Position.Right} className={`port-${gives}`} title={`Gives a ${portLabels[gives]}`} />}
+      </div>
+      {ports.length > 0 && (
+        <ul className="border-b py-1">
+          {ports.map(({ id, type }) => (
+            <li key={id} className="relative flex h-6 items-center justify-between gap-2 px-3 text-xs pointer-coarse:h-9">
+              <Handle type="target" id={id} position={Position.Left} className={`port-${type}`} title={`${portName(node, id)}, takes a ${portLabels[type]}`} />
+              <span className="text-muted-foreground">{portName(node, id)}</span>
+              <span className="truncate">{summary(node, id)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-col gap-2 p-2">
+        <Body node={node} name={name} />
+        {takesPhoto(node) && (
+          <Button variant="outline" className="nodrag nopan" disabled={disabled} onClick={() => actions.usePhoto(node.id)}>
+            Use the photo
+          </Button>
+        )}
+        {node.type === 'export' && (
+          <Button variant="outline" className="nodrag nopan" disabled={disabled || node.input === undefined} onClick={() => actions.exportNode(node.id)}>
+            <DownloadIcon />
+            Export
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+})
