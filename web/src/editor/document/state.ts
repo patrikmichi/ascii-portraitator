@@ -3,14 +3,14 @@
  * beside it. The document's `recipe`, `source`, `strength` and `bypassed` are those of the chosen
  * style, read from its nodes and written back into them.
  */
-import { parseRecipe } from '../../effects'
+import { parseGraph, parseRecipe } from '../../effects'
 import type { Recipe } from '../../engine'
 import type { Canvas } from '../canvas/types'
 import { single, type Branches } from '../flow/branches'
-import { carried } from '../flow/positions'
+import { carried, readPositions } from '../flow/positions'
 import type { Doc } from '../history'
 import { branchesOf, canvasOf, placed, type Branched, type Ids, type Mark, type Marks, type Positions } from './branches'
-import { chainOf, chosenStyle, rewritten } from './lens'
+import { behind, chainOf, chosenStyle, inStep, nodeOf, resultOf, rewritten } from './lens'
 
 /** For a style that came with no record of where it is from. */
 const unknown = (recipe: Recipe): Doc['source'] => ({ kind: 'opened', id: '', opened: { name: 'Canvas', recipe } })
@@ -41,11 +41,41 @@ export function withCanvas(doc: Doc, canvas: Canvas, marks: Marks): Doc {
   return { ...doc, recipe: chain.recipe, source, strength, bypassed, canvas: { ...canvas, chosen: id! }, marks: rest }
 }
 
+/** Whether a canvas could be kept and opened again. */
+function sound({ graph, positions }: Canvas): boolean {
+  try {
+    parseGraph(graph)
+    readPositions(positions)
+    return true
+  } catch (error) {
+    console.warn('The canvas is not changed to one that cannot be opened again', error)
+    return false
+  }
+}
+
+/**
+ * The canvas that a change made, with the output and the loop lengths that go with it: a style
+ * chosen outside the output's picture makes its own result the output.
+ */
+function followed(before: Canvas, next: Canvas): Canvas {
+  let { graph } = next
+  const chosen = nodeOf(graph, next.chosen)
+  if (next.chosen !== before.chosen && chosen?.type === 'style' && graph.output !== undefined && !behind(graph, graph.output).has(chosen.id)) {
+    graph = { ...graph, output: resultOf(graph, chosen.id) }
+  }
+  if (graph.nodes !== before.graph.nodes) graph = inStep(graph)
+  return graph === next.graph ? next : { ...next, graph }
+}
+
 /** The document with another canvas, or with another of its styles chosen. */
 export function onCanvas(doc: Doc, change: (canvas: Canvas) => Canvas): Doc {
   const made = doc.canvas ? { canvas: doc.canvas, marks: marksOf(doc) } : canvasOf(single(doc))
   const next = change(made.canvas)
-  return next === made.canvas ? doc : withCanvas(doc, next, made.marks)
+  if (next === made.canvas || !sound(next)) return doc
+  // What was known of a node goes with it, so that another of its name does not take it over.
+  const held = new Set(next.graph.nodes.map(({ id }) => id))
+  const marks = Object.fromEntries(Object.entries(made.marks).filter(([id]) => held.has(id)))
+  return withCanvas(doc, followed(made.canvas, next), marks)
 }
 
 /** The document of branches, showing the selected one. */

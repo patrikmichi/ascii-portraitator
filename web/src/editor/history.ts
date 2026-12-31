@@ -6,7 +6,7 @@ import type { Canvas } from './canvas/types'
 import type { Marks, Positions } from './document/branches'
 import { branchChanged, developedAs, movedCards, onCanvas, showing, withCanvas, written } from './document/state'
 import { chainOf, chosenStyle } from './document/lens'
-import { pictureOfDoc } from './document/picture'
+import { missingIn, pictureOfDoc } from './document/picture'
 import { canvasTexts, hasTexts, takenOver } from './document/texts'
 import { select, type Branches } from './flow/branches'
 import { branchesFrom, showOutput } from './flow/merges'
@@ -282,7 +282,8 @@ export function reduce(history: History, action: Action): History {
       const { strokes, frame, turn, picture, canvas, marks, recipe: now } = present
       if (action.doc.canvas) {
         // What draws the shown picture already, such as a look just saved of it, moves and replaces no node.
-        if (JSON.stringify(pictureOfDoc(action.doc)) === JSON.stringify(pictureOfDoc(present))) {
+        const drawn = !missingIn(present) && !missingIn(action.doc)
+        if (drawn && JSON.stringify(pictureOfDoc(action.doc)) === JSON.stringify(pictureOfDoc(present))) {
           return commit(change(commit(history), { ...present, source: action.doc.source }))
         }
         // Otherwise a picture of several styles takes the place of all the nodes there were.
@@ -309,14 +310,17 @@ export function reduce(history: History, action: Action): History {
       return action.transient ? made : commit(made)
     }
     case 'canvas': {
-      const done = action.transient ? history : commit(history)
-      const next = onCanvas(done.present, action.update)
-      if (next === done.present) return done
-      // Choosing another style is no step, as selecting a branch is none.
-      const { canvas } = done.present
-      if (canvas && next.canvas!.graph === canvas.graph && next.canvas!.positions === canvas.positions) return { ...done, present: next }
-      const made = change(done, next)
-      return action.transient ? made : commit(made)
+      // Applied onto the change still being made, which a last change that is not transient ends.
+      const end = (made: History) => (action.transient ? made : commit(made))
+      const next = onCanvas(history.present, action.update)
+      if (next === history.present) return end(history)
+      const { canvas } = history.present
+      // Choosing another style, and with it the shown output, is no step, as selecting a branch is none.
+      const chose = canvas && next.canvas!.chosen !== canvas.chosen
+      if (canvas && next.canvas!.positions === canvas.positions && (chose ? next.canvas!.graph.nodes === canvas.graph.nodes : next.canvas!.graph === canvas.graph)) {
+        return end({ ...history, present: next })
+      }
+      return end(change(history, next))
     }
     case 'places': {
       const done = commit(history)

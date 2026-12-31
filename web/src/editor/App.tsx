@@ -33,7 +33,8 @@ import { leavesOf, nodeIds, outputs, pictureOf as nodePicture, shownOutput } fro
 import { SidePicker } from './SidePicker'
 import type { Positions } from './flow/positions'
 import { committed, openedDoc, presetDoc, reduce, start, textsLeftOut, type Doc, type Source } from './history'
-import { pictureOfDoc } from './document/picture'
+import { chosenStyle } from './document/lens'
+import { missingIn, pictureOfDoc } from './document/picture'
 import { savedNodes } from './document/saved'
 import { showing, viewOf, withCanvas } from './document/state'
 import { showInPanel } from './inspector/showInPanel'
@@ -152,7 +153,9 @@ export function App({ session }: { session: Session }) {
   const positions = graphView?.positions ?? none
   /** The canvas holds more than Studio and the branches of the Flow screen can say. */
   const free = present.canvas !== undefined && !graphView
-  const styled = !free || present.canvas!.graph.nodes.some((node) => node.type === 'style')
+  const styled = !free || chosenStyle(present.canvas!.graph, present.canvas!.chosen) !== undefined
+  /** Why the output gives no picture, if it gives none. */
+  const lacking = missingIn(present)
   const { added, local, reload } = useModels()
   const providers = useMemo(() => [...added, ...(local?.providers ?? [])], [added, local])
   const cutout = useCutout(current, providers, announce)
@@ -252,13 +255,14 @@ export function App({ session }: { session: Session }) {
       loaded && !waiting
         ? () => {
             finishCrop()
+            if (lacking) return void toast.error(lacking)
             // A picture file holds the frame on screen.
             clock.pause()
             setExportOf(undefined)
             setExporting(true)
           }
         : undefined,
-    [loaded, waiting, finishCrop, clock],
+    [loaded, waiting, finishCrop, clock, lacking],
   )
   const closeExport = useCallback(() => setExporting(false), [])
 
@@ -697,6 +701,8 @@ export function App({ session }: { session: Session }) {
   const copySettings = useCallback(async () => {
     finishCrop()
     try {
+      const lacks = missingIn(settled)
+      if (lacks) return void toast.error(lacks)
       await navigator.clipboard.writeText(JSON.stringify(pictureOfDoc(settled)))
       toast.success('Settings copied')
     } catch (error) {
@@ -720,8 +726,10 @@ export function App({ session }: { session: Session }) {
 
   const openSaving = useCallback(() => {
     finishCrop()
+    const lacks = missingIn(settled)
+    if (lacks) return void toast.error(lacks)
     setNaming('new')
-  }, [finishCrop])
+  }, [settled, finishCrop])
   const closedByKey = useRef(false)
   const toggleLooks = useCallback(() => {
     closedByKey.current = false
@@ -901,6 +909,8 @@ export function App({ session }: { session: Session }) {
   }, [bring, restoring])
   const share = useCallback(() => {
     finishCrop()
+    const lacks = missingIn(settled)
+    if (lacks) return void toast.error(lacks)
     setShared(pictureOfDoc(settled))
   }, [settled, finishCrop])
   const closeShare = useCallback(() => setShared(undefined), [])
@@ -1230,6 +1240,7 @@ export function App({ session }: { session: Session }) {
                 }
                 recipe={present.recipe}
                 artwork={artwork}
+                lacking={lacking}
                 clock={clock}
                 opening={opening}
                 problem={problem}

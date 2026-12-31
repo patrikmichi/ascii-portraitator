@@ -1,25 +1,44 @@
 /** What the document draws. */
 import { recipeOf } from '../../effects'
-import type { Graph, Picturable } from '../../engine'
+import { RecipeError, type Graph, type Picturable } from '../../engine'
 import { shownPicture } from '../flow/merges'
 import type { Doc } from '../history'
 import { chainOf, chosenStyle } from './lens'
 import { viewOf } from './state'
 
-const drawn = new WeakMap<Graph, Picturable>()
+/** A picture, or in words for whoever builds the canvas what it lacks to give one. */
+type Drawn = { picture: Picturable; missing?: never } | { picture?: never; missing: string }
+
+const drawn = new WeakMap<Graph, Drawn>()
+
+function draw(graph: Graph): Drawn {
+  try {
+    return { picture: recipeOf(graph) ?? graph }
+  } catch (error) {
+    if (!(error instanceof RecipeError)) throw error
+    const [, at] = /^nodes\[(\d+)\]/.exec(error.field) ?? []
+    const problem = error.message.slice(error.field.length + 2).replace(/^need /, 'needs ')
+    return { missing: at === undefined ? 'Choose the picture to draw.' : `The ${graph.nodes[Number(at)]!.type} node ${problem}.` }
+  }
+}
 
 /** Of a canvas that branches do not say: its output, or the end of the chosen style's chain without one. */
-function ofGraph(graph: Graph, chosen: string | undefined): Picturable | undefined {
+function ofGraph(graph: Graph, chosen: string | undefined): Drawn {
   const chain = graph.output === undefined ? chainOf(graph, chosenStyle(graph, chosen)) : undefined
   const output = graph.output ?? chain?.tail.at(-1)?.id ?? chain?.style.id
-  if (output === undefined) return
+  if (output === undefined) return { missing: 'Choose the picture to draw.' }
   const shown = output === graph.output ? graph : { ...graph, output }
-  if (!drawn.has(shown)) drawn.set(shown, recipeOf(shown) ?? shown)
-  return drawn.get(shown)
+  if (!drawn.has(shown)) drawn.set(shown, draw(shown))
+  return drawn.get(shown)!
 }
 
-export function pictureOfDoc(doc: Doc): Picturable {
+function drawnOf(doc: Doc): Drawn {
   const view = viewOf(doc)
-  if (view) return shownPicture({ recipe: doc.recipe, branches: view.branches })
-  return ofGraph(doc.canvas!.graph, doc.canvas!.chosen) ?? doc.recipe
+  return view ? { picture: shownPicture({ recipe: doc.recipe, branches: view.branches }) } : ofGraph(doc.canvas!.graph, doc.canvas!.chosen)
 }
+
+/** Why the document gives no picture, if it gives none. */
+export const missingIn = (doc: Doc): string | undefined => drawnOf(doc).missing
+
+/** The picture of the document; the chosen style's recipe where it gives none. */
+export const pictureOfDoc = (doc: Doc): Picturable => drawnOf(doc).picture ?? doc.recipe

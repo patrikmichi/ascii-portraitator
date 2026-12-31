@@ -2,7 +2,7 @@
  * How a canvas is saved. One style in a chain is written as a recipe with the places of its cards,
  * as before; every other canvas as its graph, which versions before it refuse.
  */
-import { parseGraph, parseRecipe } from '../../effects'
+import { parseGraph } from '../../effects'
 import type { PostStep } from '../../engine'
 import type { Canvas } from '../canvas/types'
 import { readPositions, renumbered } from '../flow/positions'
@@ -23,16 +23,8 @@ export function plainOf(doc: Doc): Plain | undefined {
   const view = viewOf(doc)
   if (!view || view.branches.list.length > 1 || view.branches.merges) return
   const positions = renumbered(view.positions, [view.branches.list[0]!.id])
-  const usual = parseRecipe({ version: 1, style: doc.recipe.style })
-  // A node that changes nothing is built again only for the place of its card.
-  const lost = doc.canvas.graph.nodes.some(
-    (node) =>
-      (node.type === 'export' && !positions['1:output']) ||
-      (node.type === 'adjust' &&
-        !positions.adjust &&
-        JSON.stringify([node.adjust, node.faceDetail]) === JSON.stringify([usual.adjust, usual.faceDetail])),
-  )
-  return lost ? undefined : { positions, bypassed: doc.bypassed }
+  // A node that changes nothing and has no place of its own is not part of what is saved.
+  return { positions, bypassed: doc.bypassed }
 }
 
 /** What a project holds of a document's nodes. Where each style is from is not part of a project. */

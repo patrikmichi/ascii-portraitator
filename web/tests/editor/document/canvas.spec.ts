@@ -71,3 +71,32 @@ test('draws a shared canvas, sets its chosen style, keeps it and saves it', asyn
   expect(project.canvas.graph.nodes.map((node: { id: string }) => node.id)).toEqual(['photo', 'under', 'over'])
 
 })
+
+test('a canvas whose output gives nothing says what is missing and refuses an export, and is still kept and saved', async ({ page }) => {
+  await page.goto(link)
+  await drawn(page)
+  const save = async () => {
+    await button(page, 'Main menu').click()
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save project' }).click()])
+    return JSON.parse(await readFile(await file.path(), 'utf8'))
+  }
+  const project = await save()
+  delete project.canvas.graph.nodes[2].input
+  await page.getByLabel('Project file').setInputFiles({
+    name: 'unwired.portraitator',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(project)),
+  })
+  const reason = 'The style node needs a picture: wire one into it.'
+  const empty = page.getByRole('status').filter({ hasText: 'Nothing to draw yet' })
+  await expect(empty).toContainText(reason)
+  await button(page, 'Export').click()
+  await expect(page.locator('[data-sonner-toast][data-type=error]')).toContainText(reason)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  const { canvas } = await save()
+  expect(canvas.graph).toEqual(project.canvas.graph)
+  await page.reload()
+  await expect(empty).toContainText(reason)
+  expect((await save()).canvas).toEqual(canvas)
+})
