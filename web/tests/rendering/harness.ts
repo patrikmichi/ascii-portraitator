@@ -1,5 +1,6 @@
 import * as effects from '../../src/effects'
 import * as engine from '../../src/engine'
+import * as looks from '../../src/looks'
 import * as shapes from '../../src/engine/shapeMatch'
 import * as output from '../../src/export'
 import { detectFaces } from '../../src/portrait'
@@ -84,7 +85,7 @@ const headless = async () => ({
   ...(await import('../../src/headless/main')),
 })
 
-const studio = { engine, shapes, effects, output, detectFaces, recipe, cellColors, compare, png, load, decode, row, portrait, headless }
+const studio = { engine, looks, shapes, effects, output, detectFaces, recipe, cellColors, compare, png, load, decode, row, portrait, headless }
 
 declare global {
   interface Window {

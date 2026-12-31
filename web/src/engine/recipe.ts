@@ -1,5 +1,5 @@
 import { normalizeColor, palettes, type ColorMode, type Colors } from './color'
-import { curvePoints, type Curve, type CurvePoint } from './curve'
+import { curvePoints, sameValue, type Curve, type CurvePoint } from './curve'
 import type { Param, Params, ParamValue, Registry } from './effect'
 import { fonts, type FontId } from './font'
 import { textFontById, textFonts, type TextFontId, type TextWeight } from './textFont'
@@ -239,6 +239,9 @@ function paramValue(param: Param, value: unknown, field: string): ParamValue {
       return value
     case 'curve':
       return curve(value, field)
+    case 'point':
+      if (!Array.isArray(value) || value.length !== 2) throw new RecipeError(field, 'must be a point [x, y], each from 0 to 1')
+      return [number(value[0], `${field}[0]`, 0, 1), number(value[1], `${field}[1]`, 0, 1)]
   }
 }
 
@@ -248,7 +251,12 @@ function params(schema: readonly Param[], value: unknown, field: string): Params
     field,
     schema.map((param) => param.id),
   )
-  return Object.fromEntries(schema.map((param) => [param.id, paramValue(param, given[param.id], `${field}.${param.id}`)]))
+  return Object.fromEntries(
+    schema.flatMap((param) => {
+      const read = paramValue(param, given[param.id], `${field}.${param.id}`)
+      return param.leftOut && sameValue(read, param.default) ? [] : [[param.id, read]]
+    }),
+  )
 }
 
 function colors(value: unknown, field = 'color'): Recipe['color'] {

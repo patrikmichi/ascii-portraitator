@@ -14,9 +14,9 @@ import { SampleBar } from './SampleBar'
 import { CropBar } from './frame/CropBar'
 import { CropStage } from './frame/CropStage'
 import { Level } from './frame/Level'
-import { matrix, turnedSize } from './frame/turn'
+import { drawPhoto, turnedSize } from './frame/turn'
 import type { Stroke } from './cutout/mask'
-import { fitSize, maxSize, orientation, RecipeError, type AnyRecipe, type Recipe, type Rect, type Turn } from '../engine'
+import { fitSize, maxSize, orientation, RecipeError, type AnyRecipe, type PostStep, type Recipe, type Rect, type Turn } from '../engine'
 import { Dock, type DockProps } from './Dock'
 import { DropArea, type DropProps } from './DropArea'
 import type { EditorPhoto } from './photo'
@@ -26,6 +26,7 @@ import { frameAt, frameCount, moves, phaseAt, secondsOf } from './motion/recipe'
 import { useHeldTime, usePlaying } from './motion/useClock'
 import { whenStill } from './slide'
 import { TextFrames, type TextActions } from './text/TextFrames'
+import { Guides, type GuideActions } from './guides/Guides'
 import { createPreview, supportsWebGl2, type PreviewJob } from './preview'
 import { compareClips, drawnEnough, onPixels, panned, place, sharpPlace, visiblePart, zoomedAt, type Placement, type Point, type Drawn, type Size, type View } from './view'
 
@@ -103,7 +104,9 @@ export interface StyleError {
   message: string
 }
 
-interface Props extends DropProps, DockProps, TextActions {
+interface Props extends DropProps, DockProps, TextActions, GuideActions {
+  /** The effect whose handles are over the picture. */
+  guided: PostStep | undefined
   /** The text whose frame is marked. */
   chosenText: number | undefined
   /** Told the middle of what is in sight, as shares of the picture, where a new text goes. */
@@ -152,7 +155,7 @@ interface Props extends DropProps, DockProps, TextActions {
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, artwork, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling, clock } = props
+  const { photo, name, recipe, artwork, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling, clock, guided, onGuide, onCancel } = props
   const [viewport, box] = useBox()
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
@@ -326,15 +329,7 @@ export const Stage = memo(function Stage(props: Props) {
   useEffect(() => {
     const target = original.current
     if (!(bare || brush || compared) || !target || !image || !crop || !width) return
-    const source = new OffscreenCanvas(image.width, image.height)
-    source.getContext('2d')!.putImageData(image, 0, 0)
-    const scale = width / crop.width
-    target.width = width
-    target.height = Math.round(crop.height * scale)
-    const context = target.getContext('2d')!
-    context.setTransform(scale, 0, 0, scale, -crop.x * scale, -crop.y * scale)
-    context.transform(...matrix(image, drawnTurn))
-    context.drawImage(source, 0, 0)
+    drawPhoto(target, image, crop, drawnTurn, width)
   }, [bare, compared, brush, image, drawnTurn, crop?.x, crop?.y, crop?.width, crop?.height, width])
 
   // Until a new angle is drawn, and while it is dragged, what was drawn at another is tilted to it,
@@ -407,6 +402,14 @@ export const Stage = memo(function Stage(props: Props) {
     if (dx === undefined || !movable) return
     event.preventDefault()
     panBy(dx * 40, dy! * 40)
+  }
+  /** Pans to a handle or a text that Tab has reached outside the view. */
+  const reveal = ({ key, target, currentTarget }: KeyboardEvent) => {
+    if (key !== 'Tab' || target === currentTarget) return
+    const box = currentTarget.getBoundingClientRect()
+    const at = (target as Element).getBoundingClientRect()
+    const into = (start: number, end: number, from: number, to: number) => (start < from ? from - start : end > to ? to - end : 0)
+    panBy(into(at.left, at.right, box.left, box.right), into(at.top, at.bottom, box.top, box.bottom))
   }
 
   // The brush paints on the part in sight, which keeps its canvas no larger than the stage.
@@ -490,6 +493,7 @@ export const Stage = memo(function Stage(props: Props) {
             aria-description={movable ? 'Drag, scroll or use the arrow keys to move the view.' : undefined}
             tabIndex={movable && !cropping ? 0 : undefined}
             onKeyDown={movable ? nudge : undefined}
+            onKeyUp={reveal}
             onPointerDown={(event) => {
               if (brush || event.button !== 0) return
               pressed.current = local(event)
@@ -505,13 +509,14 @@ export const Stage = memo(function Stage(props: Props) {
               if (at && Math.hypot(at.x - from.x, at.y - from.y) < 4) onPick(undefined)
             }}
             onPointerCancel={release}
-            className={`relative size-full overflow-hidden ${movable ? 'cursor-grab touch-none active:cursor-grabbing' : 'touch-none'}`}
+            // Focus would scroll a box that only hides what is past its edges, and the view is panned instead.
+            className={`relative size-full overflow-clip ${movable ? 'cursor-grab touch-none active:cursor-grabbing' : 'touch-none'}`}
           >
             <div
               data-testid="picture"
               data-slide="move"
               // The crop has the photo itself to show, and the artwork would lie behind it.
-              className={`absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px] ${covered ? 'invisible' : ''} ${tilt || tiltPhoto ? 'overflow-hidden' : ''}`}
+              className={`absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px] ${covered ? 'invisible' : ''} ${tilt || tiltPhoto ? 'overflow-clip' : ''}`}
               style={laid}
             >
               <div className="absolute inset-0" style={tilt}>
@@ -556,6 +561,9 @@ export const Stage = memo(function Stage(props: Props) {
                   onDelete={onDelete}
                   onEdit={onEdit}
                 />
+              )}
+              {guided && laid && crop && !cropping && !brush && !compared && !bare && (
+                <Guides key={guided.id} step={guided} size={laid} onGuide={onGuide} onCommit={onCommit} onCancel={onCancel} />
               )}
               {pending.length > 0 && <PendingStrokes released={pending} crop={crop!} />}
               {brush && brushed && (

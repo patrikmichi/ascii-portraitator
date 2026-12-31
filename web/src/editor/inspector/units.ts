@@ -6,7 +6,7 @@ export interface Unit {
 
 const plain: Unit = { suffix: '', scale: 1 }
 
-/** For factors shown as percentages of their usual 1, which fall outside what `unitOf` reads so. */
+/** For numbers shown as percentages of 1 that fall outside what `unitOf` reads so. */
 export const factor: Unit = { suffix: '%', scale: 100 }
 
 /**
@@ -15,7 +15,8 @@ export const factor: Unit = { suffix: '%', scale: 100 }
  */
 export function unitOf(param: { id: string; min: number; max: number; integer?: boolean | undefined }): Unit {
   if (param.max === 360 || param.id === 'angle' || param.id === 'hue') return { suffix: '°', scale: 1 }
-  if (param.id === 'saturation') return factor
+  // Saturation, and Bloom's radius and Vignette's size, are factors or shares that pass 1.
+  if (['saturation', 'area', 'scale'].includes(param.id)) return factor
   if (!param.integer && param.min >= -1 && param.max <= 1) return { suffix: '%', scale: 100 }
   return plain
 }

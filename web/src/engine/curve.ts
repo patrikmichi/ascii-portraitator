@@ -50,8 +50,8 @@ export function curveFunction(points: Curve): (x: number) => number {
   }
 }
 
-/** Whether two values of a setting are the same, curves point by point. */
+/** Whether two values of a setting are the same, curves and points number by number. */
 export function sameValue(one: ParamValue | undefined, other: ParamValue | undefined): boolean {
   if (typeof one !== 'object' || typeof other !== 'object') return one === other
-  return one.length === other.length && one.every(([x, y], i) => x === other[i]![0] && y === other[i]![1])
+  return JSON.stringify(one) === JSON.stringify(other)
 }
