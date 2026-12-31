@@ -49,6 +49,12 @@ describe.each(names)('saved %s', (name) => {
     expect(back.positions).toEqual(positions)
   })
 
+  test('gives the same branches each time it is read, so that their nodes are not drawn again', () => {
+    const { canvas, marks } = opened(name)
+    const [one, other] = [branchesOf(canvas, marks, source)!, branchesOf({ ...canvas, positions: {} }, marks, source)!]
+    for (const [i, branch] of one.branches.list.entries()) expect(other.branches.list[i]).toBe(branch)
+  })
+
   test('has in every style a chain that says its branch, and writes nothing for the same one', () => {
     const { branches, canvas } = opened(name)
     for (const { id, recipe } of branches.list) {

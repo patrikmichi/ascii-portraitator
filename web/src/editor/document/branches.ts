@@ -186,13 +186,16 @@ export function branchesOf({ graph, positions, chosen }: Canvas, marks: Marks, s
     for (const each of chain.tail) named(each.type === 'text' ? `${number}:text:${texts++}` : `${number}:effect:${each.effect}`, each.id)
     ends.set(chain.tail.at(-1)?.id ?? id, number)
     const mark = marks[id]
-    list.push({
-      id: number,
-      recipe: chain.recipe,
-      source: mark?.source ?? source(chain.recipe),
-      ...(mark?.strength && { strength: mark.strength }),
-      ...(mark?.bypassed?.length && { bypassed: mark.bypassed }),
-    })
+    // The same object while it says the same, so that its nodes are not drawn again.
+    list.push(
+      kept<Branch>({
+        id: number,
+        recipe: chain.recipe,
+        source: mark?.source ?? source(chain.recipe),
+        ...(mark?.strength && { strength: mark.strength }),
+        ...(mark?.bypassed?.length && { bypassed: mark.bypassed }),
+      }),
+    )
   }
   const joined: Merge[] = []
   for (const node of merges) {

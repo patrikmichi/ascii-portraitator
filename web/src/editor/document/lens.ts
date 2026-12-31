@@ -29,7 +29,7 @@ export function kept<T>(value: T): T {
   const found = held.get(key) as T | undefined
   held.delete(key)
   held.set(key, found ?? value)
-  if (held.size > 64) held.delete(held.keys().next().value!)
+  if (held.size > 256) held.delete(held.keys().next().value!)
   return found ?? value
 }
 
