@@ -22,9 +22,11 @@ interface Props {
   onChange(value: string): void
 }
 
-/** Four or fewer short options are shown side by side, others in a list, with a search when it is long. */
+/** Options that fit side by side are shown so, others in a list, with a search when it is long. */
 export function SelectSetting({ label, value, initial, options, disabled, onChange }: Props) {
-  const segmented = options.length <= 4 && options.reduce((sum, option) => sum + option.label.length, 0) <= 26
+  // The parts are equally wide, so the longest name decides; its padding is as wide as three characters.
+  const longest = Math.max(...options.map((option) => option.label.length))
+  const segmented = options.length <= 4 && options.length * (longest + 3) <= 38
   const chosen = options.find((option) => option.value === value)
   const onReset = initial === undefined || value === initial ? undefined : () => onChange(initial)
 

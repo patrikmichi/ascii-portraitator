@@ -212,7 +212,8 @@ test('takes its texts into a saved look, a copied one and the files', async ({ p
   await frames(page).focus()
   await page.keyboard.press('Delete')
   await expect(frames(page)).toHaveCount(0)
-  await page.getByRole('tab', { name: /^Saved/ }).click()
+  await page.getByRole('button', { name: /^Which looks/ }).click()
+  await page.getByRole('menuitemradio', { name: 'Saved' }).click()
   await page.getByRole('radio', { name: 'With words', exact: true }).click()
   await expect(frames(page)).toHaveAccessibleName('Text Carried')
 

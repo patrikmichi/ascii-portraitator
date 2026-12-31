@@ -38,7 +38,7 @@ function EffectRow({ effect, recipe, cutout, disabled, bypassed, change, commit 
       </label>
       <Reveal value={step}>
         {(step) => (
-          <div className="mb-4 flex flex-col gap-4 pt-1 pl-3">
+          <div className="mb-4 flex flex-col gap-4 pt-1">
             <EffectSettings effect={effect} step={step} recipe={recipe} cutout={cutout} disabled={disabled} change={change} commit={commit} />
           </div>
         )}

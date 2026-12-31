@@ -81,7 +81,7 @@ function Row({ label, on, disabled, note, onSwitch, children }: {
           }}
         />
       </label>
-      <Reveal value={on || undefined}>{() => <div className="mb-4 flex flex-col gap-4 pt-1 pl-3">{children()}</div>}</Reveal>
+      <Reveal value={on || undefined}>{() => <div className="mb-4 flex flex-col gap-4 pt-1">{children()}</div>}</Reveal>
     </li>
   )
 }

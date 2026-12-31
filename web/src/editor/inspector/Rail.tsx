@@ -42,7 +42,7 @@ export function Rail({ effects }: { effects: number }) {
                 <TabsTrigger
                   value={section}
                   aria-label={count ? `${sectionName[section]}, ${count} on` : sectionName[section]}
-                  className="relative size-10 min-h-0 rounded-lg border border-transparent hover:bg-muted aria-selected:border-foreground pointer-coarse:size-11 short:size-9"
+                  className="relative size-10 min-h-0 rounded-lg hover:bg-muted aria-selected:bg-muted pointer-coarse:size-11 short:size-9"
                 />
               }
             >

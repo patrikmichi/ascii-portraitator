@@ -1,11 +1,11 @@
-import { PanelLeftCloseIcon, PanelLeftOpenIcon, PencilIcon, SearchIcon, StarIcon, Trash2Icon, XIcon } from 'lucide-react'
+import { ListFilterIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PencilIcon, SearchIcon, StarIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { useMedia } from '@/lib/media'
 import { RadioGroup, RadioGroupCard } from '@/components/ui/radio-group'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { Look } from '../looks'
 import { categories, listing, shortName, tabs, type Category, type Listed, type Tab } from './catalog'
@@ -154,7 +154,7 @@ export const Looks = memo(function Looks(props: Props) {
     )
 
   const panel = (
-      <Tabs value={tab} onValueChange={(next) => setTab(next as Tab)} className="h-full w-(--gallery) min-w-0 narrow:w-full short:w-full">
+      <div className="flex h-full min-h-0 flex-col w-(--gallery) min-w-0 narrow:w-full short:w-full">
         <div className="flex h-12 shrink-0 items-center justify-between pr-2 pl-4 narrow:hidden short:hidden">
           {heading}
           <IconButton ref={hide} label="Hide looks" leaves onClick={(event) => collapse(true, event.detail === 0)}>
@@ -166,30 +166,43 @@ export const Looks = memo(function Looks(props: Props) {
           effects
         ) : (
           <>
-            {/* A filter in force keeps its field, so that it can be cleared. */}
-            <div className={`relative mx-3 shrink-0 ${query ? 'narrow:mt-2' : 'narrow:hidden'} short:mt-2`}>
-              <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="search"
-                aria-label="Search looks"
-                placeholder="Search name or tag"
-                className="pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              {query && (
-                <IconButton label="Clear search" size="icon-xs" className="absolute top-1/2 right-1.5 -translate-y-1/2" onClick={() => setQuery('')}>
-                  <XIcon />
-                </IconButton>
-              )}
+            <div className="mx-3 flex shrink-0 gap-1 narrow:mt-2 short:mt-2">
+              <div className="relative min-w-0 flex-1">
+                <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="search"
+                  aria-label="Search looks"
+                  placeholder="Search name or tag"
+                  className="pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+                {query && (
+                  <IconButton label="Clear search" size="icon-xs" className="absolute top-1/2 right-1.5 -translate-y-1/2" onClick={() => setQuery('')}>
+                    <XIcon />
+                  </IconButton>
+                )}
+              </div>
+              <DropdownMenu>
+                {/* Grey while the list is narrowed, as the choice itself is out of sight. */}
+                <DropdownMenuTrigger
+                  render={
+                    <IconButton label={`Which looks: ${tab}`} className={`shrink-0 ${tab === 'Explore' ? '' : 'bg-accent text-foreground'}`}>
+                      <ListFilterIcon />
+                    </IconButton>
+                  }
+                />
+                <DropdownMenuContent align="end">
+                  <DropdownMenuRadioGroup aria-label="Which looks" value={tab} onValueChange={(next) => setTab(next as Tab)}>
+                    {tabs.map((each) => (
+                      <DropdownMenuRadioItem key={each} value={each}>
+                        {each}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
-            <TabsList variant="line" aria-label="Which looks" className="mt-1 shrink-0 px-4">
-              {tabs.map((each) => (
-                <TabsTrigger key={each} value={each}>
-                  {each}
-                </TabsTrigger>
-              ))}
-            </TabsList>
             <ChipRow chosen={category} className="shrink-0 py-2 narrow:py-1">
               {/* The padding is inside, so that the focus ring of the outer chips is not cut off. */}
               <ToggleGroup
@@ -236,7 +249,7 @@ export const Looks = memo(function Looks(props: Props) {
             </ScrollArea>
           </>
         )}
-      </Tabs>
+      </div>
   )
 
   return (

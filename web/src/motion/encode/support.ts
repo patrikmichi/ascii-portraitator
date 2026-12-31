@@ -8,7 +8,7 @@ import type { Size, Support } from '.'
 // is for a browser that does not take one.
 export const formats = {
   mp4: { codec: 'avc', name: 'H.264', bitsPerPixel: 0.4, quantizer: undefined, type: 'video/mp4' },
-  webm: { codec: 'vp9', name: 'VP9', bitsPerPixel: 0.2, quantizer: 90, type: 'video/webm' },
+  webm: { codec: 'vp9', name: 'VP9', bitsPerPixel: 0.2, quantizer: 60, type: 'video/webm' },
 } as const
 
 export type VideoFormat = keyof typeof formats

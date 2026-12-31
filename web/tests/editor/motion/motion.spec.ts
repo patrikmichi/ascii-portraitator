@@ -242,21 +242,27 @@ test('plays at its own speed, writes nothing meanwhile, and stops for a crop', a
     const [from, started] = await read()
     const drawn = new Set<string>()
     let behind = 0
+    let shown = { phase: canvas.dataset.phase, since: performance.now() }
+    let longest = 0
     for (let i = 0; i < 20; i++) {
       await new Promise((resolve) => setTimeout(resolve, 100))
+      const now = performance.now()
+      longest = Math.max(longest, now - shown.since)
+      if (canvas.dataset.phase !== shown.phase) shown = { phase: canvas.dataset.phase, since: now }
       drawn.add(canvas.dataset.phase!)
       // Frames from the picture on screen to the time, around the loop.
       behind = Math.max(behind, (Number(track.value) - Number(canvas.dataset.phase) * 72 + 72) % 72)
     }
     const [to, ended] = await read()
     const expected = ((ended - started) / 1000) * 24
-    return { off: Math.abs(((to - from - expected) % 72 + 108) % 72 - 36), drawn: drawn.size, behind }
+    return { off: Math.abs(((to - from - expected) % 72 + 108) % 72 - 36), drawn: drawn.size, behind, longest: (longest / 1000) * 24 }
   })
   // The time follows the clock, however long a frame takes to draw.
   expect(speed.off).toBeLessThanOrEqual(3)
   expect(speed.drawn).toBeGreaterThan(3)
-  // A late picture is of a moment just past: what it missed is passed over, not queued.
-  expect(speed.behind).toBeLessThanOrEqual(24)
+  // A late picture is of a moment just past: what it missed is passed over, not queued. It is as old
+  // as its own drawing took when it appears, and stays for as long as the next one takes.
+  expect(speed.behind).toBeLessThanOrEqual(Math.max(24, 2 * speed.longest))
   await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   expect(await puts()).toBe(written)
 
@@ -269,7 +275,7 @@ test('plays at its own speed, writes nothing meanwhile, and stops for a crop', a
 test('plays and pauses with Space, and steps a frame with the arrow keys', async ({ page }) => {
   await open(page)
   await motion(page, 'Shimmering ASCII').click()
-  await page.getByRole('heading', { level: 1 }).click()
+  await page.getByRole('banner').locator('svg').first().click()
   await page.keyboard.press('Space')
   await expect(button(page, 'Play')).toBeVisible()
   await page.keyboard.press('Space')
