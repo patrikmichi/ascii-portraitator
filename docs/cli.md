@@ -96,6 +96,50 @@ The command line draws such a recipe as it is: `--style`, `--preset`, `--set`, `
 portraitator render headshot.jpg --recipe merged.json
 ```
 
+### Graphs of nodes
+
+A recipe of version 3 is a graph: each tool is a node of its own, takes finished pictures and gives one. `output` names the node whose picture is drawn, and `seconds` is the loop's length.
+
+```json
+{
+  "version": 3,
+  "output": "both",
+  "nodes": [
+    { "id": "photo", "type": "photo" },
+    { "id": "letters", "type": "style", "input": "photo", "style": { "id": "ascii" } },
+    { "id": "grain", "type": "effect", "input": "letters", "effect": "grain" },
+    { "id": "tiles", "type": "style", "input": "grain", "style": { "id": "mosaic" } },
+    { "id": "person", "type": "mask", "source": "person" },
+    { "id": "both", "type": "merge", "inputs": [{ "from": "photo" }, { "from": "tiles", "blend": "screen", "opacity": 0.8, "mask": "person" }] }
+  ]
+}
+```
+
+| Node | Fields |
+|---|---|
+| `photo` | none |
+| `image` | `picture` (a name), `fit` (`cover` or `contain`), `x`, `y`, `size` |
+| `style` | `input` and the style fields of a recipe: `style`, `color`, `backdrop`, `layers` and so on; `motion` lists motion effects |
+| `adjust` | `input`, `adjust`, `faceDetail` |
+| `effect` | `input`, `effect`, `scope`, `params` |
+| `text` | `input`, `text` (one text of a recipe) |
+| `merge` | `inputs`, up to eight, each `from`, `blend`, `opacity`, `mask`; `seed` |
+| `mask` | the fields of a merge's mask, and `input`: the picture whose light or dark areas it takes |
+| `switch` | `inputs` (two), `on` (0 or 1) |
+| `compare` | `inputs` (two), `at`; nothing can be wired from it |
+| `preview`, `export` | `input`, `name` (the file name of an export) |
+
+- A graph holds up to 300 nodes and eight styles. A wire from a node that is not there, between types that differ, or in a loop is refused with the node and field.
+- A style on a drawn picture reads it at up to 2048 pixels, with its colors and transparency and no exposure or face correction; the person cutout still applies.
+- A node with nothing wired to it is left out; the output must give a picture.
+- A size at which the drawing would take more than 1536 MB is refused.
+- An `image` node takes its picture from `--image <name>=<file>`.
+- A graph that a recipe of version 1 or 2 can say is drawn as that recipe. Any other graph has SVG and text of one style drawn from the photo.
+
+```sh
+portraitator render headshot.jpg --recipe graph.json --image sand=sand.jpg
+```
+
 ## Compare styles and export text
 
 ```sh

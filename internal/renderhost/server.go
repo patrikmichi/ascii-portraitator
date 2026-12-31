@@ -3,8 +3,11 @@ package renderhost
 import (
 	"bytes"
 	"crypto/rand"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
+	"strconv"
 	"sync"
 )
 
@@ -20,12 +23,14 @@ var resultName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}\.(png|svg|text)$`)
 type jobHandler struct {
 	*http.ServeMux
 	photoPath, maskPath, picturePath, resultPath string
+	// imagePaths are those of the named pictures.
+	imagePaths map[string]string
 
 	mu      sync.Mutex
 	results map[string][]byte
 }
 
-func newJobHandler(origin string, photo, mask, picture []byte) *jobHandler {
+func newJobHandler(origin string, photo, mask, picture []byte, images map[string][]byte) *jobHandler {
 	job := "/job/" + rand.Text()
 	h := &jobHandler{
 		ServeMux:    http.NewServeMux(),
@@ -34,6 +39,7 @@ func newJobHandler(origin string, photo, mask, picture []byte) *jobHandler {
 		picturePath: job + "/picture",
 		resultPath:  job + "/result",
 		results:     map[string][]byte{},
+		imagePaths:  map[string]string{},
 	}
 	handle := func(pattern string, serve http.HandlerFunc) {
 		h.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -62,6 +68,11 @@ func newJobHandler(origin string, photo, mask, picture []byte) *jobHandler {
 	}
 	if picture != nil {
 		input(h.picturePath, picture)
+	}
+	// A name is the recipe's own, so the path holds a number.
+	for i, name := range slices.Sorted(maps.Keys(images)) {
+		h.imagePaths[name] = job + "/image/" + strconv.Itoa(i)
+		input(h.imagePaths[name], images[name])
 	}
 	handle("OPTIONS "+h.resultPath+"/{file}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")

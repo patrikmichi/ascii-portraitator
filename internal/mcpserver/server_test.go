@@ -23,7 +23,7 @@ func TestTurnAndPictureOptions(t *testing.T) {
 	}
 	defer w.close()
 
-	const options = `{"rotate": 90, "flip_x": true, "flip_y": true, "straighten": -7.5, "picture": "behind.png"}`
+	const options = `{"rotate": 90, "flip_x": true, "flip_y": true, "straighten": -7.5, "picture": "behind.png", "images": {"sand": "behind.png"}}`
 	args := request{Photo: "photo.png"}
 	if err := json.Unmarshal([]byte(options), &args.Options); err != nil {
 		t.Fatal(err)
@@ -37,6 +37,10 @@ func TestTurnAndPictureOptions(t *testing.T) {
 	}
 	if string(job.Picture) != "behind.png" {
 		t.Errorf("picture %q", job.Picture)
+	}
+
+	if string(job.Images["sand"]) != "behind.png" {
+		t.Errorf("images %q", job.Images)
 	}
 
 	// A client is told of each of them.

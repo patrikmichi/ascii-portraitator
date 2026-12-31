@@ -24,7 +24,7 @@ The desktop bundle of version 0.4.0 contains the earlier Python server. It stays
 | `render_grid` | One 4096 × 2833 PNG with six selected styles |
 | `list_styles` | The looks, the styles with their settings, the effects, palettes, and fonts |
 
-Both drawing tools take a photo path within the workspace. They return the saved path, dimensions, and an optional inline preview. Set `options.preview` to `false` when you only need the file. Set `options.columns` to override the style's cell density. `recipe` takes a recipe or the id of a look to start from. A [merged recipe](cli.md#merged-pictures) is drawn as it is, without `style` or the color and column options.
+Both drawing tools take a photo path within the workspace. They return the saved path, dimensions, and an optional inline preview. Set `options.preview` to `false` when you only need the file. Set `options.columns` to override the style's cell density. `recipe` takes a recipe or the id of a look to start from. A [merged recipe](cli.md#merged-pictures) or a [graph of nodes](cli.md#graphs-of-nodes) is drawn as it is, without `style` or the color and column options; `options.images` gives a graph its pictures by name.
 
 To render an entire photo with its proportions and colors, pass these arguments to `render_portrait`.
 

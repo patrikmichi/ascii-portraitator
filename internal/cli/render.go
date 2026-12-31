@@ -23,7 +23,7 @@ type drawing struct {
 	tolerance, padding                        float64
 	picture                                   string
 	turn                                      renderhost.Turn
-	sets, gridStyles                          []string
+	sets, gridStyles, images                  []string
 }
 
 func (d *drawing) flags(flags *pflag.FlagSet) {
@@ -51,6 +51,7 @@ func (d *drawing) flags(flags *pflag.FlagSet) {
 	flags.BoolVar(&d.turn.FlipY, "flip-y", false, "mirror the photo top to bottom")
 	flags.Float64Var(&d.turn.Straighten, "straighten", 0, "degrees to straighten the photo by, -45 to 45, clockwise")
 	flags.StringVar(&d.picture, "picture", "", "PNG, JPEG or WebP picture to put behind the subject")
+	flags.StringArrayVar(&d.images, "image", nil, "picture for the image nodes of a graph, as <name>=<file>; can be repeated")
 	flags.StringVar(&d.out, "out", "portraits", "folder for the results")
 }
 
@@ -119,6 +120,18 @@ func (d *drawing) job(cmd *cobra.Command, photo string) (renderhost.Job, error) 
 			return job, fmt.Errorf("%s is not a palette file", d.palettes)
 		}
 		job.Palettes = data
+	}
+	for _, image := range d.images {
+		name, path, found := strings.Cut(image, "=")
+		if !found || name == "" || path == "" {
+			return job, usagef("--image takes <name>=<file>, not %q", image)
+		}
+		if job.Images == nil {
+			job.Images = map[string][]byte{}
+		}
+		if job.Images[name], err = os.ReadFile(path); err != nil {
+			return job, err
+		}
 	}
 	if job.Photo, err = os.ReadFile(photo); err != nil {
 		return job, err

@@ -379,3 +379,78 @@ test('rendering a graph again leaves nothing more on the graphics processor', as
   }, graph(example()))
   expect(live[2]).toBe(live[1])
 })
+
+test('the page of the command line draws a graph as the renderer does, with its picture, and writes what text it can', async ({ page }) => {
+  const posted = new Map<string, Buffer>()
+  await page.route('**/job-result/**', (route) => {
+    const name = new URL(route.request().url()).pathname.split('/').at(-1)!
+    // The first of a name stays: a later run writes the same names.
+    if (!posted.has(name)) posted.set(name, route.request().postDataBuffer()!)
+    return route.fulfill({ status: 200 })
+  })
+  const nodes = [
+    ...example().slice(0, 5),
+    { id: 'sand', type: 'image', picture: 'sand' },
+    merge('textured', [{ from: 'sand', blend: 'multiply' }], 'both'),
+    { id: 'out', type: 'export', input: 'textured', name: 'Sand' },
+  ]
+  const results = await page.evaluate(async (given) => {
+    const { effects, engine, portrait } = window.studio
+    const { decodeImage, subjectCrop, importedProvider } = await window.studio.headless()
+    const file = async (width: number, height: number, draw: (context: OffscreenCanvasRenderingContext2D) => void) => {
+      const canvas = new OffscreenCanvas(width, height)
+      draw(canvas.getContext('2d')!)
+      return canvas.convertToBlob()
+    }
+    const { image, mask } = portrait()
+    const photo = await file(image.width, image.height, (context) => context.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0))
+    const cut = await file(image.width, image.height, (context) => {
+      const gray = context.createImageData(image.width, image.height)
+      mask.data.forEach((value, i) => gray.data.set([value, value, value, 255], i * 4))
+      context.putImageData(gray, 0, 0)
+    })
+    const sand = await file(300, 200, (context) => {
+      for (let i = 0; i < 60; i++) {
+        context.fillStyle = `hsl(40 50% ${30 + (i % 50)}%)`
+        context.fillRect((i * 61) % 300, (i * 37) % 200, 50, 30)
+      }
+    })
+    const run = (format: 'png' | 'text', images?: Record<string, string>) =>
+      window.portraitator.run({
+        photo: URL.createObjectURL(photo),
+        mask: URL.createObjectURL(cut),
+        aspect: '4:5',
+        recipe: given,
+        ...(images && { images }),
+        size: 1200,
+        format,
+        result: `${location.origin}/job-result`,
+      })
+    const png = await run('png', { sand: URL.createObjectURL(sand) })
+    const signal = new AbortController().signal
+    const decoded = await decodeImage(photo)
+    const subject = await importedProvider(cut).mask(decoded, signal)
+    const alpha = new Uint8ClampedArray(decoded.data)
+    subject.data.forEach((value, i) => (alpha[i * 4 + 3] = (alpha[i * 4 + 3]! * value) / 255))
+    const crop = subjectCrop(new ImageData(alpha, decoded.width, decoded.height), '4:5')
+    const faces = await window.studio.detectFaces(decoded, signal)
+    const own = await engine.createRenderer(effects.registry).render(
+      { image: decoded, mask: subject, faces, crop, pictures: { sand: await decodeImage(sand) } },
+      effects.parseGraph(given),
+      { size: 1200 },
+    )
+    const without = await run('png')
+    const text = await run('text', { sand: URL.createObjectURL(sand) })
+    return { png, without, text, own: await window.studio.png(own.image) }
+  }, graph(nodes))
+  expect(results.png.refused).toBeUndefined()
+  expect(results.png.outputs.map(({ name, style }) => [name, style])).toEqual([['sand', 'graph']])
+  expect(results.without.notice).toContain('so it is left out')
+  expect(results.text.notice).toContain('one style drawn from the photo')
+  expect(posted.get('sand.text')!.toString().split('\n').length).toBeGreaterThan(20)
+  const differing = await page.evaluate(
+    async ([cli, own]) => window.studio.compare(await window.studio.load(cli), await window.studio.load(own)).differing,
+    [posted.get('sand.png')!.toString('base64'), results.own] as const,
+  )
+  expect(differing).toBe(0)
+})

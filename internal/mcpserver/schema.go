@@ -24,12 +24,13 @@ const optionProperties = `
 "flip_y": {"type": "boolean", "description": "Mirror the photo top to bottom."},
 "straighten": {"type": "number", "minimum": -45, "maximum": 45, "description": "Degrees to straighten the photo by, clockwise."},
 "picture": {"type": ["string", "null"], "description": "PNG, JPEG or WebP within the workspace to put behind the subject."},
+"images": {"type": ["object", "null"], "additionalProperties": {"type": "string"}, "description": "Pictures for the image nodes of a graph: a path within the workspace for each name."},
 "preview": {"type": "boolean", "default": true, "description": "Include a small image preview in the tool result."}`
 
 const commonProperties = `
 "photo": {"type": "string", "description": "Path to a photo within the configured workspace."},
 "options": {"type": ["object", "null"], "properties": {` + optionProperties + `}},
-"recipe": {"type": ["string", "object", "null"], "description": "A recipe, or the id of a look from list_styles, to start from. What options and style say goes on top."}`
+"recipe": {"type": ["string", "object", "null"], "description": "A recipe or a graph of nodes, or the id of a look from list_styles, to start from. What options and style say goes on top."}`
 
 var portraitSchema = json.RawMessage(`{"type": "object", "required": ["photo"], "properties": {` + commonProperties + `,
 "style": {"type": ["string", "null"], "description": "Style id from list_styles. Without one, the recipe's style, or dither."},

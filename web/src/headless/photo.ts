@@ -28,6 +28,8 @@ export interface Cutting {
   turn?: Turn
   /** URL of the user's own background picture. */
   picture?: string
+  /** URLs of the pictures that the image nodes of a graph name. */
+  images?: Readonly<Record<string, string>>
   /** A model the user asked for: `modnet`, `folder:<id>` or `fal:<endpoint>`. */
   model?: string
   falOutput?: 'cutout' | 'mask'
@@ -114,6 +116,15 @@ async function background(url: string): Promise<ImageData> {
   }
 }
 
+async function named(name: string, url: string): Promise<[string, ImageData]> {
+  const file = await fetchBlob(`picture ${name}`, url)
+  try {
+    return [name, await decodePicture(file)]
+  } catch (error) {
+    throw new Refusal(`The picture ${JSON.stringify(name)} cannot be used: ${(error as Error).message}`)
+  }
+}
+
 export const readPhoto = async (url: string): Promise<ImageData> => decodeImage(await fetchBlob('photo', url))
 
 /** `read` is the photo where it had to be read before this: each input can be read only once. */
@@ -121,6 +132,7 @@ export async function preparePhoto(url: string, job: Cutting, read?: ImageData):
   const image = read ?? (await readPhoto(url))
   // Read before the cutout: a picture that cannot be used is refused before anything is paid for.
   const picture = job.picture ? await background(job.picture) : undefined
+  const images = job.images && Object.fromEntries(await Promise.all(Object.entries(job.images).map(([name, url]) => named(name, url))))
   const mask = await cutOut(image, job)
   if (picture && !mask && !hasTransparency(image)) {
     throw new Refusal('A background picture needs a subject that is cut out from the photo.')
@@ -133,6 +145,7 @@ export async function preparePhoto(url: string, job: Cutting, read?: ImageData):
     turn: job.turn,
     crop: crop(cutout(upright), job),
     ...(picture && { picture }),
+    ...(images && { pictures: images }),
   }
 }
 
