@@ -29,6 +29,9 @@ type call struct {
 	body                        []byte
 }
 
+// submit reports whether the call asked the queue to run a model.
+func (c call) submit() bool { return c.method == http.MethodPost && c.path != fal.EstimatePath }
+
 // fake is a fal.ai queue and file store. Its fields change one answer each.
 type fake struct {
 	*httptest.Server
@@ -47,6 +50,11 @@ type fake struct {
 	resultDelay  time.Duration
 	// forgets makes a result unavailable when its submit asked for no history.
 	forgets bool
+	// afterCancel replaces the states once a cancellation arrives, and
+	// gone makes the status of the request disappear.
+	afterCancel []string
+	gone        bool
+	wasCanceled atomic.Bool
 	// estimate is the answer to a price estimate, and estimateStatus its status.
 	estimate       string
 	estimateStatus int
@@ -108,6 +116,12 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(answer)
 	case r.Method == http.MethodPut:
+		f.wasCanceled.Store(true)
+		f.mu.Lock()
+		if f.afterCancel != nil {
+			f.states = f.afterCancel
+		}
+		f.mu.Unlock()
 		select {
 		case <-time.After(f.cancelDelay):
 			f.cancelAnswered.Add(1)
@@ -115,6 +129,10 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusAccepted)
 	case strings.HasSuffix(r.URL.Path, "/status"):
+		if f.gone && f.wasCanceled.Load() {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		if f.statusCode != 0 {
 			w.Header().Set("Location", f.urls["location"])
 			w.WriteHeader(f.statusCode)
@@ -147,6 +165,11 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 		if address == "" {
 			address = f.URL + "/files/result"
 		}
+		// Models that take a prompt answer with a list.
+		if _, prompted := f.sent()["prompt"]; prompted {
+			json.NewEncoder(w).Encode(map[string]any{"images": []any{map[string]string{"url": address}}})
+			return
+		}
 		json.NewEncoder(w).Encode(map[string]any{"image": map[string]string{"url": address}})
 	}
 }
@@ -161,7 +184,7 @@ func (f *fake) recorded() []call {
 func (f *fake) submitted() http.Header {
 	calls := f.recorded()
 	for i := len(calls) - 1; i >= 0; i-- {
-		if calls[i].method == http.MethodPost {
+		if calls[i].submit() {
 			return calls[i].header
 		}
 	}
@@ -192,7 +215,7 @@ func (f *fake) cancelled() bool {
 func (f *fake) sent() map[string]any {
 	f.t.Helper()
 	for _, c := range f.recorded() {
-		if c.method == http.MethodPost {
+		if c.submit() {
 			var input map[string]any
 			if err := json.Unmarshal(c.body, &input); err != nil {
 				f.t.Fatal(err)

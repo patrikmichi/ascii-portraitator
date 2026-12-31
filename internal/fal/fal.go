@@ -24,6 +24,8 @@ const (
 	queueURL = "https://queue.fal.run/"
 
 	timeout = 120 * time.Second
+	// Pictures take longer to make than to cut out.
+	imageTimeout = 3 * time.Minute
 	// Each of these is long enough for one small request to a working service.
 	cancelTimeout = 10 * time.Second
 	submitGrace   = 10 * time.Second
@@ -104,13 +106,14 @@ type Client struct {
 	// estimate is the address of the price estimate.
 	estimate string
 	// allowed decides which addresses results may be downloaded from.
-	allowed func(netip.AddrPort) bool
-	timeout time.Duration
-	poll    time.Duration
+	allowed      func(netip.AddrPort) bool
+	timeout      time.Duration
+	imageTimeout time.Duration
+	poll         time.Duration
 	// noHistory asks fal.ai not to keep the inputs and outputs of requests.
 	noHistory bool
 
-	// jobs has a place for each mask that may be worked on at once.
+	// jobs has a place for each photo that may be decoded and worked on at once.
 	jobs chan struct{}
 
 	mu sync.Mutex
@@ -164,7 +167,7 @@ func New(key func() (string, error)) *Client {
 	if err != nil {
 		panic(err) // the URL is a constant
 	}
-	c := &Client{key: key, base: base, estimate: estimateURL, timeout: timeout, poll: 500 * time.Millisecond, jobs: make(chan struct{}, MaxJobs)}
+	c := &Client{key: key, base: base, estimate: estimateURL, timeout: timeout, imageTimeout: imageTimeout, poll: 500 * time.Millisecond, jobs: make(chan struct{}, MaxJobs)}
 	c.allowed = func(address netip.AddrPort) bool { return public(address.Addr()) }
 	c.connect(nil)
 	return c
@@ -260,11 +263,19 @@ func (c *Client) mask(ctx context.Context, request Request) ([]byte, error) {
 	for name, value := range chosen.input {
 		input[name] = value
 	}
-	location, err := c.run(ctx, key, request.Endpoint, input)
+	var response struct {
+		Image struct {
+			URL string `json:"url"`
+		} `json:"image"`
+	}
+	err = c.run(ctx, key, job{endpoint: request.Endpoint, input: input, noHistory: c.noHistory}, &response)
+	if err == nil && response.Image.URL == "" {
+		err = fail(http.StatusBadGateway, "The fal.ai model returned no image.")
+	}
 	if err != nil {
 		return nil, ended(ctx, err)
 	}
-	result, err := c.download(ctx, location)
+	result, err := c.download(ctx, response.Image.URL)
 	if err != nil {
 		return nil, ended(ctx, err)
 	}
@@ -279,12 +290,35 @@ func ended(ctx context.Context, err error) error {
 	return err
 }
 
-// run submits the input, waits for the request to finish and returns the address
-// of the resulting image.
-func (c *Client) run(ctx context.Context, key, endpoint string, input map[string]any) (string, error) {
-	body, err := json.Marshal(input)
+// job is one request for the queue.
+type job struct {
+	endpoint string
+	input    map[string]any
+	// noHistory asks fal.ai not to keep the inputs and outputs.
+	noHistory bool
+	// stop is closed when the user cancels. Nil for requests without that.
+	stop <-chan struct{}
+}
+
+// ErrStopped means that a request was canceled and gave no result.
+var ErrStopped = errors.New("the request was canceled")
+
+func stopped(stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
+}
+
+// run submits a job, waits for it to finish and decodes its result into result.
+// After job.stop it cancels the request at fal.ai and goes on waiting, because a
+// request that fal.ai finishes anyway may be charged, so its result is kept.
+func (c *Client) run(ctx context.Context, key string, job job, result any) error {
+	body, err := json.Marshal(job.input)
 	if err != nil {
-		return "", err
+		return err
 	}
 
 	var submitted struct {
@@ -295,17 +329,20 @@ func (c *Client) run(ctx context.Context, key, endpoint string, input map[string
 	// The grace period below is only for a submission already on its way: the
 	// photo of a caller who has given up is not sent.
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return err
+	}
+	if stopped(job.stop) {
+		return ErrStopped
 	}
 	submitCtx, stop := outlive(ctx, submitGrace)
-	err = c.call(submitCtx, key, http.MethodPost, c.base.JoinPath(endpoint).String(), body, maxStatusBytes, &submitted)
+	err = c.call(submitCtx, key, http.MethodPost, c.base.JoinPath(job.endpoint).String(), body, maxStatusBytes, &submitted, job.noHistory)
 	stop()
 	var rejected *upstreamError
 	if errors.As(err, &rejected) && rejected.status == http.StatusNotFound {
-		return "", fail(http.StatusBadRequest, "fal.ai has no model with this endpoint ID.")
+		return fail(http.StatusBadRequest, "fal.ai has no model with this endpoint ID.")
 	}
 	if err != nil {
-		return "", err
+		return err
 	}
 
 	finished := false
@@ -322,54 +359,70 @@ func (c *Client) run(ctx context.Context, key, endpoint string, input map[string
 	}
 	for _, address := range []string{submitted.StatusURL, submitted.ResponseURL, submitted.CancelURL} {
 		if !c.onQueue(address) {
-			return "", fail(http.StatusBadGateway, "fal.ai returned an address outside its queue, so the key was not sent there.")
+			return fail(http.StatusBadGateway, "fal.ai returned an address outside its queue, so the key was not sent there.")
 		}
 	}
 
 	wait := c.poll
+	// canceled means that fal.ai was asked to stop.
+	canceled := false
+	askToStop := func() {
+		c.cancel(key, submitted.CancelURL)
+		canceled, job.stop = true, nil
+	}
 	for {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return err
+		}
+		if stopped(job.stop) {
+			askToStop()
 		}
 		var state struct {
 			Status    string `json:"status"`
 			Error     any    `json:"error"`
 			ErrorType any    `json:"error_type"`
 		}
-		if err := c.call(ctx, key, http.MethodGet, submitted.StatusURL, nil, maxStatusBytes, &state); err != nil {
-			return "", err
+		err := c.call(ctx, key, http.MethodGet, submitted.StatusURL, nil, maxStatusBytes, &state, false)
+		// A request taken out of the queue is no longer there.
+		if canceled && errors.As(err, &rejected) && rejected.status == http.StatusNotFound {
+			finished = true
+			return ErrStopped
+		}
+		if err != nil {
+			return err
 		}
 		if state.Status == "COMPLETED" {
 			finished = true
 			if state.Error != nil || state.ErrorType != nil {
-				return "", fail(http.StatusBadGateway, "fal.ai could not process this photo.")
+				if canceled {
+					return ErrStopped
+				}
+				return errUnprocessed
 			}
 			break
 		}
 		if state.Status != "IN_QUEUE" && state.Status != "IN_PROGRESS" {
-			return "", fail(http.StatusBadGateway, "fal.ai reported an unknown request state.")
+			return fail(http.StatusBadGateway, "fal.ai reported an unknown request state.")
 		}
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return ctx.Err()
+		case <-job.stop:
+			askToStop()
 		case <-time.After(wait):
 		}
 		wait = min(wait*3/2, 4*c.poll)
 	}
 
-	var response struct {
-		Image struct {
-			URL string `json:"url"`
-		} `json:"image"`
+	err = c.call(ctx, key, http.MethodGet, submitted.ResponseURL, nil, maxResponseBytes, result, false)
+	if (canceled || stopped(job.stop)) && errors.As(err, &rejected) && rejected.status < http.StatusInternalServerError {
+		return ErrStopped
 	}
-	if err := c.call(ctx, key, http.MethodGet, submitted.ResponseURL, nil, maxResponseBytes, &response); err != nil {
-		return "", err
-	}
-	if response.Image.URL == "" {
-		return "", fail(http.StatusBadGateway, "The fal.ai model returned no image.")
-	}
-	return response.Image.URL, nil
+	return err
 }
+
+// errUnprocessed is a request that the model finished with an error.
+var errUnprocessed = fail(http.StatusBadGateway, "fal.ai could not process this photo.")
 
 // outlive returns a context with the deadline of ctx that survives its
 // cancellation by the given time. A submit that was cut off would leave a request
@@ -399,7 +452,7 @@ func (c *Client) cancel(key, address string) {
 	ctx, stop := context.WithTimeout(context.Background(), cancelTimeout)
 	defer stop()
 	// Nothing can be done about a failed cancellation.
-	_ = c.call(ctx, key, http.MethodPut, address, nil, maxStatusBytes, nil)
+	_ = c.call(ctx, key, http.MethodPut, address, nil, maxStatusBytes, nil, false)
 }
 
 // upstreamError keeps the status that fal.ai answered with.
@@ -428,7 +481,7 @@ func rejection(status int) error {
 }
 
 // call sends one request with the key and decodes a successful JSON answer.
-func (c *Client) call(ctx context.Context, key, method, address string, body []byte, limit int64, into any) error {
+func (c *Client) call(ctx context.Context, key, method, address string, body []byte, limit int64, into any, noHistory bool) error {
 	if !c.onQueue(address) {
 		return fail(http.StatusBadGateway, "The key is only sent to the fal.ai queue.")
 	}
@@ -440,7 +493,7 @@ func (c *Client) call(ctx context.Context, key, method, address string, body []b
 	if method == http.MethodPost {
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("X-Fal-Object-Lifecycle-Preference", lifecycle)
-		if c.noHistory {
+		if noHistory {
 			request.Header.Set("X-Fal-Store-IO", "0")
 		}
 	}

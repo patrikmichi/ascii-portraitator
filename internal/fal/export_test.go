@@ -49,7 +49,7 @@ func PointAt(c *Client, base string, config *tls.Config, timeout time.Duration) 
 		panic(err)
 	}
 	fake := netip.MustParseAddrPort(u.Host)
-	c.base, c.timeout, c.poll = u, timeout, time.Millisecond
+	c.base, c.timeout, c.imageTimeout, c.poll = u, timeout, timeout, time.Millisecond
 	c.estimate = base + EstimatePath
 	c.allowed = func(address netip.AddrPort) bool { return address == fake || public(address.Addr()) }
 	c.connect(config)
