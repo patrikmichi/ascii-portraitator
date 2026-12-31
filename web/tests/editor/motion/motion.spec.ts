@@ -275,7 +275,7 @@ test('plays at its own speed, writes nothing meanwhile, and stops for a crop', a
 test('plays and pauses with Space, and steps a frame with the arrow keys', async ({ page }) => {
   await open(page)
   await motion(page, 'Shimmering ASCII').click()
-  await page.getByRole('heading', { level: 1 }).click()
+  await page.getByRole('banner').locator('svg').first().click()
   await page.keyboard.press('Space')
   await expect(button(page, 'Play')).toBeVisible()
   await page.keyboard.press('Space')

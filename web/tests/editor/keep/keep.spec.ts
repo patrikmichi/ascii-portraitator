@@ -93,7 +93,7 @@ test('brings back the photo, mask, strokes, turn, text, background picture and s
   await button(page, 'Rotate right').click()
   await button(page, 'Add text').click()
   await page.locator('textarea').fill('Kept')
-  await page.getByRole('heading', { level: 1 }).click()
+  await page.getByRole('banner').locator('svg').first().click()
   await page.keyboard.press('Escape')
   await section(page, 'Cutout')
   await button(page, 'Refine edges').click()

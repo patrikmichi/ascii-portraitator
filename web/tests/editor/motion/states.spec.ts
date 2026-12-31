@@ -134,7 +134,8 @@ test('keeps the motion of a saved look picked for a layered picture', async ({ p
   await button(page, 'Add layer').click()
   await page.getByRole('menuitem', { name: 'Style' }).click()
   await expect(page.getByRole('menu')).toHaveCount(0)
-  await page.getByRole('tab', { name: 'Saved' }).click()
+  await page.getByRole('button', { name: /^Which looks/ }).click()
+  await page.getByRole('menuitemradio', { name: 'Saved' }).click()
   await radio(page, 'Mine').click()
   await expect(track(page)).toBeVisible()
   await section(page, 'Animation')
@@ -152,7 +153,8 @@ test('moves the layer a saved code rain is picked for, and no other', async ({ p
   await button(page, 'Add layer').click()
   await page.getByRole('menuitem', { name: 'Style' }).click()
   await expect(page.getByRole('menu')).toHaveCount(0)
-  await page.getByRole('tab', { name: 'Saved' }).click()
+  await page.getByRole('button', { name: /^Which looks/ }).click()
+  await page.getByRole('menuitemradio', { name: 'Saved' }).click()
   await radio(page, 'Mine').click()
   await section(page, 'Animation')
   const rains = page.getByRole('list', { name: 'Moving effects' }).getByRole('switch', { name: /^Falling code/ })
@@ -196,7 +198,7 @@ test('offers to draw a branch of Flow again after its preview failed', async ({ 
 test('leaves Space alone while cropping, for a held key, and on a node of Flow', async ({ page }) => {
   await open(page)
   await play(page)
-  await page.getByRole('heading', { level: 1 }).click()
+  await page.getByRole('banner').locator('svg').first().click()
   // A key held down is pressed again and again, and toggles once.
   await page.keyboard.down('Space')
   await page.keyboard.down('Space')
@@ -204,7 +206,7 @@ test('leaves Space alone while cropping, for a held key, and on a node of Flow',
   await expect(button(page, 'Play')).toBeVisible()
 
   await button(page, 'Crop').click()
-  await page.getByRole('heading', { level: 1 }).click()
+  await page.getByRole('banner').locator('svg').first().click()
   await page.keyboard.press('Space')
   await button(page, 'Done').click()
   await expect(button(page, 'Play')).toBeVisible()

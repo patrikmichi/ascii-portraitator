@@ -90,7 +90,7 @@ export const TopBar = memo(function TopBar(props: Props) {
           <circle cx="7" cy="17" r="2.5" />
           <circle cx="17" cy="17" r="4" />
         </svg>
-        <h1 className="truncate font-mono text-[0.9375rem] font-semibold tracking-tight narrow:sr-only">ASCII Portraitator</h1>
+        <h1 className="sr-only">ASCII Portraitator</h1>
         {props.mode && (
           <ToggleGroup
             aria-label="Mode"

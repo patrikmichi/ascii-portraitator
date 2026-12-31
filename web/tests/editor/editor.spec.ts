@@ -30,7 +30,11 @@ const looks = (page: Page) => page.getByRole('radiogroup', { name: 'Looks' }).ge
 /** Shows one section of the settings. */
 const section = (page: Page, name: string) => page.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
 
-const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click()
+const tab = async (page: Page, name: string) => {
+  await page.getByRole('button', { name: /^Which looks/ }).click()
+  await page.getByRole('menuitemradio', { name, exact: true }).click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+}
 
 async function choose(page: Page, field: string, option: string) {
   await page.getByRole('combobox', { name: field, exact: true }).click()
@@ -364,15 +368,17 @@ test('collapses the looks to give the stage its width, and remembers that', asyn
   await expect(button(page, 'Show looks')).toBeVisible()
 })
 
-test('keeps the search field on a phone while it filters, so that it can be cleared', async ({ page }) => {
+test('searches and filters the looks on a phone', async ({ page }) => {
   await openSample(page)
   const search = page.getByRole('searchbox', { name: 'Search looks' })
   await search.fill('riso')
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(search).toBeVisible()
   await search.fill('')
-  await expect(search).toBeHidden()
   await expect.poll(() => looks(page).count()).toBeGreaterThan(5)
+  await tab(page, 'Favorites')
+  await expect(page.getByText('Star a look to find it here.')).toBeVisible()
+  await expect(button(page, 'Which looks: Favorites')).toBeVisible()
 })
 
 for (const width of [1512, 900, 390]) {
