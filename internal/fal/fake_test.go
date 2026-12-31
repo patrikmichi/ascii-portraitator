@@ -55,6 +55,11 @@ type fake struct {
 	afterCancel []string
 	gone        bool
 	wasCanceled atomic.Bool
+	// flaky holds the failures of the next "submit", "status", "result" or
+	// "file" calls: an HTTP status, or 0 to drop the connection.
+	flaky map[string][]int
+	// holdEstimate keeps a price estimate unanswered until its caller leaves.
+	holdEstimate bool
 	// estimate is the answer to a price estimate, and estimateStatus its status.
 	estimate       string
 	estimateStatus int
@@ -91,10 +96,42 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 	// A real service might echo what it was sent, which must not reach the user.
 	echo := "upstream says " + r.Header.Get("Authorization") + " " + string(body)
 
+	kind := "result"
+	switch {
+	case r.URL.Path == fal.EstimatePath:
+		kind = "estimate"
+	case r.URL.Path == "/files/result":
+		kind = "file"
+	case r.Method == http.MethodPost:
+		kind = "submit"
+	case r.Method == http.MethodPut:
+		kind = "cancel"
+	case strings.HasSuffix(r.URL.Path, "/status"):
+		kind = "status"
+	}
+	f.mu.Lock()
+	failures := f.flaky[kind]
+	if len(failures) > 0 {
+		f.flaky[kind] = failures[1:]
+	}
+	f.mu.Unlock()
+	if len(failures) > 0 {
+		if failures[0] == 0 {
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(failures[0])
+		io.WriteString(w, echo)
+		return
+	}
+
 	switch {
 	case r.URL.Path == "/files/result":
 		f.file(w, r)
 	case r.URL.Path == fal.EstimatePath:
+		if f.holdEstimate {
+			<-r.Context().Done()
+			return
+		}
 		if f.estimateStatus != 0 {
 			w.Header().Set("Location", f.urls["location"])
 			w.WriteHeader(f.estimateStatus)

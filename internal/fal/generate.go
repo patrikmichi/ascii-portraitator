@@ -15,6 +15,9 @@ const (
 	maxPrompt = 50_000
 )
 
+// MayCharge ends the message of every failure that could have cost money.
+const MayCharge = "fal.ai may still charge for this request."
+
 // ImageRequest is a generation as the user asks for it.
 type ImageRequest struct {
 	Endpoint string
@@ -58,11 +61,14 @@ func (c *Client) Prepare(ctx context.Context, request ImageRequest) (*Job, error
 		return nil, err
 	}
 
-	select {
-	case c.jobs <- struct{}{}:
-		defer func() { <-c.jobs }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	// The places bound the memory that decoding pictures takes.
+	if len(request.Images) > 0 {
+		select {
+		case c.jobs <- struct{}{}:
+			defer func() { <-c.jobs }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	sent := make([]string, len(request.Images))
 	for i, data := range request.Images {
@@ -84,28 +90,44 @@ func (c *Client) Prepare(ctx context.Context, request ImageRequest) (*Job, error
 // Generate sends a job and returns the picture. It takes at most three minutes
 // and cancels the request at fal.ai when it gives up: see Wait. Closing stop
 // cancels too, but a picture that fal.ai finishes anyway is still returned. It
-// returns an *Error, ErrStopped, or ctx.Err when the caller gave up.
+// returns an *Error, ErrStopped or ErrUnconfirmed, or ctx.Err when the caller
+// gave up.
 func (c *Client) Generate(ctx context.Context, request *Job, stop <-chan struct{}) (Picture, error) {
 	c.begin()
 	defer c.end()
 	limited, cancel := context.WithTimeout(ctx, c.imageTimeout)
 	defer cancel()
-	picture, err := c.generate(limited, request, stop)
+	posted := false
+	picture, err := c.generate(limited, request, stop, &posted)
 	switch {
 	case err == nil:
 		return picture, nil
 	case errors.Is(ctx.Err(), context.Canceled):
 		return Picture{}, ctx.Err()
-	case errors.Is(err, ErrStopped), limited.Err() != nil && stopped(stop):
+	case errors.Is(err, ErrStopped):
+		return Picture{}, err
+	case limited.Err() != nil && stopped(stop):
+		if posted {
+			return Picture{}, ErrUnconfirmed
+		}
 		return Picture{}, ErrStopped
+	}
+	var failure *Error
+	switch {
 	case limited.Err() != nil:
-		return Picture{}, fail(http.StatusGatewayTimeout, "fal.ai did not finish in %d seconds. It may still charge for the request.", int(c.imageTimeout.Seconds()))
+		failure = fail(http.StatusGatewayTimeout, "fal.ai did not finish in %d seconds.", int(c.imageTimeout.Seconds()))
+	case errors.As(err, &failure):
+		failure = explain(err, failure)
+	default:
+		failure = fail(http.StatusBadGateway, "The request to fal.ai failed.")
 	}
-	var known *Error
-	if errors.As(err, &known) {
-		return Picture{}, explain(err, known)
+	// Only the submission is answered with these, and fal.ai then has no request.
+	var rejected *upstreamError
+	refused := errors.As(err, &rejected) && rejected.submit && rejected.status >= 400 && rejected.status < 500
+	if posted && !refused {
+		failure = fail(failure.Status, "%s %s", failure.Message, MayCharge)
 	}
-	return Picture{}, fail(http.StatusBadGateway, "The request to fal.ai failed.")
+	return Picture{}, failure
 }
 
 // explain replaces the messages that speak of a single photo.
@@ -121,12 +143,12 @@ func explain(err error, known *Error) *Error {
 		}
 	}
 	if refused {
-		return fail(http.StatusBadGateway, "The model refused this request or could not process it. Change the prompt or the pictures. fal.ai may still charge for it.")
+		return fail(http.StatusBadGateway, "The model refused this request or could not process it. Change the prompt or the pictures.")
 	}
 	return known
 }
 
-func (c *Client) generate(ctx context.Context, request *Job, stop <-chan struct{}) (Picture, error) {
+func (c *Client) generate(ctx context.Context, request *Job, stop <-chan struct{}, posted *bool) (Picture, error) {
 	key, err := c.apiKey()
 	if err != nil {
 		return Picture{}, err
@@ -136,20 +158,36 @@ func (c *Client) generate(ctx context.Context, request *Job, stop <-chan struct{
 			URL string `json:"url"`
 		} `json:"images"`
 	}
-	queued := job{endpoint: request.Endpoint, input: request.input, noHistory: request.noHistory, stop: stop}
+	queued := job{
+		endpoint: request.Endpoint, input: request.input, noHistory: request.noHistory,
+		stop: stop, retry: true, posted: posted,
+	}
 	if err := c.run(ctx, key, queued, &response); err != nil {
 		return Picture{}, err
 	}
 	if len(response.Images) == 0 || response.Images[0].URL == "" {
 		return Picture{}, fail(http.StatusBadGateway, "The fal.ai model returned no image.")
 	}
-	data, err := c.download(ctx, response.Images[0].URL)
+	// A cancellation before this point did not keep fal.ai from finishing.
+	if stopped(stop) {
+		stop = nil
+	}
+	var data []byte
+	err = c.insist(ctx, stop, func() (err error) {
+		data, err = c.download(ctx, response.Images[0].URL)
+		return err
+	})
 	if err != nil {
 		return Picture{}, err
 	}
+	unreadable := fail(http.StatusBadGateway, "The result from fal.ai is not a readable image.")
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || format != "png" && format != "jpeg" && format != "webp" || oversized(config) {
-		return Picture{}, fail(http.StatusBadGateway, "The result from fal.ai is not a readable image.")
+		return Picture{}, unreadable
+	}
+	// A file that is cut off can have a sound header.
+	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
+		return Picture{}, unreadable
 	}
 	return Picture{Data: data, Type: "image/" + format}, nil
 }

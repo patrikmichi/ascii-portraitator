@@ -270,3 +270,180 @@ func TestGenerationAbandoned(t *testing.T) {
 		t.Error("the request was not cancelled at fal")
 	}
 }
+
+// requests counts the calls of one method whose path ends in suffix.
+func requests(f *fake, method, suffix string) (n int) {
+	for _, c := range f.recorded() {
+		if c.method == method && strings.HasSuffix(c.path, suffix) {
+			n++
+		}
+	}
+	return n
+}
+
+// One passing failure must not lose a picture that may be paid for.
+func TestPassingFailuresAreRetried(t *testing.T) {
+	for name, failures := range map[string]map[string][]int{
+		"status error":       {"status": {500, 429, 502}},
+		"status unreachable": {"status": {0, 0}},
+		"result":             {"result": {503, 0, 429}},
+		"download":           {"file": {503, 0, 429}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			f.flaky = failures
+			client := f.client(nil)
+			picture, err := generate(t, client, t.Context(), nil)
+			if err != nil || len(picture.Data) == 0 {
+				t.Errorf("error = %v", err)
+			}
+			settle(t, client)
+			if f.cancelled() || submits(f) != 1 {
+				t.Errorf("cancelled = %v, %d submits", f.cancelled(), submits(f))
+			}
+		})
+	}
+}
+
+// What cannot be repeated or will not change is not asked for again.
+func TestNotRetried(t *testing.T) {
+	for name, failures := range map[string]map[string][]int{
+		"submit error":       {"submit": {503}},
+		"submit unreachable": {"submit": {0}},
+		"status refused":     {"status": {409}},
+		"download missing":   {"file": {404}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			f.flaky = failures
+			client := f.client(nil)
+			if _, err := generate(t, client, t.Context(), nil); err == nil {
+				t.Error("it succeeded")
+			}
+			settle(t, client)
+			if submits(f) != 1 || requests(f, "GET", "/status") > 3 || requests(f, "GET", "/files/result") > 1 {
+				t.Errorf("calls = %d", len(f.recorded()))
+			}
+		})
+	}
+	// A cutout keeps giving up at once.
+	f := newFake(t)
+	f.flaky = map[string][]int{"status": {503}}
+	if _, err := f.client(nil).Mask(t.Context(), request(t)); err == nil || requests(f, "GET", "/status") != 1 {
+		t.Errorf("cutout: %v", err)
+	}
+}
+
+func repeat(status, n int) []int { return slices.Repeat([]int{status}, n) }
+
+func TestRetriesEndAtTheTimeLimit(t *testing.T) {
+	f := newFake(t)
+	f.flaky = map[string][]int{"status": repeat(503, 100_000)}
+	client := f.client(nil)
+	fal.PointAt(client, f.URL, f.Client().Transport.(*http.Transport).TLSClientConfig, 500*time.Millisecond)
+	var known *fal.Error
+	if _, err := generate(t, client, t.Context(), nil); !errors.As(err, &known) || known.Status != 504 {
+		t.Errorf("error = %v", err)
+	}
+	settle(t, client)
+	if !f.cancelled() {
+		t.Error("the request was not cancelled at fal")
+	}
+}
+
+func TestCancelWhileRetrying(t *testing.T) {
+	for name, kind := range map[string]string{"status": "status", "result": "result", "download": "file"} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			f.flaky = map[string][]int{kind: repeat(503, 100_000)}
+			client := f.client(nil)
+			stop := make(chan struct{})
+			go func() {
+				waitFor(t, f, 6)
+				close(stop)
+			}()
+			fal.PointAt(client, f.URL, f.Client().Transport.(*http.Transport).TLSClientConfig, 5*time.Second)
+			began := time.Now()
+			if kind == "status" {
+				// fal.ai takes the request back.
+				f.flaky = map[string][]int{kind: append(repeat(503, 6), 404)}
+				f.gone = true
+			}
+			_, err := generate(t, client, t.Context(), stop)
+			if !errors.Is(err, fal.ErrStopped) || time.Since(began) > 4*time.Second {
+				t.Errorf("after %v: %v", time.Since(began), err)
+			}
+			// Without an answer from fal.ai, nothing says that it stopped.
+			if errors.Is(err, fal.ErrUnconfirmed) == (kind == "status") {
+				t.Errorf("unconfirmed = %v", err)
+			}
+		})
+	}
+}
+
+// Every failure after the submit is on its way may have cost money.
+func TestFailuresSayWhatMayBeCharged(t *testing.T) {
+	for name, test := range map[string]struct {
+		change  func(*fake)
+		charged bool
+	}{
+		"submit refused":      {func(f *fake) { f.submitStatus = 422 }, false},
+		"submit rejected key": {func(f *fake) { f.submitStatus = 401 }, false},
+		"unknown model":       {func(f *fake) { f.submitStatus = 404 }, false},
+		"too many requests":   {func(f *fake) { f.submitStatus = 429 }, false},
+		"submit answer lost":  {func(f *fake) { f.flaky = map[string][]int{"submit": {0}} }, true},
+		"submit server error": {func(f *fake) { f.submitStatus = 500 }, true},
+		"status":              {func(f *fake) { f.flaky = map[string][]int{"status": {403}} }, true},
+		"refused in the run":  {func(f *fake) { f.states = []string{`{"status":"COMPLETED","error":"no"}`} }, true},
+		"result":              {func(f *fake) { f.resultStatus = 422 }, true},
+		"download":            {func(f *fake) { f.flaky = map[string][]int{"file": {404}} }, true},
+		"not a picture":       {func(f *fake) { f.file = serve([]byte("junk")) }, true},
+		"broken picture": {func(f *fake) {
+			data := pngOf(t, photo(64, 64))
+			f.file = serve(data[:len(data)/2])
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			test.change(f)
+			_, err := generate(t, f.client(nil), t.Context(), nil)
+			var known *fal.Error
+			if !errors.As(err, &known) || strings.Count(known.Message, fal.MayCharge) != map[bool]int{true: 1}[test.charged] {
+				t.Errorf("error = %v", err)
+			}
+		})
+	}
+}
+
+// Cutouts that take long must not hold up a picture made from a prompt.
+func TestPromptOnlyDoesNotWaitForCutouts(t *testing.T) {
+	f := newFake(t)
+	running(f)
+	client := f.client(nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	photo := request(t)
+	for range fal.MaxJobs {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			client.Mask(ctx, photo)
+		}()
+	}
+	defer func() {
+		cancel()
+		for range fal.MaxJobs {
+			<-done
+		}
+		settle(t, client)
+	}()
+	for deadline := time.Now().Add(10 * time.Second); submits(f) < fal.MaxJobs; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the cutouts did not start")
+		}
+	}
+	limited, stop := context.WithTimeout(t.Context(), 2*time.Second)
+	defer stop()
+	if _, err := client.Prepare(limited, fal.ImageRequest{Endpoint: "someone/custom", Prompt: testPrompt}); err != nil {
+		t.Errorf("error = %v", err)
+	}
+}

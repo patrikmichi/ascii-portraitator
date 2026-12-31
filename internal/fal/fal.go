@@ -66,6 +66,9 @@ type Error struct {
 	// Status is the HTTP status that the local API answers with.
 	Status  int
 	Message string
+
+	// passing marks a failure that asking again may get past.
+	passing bool
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -298,10 +301,52 @@ type job struct {
 	noHistory bool
 	// stop is closed when the user cancels. Nil for requests without that.
 	stop <-chan struct{}
+	// retry repeats a status or result request that failed for a passing reason.
+	retry bool
+	// posted is set once the submission is on its way. Nil when nobody asks.
+	posted *bool
 }
 
 // ErrStopped means that a request was canceled and gave no result.
 var ErrStopped = errors.New("the request was canceled")
+
+// ErrUnconfirmed is an ErrStopped that fal.ai did not confirm, so that it may
+// have gone on with the request.
+var ErrUnconfirmed = fmt.Errorf("%w without confirmation", ErrStopped)
+
+func passing(err error) bool {
+	var known *Error
+	return errors.As(err, &known) && known.passing
+}
+
+// temporary marks e as passing.
+func temporary(e *Error) *Error {
+	e.passing = true
+	return e
+}
+
+// insist repeats a GET while it fails for a passing reason, until ctx ends.
+// When stop is closed during a wait it asks once more and then gives up.
+func (c *Client) insist(ctx context.Context, stop <-chan struct{}, get func() error) error {
+	wait, last := c.poll, false
+	for {
+		err := get()
+		switch {
+		case !passing(err):
+			return err
+		case last:
+			return ErrUnconfirmed
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-stop:
+			last = true
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, 16*c.poll)
+	}
+}
 
 func stopped(stop <-chan struct{}) bool {
 	select {
@@ -334,12 +379,18 @@ func (c *Client) run(ctx context.Context, key string, job job, result any) error
 	if stopped(job.stop) {
 		return ErrStopped
 	}
+	if job.posted != nil {
+		*job.posted = true
+	}
 	submitCtx, stop := outlive(ctx, submitGrace)
 	err = c.call(submitCtx, key, http.MethodPost, c.base.JoinPath(job.endpoint).String(), body, maxStatusBytes, &submitted, job.noHistory)
 	stop()
 	var rejected *upstreamError
-	if errors.As(err, &rejected) && rejected.status == http.StatusNotFound {
-		return fail(http.StatusBadRequest, "fal.ai has no model with this endpoint ID.")
+	if errors.As(err, &rejected) {
+		rejected.submit = true
+		if rejected.status == http.StatusNotFound {
+			rejected.told = fail(http.StatusBadRequest, "fal.ai has no model with this endpoint ID.")
+		}
 	}
 	if err != nil {
 		return err
@@ -388,20 +439,22 @@ func (c *Client) run(ctx context.Context, key string, job job, result any) error
 			finished = true
 			return ErrStopped
 		}
-		if err != nil {
+		longest := 4 * c.poll
+		switch {
+		case job.retry && passing(err):
+			longest = 16 * c.poll
+		case err != nil:
 			return err
-		}
-		if state.Status == "COMPLETED" {
+		case state.Status == "COMPLETED":
 			finished = true
-			if state.Error != nil || state.ErrorType != nil {
-				if canceled {
-					return ErrStopped
-				}
-				return errUnprocessed
+			if state.Error == nil && state.ErrorType == nil {
+				return c.fetch(ctx, key, submitted.ResponseURL, job, canceled, result)
 			}
-			break
-		}
-		if state.Status != "IN_QUEUE" && state.Status != "IN_PROGRESS" {
+			if canceled {
+				return ErrStopped
+			}
+			return errUnprocessed
+		case state.Status != "IN_QUEUE" && state.Status != "IN_PROGRESS":
 			return fail(http.StatusBadGateway, "fal.ai reported an unknown request state.")
 		}
 		select {
@@ -411,10 +464,24 @@ func (c *Client) run(ctx context.Context, key string, job job, result any) error
 			askToStop()
 		case <-time.After(wait):
 		}
-		wait = min(wait*3/2, 4*c.poll)
+		wait = min(wait*3/2, longest)
 	}
+}
 
-	err = c.call(ctx, key, http.MethodGet, submitted.ResponseURL, nil, maxResponseBytes, result, false)
+// fetch gets the result of a request that fal.ai has completed.
+func (c *Client) fetch(ctx context.Context, key, address string, job job, canceled bool, result any) error {
+	get := func() error {
+		return c.call(ctx, key, http.MethodGet, address, nil, maxResponseBytes, result, false)
+	}
+	var err error
+	if job.retry {
+		// After a cancellation job.stop is nil: a picture that fal.ai finished
+		// anyway is worth asking for until the time is up.
+		err = c.insist(ctx, job.stop, get)
+	} else {
+		err = get()
+	}
+	var rejected *upstreamError
 	if (canceled || stopped(job.stop)) && errors.As(err, &rejected) && rejected.status < http.StatusInternalServerError {
 		return ErrStopped
 	}
@@ -459,6 +526,8 @@ func (c *Client) cancel(key, address string) {
 type upstreamError struct {
 	status int
 	told   *Error
+	// submit is set on the answer to a submission.
+	submit bool
 }
 
 func (e *upstreamError) Error() string { return e.told.Message }
@@ -476,6 +545,7 @@ func rejection(status int) error {
 		told = fail(http.StatusBadGateway, "fal.ai could not process this photo (status %d).", status)
 	default:
 		told = fail(http.StatusBadGateway, "fal.ai answered with status %d.", status)
+		told.passing = status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
 	}
 	return &upstreamError{status: status, told: told}
 }
@@ -499,7 +569,7 @@ func (c *Client) call(ctx context.Context, key, method, address string, body []b
 	}
 	response, err := c.queue.Do(request)
 	if err != nil {
-		return ended(ctx, fail(http.StatusBadGateway, "fal.ai cannot be reached."))
+		return ended(ctx, temporary(fail(http.StatusBadGateway, "fal.ai cannot be reached.")))
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode > 299 {
@@ -510,7 +580,7 @@ func (c *Client) call(ctx context.Context, key, method, address string, body []b
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
-		return ended(ctx, fail(http.StatusBadGateway, "The answer from fal.ai was cut off."))
+		return ended(ctx, temporary(fail(http.StatusBadGateway, "The answer from fal.ai was cut off.")))
 	}
 	if int64(len(data)) > limit {
 		return fail(http.StatusBadGateway, "The answer from fal.ai is too large.")
