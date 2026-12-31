@@ -71,6 +71,31 @@ portraitator render headshot.jpg --matte person --model fal:fal-ai/birefnet/v2
 portraitator render headshot.jpg --look riso --set risograph.columns=100
 ```
 
+### Merged pictures
+
+A recipe of version 2 draws finished pictures over one another. It lists nodes: looks, each with the fields of a recipe, and merges of two nodes listed before them. The last node is the picture. `adjust`, `faceDetail` and the loop length `seconds` stand beside the list, for all of them.
+
+```json
+{
+  "version": 2,
+  "nodes": [
+    { "id": "a", "type": "look", "style": { "id": "ascii" } },
+    { "id": "b", "type": "look", "style": { "id": "dither" }, "post": [{ "id": "grain" }] },
+    { "id": "ab", "type": "merge", "inputs": ["a", "b"], "blend": "screen", "opacity": 0.8, "mask": { "source": "person" } }
+  ]
+}
+```
+
+- `inputs` are the picture below and the one on top. `blend` is one of the layers' blend modes, `normal` by default, and `opacity` goes from 0 to 1.
+- `mask` says where the top input shows: `person`, `background`, `light`, `dark`, `gradient` (with `angle` and `shape`) or `shape` (painted `strokes`), each with `invert` and `softness`.
+- A merge takes effects in `post`, and can go into another merge. A picture holds up to four looks and four merges.
+
+The command line draws such a recipe as it is: `--style`, `--preset`, `--set`, `--columns` and the color options are refused, because they would not say which look they mean. `grid` draws one look. SVG holds the sides that have an SVG form, without effects, and text holds one layer of one side; both say what they leave out.
+
+```sh
+portraitator render headshot.jpg --recipe merged.json
+```
+
 ## Compare styles and export text
 
 ```sh
