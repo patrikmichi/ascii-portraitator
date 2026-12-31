@@ -352,7 +352,7 @@ test('tells what every output loses in the chosen format, not the current one al
 test('a saved merged look asks for a picture any side needs, and tells that JPG fills what is transparent', async ({ page }) => {
   await page.addInitScript(() => {
     const look = (id: string, backdrop: string) => ({ id, type: 'look', style: { id: 'ascii' }, backdrop })
-    const recipe = { version: 2, nodes: [look('a', 'transparent'), look('b', 'picture'), { id: 'm', type: 'merge', inputs: ['a', 'b'] }] }
+    const recipe = { version: 2, nodes: [look('a', 'transparent'), look('b', 'picture'), { id: 'm', type: 'merge', inputs: ['a', 'b'], mask: { source: 'person' } }] }
     localStorage.setItem('portraitator-merged-presets', JSON.stringify([{ id: 'x', name: 'Two sides', recipe }]))
   })
   await openSample(page)
@@ -363,4 +363,5 @@ test('a saved merged look asks for a picture any side needs, and tells that JPG 
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: 'JPG', exact: true }).click()
   await expect(dialog).toContainText("JPG has no transparency, so the transparent background is filled with the first side's background color.")
+  await expect(dialog).toContainText('The photo is not cut out, so the person mask covers everything')
 })

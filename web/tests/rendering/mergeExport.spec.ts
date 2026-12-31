@@ -176,7 +176,7 @@ test('an SVG without the first input still masks and fades the second, and numbe
       looks.dither,
       looks.ascii,
       join('one', ['dither', 'ascii'], { opacity: 0.5, mask: { source: 'gradient', softness: 0 } }),
-      join('two', ['dither', 'one']),
+      join('two', ['one', 'dither']),
     ),
   )
   expect(made.svg).toContain('opacity="0.5"')
