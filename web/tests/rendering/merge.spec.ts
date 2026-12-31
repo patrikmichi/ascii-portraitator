@@ -150,7 +150,7 @@ test('a mask without a cutout: person covers all, background nothing', async ({ 
 test('a merged loop ends where it began, with other motion on each side', async ({ page }) => {
   const nodes = [
     { ...left, post: [{ id: 'grain', params: { rate: 12 } }] },
-    { ...right, motion: { effects: [{ id: 'shimmer', params: { rate: 0.66 } }] } },
+    { ...right, style: { id: 'braille' }, motion: { effects: [{ id: 'shimmer', params: { rate: 0.66 } }] } },
     merge({ mask: { source: 'gradient' }, post: [{ id: 'wave', params: { rate: 0.66 } }] }),
   ]
   const results = await page.evaluate(
@@ -160,11 +160,25 @@ test('a merged loop ends where it began, with other motion on each side', async 
       const merged = effects.parsePicture({ version: 2, seconds: 4, nodes })
       const at = async (phase: number) => (await renderer.render(portrait(), merged, { size: 300, phase })).image
       const [start, end, half] = [await at(0), await at(1), await at(0.375)]
-      return [compare(start, end).differing, compare(start, half).differing > 1000, compare(await at(0.375), half).differing]
+      // With one side moving and no effect over the merge, that side's motion has to show.
+      const sides = []
+      for (const moving of [0, 1]) {
+        const alone = effects.parsePicture({
+          version: 2,
+          seconds: 4,
+          nodes: [
+            ...nodes.slice(0, 2).map((node, i) => (i === moving ? node : { ...node, post: [], motion: undefined })),
+            { ...nodes[2], post: [] },
+          ],
+        })
+        const frame = async (phase: number) => (await renderer.render(portrait(), alone, { size: 300, phase })).image
+        sides.push(compare(await frame(0), await frame(0.5)).differing > 100)
+      }
+      return [compare(start, end).differing, compare(start, half).differing > 1000, compare(await at(0.375), half).differing, ...sides]
     },
     nodes,
   )
-  expect(results).toEqual([0, true, 0])
+  expect(results).toEqual([0, true, 0, true, true])
 })
 
 test('a side is drawn once for its own preview and for the merge, and again only when it changes', async ({ page }) => {
