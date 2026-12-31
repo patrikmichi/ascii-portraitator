@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { Switch } from '@/components/ui/switch'
 import { registry } from '../../effects'
+import { uncutNotice } from '../../export'
 import { maskSources, usualSoftness, type MaskSource, type MergeMask } from '../../engine'
 import { EffectSettings } from '../inspector/EffectSettings'
 import { Field } from '../inspector/Field'
@@ -37,7 +38,6 @@ const addedMask: MergeMask = { source: 'person', invert: false, softness: 0 }
 function MergeItems({ node }: { node: Of<'merge' | 'mask' | 'merge-effect' | 'result'> }) {
   const flow = useFlow()
   const merge = mergeById(flow.branches, node.merge)!
-  const change = (mask: MergeMask | null) => flow.merge((now) => setMerge(now, node.merge, { mask }))
   return (
     <>
       <Submenu label="Add effect">
@@ -50,7 +50,7 @@ function MergeItems({ node }: { node: Of<'merge' | 'mask' | 'merge-effect' | 're
             Swap inputs
           </DropdownMenuItem>
           {!merge.mask && (
-            <DropdownMenuItem onClick={() => change(addedMask)}>
+            <DropdownMenuItem onClick={() => flow.addMask(node.merge, addedMask)}>
               <PlusIcon />
               Add mask
             </DropdownMenuItem>
@@ -95,11 +95,13 @@ function Input({ flow, merge, slot, label }: { flow: Flow; merge: Merge; slot: 0
   )
 }
 
+// The handle of the mask is there before the mask is: the canvas draws no line to a handle that
+// came after it measured the node.
 const handles = (masked: boolean) => (
   <>
     <Handle type="target" position={Position.Left} id="first" title="Bottom input" style={{ top: 96 }} />
     <Handle type="target" position={Position.Left} id="second" title="Top input" style={{ top: 160 }} />
-    {masked && <Handle type="target" position={Position.Left} id="mask" isConnectable={false} style={{ top: 224 }} />}
+    <Handle type="target" position={Position.Left} id="mask" isConnectable={false} className={masked ? undefined : 'invisible'} style={{ top: 224 }} />
   </>
 )
 
@@ -135,7 +137,7 @@ export function MergeNode({ node }: { node: Of<'merge'> }) {
           onCommit={flow.commit}
         />
         {!merge.mask && (
-          <Button variant="outline" disabled={flow.disabled} onClick={() => flow.merge((now) => setMerge(now, merge.id, { mask: addedMask }))}>
+          <Button variant="outline" disabled={flow.disabled} onClick={() => flow.addMask(merge.id, addedMask)}>
             <PlusIcon />
             Add mask
           </Button>
@@ -163,19 +165,12 @@ const ofSource = (source: MaskSource, { invert }: MergeMask): MergeMask => ({
   ...(source === 'shape' && { strokes: [] }),
 })
 
-/** What a mask does without the cutout it is made of. */
-function missing({ source, invert }: MergeMask): string | undefined {
-  if (source !== 'person' && source !== 'background') return
-  const all = (source === 'person') !== invert
-  return `The photo is not cut out, so this mask ${all ? 'covers everything: the top input shows everywhere' : 'covers nothing: the top input does not show'}.`
-}
-
 export function MaskNode({ node }: { node: Of<'mask'> }) {
   const { flow, merge, card } = useMerge(node.merge)
   const mask = merge.mask!
   const change = (part: Partial<MergeMask>, transient?: boolean) =>
     flow.merge((now) => setMerge(now, merge.id, { mask: { ...mergeById(now, merge.id)!.mask!, ...part } }), transient)
-  const without = !flow.cutout.has && missing(mask)
+  const without = !flow.cutout.has && uncutNotice(mask, 'this mask')
   return (
     <NodeCard title="Mask" merge={card} output menu={<MergeItems node={node} />}>
       <Group>

@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Progress } from '@/components/ui/progress'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { isMerged, layersOf, looksIn, type AnyRecipe, type Photo } from '../../engine'
-import { exportSize, isTextStyle, mergedTextNotice, postNotice, textLayer, textSide, writesType, type PngSize } from '../../export'
+import { exportSize, isTextStyle, mergedTextNotice, postNotice, textLayer, textSide, uncutNotices, writesType, type PngSize } from '../../export'
 import { SelectSetting } from '../inspector/SelectSetting'
 import { SwitchSetting } from '../inspector/SwitchSetting'
 import { shortName, styleById } from '../catalog'
@@ -167,8 +167,21 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
   const whole = chosenRecipes.length > 1
   const styleOf = (each: AnyRecipe) => (isMerged(each) ? 'merged' : each.style.id)
   const file = fileName(name, format === 'text' && written ? written.layer.style.id : styleOf(recipe), format)
-  /** The sides of a merged picture that an SVG leaves out, by their places. */
-  const leftOut = merged && format === 'svg' ? sides.flatMap((look, i) => (unavailable('svg', look, awaited) ? [i + 1] : [])) : []
+  /** Where a note is about one of several outputs, it names which. */
+  const of = (index: number) => (whole ? `${noun} ${index + 1}: ` : '')
+  /** What the merged pictures lose in this format: the sides an SVG leaves out, and masks without a cutout. */
+  const lost = chosenRecipes.flatMap((each, index) => {
+    if (!isMerged(each)) return []
+    const left =
+      format === 'svg'
+        ? looksIn(each).flatMap((look, i) =>
+            unavailable('svg', look, awaited) ? [`Side ${i + 1} (${styleById(look.style.id).label}) has no SVG form and is left out.`] : [],
+          )
+        : []
+    return [...left, ...(awaited.mask ? [] : uncutNotices(each))].map((note) => `${of(index)}${note}`)
+  })
+  const seeThrough = (each: AnyRecipe) => looksIn(each).some((look) => look.backdrop === 'transparent')
+  const fill = chosenRecipes.some(isMerged) ? "the first side's background color" : "the look's background color"
   const sized = isPicture(format) || format === 'svg'
   // The clipboard holds one thing.
   const copy = whole ? undefined : format === 'text' ? 'Copy text' : isPicture(format) && copiesPictures() ? 'Copy picture' : undefined
@@ -325,26 +338,26 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
             />
           </div>
         )}
-        {(format === 'mp4' || format === 'webm') && chosenRecipes.some((each) => !isMerged(each) && each.backdrop === 'transparent') && (
+        {(format === 'mp4' || format === 'webm') && chosenRecipes.some(seeThrough) && (
           <p className="text-xs text-muted-foreground">
-            MP4 and WebM have no transparency, so the transparent background is filled with the look's background color.
+            MP4 and WebM have no transparency, so the transparent background is filled with {fill}.
           </p>
         )}
         {clearable && (
           <SwitchSetting label="Transparent background" checked={transparent} disabled={running !== undefined} onChange={setTransparent} />
         )}
-        {format === 'jpg' && chosenRecipes.some((each) => !isMerged(each) && each.backdrop === 'transparent') && (
+        {format === 'jpg' && chosenRecipes.some(seeThrough) && (
           <p className="text-xs text-muted-foreground">
-            JPG has no transparency, so the transparent background is filled with the look's background color.
+            JPG has no transparency, so the transparent background is filled with {fill}.
           </p>
         )}
         {format === 'svg' && chosenRecipes.some((each) => isMerged(each) || each.post.length > 0) && <p className="text-xs text-muted-foreground">{postNotice}</p>}
-        {leftOut.map((place) => (
-          <p key={place} className="text-xs text-muted-foreground">
-            Side {place} ({styleById(sides[place - 1]!.style.id).label}) has no SVG form and is left out.
+        {lost.map((note) => (
+          <p key={note} className="text-xs text-muted-foreground">
+            {note}
           </p>
         ))}
-        {merged && format === 'text' && <p className="text-xs text-muted-foreground">{mergedTextNotice}</p>}
+        {format === 'text' && chosenRecipes.some(isMerged) && <p className="text-xs text-muted-foreground">{mergedTextNotice}</p>}
         {format === 'grid' && (
           <p className="text-xs text-muted-foreground">One PNG with this photo in six styles, in the colors of the look.</p>
         )}

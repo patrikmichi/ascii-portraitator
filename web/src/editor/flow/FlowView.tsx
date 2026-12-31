@@ -349,6 +349,16 @@ function Canvas(props: Props) {
     addEffect,
     addMergeEffect,
     merge: (update, transient) => onBranches(update, transient),
+    addMask: (merge, mask) => {
+      onBranches((now) => setMerge(now, merge, { mask }))
+      setWanted(`${merge}:mask`)
+      setChosen(`${merge}:mask`)
+    },
+    combine: (first, second) => {
+      // A number that a deleted node had is free again; what was placed under it is not the merge's.
+      unplaced(Math.max(...nodeIds(branches)) + 1)
+      onBranches((now) => merged(now, first, second))
+    },
     replaceEffect,
     addBranch: (style) => {
       const { adjust, faceDetail } = selectedBranch(branches).recipe
@@ -466,7 +476,7 @@ function Canvas(props: Props) {
     if (join) return flow.join(join)
     const wired = wiring(graph, branches, source, target, handle)
     if (!wired || 'refused' in wired) return
-    if ('merge' in wired) onBranches((now) => merged(now, ...wired.merge))
+    if ('merge' in wired) flow.combine(...wired.merge)
     else onBranches((now) => rewired(now, wired.rewire.merge, wired.rewire.slot, wired.rewire.from))
   }
 

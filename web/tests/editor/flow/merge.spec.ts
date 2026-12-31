@@ -288,3 +288,77 @@ test('tells the renderer to let go of what a deleted merge held', async ({ page 
   await page.keyboard.press('Delete')
   await expect.poll(last).toBe('flow:')
 })
+
+test('a new mask has its line to the merge at once, and the keyboard goes on from the mask', async ({ page }) => {
+  const complaints: string[] = []
+  page.on('console', (message) => {
+    if (/error008|Couldn't create edge/i.test(message.text())) complaints.push(message.text())
+  })
+  await twoBranches(page)
+  await merge(page)
+  await button(node(page, 'Merge 1'), 'Add mask').press('Enter')
+  const mask = node(page, 'Mask, merge 1')
+  await expect(page.locator('.react-flow__edge[data-id="3:mask>3:merge"] path').first()).toBeAttached()
+  await expect(mask).toBeFocused()
+  expect(complaints).toEqual([])
+
+  // The same from the menu of the merge.
+  await page.keyboard.press('Delete')
+  await expect(mask).toHaveCount(0)
+  await node(page, 'Merge 1').getByRole('button', { name: /menu/i }).click()
+  await page.getByRole('menuitem', { name: 'Add mask' }).click()
+  await expect(page.locator('.react-flow__edge[data-id="3:mask>3:merge"] path').first()).toBeAttached()
+  await expect(mask).toBeFocused()
+  expect(complaints).toEqual([])
+})
+
+test('a merge that takes the number of a deleted one is not put where that one was', async ({ page }) => {
+  await twoBranches(page)
+  await merge(page)
+  const result = node(page, 'Output, merge 1')
+  const place = () => result.evaluate((element: HTMLElement) => element.style.transform)
+  const laidOut = await place()
+  const box = (await result.boundingBox())!
+  await page.mouse.move(box.x + 20, box.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 20, box.y + 130, { steps: 8 })
+  await page.mouse.up()
+  await expect.poll(place).not.toBe(laidOut)
+  await node(page, 'Merge 1').focus()
+  await page.keyboard.press('Delete')
+  await expect(node(page, 'Merge 1')).toHaveCount(0)
+  await merge(page)
+  await expect.poll(place).toBe(laidOut)
+})
+
+test('tells what every output loses in the chosen format, not the current one alone', async ({ page }) => {
+  await twoBranches(page)
+  await merge(page)
+  await add(page, 'New branch', 'Characters', 'ASCII')
+  await expect(node(page, 'Output, branch 3')).toBeVisible()
+  await still(page)
+  await button(page, 'Fit').click()
+  await button(node(page, 'Output, branch 3'), 'Export').click()
+  const dialog = page.getByRole('dialog')
+  await button(dialog, 'All outputs').click()
+  await dialog.getByRole('button', { name: 'SVG', exact: true }).click()
+  await expect(dialog).toContainText(/Output \d: Side \d \(Halftone[^)]*\) has no SVG form and is left out\./)
+  await dialog.getByRole('button', { name: 'Text', exact: true }).click()
+  await expect(dialog).toContainText('Text holds one layer of one side')
+})
+
+test('a saved merged look asks for a picture any side needs, and tells that JPG fills what is transparent', async ({ page }) => {
+  await page.addInitScript(() => {
+    const look = (id: string, backdrop: string) => ({ id, type: 'look', style: { id: 'ascii' }, backdrop })
+    const recipe = { version: 2, nodes: [look('a', 'transparent'), look('b', 'picture'), { id: 'm', type: 'merge', inputs: ['a', 'b'] }] }
+    localStorage.setItem('portraitator-merged-presets', JSON.stringify([{ id: 'x', name: 'Two sides', recipe }]))
+  })
+  await openSample(page)
+  await page.getByRole('tab', { name: 'Saved' }).click()
+  await page.getByRole('radio', { name: 'Two sides' }).click()
+  await expect(page.getByText('This look uses a background picture of your own.')).toBeVisible()
+  await button(page, 'Export').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'JPG', exact: true }).click()
+  await expect(dialog).toContainText("JPG has no transparency, so the transparent background is filled with the first side's background color.")
+})

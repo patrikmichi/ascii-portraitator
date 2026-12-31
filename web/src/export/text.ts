@@ -1,4 +1,4 @@
-import { layersOf, looksIn, type AnyRecipe, type CellGrid, type LayerStatus, type Params, type Photo, type Recipe, type Renderer } from '../engine'
+import { isMerged, layersOf, looksIn, type AnyRecipe, type CellGrid, type LayerStatus, type MergeMask, type Params, type Photo, type Recipe, type Renderer } from '../engine'
 
 /** The styles whose cells are characters, which text and SVG can therefore hold. */
 export const textStyles = [
@@ -44,6 +44,19 @@ export function textLayer(layers: readonly LayerStatus[], chosen?: number): Laye
 export const textNotice = 'Texts laid over the picture are not part of text output.'
 
 export const mergedTextNotice = 'Text holds one layer of one side; the merges, their masks and effects are not part of it.'
+
+/** What a mask made of the cutout does without one; nothing for the other masks. */
+export function uncutNotice({ source, invert }: MergeMask, mask = `the ${source} mask`): string | undefined {
+  if (source !== 'person' && source !== 'background') return
+  const all = (source === 'person') !== invert
+  return `The photo is not cut out, so ${mask} covers ${all ? 'everything: the top input shows everywhere' : 'nothing: the top input does not show'}.`
+}
+
+/** The same for every merge of a picture, each told once. */
+export const uncutNotices = (picture: AnyRecipe): string[] =>
+  isMerged(picture)
+    ? [...new Set(picture.nodes.flatMap((node) => (node.type === 'merge' && node.mask && uncutNotice(node.mask)) || []))]
+    : []
 
 /** The topmost side of a picture that can be text, and its only one where it has no merge. */
 export function textSide(picture: AnyRecipe, photo: Parameters<typeof layersOf>[1]): Recipe | undefined {

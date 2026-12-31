@@ -5,7 +5,7 @@ import { maxMerges } from '../../engine'
 import { needsMask } from '../catalog'
 import { styleChoices } from '../inspector/styleChoices'
 import { branchName, mostBranches, type Branches } from './branches'
-import { mergeById, mergeName, merged, nodeIds, refusedMerge } from './merges'
+import { mergeById, mergeName, nodeIds, refusedMerge } from './merges'
 import { useBranch, useLiveFlow } from './context'
 import { offers } from './graph'
 
@@ -98,7 +98,7 @@ export function MergeWithItems({ from }: { from: number }) {
   return nodeIds(flow.branches)
     .filter((id) => id !== from)
     .map((id) => (
-      <DropdownMenuItem key={id} disabled={refusedMerge(flow.branches, from, id) !== undefined} onClick={() => flow.merge((now) => merged(now, from, id))}>
+      <DropdownMenuItem key={id} disabled={refusedMerge(flow.branches, from, id) !== undefined} onClick={() => flow.combine(from, id)}>
         {nodeLabel(flow.branches, id)}
       </DropdownMenuItem>
     ))

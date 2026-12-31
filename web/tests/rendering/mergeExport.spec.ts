@@ -121,3 +121,67 @@ test('the frames of a moving export are the frames of the picture', async ({ pag
   }, picture)
   expect(result).toEqual([0, 0, 0])
 })
+
+const looks = {
+  dither: { id: 'dither', type: 'look', style: { id: 'dither' } },
+  halftone: { id: 'halftone', type: 'look', style: { id: 'halftone' } },
+  ascii: { id: 'ascii', type: 'look', style: { id: 'ascii', params: { columns: 40 } } },
+}
+const of = (...nodes: object[]) => ({ version: 2, adjust: { auto: false }, faceDetail: 0, nodes })
+const join = (id: string, inputs: [string, string], more: object = {}) => ({ id, type: 'merge', inputs, ...more })
+
+test('a text or SVG of sides without that form is refused before the photo is read, and a text left out is told', async ({ page }) => {
+  await page.route('**/job-result/**', (route) => route.fulfill({ status: 200 }))
+  const results = await page.evaluate(
+    async (recipe) => {
+      const { portrait } = window.studio
+      await window.studio.headless()
+      const { image } = portrait()
+      const canvas = new OffscreenCanvas(image.width, image.height)
+      canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0)
+      const photo = URL.createObjectURL(await canvas.convertToBlob())
+      const run = (more: object) =>
+        window.portraitator.run({ photo, recipe, matte: 'keep', aspect: 'original', size: 400, format: 'png', result: `${location.origin}/job-result`, ...more } as never)
+      // A photo that cannot be read, so that only a job refused at once answers.
+      return { text: await run({ photo: 'data:,', format: 'text' }), svg: await run({ photo: 'data:,', format: 'svg' }), png: await run({ text: true }) }
+    },
+    of(looks.dither, looks.halftone, join('m', ['dither', 'halftone'], { mask: { source: 'person' } })),
+  )
+  expect(results.text.refused).toBe('No side of this merged picture has a text form.')
+  expect(results.svg.refused).toBe('No side of this merged picture has an SVG form.')
+  expect(results.png.outputs).toMatchObject([{ format: 'png' }])
+  expect(results.png.notice).toContain('No side of this merged picture has a text form, so no text was written.')
+  expect(results.png.notice).toContain('The photo is not cut out, so the person mask covers everything')
+})
+
+test('an SVG without the first input still masks and fades the second, and numbers a side once', async ({ page }) => {
+  const made = await page.evaluate(
+    async (recipe) => {
+      const { effects, engine, output, portrait, compare } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const svg = await output.toSvg(renderer, photo, effects.parsePicture(recipe), { size: 400 })
+      const drawn = new Image()
+      drawn.src = URL.createObjectURL(new Blob([svg.svg], { type: 'image/svg+xml' }))
+      await drawn.decode()
+      const canvas = new OffscreenCanvas(drawn.width, drawn.height)
+      const context = canvas.getContext('2d')!
+      context.drawImage(drawn, 0, 0)
+      // A gradient without softness from left to right: the left half shows nothing of the second.
+      const half = context.getImageData(0, 0, drawn.width / 2 - 2, drawn.height)
+      const empty = new ImageData(half.width, half.height)
+      return { svg: svg.svg, notice: svg.notice, left: compare(half, empty).differing }
+    },
+    of(
+      looks.dither,
+      looks.ascii,
+      join('one', ['dither', 'ascii'], { opacity: 0.5, mask: { source: 'gradient', softness: 0 } }),
+      join('two', ['dither', 'one']),
+    ),
+  )
+  expect(made.svg).toContain('opacity="0.5"')
+  expect(made.svg).toContain('mask="url(#merge-')
+  expect(made.left).toBe(0)
+  expect(made.notice).toBe('Side 1 (dither) has no SVG form and is left out.')
+  expect(made.svg).not.toContain('<desc>')
+})

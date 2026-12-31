@@ -22,7 +22,7 @@ import {
   type AnyRecipe,
   type Renderer,
 } from '../engine'
-import { encodePng, gridStyles, isTextStyle, mergedTextNotice, renderGrid, textSide, toSvg, renderText, textNotice } from '../export'
+import { encodePng, gridStyles, isTextStyle, mergedTextNotice, renderGrid, textSide, toSvg, renderText, textNotice, uncutNotices } from '../export'
 import { looks } from '../looks'
 import { hasTransparency } from '../masking'
 import { preparePhoto, readPhoto, Refusal, request, withFaces, type Cutting } from './photo'
@@ -153,6 +153,12 @@ async function checkLook(job: Job, recipe: Recipe, mask: boolean, side: boolean)
   await loadLettering(alone ? recipe.texts?.filter((each) => each.into) : recipe.texts)
 }
 
+/** Whether a look holds characters that the format can be made of. */
+function writes(look: Recipe, format: 'svg' | 'text', mask: boolean): boolean {
+  const states = layersOf(look, { mask })
+  return format === 'svg' ? states.filter(shows).every(holdsText) : states.some((each) => !each.omitted && holdsText(each))
+}
+
 /** Every recipe of a job, after all that can be told of it has been checked. */
 async function check(job: Job, styles: readonly (string | undefined)[], mask: boolean): Promise<AnyRecipe[]> {
   if (job.grid && (job.recipe as { version?: unknown } | undefined)?.version === 2) {
@@ -164,6 +170,10 @@ async function check(job: Job, styles: readonly (string | undefined)[], mask: bo
     return buildPicture({ ...job, sets }, style, job.size)
   })
   for (const recipe of recipes) {
+    const format = job.format
+    if (format !== 'png' && isMerged(recipe) && !looksIn(recipe).some((look) => writes(look, format, mask))) {
+      throw new Error(`No side of this merged picture has ${format === 'svg' ? 'an SVG' : 'a text'} form.`)
+    }
     for (const look of looksIn(recipe)) await checkLook(job, look, mask, isMerged(recipe))
   }
   return recipes
@@ -224,6 +234,7 @@ async function run(job: Job): Promise<Report> {
   for (const [i, recipe] of recipes.entries()) {
     const style = styles[i]
     const id = isMerged(recipe) ? 'merged' : recipe.style.id
+    if (!photo.mask) for (const notice of uncutNotices(recipe)) notices.add(notice)
     const name = style ?? (typeof job.recipe === 'string' ? job.recipe : id)
     const { width, height } = fitSize(photo.crop!, job.size)
     const add = async (format: Format, body: Blob | string, size: Partial<Output> = { width, height }) => {
@@ -233,7 +244,10 @@ async function run(job: Job): Promise<Report> {
     const text = async () => {
       const side = textSide(recipe, photo)
       const source = side && layersOf(side, photo).findLast(holdsText)
-      if (!side || !source) return
+      if (!side || !source) {
+        if (isMerged(recipe)) notices.add('No side of this merged picture has a text form, so no text was written.')
+        return
+      }
       const written = await renderText(renderer, photo, recipe)
       if (isMerged(recipe)) notices.add(mergedTextNotice)
       if (side.texts?.some((each) => !each.into && leavesMark(each))) notices.add(textNotice)

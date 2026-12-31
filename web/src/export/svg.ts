@@ -433,32 +433,36 @@ const renamed = (svg: string, prefix: string) => svg.replace(/(\sid="|url\(#|hre
  */
 async function mergedSvg(renderer: Renderer, photo: Photo, picture: MergedRecipe, options: SvgOptions): Promise<Svg> {
   const omitted: string[] = []
-  const left: string[] = []
+  const left = new Set<string>()
   const notices = new Set<string>()
   const definitions: string[] = []
   let size: { width: number; height: number } | undefined
-  let looks = 0
+  const looks = picture.nodes.filter((each) => each.type === 'look')
+  /** A side that several merges take in is in the document as often, under ids of its own each time. */
+  let written = 0
 
   const node = async (id: string): Promise<string | undefined> => {
     const each = nodeById(picture, id)
     if (each.type === 'look') {
       const look = sideRecipe(picture, each)
-      const side = ++looks
       const textless = layersOf(look, turnedPhoto(photo)).filter(shows).some(({ layer }) => !isTextStyle(layer.style.id, layer.style.params))
       if (textless) {
-        left.push(`Side ${side} (${look.style.id}) has no SVG form and is left out.`)
+        left.add(`Side ${looks.indexOf(each) + 1} (${look.style.id}) has no SVG form and is left out.`)
         return
       }
       const drawn = await lookSvg(renderer, photo, look, options, true)
       omitted.push(...drawn.omitted)
       if (drawn.notice) notices.add(drawn.notice)
       size ??= drawn.size
-      return renamed(drawn.svg, `s${side}-`).trim()
+      // The document of the whole says once what its effects leave out.
+      return renamed(drawn.svg.replace(`<desc>${postNotice}</desc>\n`, ''), `s${++written}-`).trim()
     }
     const [first, second] = [await node(each.inputs[0]), await node(each.inputs[1])]
     omitted.push(...each.post.map((step) => step.id))
     if (each.post.length) notices.add(postNotice)
-    if (first === undefined || second === undefined) return first ?? second
+    // A second input without an SVG form leaves the first as it is. Without the first, the second
+    // is still masked and faded.
+    if (second === undefined) return first
     const { width, height } = size!
     let masking = ''
     if (each.mask) {
@@ -474,7 +478,8 @@ async function mergedSvg(renderer: Renderer, photo: Photo, picture: MergedRecipe
     }
     const fade = each.opacity < 1 ? ` opacity="${round(each.opacity)}"` : ''
     const mix = each.blend !== 'normal' ? ` style="mix-blend-mode:${each.blend}"` : ''
-    return `<g style="isolation:isolate">\n${first}\n<g${masking}${fade}${mix}>\n${second}\n</g>\n</g>`
+    const under = first === undefined ? '' : `${first}\n`
+    return `<g style="isolation:isolate">\n${under}<g${masking}${fade}${mix}>\n${second}\n</g>\n</g>`
   }
 
   const body = await node(picture.nodes.at(-1)!.id)
@@ -483,8 +488,7 @@ async function mergedSvg(renderer: Renderer, photo: Photo, picture: MergedRecipe
   const said = [...notices, ...left]
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-<desc>${postNotice}</desc>
-${definitions.join('\n')}
+${omitted.length ? `<desc>${postNotice}</desc>\n` : ''}${definitions.join('\n')}
 ${body}
 </svg>
 `,

@@ -1,5 +1,5 @@
 import { createContext, useContext, useSyncExternalStore } from 'react'
-import type { Recipe, Turn } from '../../engine'
+import type { MergeMask, Recipe, Turn } from '../../engine'
 import type { PictureProps } from '../background/BackgroundSettings'
 import type { Tones } from '../background/contrast'
 import type { Frame } from '../frame/crop'
@@ -74,6 +74,10 @@ export interface Flow {
   addText(branch: number): void
   /** `after` is the node it was dropped at. */
   addMergeEffect(merge: number, effect: string, after?: string): void
+  /** Gives a merge a mask and moves to its node. */
+  addMask(merge: number, mask: MergeMask): void
+  /** Lays the picture of `second` over that of `first`. */
+  combine(first: number, second: number): void
   /** A change to the merges. */
   merge(update: (branches: Branches) => Branches, transient?: boolean): void
   /** Shows the picture of a merge in Studio. */

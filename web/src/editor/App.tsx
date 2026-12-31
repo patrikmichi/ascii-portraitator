@@ -709,7 +709,7 @@ export function App({ session }: { session: Session }) {
     }
   }
   // A look that was opened or chosen may want a picture, which it cannot bring.
-  const missing = current !== undefined && present.recipe.backdrop === 'picture' && !held
+  const missing = current !== undefined && looksIn(artwork).some((look) => look.backdrop === 'picture') && !held
   useEffect(() => {
     if (!missing) return
     const asked = toast('This look uses a background picture of your own.', {

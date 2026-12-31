@@ -3,7 +3,7 @@ import { parseRecipe, registry } from '../effects'
 import type { Picture } from './background/picture'
 import type { Stroke } from './cutout/mask'
 import { applied, changed, select, selectedBranch, single, type Branches } from './flow/branches'
-import { branchesFrom, showOutput } from './flow/merges'
+import { branchesFrom, mergeById, showOutput, shownOutput } from './flow/merges'
 import type { Frame } from './frame/crop'
 import { colorFilterId, withoutStep, withStep } from './inspector/steps'
 import { keepingMotion, motionless } from './motion/recipe'
@@ -102,6 +102,16 @@ export function pictureDoc(picture: AnyRecipe, source: (look: Recipe) => Source)
 /** A saved look as a document. Of a merged one, each branch holds its look to go back to. */
 export const presetDoc = ({ id, name, recipe: picture }: { id: string; name: string; recipe: AnyRecipe }): Doc =>
   pictureDoc(picture, (recipe) => ({ kind: 'preset', id, ...(isMerged(picture) && { opened: { name, recipe } }) }))
+
+/** A merged look without texts of its own takes those there are onto its topmost side. */
+function keepingBranchTexts(doc: Doc, now: Recipe): Doc {
+  const branches = doc.branches!
+  if (branches.list.some(({ recipe }) => recipe.texts)) return doc
+  let top = shownOutput(branches)
+  for (let merge = mergeById(branches, top); merge; merge = mergeById(branches, top)) top = merge.inputs[1]
+  const list = branches.list.map((branch) => (branch.id === top ? { ...branch, recipe: keepingTexts(branch.recipe, now) } : branch))
+  return showing(doc, { ...branches, list })
+}
 
 export const openedDoc = (name: string, picture: AnyRecipe, frame?: Frame, turn?: Turn, own?: Picture): Doc => ({
   ...pictureDoc(picture, (recipe) => ({ kind: 'opened', id: '', opened: { name, recipe } })),
@@ -256,7 +266,10 @@ export function reduce(history: History, action: Action): History {
     case 'apply': {
       const { strokes, frame, turn, picture, branches, recipe: now } = history.present
       // A merged picture comes with branches of its own, which take the place of all there were.
-      if (action.doc.branches) return commit(change(commit(history), { ...action.doc, strokes, frame, turn, picture }))
+      if (action.doc.branches) {
+        const doc = keepingBranchTexts({ ...action.doc, strokes, frame, turn, picture }, now)
+        return commit(change(commit(history), doc))
+      }
       const recipe = keepingTexts(action.doc.recipe, now)
       const doc = { ...action.doc, recipe: action.keepsMotion ? keepingMotion(recipe, now) : recipe, strokes, frame, turn, picture }
       return commit(change(commit(history), branches ? showing(doc, applied(branches, doc)) : doc))

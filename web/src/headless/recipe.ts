@@ -1,6 +1,6 @@
 /** The recipe of a job: a look or a recipe, with what the job sets on top of it. */
 import { parsePicture, parseRecipe, registry, styleAliases } from '../effects'
-import { normalizeColor, palettes, type AnyRecipe, type ColorMode, type Param, type Recipe } from '../engine'
+import { looksIn, normalizeColor, palettes, type AnyRecipe, type ColorMode, type Param, type Recipe } from '../engine'
 import { looks } from '../looks'
 
 export interface Setting {
@@ -176,7 +176,11 @@ export function buildPicture(choices: Choices, style: string | undefined, size: 
   if (style !== undefined || overrides.some((key) => choices[key] !== undefined && !(Array.isArray(choices[key]) && !choices[key].length))) {
     throw new Error('A merged recipe is drawn as it is: change its sides in the recipe instead of with options.')
   }
-  return parsePicture(given)
+  const picture = parsePicture(given)
+  if (choices.picture !== undefined && !looksIn(picture).some((look) => look.backdrop === 'picture')) {
+    throw new Error('No side of the merged recipe has a picture backdrop, so the background picture would not show: set "backdrop": "picture" on the side it belongs behind.')
+  }
+  return picture
 }
 
 /**
