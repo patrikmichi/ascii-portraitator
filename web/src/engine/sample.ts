@@ -130,9 +130,14 @@ export function enlarged(source: Bitmap, width: number, height: number, part: Re
  * The area average of one value per pixel, such as a mask, at `width` × `height`. Spreading it
  * over four channels for `resample` would hold up the page for a large photo.
  */
-export function resampleValues(source: { width: number; height: number; data: Uint8Array }, width: number, height: number): Uint8Array<ArrayBuffer> {
-  const across = spans(0, source.width, width, source.width)
-  const down = spans(0, source.height, height, source.height)
+export function resampleValues(
+  source: { width: number; height: number; data: Uint8Array },
+  width: number,
+  height: number,
+  rect: Rect = { x: 0, y: 0, width: source.width, height: source.height },
+): Uint8Array<ArrayBuffer> {
+  const across = spans(rect.x, rect.width, width, source.width)
+  const down = spans(rect.y, rect.height, height, source.height)
   const result = new Uint8ClampedArray(width * height)
   const row = new Float64Array(width)
   let rowOf = -1

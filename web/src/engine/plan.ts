@@ -421,7 +421,13 @@ export function picturesHeld(out: Step): number {
       uses.set(input, (uses.get(input) ?? 0) + 1)
     }
   }
+  const peaks = new Map<Step, number>()
   const peak = (step: Step): number => {
+    let found = peaks.get(step)
+    if (found === undefined) peaks.set(step, (found = peakOf(step)))
+    return found
+  }
+  const peakOf = (step: Step): number => {
     if (step.kind === 'finish') return Math.max(peak(step.from), 2)
     if (step.kind !== 'blend') return 1
     // What lies below, the input laid on it and what the two give.

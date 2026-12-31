@@ -350,3 +350,19 @@ vec4 effect(vec2 position) {
   // Where nothing of the second shows, the first is left exactly as it was drawn.
   return layer.a <= 0.0 ? under : laidOver(layer, under);
 }`
+
+/**
+ * A premultiplied picture drawn over the output, straight: its corner at `u_at` and `u_drawn`
+ * pixels large. Outside it everything is transparent.
+ */
+export const placeShader = `
+uniform sampler2D u_photo;
+uniform vec2 u_at;
+uniform vec2 u_drawn;
+vec4 effect(vec2 position) {
+  vec2 uv = (position - u_at) / u_drawn;
+  if (!inPhoto(uv)) return vec4(0.0);
+  float level = max(0.0, log2(float(textureSize(u_photo, 0).x) / u_drawn.x));
+  vec4 color = textureLod(u_photo, uv, level);
+  return color.a > 0.0 ? vec4(color.rgb / color.a, color.a) : vec4(0.0);
+}`

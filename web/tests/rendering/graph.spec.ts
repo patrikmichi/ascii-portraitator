@@ -1,0 +1,381 @@
+/** Graphs of nodes, as the renderer draws them. */
+import { expect, test, type Page } from '@playwright/test'
+import { open } from './support'
+
+test.beforeEach(({ page }) => open(page))
+
+const photo = { id: 'photo', type: 'photo' }
+const style = (id: string, input: string, name: string, more: object = {}) => ({ id, type: 'style', input, style: { id: name }, ...more })
+const effect = (id: string, input: string, name: string) => ({ id, type: 'effect', input, effect: name })
+const merge = (id: string, over: object[], base = 'photo') => ({ id, type: 'merge', inputs: [{ from: base }, ...over] })
+const graph = (nodes: object[], more: object = {}) => ({
+  version: 3,
+  nodes,
+  output: (nodes.at(-1) as { id: string }).id,
+  ...more,
+})
+
+/** Photo, a style, an effect, another style, a merge with the photo and an effect that reads a copy. */
+const example = (over: object = { from: 'mosaic', blend: 'screen', opacity: 0.8 }, last = 'bloom') => [
+  photo,
+  style('ascii', 'photo', 'ascii', { style: { id: 'ascii', params: { columns: 80 } } }),
+  effect('grain', 'ascii', 'grain'),
+  style('mosaic', 'grain', 'mosaic'),
+  merge('both', [over]),
+  effect('last', 'both', last),
+]
+
+/** Counts the draws of every context from here on, in `window.draws`. */
+const countDraws = (page: Page) =>
+  page.evaluate(() => {
+    const counted = window as unknown as { draws: number }
+    counted.draws = 0
+    const draw = WebGL2RenderingContext.prototype.drawArrays
+    WebGL2RenderingContext.prototype.drawArrays = function (this: WebGL2RenderingContext, ...args) {
+      counted.draws++
+      draw.apply(this, args)
+    }
+  })
+
+test('tiles equal the whole frame and a part equals it, with styles on drawn pictures', async ({ page }) => {
+  const differing = await page.evaluate(
+    async (given) => {
+      const { engine, effects, portrait, compare } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const picture = effects.parseGraph(given)
+      const out: number[] = []
+      for (const size of [333, 900, 2600]) {
+        const whole = await renderer.render(photo, picture, { size, tileSize: 4096 })
+        const tiled = await renderer.render(photo, picture, { size, tileSize: 256 })
+        out.push(compare(whole.image, tiled.image).differing)
+      }
+      const region = { x: 120, y: 200, width: 300, height: 250 }
+      const part = await renderer.render(photo, picture, { size: 900, region })
+      const { image } = await renderer.render(photo, picture, { size: 900 })
+      const cut = new Uint8ClampedArray(region.width * region.height * 4)
+      for (let y = 0; y < region.height; y++) {
+        const from = ((region.y + y) * image.width + region.x) * 4
+        cut.set(image.data.subarray(from, from + region.width * 4), y * region.width * 4)
+      }
+      out.push(compare(part.image, { ...region, data: cut }).differing)
+      return out
+    },
+    graph(example()),
+  )
+  expect(differing).toEqual([0, 0, 0, 0])
+})
+
+test('where the mask shows one input alone, it is that input as its own picture', async ({ page }) => {
+  const results = await page.evaluate(
+    async ({ nodes, both }) => {
+      const { engine, effects, portrait, compare } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const drawn = async (output: string, list: object[]) =>
+        (await renderer.render(photo, effects.parseGraph({ version: 3, nodes: list, output }), { size: 500 })).image
+      const merged = await drawn('both', both)
+      const own = await drawn('mosaic', nodes)
+      const plain = await drawn('photo', nodes)
+      const half = (from: number, to: number, { width, height, data }: ImageData) => {
+        const part = new Uint8ClampedArray((to - from) * height * 4)
+        for (let y = 0; y < height; y++) part.set(data.subarray((y * width + from) * 4, (y * width + to) * 4), y * (to - from) * 4)
+        return { width: to - from, height, data: part }
+      }
+      const middle = merged.width / 2
+      const resampled = engine.resample(photo.image, merged.width, merged.height)
+      return {
+        first: compare(half(0, middle - 2, merged), half(0, middle - 2, plain)).differing,
+        second: compare(half(middle + 2, merged.width, merged), half(middle + 2, merged.width, own)).differing,
+        apart: compare(own, plain).differing,
+        // The photo node is the photo itself, whole.
+        photo: compare(plain, resampled).mean,
+      }
+    },
+    {
+      nodes: example(),
+      both: [
+        ...example().slice(0, 4),
+        { id: 'mask', type: 'mask', source: 'gradient', softness: 0 },
+        merge('both', [{ from: 'mosaic', mask: 'mask' }]),
+      ],
+    },
+  )
+  expect([results.first, results.second]).toEqual([0, 0])
+  expect(results.apart).toBeGreaterThan(10_000)
+  expect(results.photo).toBeLessThan(3)
+})
+
+test('a style reads a drawn picture as it is: its colors, what is clear of it and the person', async ({ page }) => {
+  const results = await page.evaluate(
+    async ({ photoNode }) => {
+      const { engine, effects, portrait } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const clear = { backdrop: 'transparent' }
+      const flat = { color: { mode: 'photo', background: '#000000', ink: '#FFFFFF' }, adjust: { auto: false } }
+      const drawn = async (nodes: object[], output: string) =>
+        (await renderer.render(photo, effects.parseGraph({ version: 3, nodes, output }), { size: 400 })).image
+      /** A second style over a transparent one, and one over a duotone photo in the photo's colors. */
+      const twice = await drawn(
+        [
+          photoNode,
+          { id: 'a', type: 'style', input: 'photo', style: { id: 'halftone' }, ...clear },
+          { id: 'b', type: 'style', input: 'a', style: { id: 'pixel' }, ...clear },
+        ],
+        'b',
+      )
+      const tinted = await drawn(
+        [
+          photoNode,
+          { id: 'tint', type: 'effect', input: 'photo', effect: 'duotone', params: { shadows: '#00FF00', lights: '#00FF00' } },
+          { id: 'p', type: 'style', input: 'tint', style: { id: 'pixel' }, color: flat.color },
+        ],
+        'p',
+      )
+      /** An opaque drawn picture is still cut to the person, as the photo is. */
+      const cut = await drawn(
+        [
+          photoNode,
+          { id: 'g', type: 'effect', input: 'photo', effect: 'grain' },
+          { id: 'p', type: 'style', input: 'g', style: { id: 'pixel' }, ...clear },
+        ],
+        'p',
+      )
+      const person = engine.resample(engine.cutout(photo), twice.width, twice.height).data
+      let outside = 0
+      let inside = 0
+      let background = 0
+      for (let i = 3; i < person.length; i += 4) {
+        if (person[i] === 0 && twice.data[i]! > 0) outside++
+        if (person[i] === 0 && cut.data[i]! > 0) background++
+        if (person[i] === 255 && twice.data[i]! > 0) inside++
+      }
+      const middle = (tinted.width * Math.round(tinted.height * 0.45) + tinted.width / 2) * 4
+      return { outside, inside, background, color: [...tinted.data.slice(middle, middle + 3)] }
+    },
+    { photoNode: photo },
+  )
+  // A mark's square reaches a little past the outline, as over the photo.
+  expect(results.outside).toBeLessThan(1500)
+  expect(results.inside).toBeGreaterThan(10_000)
+  expect(results.background).toBeLessThan(1500)
+  const [red, green, blue] = results.color
+  expect(green).toBeGreaterThan(150)
+  expect(Math.max(red!, blue!)).toBeLessThan(60)
+})
+
+test('a moving style over a moving style loops without a seam, frames in any order', async ({ page }) => {
+  const results = await page.evaluate(
+    async (given) => {
+      const { engine, effects, portrait, compare } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const picture = effects.parseGraph(given)
+      const at = async (phase: number) => (await renderer.render(photo, picture, { size: 300, phase })).image
+      const [start, mid, end] = [await at(0), await at(0.4), await at(1)]
+      const again = await at(0.4)
+      return { seam: compare(start, end).differing, moved: compare(start, mid).differing, order: compare(mid, again).differing }
+    },
+    graph(
+      [
+        photo,
+        style('rain', 'photo', 'falling-code'),
+        style('top', 'rain', 'mosaic', { motion: [{ id: 'shimmer' }] }),
+      ],
+      { seconds: 2 },
+    ),
+  )
+  expect(results.seam).toBe(0)
+  expect(results.order).toBe(0)
+  expect(results.moved).toBeGreaterThan(500)
+})
+
+test('a recipe opened as a graph, and a graph that a recipe can say, draw the recipe’s pixels', async ({ page }) => {
+  const differing = await page.evaluate(async () => {
+    const { effects, engine, portrait, compare } = window.studio
+    const renderer = engine.createRenderer(effects.registry)
+    const photo = portrait()
+    const merged = effects.parsePicture({
+      version: 2,
+      nodes: [
+        { id: 'l', type: 'look', style: { id: 'ascii' }, post: [{ id: 'grain' }], backdrop: 'transparent' },
+        { id: 'r', type: 'look', style: { id: 'dither' }, texts: [{ content: 'over' }] },
+        { id: 'm', type: 'merge', inputs: ['l', 'r'], mask: { source: 'light' }, post: [{ id: 'bloom' }] },
+      ],
+    })
+    const single = effects.parsePicture({ version: 1, style: { id: 'ascii' }, texts: [{ content: 'a', into: true }], post: [{ id: 'vignette' }] })
+    const out: number[] = []
+    for (const recipe of [merged, single]) {
+      const { image } = await renderer.render(photo, recipe, { size: 500 })
+      const opened = await renderer.render(photo, effects.graphOf(recipe), { size: 500 })
+      out.push(compare(image, opened.image).differing)
+    }
+    return out
+  })
+  expect(differing).toEqual([0, 0])
+})
+
+test('the screen gets the pixels of the export, and only what changed is drawn again', async ({ page }) => {
+  await countDraws(page)
+  const results = await page.evaluate(
+    async ({ first, later, earlier }) => {
+      const { engine, effects, portrait, compare } = window.studio
+      const counted = window as unknown as { draws: number }
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const nodes = (first.nodes as { id: string }[]).map(({ id }) => id)
+      const read = (bitmap: ImageBitmap) => {
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', { willReadFrequently: true })!
+        context.drawImage(bitmap, 0, 0)
+        bitmap.close()
+        return context.getImageData(0, 0, context.canvas.width, context.canvas.height)
+      }
+      const draws: number[] = []
+      const differing: number[] = []
+      for (const given of [first, first, later, earlier]) {
+        const picture = effects.parseGraph(given)
+        counted.draws = 0
+        const shown = read(await renderer.renderBitmap(photo, picture, { size: 400, sides: { owner: 'flow', nodes } }))
+        draws.push(counted.draws)
+        const fresh = engine.createRenderer(effects.registry)
+        differing.push(compare(shown, (await fresh.render(photo, picture, { size: 400 })).image).differing)
+        fresh.dispose()
+      }
+      const kept = renderer.keptSideBytes
+      ;(await renderer.renderBitmap(photo, effects.parseRecipe({ version: 1, style: { id: 'ascii' } }), { size: 400, sides: { owner: 'flow', nodes: [] } })).close()
+      return { draws, differing, kept, after: renderer.keptSideBytes }
+    },
+    {
+      // Opaque pictures throughout, which read back from a canvas without rounding.
+      first: graph(example()),
+      later: graph(example({ from: 'mosaic', blend: 'screen', opacity: 0.8 }, 'vignette')),
+      earlier: graph(example().map((node) => (node.id === 'grain' ? effect('grain', 'ascii', 'vignette') : node))),
+    },
+  )
+  expect(results.differing).toEqual([0, 0, 0, 0])
+  const [all, again, later, earlier] = results.draws
+  // The finished picture is only put on the canvas.
+  expect(again).toBe(1)
+  // The last effect alone takes fewer draws than a change that the style and the merge take up.
+  expect(later).toBeLessThan(earlier!)
+  expect(earlier).toBeLessThan(all!)
+  expect(results.kept).toBeGreaterThan(1_000_000)
+  expect(results.after).toBe(0)
+})
+
+test('an image lies where its node puts it, and is left out without its picture', async ({ page }) => {
+  const results = await page.evaluate(
+    async (nodes) => {
+      const { effects, engine, portrait, compare } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const data = new Uint8ClampedArray(100 * 100 * 4)
+      for (let i = 0; i < data.length; i += 4) data.set([255, 0, 0, 255], i)
+      const pictures = { sand: { width: 100, height: 100, data } }
+      const picture = effects.parseGraph({ version: 3, nodes, output: 'i' })
+      const { image } = await renderer.render({ ...photo, pictures }, picture, { size: 500 })
+      const at = (x: number, y: number) => [...image.data.slice((y * image.width + x) * 4, (y * image.width + x) * 4 + 4)]
+      const merged = effects.parseGraph({ version: 3, nodes, output: 'm' })
+      const without = await renderer.render(photo, merged, { size: 500 })
+      const plain = await renderer.render(photo, effects.parseGraph({ version: 3, nodes, output: 'photo' }), { size: 500 })
+      return {
+        // 400 × 500 pixels: whole inside it at half the width, the square is 200 wide around the point.
+        inside: [at(100, 125), at(60, 85)],
+        outside: [at(220, 125), at(100, 240)],
+        left: compare(without.image, plain.image).differing,
+      }
+    },
+    [photo, { id: 'i', type: 'image', picture: 'sand', fit: 'contain', x: 0.25, y: 0.25, size: 0.5 }, merge('m', [{ from: 'i' }])],
+  )
+  expect(results.inside).toEqual([[255, 0, 0, 255], [255, 0, 0, 255]])
+  expect(results.outside.map((pixel) => pixel[3])).toEqual([0, 0])
+  expect(results.left).toBe(0)
+})
+
+test('a graph too large for a size is refused before anything of it is drawn', async ({ page }) => {
+  await countDraws(page)
+  const nodes: object[] = [photo, style('a', 'photo', 'ascii')]
+  for (let i = 1; i <= 8; i++) nodes.push(merge(`m${i}`, [{ from: i === 1 ? 'a' : `m${i - 1}` }]))
+  const results = await page.evaluate(async (given) => {
+    const { effects, engine, portrait } = window.studio
+    const counted = window as unknown as { draws: number }
+    const renderer = engine.createRenderer(effects.registry)
+    const picture = effects.parseGraph(given)
+    counted.draws = 0
+    const refused = await renderer.render(portrait(), picture, { size: 8192 }).then(
+      () => undefined,
+      (error: Error) => error.message,
+    )
+    const draws = counted.draws
+    const { image } = await renderer.render(portrait(), picture, { size: 600 })
+    return { refused, draws, small: image.height }
+  }, graph(nodes))
+  expect(results.refused).toContain('pictures held at once')
+  expect(results.draws).toBe(0)
+  expect(results.small).toBe(600)
+})
+
+test('texts, adjustments and light masks take a drawn picture as well as the photo', async ({ page }) => {
+  const results = await page.evaluate(
+    async (nodes) => {
+      const { effects, portrait, compare } = window.studio
+      const renderer = window.studio.engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const drawn = async (output: string, size = 600, tileSize = 4096) =>
+        (await renderer.render(photo, effects.parseGraph({ version: 3, nodes, output }), { size, tileSize })).image
+      const [both, lettered, darker, masked] = [await drawn('both'), await drawn('text'), await drawn('dark'), await drawn('masked')]
+      let light = 0
+      let dim = 0
+      for (let i = 0; i < both.data.length; i += 4) {
+        light += both.data[i]!
+        dim += darker.data[i]!
+      }
+      return {
+        text: compare(both, lettered).differing,
+        dimmed: light - dim,
+        masked: [compare(masked, darker).differing, compare(masked, both).differing],
+        tiles: compare(await drawn('masked', 2400), await drawn('masked', 2400, 256)).differing,
+      }
+    },
+    [
+      ...example().slice(0, 5),
+      { id: 'text', type: 'text', input: 'both', text: { content: 'HELLO', size: 0.2 } },
+      { id: 'dark', type: 'adjust', input: 'both', adjust: { auto: false, brightness: -0.4 } },
+      // Where the darker picture is light, it lies over the other.
+      { id: 'light', type: 'mask', input: 'dark', source: 'light', softness: 0 },
+      merge('masked', [{ from: 'dark', mask: 'light' }], 'both'),
+    ],
+  )
+  expect(results.text).toBeGreaterThan(1000)
+  expect(results.dimmed).toBeGreaterThan(1_000_000)
+  expect(Math.min(...results.masked)).toBeGreaterThan(1000)
+  expect(results.tiles).toBe(0)
+})
+
+test('rendering a graph again leaves nothing more on the graphics processor', async ({ page }) => {
+  const live = await page.evaluate(async (given) => {
+    const { effects, engine, portrait } = window.studio
+    const held = new Set<WebGLTexture>()
+    const { createTexture, deleteTexture } = WebGL2RenderingContext.prototype
+    WebGL2RenderingContext.prototype.createTexture = function (this: WebGL2RenderingContext) {
+      const texture = createTexture.call(this)
+      held.add(texture)
+      return texture
+    }
+    WebGL2RenderingContext.prototype.deleteTexture = function (this: WebGL2RenderingContext, texture) {
+      held.delete(texture!)
+      deleteTexture.call(this, texture)
+    }
+    const renderer = engine.createRenderer(effects.registry)
+    const photo = portrait()
+    const picture = effects.parseGraph(given)
+    const counts: number[] = []
+    for (let i = 0; i < 3; i++) {
+      await renderer.render(photo, picture, { size: 500 })
+      counts.push(held.size)
+    }
+    return counts
+  }, graph(example()))
+  expect(live[2]).toBe(live[1])
+})
