@@ -19,7 +19,10 @@ const (
 	maxRedirects   = 5
 )
 
-var errPrivateAddress = errors.New("the address is not public")
+var (
+	errPrivateAddress = errors.New("the address is not public")
+	errRedirect       = errors.New("redirect refused")
+)
 
 func tooLarge() *Error {
 	return fail(http.StatusBadGateway, "The result from fal.ai is larger than %d MB.", maxResultBytes>>20)
@@ -85,7 +88,7 @@ func (c *Client) downloadClient(config *tls.Config) *http.Client {
 		Transport: &http.Transport{DialContext: dialer.DialContext, TLSClientConfig: config, ForceAttemptHTTP2: true},
 		CheckRedirect: func(request *http.Request, previous []*http.Request) error {
 			if request.URL.Scheme != "https" || len(previous) > maxRedirects {
-				return errors.New("redirect refused")
+				return errRedirect
 			}
 			// The client would copy the previous address into the header.
 			request.Header.Del("Referer")
@@ -113,18 +116,22 @@ func (c *Client) download(ctx context.Context, address string) ([]byte, error) {
 		return nil, fail(http.StatusBadGateway, "The result address from fal.ai is not public, so it was not downloaded.")
 	}
 	if err != nil {
-		return nil, ended(ctx, fail(http.StatusBadGateway, "The result from fal.ai cannot be downloaded."))
+		failure := fail(http.StatusBadGateway, "The result from fal.ai cannot be downloaded.")
+		failure.passing = !errors.Is(err, errRedirect)
+		return nil, ended(ctx, failure)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fail(http.StatusBadGateway, "Downloading the result from fal.ai failed with status %d.", response.StatusCode)
+		failure := fail(http.StatusBadGateway, "Downloading the result from fal.ai failed with status %d.", response.StatusCode)
+		failure.passing = response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError
+		return nil, failure
 	}
 	if response.ContentLength > maxResultBytes {
 		return nil, tooLarge()
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxResultBytes+1))
 	if err != nil {
-		return nil, ended(ctx, fail(http.StatusBadGateway, "The result from fal.ai was cut off."))
+		return nil, ended(ctx, temporary(fail(http.StatusBadGateway, "The result from fal.ai was cut off.")))
 	}
 	if len(data) > maxResultBytes {
 		return nil, tooLarge()

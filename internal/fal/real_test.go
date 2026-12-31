@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -59,6 +60,148 @@ func TestRealModels(t *testing.T) {
 				t.Error("the mask does not separate a subject from a background: look at it")
 			}
 		})
+	}
+}
+
+// TestRealImageModels runs every listed image model once at 1K with a real key,
+// which costs money, so it runs only when PORTRAITATOR_FAL_PHOTO names a photo:
+//
+//	FAL_KEY=… PORTRAITATOR_FAL_PHOTO=/abs/photo.jpg go test -v -count=1 -timeout 30m -run TestRealImageModels ./internal/fal
+//
+// The models that edit get the photo, the others a prompt alone. It prints the
+// expected total first and writes each result next to the photo. A model is
+// called again, at the same price, only if the queue answers that the result of
+// a request without history is missing.
+func TestRealImageModels(t *testing.T) {
+	path := os.Getenv("PORTRAITATOR_FAL_PHOTO")
+	if path == "" {
+		t.Skip("set PORTRAITATOR_FAL_PHOTO and FAL_KEY to use fal.ai")
+	}
+	photo, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := func() *fal.Client {
+		return fal.New(func() (string, error) { return os.Getenv("FAL_KEY"), nil })
+	}
+	requests := realRequests(photo)
+	total := 0.0
+	for _, request := range requests {
+		// Asking for a price costs nothing and sends neither prompt nor photo.
+		price, err := client().Estimate(t.Context(), fal.EstimateRequest{Endpoint: request.Endpoint, Size: request.Size, Images: len(request.Images)})
+		if err != nil || price.USD == nil {
+			t.Fatalf("%s: no price, %v", request.Endpoint, err)
+		}
+		t.Logf("%s: about $%.4f (%s)", request.Endpoint, *price.USD, price.Source)
+		total += *price.USD
+	}
+	t.Logf("expected total: about $%.2f, more for a model that has to be called twice", total)
+	for _, request := range requests {
+		t.Run(request.Endpoint, func(t *testing.T) {
+			picture, err := pictureWithoutHistoryFirst(t.Context(), t.Logf, client, request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			name := strings.TrimSuffix(path, filepath.Ext(path)) + "-" + strings.ReplaceAll(request.Endpoint, "/", "-") + "." + strings.TrimPrefix(picture.Type, "image/")
+			if err := os.WriteFile(name, picture.Data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Log(name)
+		})
+	}
+}
+
+// realRequests is one generation for each listed model.
+func realRequests(photo []byte) []fal.ImageRequest {
+	var requests []fal.ImageRequest
+	for _, model := range fal.Catalog() {
+		request := fal.ImageRequest{Endpoint: model.Endpoint, Size: model.Sizes[0].Size, Prompt: "A studio portrait of a person wearing a red hat, soft light"}
+		if model.MaxImages > 0 {
+			request.Prompt, request.Images = "Give the person a red hat and keep the face unchanged", [][]byte{photo}
+		}
+		requests = append(requests, request)
+	}
+	return requests
+}
+
+// pictureWithoutHistoryFirst is maskWithoutHistoryFirst for a generation.
+func pictureWithoutHistoryFirst(ctx context.Context, logf func(string, ...any), newClient func() *fal.Client, request fal.ImageRequest) (fal.Picture, error) {
+	run := func(history bool) (fal.Picture, bool, error) {
+		client := newClient()
+		missing := fal.MissingResult(client)
+		// The test must not end before a cancellation is sent.
+		defer func() { _ = client.Wait(context.WithoutCancel(ctx)) }()
+		job, err := client.Prepare(ctx, request)
+		if err != nil {
+			return fal.Picture{}, false, err
+		}
+		if history {
+			fal.KeepHistory(job)
+		}
+		picture, err := client.Generate(ctx, job, nil)
+		return picture, missing.Load(), err
+	}
+	picture, missing, err := run(false)
+	if err == nil {
+		logf("%s: WORKS with X-Fal-Store-IO: 0", request.Endpoint)
+		return picture, nil
+	}
+	if !missing {
+		logf("%s: failed with X-Fal-Store-IO: 0 (%v), which says nothing about the header", request.Endpoint, err)
+		return fal.Picture{}, err
+	}
+	logf("%s: the queue has no result with X-Fal-Store-IO: 0 (%v)", request.Endpoint, err)
+	logf("%s: trying once more without it, which costs another call", request.Endpoint)
+	picture, _, err = run(true)
+	if err != nil {
+		logf("%s: fails WITHOUT the header too, so the header is not the cause", request.Endpoint)
+		return fal.Picture{}, err
+	}
+	logf("%s: works only WITHOUT X-Fal-Store-IO: 0", request.Endpoint)
+	return picture, nil
+}
+
+func TestImageHistoryProbe(t *testing.T) {
+	for name, test := range map[string]struct {
+		change  func(*fake)
+		submits int
+		failed  bool
+		said    string
+	}{
+		"header works":      {change: func(*fake) {}, submits: 1, said: "WORKS with"},
+		"result is missing": {change: func(f *fake) { f.forgets = true }, submits: 2, said: "works only WITHOUT"},
+		"missing both ways": {change: func(f *fake) { f.resultStatus = 404 }, submits: 2, failed: true, said: "not the cause"},
+		"rejected key":      {change: func(f *fake) { f.submitStatus = 401 }, submits: 1, failed: true, said: "says nothing about the header"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t)
+			test.change(f)
+			var said strings.Builder
+			logf := func(format string, args ...any) { fmt.Fprintf(&said, format+"\n", args...) }
+			newClient := func() *fal.Client { return f.client(nil) }
+			_, err := pictureWithoutHistoryFirst(t.Context(), logf, newClient, fal.ImageRequest{Endpoint: "fal-ai/nano-banana-2", Prompt: testPrompt})
+			if submits(f) != test.submits || (err != nil) != test.failed || !strings.Contains(said.String(), test.said) {
+				t.Errorf("%d submits, error %v, said %q", submits(f), err, said.String())
+			}
+		})
+	}
+}
+
+// The real test calls each listed model once, at the price that the catalog says.
+func TestRealRequests(t *testing.T) {
+	requests := realRequests(pngOf(t, photo(300, 300)))
+	client := fal.New(nil)
+	total := 0.0
+	for i, model := range fal.Catalog() {
+		request := requests[i]
+		price, err := client.Estimate(t.Context(), fal.EstimateRequest{Endpoint: request.Endpoint, Size: request.Size, Images: len(request.Images)})
+		if err != nil || request.Endpoint != model.Endpoint || request.Size != "1K" || len(request.Images) != min(model.MaxImages, 1) {
+			t.Fatalf("%s: %s, %d pictures, %v", model.Endpoint, request.Size, len(request.Images), err)
+		}
+		total += *price.USD
+	}
+	if len(requests) != len(fal.Catalog()) || math.Abs(total-0.691) > 1e-9 {
+		t.Errorf("%d requests for $%v", len(requests), total)
 	}
 }
 

@@ -141,6 +141,11 @@ function typed(params: readonly Param[], { param, value }: Setting): unknown {
       return value
     }
   }
+  if (type === 'point') {
+    const [x, y, ...more] = value.replace(/^\s*\[|\]\s*$/g, '').split(',')
+    const at = [x, y].map((each) => (each?.trim() ? Number(each) : NaN))
+    if (!more.length && at.every((each) => !Number.isNaN(each))) return at
+  }
   return value
 }
 

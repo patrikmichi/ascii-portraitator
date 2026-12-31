@@ -71,6 +71,14 @@ portraitator render headshot.jpg --matte person --model fal:fal-ai/birefnet/v2
 portraitator render headshot.jpg --look riso --set risograph.columns=100
 ```
 
+A place in the picture, such as `bloom.center`, is two shares from 0 to 1, across and then down:
+
+```sh
+portraitator render headshot.jpg --set bloom.center=0.3,0.25 --set bloom.area=0.4
+```
+
+In a recipe it is written `[0.3, 0.25]`. Bloom's position shows only with a `bloom.area` smaller than the 1.5 it has as made, which covers the whole picture.
+
 ### Merged pictures
 
 A recipe of version 2 draws finished pictures over one another. It lists nodes: looks, each with the fields of a recipe, and merges of two nodes listed before them. The last node is the picture. `adjust`, `faceDetail` and the loop length `seconds` stand beside the list, for all of them.

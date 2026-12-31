@@ -20,5 +20,10 @@ export function perFrame() {
       frame ??= requestAnimationFrame(() => (timer = setTimeout(flush)))
     },
     flush,
+    /** Forgets what waits. */
+    drop() {
+      waiting = undefined
+      flush()
+    },
   }
 }

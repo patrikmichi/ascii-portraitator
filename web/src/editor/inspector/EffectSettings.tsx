@@ -1,8 +1,9 @@
-import type { ParamValue, PostEffect, PostStep } from '../../engine'
+import { allParams, type ParamValue, type PostEffect, type PostStep } from '../../engine'
 import type { SectionProps } from './context'
 import { CurveSetting } from './CurveSetting'
 import { ParamSetting } from './ParamSetting'
 import { ScopeSetting } from './ScopeSetting'
+import { withSetting } from './settings'
 import { withStep } from './steps'
 
 /** Where one effect applies and all of its settings. */
@@ -13,9 +14,10 @@ export function EffectSettings({ effect, step, recipe, cutout, disabled, change,
       return current ? withStep(now, { ...current, ...part(current) }) : now
     }, transient)
   const set = (id: string, value: ParamValue, transient?: boolean) =>
-    update((now) => ({ params: { ...now.params, [id]: value } }), transient)
+    update((now) => ({ params: withSetting(effect, now.params, id, value) }), transient)
   // A rate does nothing on a still picture.
   const params = effect.params.filter((param) => !param.motion)
+  const values = allParams(effect.params, step.params)
   return (
     <>
       {effect.scoped !== false && (cutout || step.scope !== 'all') && (
@@ -33,7 +35,7 @@ export function EffectSettings({ effect, step, recipe, cutout, disabled, change,
         />
       ) : (
         params.map((param) => (
-          <ParamSetting key={param.id} param={param} value={step.params[param.id]!} disabled={disabled} onCommit={commit} onChange={set} />
+          <ParamSetting key={param.id} of={effect.label} param={param} value={values[param.id]!} disabled={disabled} onCommit={commit} onChange={set} />
         ))
       )}
     </>

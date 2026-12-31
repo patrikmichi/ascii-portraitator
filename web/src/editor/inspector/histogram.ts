@@ -4,7 +4,7 @@ import { registry } from '../../effects'
 import type { EditorPhoto } from '../photo'
 import { createDrawer } from '../render'
 
-/** The photo the preview shows, which the histogram is of. */
+/** The photo the preview shows, which the histogram is of and the position pads are drawn with. */
 export const HistogramPhoto = createContext<EditorPhoto | undefined>(undefined)
 
 /** Enough pixels for a smooth histogram, and few enough to count beside a drag. */

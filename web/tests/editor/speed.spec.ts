@@ -291,6 +291,31 @@ test('holds the page up for no long task during a drag, a straightening, a toggl
   for (const [what, time] of Object.entries(times)) expect(time, what).toBeLessThan(limit)
 })
 
+test('holds the page up for no long task while a handle is dragged on the picture', async ({ page, browser }) => {
+  await open(page)
+  await page.getByRole('tab', { name: /^Effects/ }).click()
+  // The section before stays in the page for a frame, ahead of the list.
+  await expect(page.locator('#settings [role="tabpanel"]')).toHaveCount(1)
+  await still(page)
+  const bloom = page.getByRole('switch', { name: 'Bloom' })
+  if (!(await bloom.isChecked())) await bloom.click()
+  // The ring's grip: its drag takes the light in from the edges, which shows in the picture.
+  const grip = page.getByTestId('guides').getByRole('slider', { name: 'Bloom radius' })
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await still(page)
+  const before = await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  await judge(browser, page, 'dragging a handle', async () => {
+    const at = (await grip.boundingBox())!
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await page.mouse.down()
+    for (let step = 1; step <= 40; step++) await page.mouse.move(at.x + at.width / 2 - step * 7, at.y + at.height / 2)
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+    await page.mouse.up()
+  })
+  await expect(grip).not.toHaveAttribute('aria-valuetext', 'Whole picture')
+  expect(await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(before)
+})
+
 /** The time until the page has drawn its answer to a key or a press, in ms. */
 const answered = (control: Locator, event: { key: string; altKey: boolean } | 'press', where = '[aria-label="Settings"]') =>
   control.evaluate(async (element: HTMLElement, [event, where]) => {

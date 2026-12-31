@@ -10,12 +10,23 @@ import (
 	"time"
 )
 
+// EstimatePath is where a fake answers price estimates.
+const EstimatePath = "/v1/models/pricing/estimate"
+
+// Intercept answers in place of fal.ai for all requests that c makes with its key.
+func Intercept(c *Client, answer func(*http.Request) (*http.Response, error)) {
+	c.queue.Transport = roundTrip(answer)
+}
+
 // WithoutHistory makes c ask fal.ai to keep no history of its requests.
 func WithoutHistory(c *Client) { c.noHistory = true }
 
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// KeepHistory lets fal.ai keep the history of this job.
+func KeepHistory(job *Job) { job.noHistory = false }
 
 // MissingResult records whether the queue answered c that a result it asked for
 // is not there.
@@ -41,7 +52,8 @@ func PointAt(c *Client, base string, config *tls.Config, timeout time.Duration) 
 		panic(err)
 	}
 	fake := netip.MustParseAddrPort(u.Host)
-	c.base, c.timeout, c.poll = u, timeout, time.Millisecond
+	c.base, c.timeout, c.imageTimeout, c.poll = u, timeout, timeout, time.Millisecond
+	c.estimate = base + EstimatePath
 	c.allowed = func(address netip.AddrPort) bool { return address == fake || public(address.Addr()) }
 	c.connect(config)
 }

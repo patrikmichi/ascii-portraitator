@@ -6,7 +6,7 @@
  */
 import { fitSize } from './geometry'
 import type { Bitmap, Rect } from './bitmap'
-import type { Registry } from './effect'
+import { allParams, type Registry } from './effect'
 import type { Gpu, Target } from './gpu'
 import type { Matte } from './matte'
 import { movesIn, type MergeMask } from './merge'
@@ -271,7 +271,11 @@ export function createMerger<S>(host: MergeHost<S>) {
   const ownMoves = (step: Step): boolean => {
     if (step.kind === 'look') return movesIn(step.recipe, registry)
     if (step.kind !== 'finish') return false
-    return step.post.some(({ id, params }) => registry.post.find((each) => each.id === id)!.params.some((param) => param.motion && Number(params[param.id]) > 0))
+    return step.post.some(({ id, params }) => {
+      const schema = registry.post.find((each) => each.id === id)!.params
+      const all = allParams(schema, params)
+      return schema.some((param) => param.motion && Number(all[param.id]) > 0)
+    })
   }
 
   /** Whether anything of a step's picture changes with the phase. */
@@ -389,7 +393,10 @@ export function createMerger<S>(host: MergeHost<S>) {
   /** How far the effects of a step reach around a part, and the sizes of the copies they read. */
   function effectsOf(step: Step & { kind: 'finish' }, { region }: SideOptions, whole: Size) {
     const unit = Math.max(whole.width, whole.height)
-    const effects = step.post.map((added) => ({ added, effect: registry.post.find((effect) => effect.id === added.id)! }))
+    const effects = step.post.map((added) => {
+      const effect = registry.post.find((effect) => effect.id === added.id)!
+      return { added: { ...added, params: allParams(effect.params, added.params) }, effect }
+    })
     const reaches = effects.flatMap(({ added, effect }) => effect.passes.map((pass) => pass.reach?.(added.params) ?? 0))
     const area = grown(region ?? { x: 0, y: 0, ...whole }, margin(reaches, unit), whole)
     const gpu = host.context()

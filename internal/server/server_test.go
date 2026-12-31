@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/patrikmichi/ascii-portraitator/internal/fal"
+	"github.com/patrikmichi/ascii-portraitator/internal/generations"
 	"github.com/patrikmichi/ascii-portraitator/internal/models"
 )
 
@@ -278,7 +279,12 @@ func TestIsolationHeadersAndTypes(t *testing.T) {
 }
 
 func TestRefusedRequests(t *testing.T) {
-	s := start(t, Config{Models: models.New(t.TempDir()), Fal: fal.New(nil)})
+	client := fal.New(nil)
+	results, err := generations.Open(filepath.Join(t.TempDir(), "results"), client, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := start(t, Config{Models: models.New(t.TempDir()), Fal: client, Generations: results})
 	port := strconv.Itoa(s.listener.Addr().(*net.TCPAddr).Port)
 	host := func(h string) func(*http.Request) { return func(r *http.Request) { r.Host = h } }
 	origin := func(o ...string) func(*http.Request) { return func(r *http.Request) { r.Header["Origin"] = o } }
@@ -303,6 +309,9 @@ func TestRefusedRequests(t *testing.T) {
 	calls := [][2]string{
 		{"GET", "/api/capabilities"}, {"GET", "/api/models"}, {"GET", "/api/models/x/file"},
 		{"POST", "/api/fal/mask"}, {"GET", "/api/other"},
+		{"GET", "/api/fal/catalog"}, {"POST", "/api/fal/estimate"}, {"POST", "/api/fal/generations"},
+		{"GET", "/api/fal/generations"}, {"GET", "/api/fal/generations/x"}, {"GET", "/api/fal/generations/x/file"},
+		{"POST", "/api/fal/generations/x/cancel"}, {"DELETE", "/api/fal/generations/x"},
 	}
 	for name, change := range refused {
 		for _, call := range calls {

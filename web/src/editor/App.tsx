@@ -4,7 +4,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useMedia } from '@/lib/media'
 import { useTheme } from '@/lib/theme'
-import { fonts, isMerged, loadFont, looksIn, maxTexts, type AnyRecipe, type Recipe, type Text } from '../engine'
+import { fonts, isMerged, loadFont, looksIn, maxTexts, type AnyRecipe, type Params, type Recipe, type Text } from '../engine'
 import { registry } from '../effects'
 import { looks as allLooks, motions, shuffle } from '../looks'
 import type { CutMask, Mask } from '../masking/types'
@@ -33,16 +33,21 @@ import { SidePicker } from './SidePicker'
 import { carried, renumbered, type Positions } from './flow/positions'
 import { committed, openedDoc, presetDoc, reduce, showing, start, textsLeftOut, type Doc, type Source } from './history'
 import { showInPanel } from './inspector/showInPanel'
+import { GuideContext, type GuideControl } from './guides/context'
+import { hasGuides } from './guides/guides'
+import { withStep } from './inspector/steps'
 import { contentField } from './text/TextSettings'
 import { addedText, changedText, newText, removedText, textsOf, withTexts } from './text/texts'
 import { HistogramPhoto } from './inspector/histogram'
+import { PadPhoto } from './inspector/PointSetting'
+import { withSetting } from './inspector/settings'
 import { ClearDialog } from './keep/ClearDialog'
 import { KeptNotice } from './keep/KeptNotice'
 import type { State } from './keep/keeper'
 import type { Session } from './keep/session'
 import { useKeeping } from './keep/useKeeping'
 import { Inspector } from './inspector/Inspector'
-import { onDragsEnd, settleDrags } from './inspector/useDragged'
+import { CancelChange, onDragsEnd, settleDrags } from './inspector/useDragged'
 import type { Section } from './inspector/sections'
 import { moveFocus, shortScreen } from './layout'
 import { createClock, reducedMotion } from './motion/clock'
@@ -186,6 +191,7 @@ export function App({ session }: { session: Session }) {
     [act],
   )
   const commit = useCallback(() => dispatch({ type: 'commit' }), [])
+  const cancel = useCallback(() => dispatch({ type: 'cancel' }), [])
   const travel = useCallback(
     (type: 'undo' | 'redo') => {
       settleDrags()
@@ -463,6 +469,32 @@ export function App({ session }: { session: Session }) {
   const placeText = useCallback(
     (index: number, part: Partial<Text>, transient?: boolean) => change((now) => changedText(now, index, part), transient),
     [change],
+  )
+  const placeEffect = useCallback(
+    (id: string, part: Params, transient?: boolean) =>
+      change((now) => {
+        const step = now.post.find((each) => each.id === id)
+        const effect = registry.post.find((each) => each.id === id)!
+        if (!step) return now
+        const params = Object.entries(part).reduce((all, [key, value]) => withSetting(effect, all, key, value), step.params)
+        return withStep(now, { ...step, params })
+      }, transient),
+    [change],
+  )
+  /** The effect whose handles were asked for last, and whether all handles are hidden. */
+  const [guides, setGuides] = useState<{ aimed?: string; hidden: boolean }>({ hidden: false })
+  const placeable = present.recipe.post.filter((step) => hasGuides(registry.post.find(({ id }) => id === step.id)!))
+  // Handles go with the settings of their effects.
+  const guided = section === 'effects' && !guides.hidden ? (placeable.find(({ id }) => id === guides.aimed) ?? placeable[0]) : undefined
+  const shownGuides = guided?.id
+  const guideControl = useMemo<GuideControl>(
+    () => ({
+      shown: shownGuides,
+      show: (aimed) => setGuides({ aimed, hidden: false }),
+      aim: (aimed) => setGuides((now) => (now.aimed === aimed ? now : { ...now, aimed })),
+      hide: () => setGuides((now) => ({ ...now, hidden: true })),
+    }),
+    [shownGuides],
   )
   const seeAt = useCallback((x: number, y: number) => void (sight.current = { x, y }), [])
   useEffect(() => {
@@ -1084,6 +1116,8 @@ export function App({ session }: { session: Session }) {
           <main id="flow" tabIndex={-1} className="min-h-0 min-w-0 bg-canvas [grid-area:stage]" style={flowing && !shortLooks ? { gridColumnEnd: 'settings' } : flowing ? { gridColumn: '1 / -1' } : undefined}>
             {flowing ? (
               <HistogramPhoto value={photo}>
+              <PadPhoto value={current?.small}>
+              <CancelChange value={cancel}>
                   <FlowLoader
                     onLeave={() => changeMode('studio')}
                     control={flowControl}
@@ -1157,6 +1191,8 @@ export function App({ session }: { session: Session }) {
                     clock={clock}
                     onStarted={startMotion}
                   />
+              </CancelChange>
+              </PadPhoto>
               </HistogramPhoto>
             ) : (
               <Stage
@@ -1213,6 +1249,9 @@ export function App({ session }: { session: Session }) {
                 onCommit={commit}
                 onDelete={deleteText}
                 onEdit={editText}
+                guided={guided}
+                onGuide={placeEffect}
+                onCancel={cancel}
               />
             )}
           </main>
@@ -1224,6 +1263,9 @@ export function App({ session }: { session: Session }) {
               )}
               <div className="relative min-h-0 flex-1">
               <HistogramPhoto value={photo}>
+              <PadPhoto value={current?.small}>
+              <CancelChange value={cancel}>
+                <GuideContext value={guideControl}>
                 <Inspector
                   section={section}
                   onSection={setSection}
@@ -1287,6 +1329,9 @@ export function App({ session }: { session: Session }) {
                     />
                   }
                 />
+                </GuideContext>
+              </CancelChange>
+              </PadPhoto>
               </HistogramPhoto>
               </div>
               </div>

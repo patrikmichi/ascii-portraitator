@@ -1,8 +1,12 @@
-import { useLayoutEffect, useRef } from 'react'
+import { EyeIcon, EyeOffIcon } from 'lucide-react'
+import { useContext, useLayoutEffect, useRef } from 'react'
+import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import type { PostEffect } from '../../engine'
 import { parseRecipe, registry } from '../../effects'
 import { needsMask } from '../catalog'
+import { GuideContext } from '../guides/context'
+import { hasGuides } from '../guides/guides'
 import type { SectionProps } from './context'
 import { EffectSettings } from './EffectSettings'
 import { Reveal } from './Reveal'
@@ -14,6 +18,9 @@ function EffectRow({ effect, recipe, cutout, disabled, bypassed, change, commit 
   /** Switched on by hand here, which undo, a look or a project do not. */
   const asked = useRef(false)
   const on = step !== undefined
+  const guides = useContext(GuideContext)
+  const guided = hasGuides(effect) ? guides : undefined
+  const shown = guided?.shown === effect.id
   // The settings open below the switch, which can be below what is in sight.
   useLayoutEffect(() => {
     if (!on || !asked.current) return
@@ -24,6 +31,7 @@ function EffectRow({ effect, recipe, cutout, disabled, bypassed, change, commit 
   }, [on])
   const toggle = (next: boolean) => {
     asked.current = next
+    if (next) guided?.aim(effect.id)
     change((now) =>
       next
         ? withStep(now, bypassed?.find(({ id }) => id === effect.id) ?? parseRecipe({ ...now, post: [{ id: effect.id }] }).post[0]!)
@@ -39,7 +47,21 @@ function EffectRow({ effect, recipe, cutout, disabled, bypassed, change, commit 
       <Reveal value={step}>
         {(step) => (
           <div className="mb-4 flex flex-col gap-4 pt-1">
-            <EffectSettings effect={effect} step={step} recipe={recipe} cutout={cutout} disabled={disabled} change={change} commit={commit} />
+            {guided && (
+              <Button
+                variant="outline"
+                className="self-start pointer-coarse:h-11"
+                aria-label={`${shown ? 'Hide' : 'Show'} guides of ${effect.label}`}
+                onClick={() => (shown ? guided.hide() : guided.show(effect.id))}
+              >
+                {shown ? <EyeOffIcon /> : <EyeIcon />}
+                {shown ? 'Hide guides' : 'Show guides'}
+              </Button>
+            )}
+            {/* Working on an effect's settings brings its handles onto the picture. */}
+            <div className="contents" onPointerDownCapture={() => guided?.aim(effect.id)} onFocusCapture={() => guided?.aim(effect.id)}>
+              <EffectSettings effect={effect} step={step} recipe={recipe} cutout={cutout} disabled={disabled} change={change} commit={commit} />
+            </div>
           </div>
         )}
       </Reveal>

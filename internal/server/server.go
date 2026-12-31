@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/patrikmichi/ascii-portraitator/internal/fal"
+	"github.com/patrikmichi/ascii-portraitator/internal/generations"
 	"github.com/patrikmichi/ascii-portraitator/internal/models"
 )
 
@@ -67,6 +68,8 @@ type Config struct {
 	Files  fs.FS
 	Models *models.Folder
 	Fal    *fal.Client
+	// Generations holds generated pictures. The server closes it when it stops.
+	Generations *generations.Store
 	// Port to listen on. Zero means DefaultPort, or any free port when that one is taken.
 	Port int
 	// Log defaults to slog.Default.
@@ -219,6 +222,9 @@ func (s *Server) Serve(ctx context.Context) error {
 }
 
 func (s *Server) finish(ctx context.Context) {
+	if s.config.Generations != nil {
+		s.config.Generations.Close()
+	}
 	if s.config.Fal == nil {
 		return
 	}
@@ -272,6 +278,7 @@ func (s *Server) routes() {
 	api("GET /api/models", s.listModels)
 	api("GET /api/models/{id}/file", s.modelFile)
 	api("POST /api/fal/mask", s.falMask)
+	s.generationRoutes(api)
 	api("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		refuse(w, http.StatusNotFound, "There is no such API call.")
 	})
@@ -390,28 +397,9 @@ func (s *Server) falMask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tooLarge := fmt.Sprintf("The image is larger than %d MB.", maxImageBytes>>20)
-	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	// This fails only for a writer without a connection, which has no deadline either.
-	deadline := http.NewResponseController(w)
-	_ = deadline.SetReadDeadline(time.Now().Add(s.uploadTimeout))
-	// The limit on memory is above the limit on the body, so no photo reaches the disk.
-	err := r.ParseMultipartForm(2 * maxFormBytes)
-	if err == nil {
-		// The server notices a browser that left only once the body is read to its end.
-		_, err = io.Copy(io.Discard, r.Body)
-	}
-	if err != nil {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			refuse(w, http.StatusRequestEntityTooLarge, tooLarge)
-			return
-		}
-		refuse(w, http.StatusBadRequest, "The request is not a readable multipart form.")
+	if !s.readForm(w, r, maxFormBytes, tooLarge) {
 		return
 	}
-
-	// The wait for fal.ai that follows is not a slow body.
-	_ = deadline.SetReadDeadline(time.Time{})
 
 	files := r.MultipartForm.File["image"]
 	if len(files) != 1 {

@@ -1,0 +1,76 @@
+[
+  {
+    "endpoint": "fal-ai/nano-banana-2",
+    "label": "Nano Banana 2",
+    "kind": "generate",
+    "sizeField": "resolution",
+    "sizes": [{ "size": "1K", "value": "1K", "usd": 0.08 }, { "size": "2K", "value": "2K", "usd": 0.12 }],
+    "asOf": "2026-12-31"
+  },
+  {
+    "endpoint": "blackforestlabs/flux-3/text-to-image",
+    "label": "FLUX 3",
+    "kind": "generate",
+    "sizeField": "resolution",
+    "sizes": [{ "size": "1K", "value": "1k", "usd": 0.048 }, { "size": "2K", "value": "2k", "usd": 0.1 }],
+    "asOf": "2026-12-31"
+  },
+  {
+    "endpoint": "fal-ai/nano-banana-pro",
+    "label": "Nano Banana Pro",
+    "kind": "generate",
+    "sizeField": "resolution",
+    "sizes": [{ "size": "1K", "value": "1K", "usd": 0.15 }, { "size": "2K", "value": "2K", "usd": 0.15 }],
+    "asOf": "2026-12-31"
+  },
+  {
+    "endpoint": "bytedance/seedream/v5/pro/text-to-image",
+    "label": "Seedream 5.0 Pro",
+    "kind": "generate",
+    "sizeField": "image_size",
+    "sizes": [{ "size": "1K", "value": "auto_1K", "usd": 0.0675 }, { "size": "2K", "value": "auto_2K", "usd": 0.135 }],
+    "asOf": "2026-12-31"
+  },
+  {
+    "endpoint": "fal-ai/nano-banana-2/edit",
+    "label": "Nano Banana 2",
+    "kind": "edit",
+    "minImages": 1,
+    "maxImages": 4,
+    "sizeField": "resolution",
+    "sizes": [{ "size": "1K", "value": "1K", "usd": 0.08 }, { "size": "2K", "value": "2K", "usd": 0.12 }],
+    "asOf": "2026-12-31"
+  },
+  {
+    "endpoint": "blackforestlabs/flux-3/edit-image",
+    "label": "FLUX 3",
+    "kind": "edit",
+    "minImages": 1,
+    "maxImages": 4,
+    "minSide": 256,
+    "sizeField": "resolution",
+    "sizes": [{ "size": "1K", "value": "1k", "usd": 0.048 }, { "size": "2K", "value": "2k", "usd": 0.1 }],
+    "asOf": "2026-12-31"
+  },
+  {
+    "endpoint": "fal-ai/nano-banana-pro/edit",
+    "label": "Nano Banana Pro",
+    "kind": "edit",
+    "minImages": 1,
+    "maxImages": 4,
+    "sizeField": "resolution",
+    "sizes": [{ "size": "1K", "value": "1K", "usd": 0.15 }, { "size": "2K", "value": "2K", "usd": 0.15 }],
+    "asOf": "2026-12-31"
+  },
+  {
+    "endpoint": "bytedance/seedream/v5/pro/edit",
+    "label": "Seedream 5.0 Pro",
+    "kind": "edit",
+    "minImages": 1,
+    "maxImages": 4,
+    "sizeField": "image_size",
+    "sizes": [{ "size": "1K", "value": "auto_1K", "usd": 0.0675 }, { "size": "2K", "value": "auto_2K", "usd": 0.135 }],
+    "extraImageUsd": 0.0045,
+    "asOf": "2026-12-31"
+  }
+]
