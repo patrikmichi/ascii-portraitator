@@ -454,3 +454,26 @@ test('the page of the command line draws a graph as the renderer does, with its 
   )
   expect(differing).toBe(0)
 })
+
+test('two chains of texts on the photo that share their first one are kept apart', async ({ page }) => {
+  const differing = await page.evaluate(async () => {
+    const { effects, engine, portrait, compare } = window.studio
+    const text = (id: string, input: string, y: number) => ({ id, type: 'text', input, text: { content: id, size: 0.2, y } })
+    const nodes = [
+      { id: 'photo', type: 'photo' },
+      text('ONE', 'photo', 0.2),
+      text('TWO', 'ONE', 0.8),
+      { id: 'm', type: 'merge', inputs: [{ from: 'ONE' }, { from: 'TWO', opacity: 0.5 }] },
+    ]
+    const picture = effects.parseGraph({ version: 3, nodes, output: 'm' })
+    const photo = portrait()
+    const renderer = engine.createRenderer(effects.registry)
+    const sides = { owner: 'flow', nodes: nodes.map(({ id }) => id) }
+    const bitmap = await renderer.renderBitmap(photo, picture, { size: 400, sides })
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', { willReadFrequently: true })!
+    context.drawImage(bitmap, 0, 0)
+    const { image } = await engine.createRenderer(effects.registry).render(photo, picture, { size: 400 })
+    return compare(context.getImageData(0, 0, bitmap.width, bitmap.height), image).differing
+  })
+  expect(differing).toBe(0)
+})

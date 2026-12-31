@@ -370,7 +370,7 @@ export function createMerger<S>(host: MergeHost<S>) {
     if (before) return before
     const at = { size: readSize, tileSize: options.tileSize, preview: options.preview, phase: options.phase }
     const { sides, photo } = rendering
-    const slot = `${step.id} read`
+    const slot = `${step.id} ${step.kind} read`
     const key = keyOf(step, rendering, at)
     let value = found<Read<S>>(sides, slot, key)
     if (!value) {

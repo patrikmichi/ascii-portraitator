@@ -114,7 +114,7 @@ export function compile(graph: Graph, registry: Registry, read: Read, has: (pict
     if (!found) {
       const { developed, texts, source } = value
       found = developed ? { kind: 'adjust', ...developed } : { kind: 'photo', id: source }
-      if (texts.length) found = { kind: 'finish', id: texts[0]!.id, from: found, post: [], texts: texts.map(({ text }) => laid(text)), seed: 1 }
+      if (texts.length) found = { kind: 'finish', id: texts.at(-1)!.id, from: found, post: [], texts: texts.map(({ text }) => laid(text)), seed: 1 }
       drawn.set(value, found)
     }
     return found
