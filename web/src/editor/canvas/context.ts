@@ -3,7 +3,7 @@ import type { PreviewStore } from './previewStore'
 
 /** What a card can ask for. */
 export interface CardActions {
-  usePhoto(id: string): void
+  wirePhoto(id: string): void
   exportNode(id: string): void
   duplicate(id: string): void
   copy(id: string): void

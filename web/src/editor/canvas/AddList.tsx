@@ -35,8 +35,8 @@ export function AddList({ ref, label, entries, autoFocus, onChoose }: Props) {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b px-2.5">
+    <div className="group/add flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-2 border-b px-2.5 focus-within:border-ring">
         <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <input
           ref={ref}
@@ -47,7 +47,7 @@ export function AddList({ ref, label, entries, autoFocus, onChoose }: Props) {
           aria-controls={`${id}-list`}
           aria-activedescendant={active && optionId(active)}
           placeholder={label}
-          className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none! placeholder:text-muted-foreground focus-visible:underline"
+          className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none! placeholder:text-muted-foreground"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value)
@@ -74,7 +74,7 @@ export function AddList({ ref, label, entries, autoFocus, onChoose }: Props) {
                   draggable
                   onDragStart={(event) => event.dataTransfer.setData(entryType, entry.key)}
                   onClick={() => onChoose(entry)}
-                  className="cursor-pointer rounded-md px-2 py-1.5 text-sm hover:bg-accent aria-selected:bg-accent pointer-coarse:py-2.5"
+                  className="cursor-pointer rounded-md px-2 py-1.5 text-sm hover:bg-accent group-focus-within/add:aria-selected:bg-accent pointer-coarse:py-2.5"
                 >
                   {entry.label}
                 </div>

@@ -58,15 +58,18 @@ export interface Added {
 /** Where an added node goes: on a wire, or wired to one end that was let go. */
 export interface Target {
   at: Place
+  /** The place was pointed at, so the first node stands there also over another. */
+  exact?: boolean
   wire?: Wire | undefined
   from?: string | undefined
   into?: { to: string; port: string } | undefined
 }
 
 /** Where new nodes of a group stand beside one another. */
-function spread(graph: Graph, ids: readonly string[], at: Place, taken: readonly Box[]): Record<string, Place> {
+function spread(graph: Graph, ids: readonly string[], { at, exact }: Target, taken: readonly Box[]): Record<string, Place> {
   const places: Record<string, Place> = {}
   ids.forEach((id, i) => {
+    if (i === 0 && exact) return void (places[id] = at)
     const height = heightOf(graph.nodes.find((node) => node.id === id))
     places[id] = freePlace({ x: at.x + i * (cardWidth + 60), y: at.y }, [...taken, ...boxesOf(graph, places)], height)
   })
@@ -77,7 +80,7 @@ function spread(graph: Graph, ids: readonly string[], at: Place, taken: readonly
 export function addEntry(canvas: Canvas, entry: Entry, target: Target): Added | string {
   const { graph } = canvas
   const taken = boxesOf(graph, placesOf(canvas))
-  const done = (next: Graph, ids: string[]): Added => ({ canvas: withGraph(canvas, next, spread(next, ids, target.at, taken)), ids })
+  const done = (next: Graph, ids: string[]): Added => ({ canvas: withGraph(canvas, next, spread(next, ids, target, taken)), ids })
 
   if ('look' in entry) {
     const { wire, from, into } = target
@@ -121,7 +124,9 @@ export function restyle(canvas: Canvas, id: string, entry: Entry): Canvas | unde
 export function joinMerge(canvas: Canvas, id: string, entry: Entry, at: Place): Added | string {
   const port = freePort(canvas.graph, id, 'picture')
   if (!port) return 'This merge has all the inputs it can have.'
-  return addEntry(canvas, entry, { at, into: { to: id, port: port.id } })
+  // Beside the merge, which it would cover where it was let go.
+  const merge = placesOf(canvas)[id]!
+  return addEntry(canvas, entry, { at: { x: merge.x - cardWidth - 60, y: at.y }, into: { to: id, port: port.id } })
 }
 
 /** What was copied: the nodes with the wires among them, and where they stood. */

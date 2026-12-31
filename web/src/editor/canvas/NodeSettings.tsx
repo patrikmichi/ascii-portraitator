@@ -1,5 +1,5 @@
 /** The settings of one node, with Studio's own controls wherever Studio has the setting. */
-import { ArrowDownIcon, ArrowUpIcon, CopyPlusIcon, DownloadIcon, Trash2Icon, UploadIcon } from 'lucide-react'
+import { ArrowDownIcon, ArrowUpIcon, CopyPlusIcon, DownloadIcon, Trash2Icon, UploadIcon, XIcon } from 'lucide-react'
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -63,6 +63,8 @@ export interface SettingsProps {
   onExport(): void
   onDuplicate(): void
   onDelete(): void
+  /** Where the settings lie over the canvas, puts them away. */
+  onClose?: (() => void) | undefined
 }
 
 type Of<T extends GraphNode['type']> = SettingsProps & { node: NodeOf<T> }
@@ -506,7 +508,7 @@ function Own(props: SettingsProps & { node: GraphNode }): ReactNode {
 }
 
 export function NodeSettings(props: SettingsProps) {
-  const { graph, id, names, photo, disabled, onDuplicate, onDelete } = props
+  const { graph, id, names, photo, disabled, onDuplicate, onDelete, onClose } = props
   const cards = useContext(CardContext)!
   const node = graph.nodes.find((each) => each.id === id)!
   const ports = node.type === 'merge' ? [] : portsOf(node)
@@ -520,6 +522,11 @@ export function NodeSettings(props: SettingsProps) {
         <Button variant="ghost" size="icon-xs" className="pointer-coarse:size-11" aria-label={`Delete ${names.get(id)}`} disabled={disabled} onClick={onDelete}>
           <Trash2Icon />
         </Button>
+        {onClose && (
+          <Button variant="ghost" size="icon-xs" className="pointer-coarse:size-11" aria-label="Close settings" onClick={onClose}>
+            <XIcon />
+          </Button>
+        )}
       </div>
       <div key={id} className="min-h-0 flex-1 overflow-y-auto">
         {ports.length > 0 && (

@@ -112,9 +112,9 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
   const reactFlow = useReactFlow()
   const { optionsStore } = useReactFlowStoreApi()
   const stacked = useMedia(stackedScreen)
-  const { graph } = canvas
+  const { graph, positions } = canvas
   const names = useMemo(() => (graph.nodes.length ? namesOf(graph) : noPictures), [graph])
-  const places = useMemo(() => placesOf(canvas), [canvas.graph, canvas.positions])
+  const places = useMemo(() => placesOf({ graph, positions }), [graph, positions])
   const entries = useMemo(() => entriesFor([...(presets ?? []), ...builtInLooks]), [presets])
 
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
@@ -168,6 +168,8 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     if (typeof result === 'string') return void toast(result, { id: 'canvas' })
     apply(result.canvas)
     select(result.ids)
+    // Until what was added takes the focus, keys are for it and not for the node left behind.
+    room.current?.focus({ preventScroll: true })
     setWanted(result.ids.at(-1))
     const added = namesOf(result.canvas.graph)
     setSaid(`${verb} ${result.ids.map((id) => added.get(id)).join(', ')}.`)
@@ -205,7 +207,7 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
   }
 
   const actions: CardActions = {
-    usePhoto(id) {
+    wirePhoto(id) {
       const found = latest.current.graph.nodes.find((node) => node.type === 'photo')
       let next = latest.current
       let photoId = found?.id
@@ -232,7 +234,7 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
   /** One object for as long as the canvas stands, so that a change draws no card for it. */
   const [stable] = useState(
     (): CardActions => ({
-      usePhoto: (id) => current.current.usePhoto(id),
+      wirePhoto: (id) => current.current.wirePhoto(id),
       exportNode: (id) => current.current.exportNode(id),
       duplicate: (id) => current.current.duplicate(id),
       copy: (id) => current.current.copy(id),
@@ -357,16 +359,16 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     const at = reactFlow.screenToFlowPosition({ x: clientX, y: clientY })
     const node = latest.current.graph.nodes.find((each) => each.id === fromHandle.nodeId)!
     if (from) {
-      setMenu({ target: { at, from: node.id }, fitting: { type: outputOf(node.type)!, end: 'takes' } })
+      setMenu({ target: { at, exact: true, from: node.id }, fitting: { type: outputOf(node.type)!, end: 'takes' } })
     } else {
       const port = portsOf(node).find((each) => each.id === fromHandle.id)!
-      setMenu({ target: { at: { x: at.x - cardWidth, y: at.y }, into: { to: node.id, port: port.id } }, fitting: { type: port.type as PortType, end: 'gives' } })
+      setMenu({ target: { at: { x: at.x - cardWidth, y: at.y }, exact: true, into: { to: node.id, port: port.id } }, fitting: { type: port.type as PortType, end: 'gives' } })
     }
   }
 
   const openMenu = (point?: Place) => {
     if (disabled) return
-    setMenu({ target: { at: point ? reactFlow.screenToFlowPosition(point) : centre() } })
+    setMenu({ target: point ? { at: reactFlow.screenToFlowPosition(point), exact: true } : { at: centre() } })
   }
 
   const entryOf = (event: DragEvent) => {
@@ -383,7 +385,7 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     const now = latest.current
     const id = (event.target as Element).closest('.react-flow__node')?.getAttribute('data-id')
     const node = now.graph.nodes.find((each) => each.id === id)
-    if (!node) return took(addEntry(now, entry, { at, wire: wireOf(edgeAt(event.clientX, event.clientY)) }))
+    if (!node) return took(addEntry(now, entry, { at, exact: true, wire: wireOf(edgeAt(event.clientX, event.clientY)) }))
     const changes = 'look' in entry ? 'style' : entry.type
     if (node.type === 'style' && changes === 'style') {
       const next = restyle(now, node.id, entry)
@@ -426,6 +428,8 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     event.stopPropagation()
   }
 
+  const sheet = stacked && chosen.length > 0 && !sheetShut
+
   // Focus goes to what was added once the library has drawn it.
   useEffect(() => {
     if (!wanted || !sizes[wanted]) return
@@ -436,13 +440,27 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     return () => cancelAnimationFrame(frame)
   }, [wanted, sizes])
 
+  // The sheet takes the lower half of the canvas, under which the node it is for must not be left.
+  const sheetFor = sheet ? chosen.at(-1) : undefined
+  useEffect(() => {
+    if (!sheetFor) return
+    const centre = () => {
+      const at = places[sheetFor]!
+      const size = sizes[sheetFor]
+      if (size) void reactFlow.setCenter(at.x + size.width / 2, at.y + size.height / 2, { zoom: reactFlow.getZoom() })
+    }
+    // A frame later again, when the library has measured the canvas the sheet made smaller.
+    let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(centre)))
+    return () => cancelAnimationFrame(frame)
+  }, [sheetFor])
+
   useEffect(() => {
     optionsStore.setState({ multiSelectionActive: several })
   }, [several, optionsStore])
 
   // A canvas that comes with nodes is shown whole once, when they have their sizes.
   const fitted = useRef(false)
-  const fit = () => void reactFlow.fitView({ padding: 0.12, maxZoom: 1, minZoom })
+  const fit = () => void reactFlow.fitView({ padding: '32px', maxZoom: 1, minZoom })
   useEffect(() => {
     if (fitted.current || !graph.nodes.every(({ id }) => sizes[id])) return
     fitted.current = true
@@ -467,10 +485,18 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
         onExport={() => onExport(one)}
         onDuplicate={() => duplicate([one])}
         onDelete={() => removeAll([one])}
+        onClose={stacked ? () => setSheetShut(true) : undefined}
       />
     ) : (
       <div className="flex flex-col gap-3 p-4">
-        <h2 className="text-[0.9375rem] font-semibold">{chosen.length ? `${chosen.length} nodes selected` : 'Settings'}</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-[0.9375rem] font-semibold">{chosen.length ? `${chosen.length} nodes selected` : 'Settings'}</h2>
+          {stacked && (
+            <IconButton label="Close settings" size="icon-xs" className="pointer-coarse:size-11" onClick={() => setSheetShut(true)}>
+              <XIcon />
+            </IconButton>
+          )}
+        </div>
         {chosen.length ? (
           <>
             <Button variant="outline" disabled={disabled} onClick={() => duplicate(chosen)}>
@@ -487,7 +513,6 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
         )}
       </div>
     )
-  const sheet = stacked && chosen.length > 0 && !sheetShut
 
   return (
     <CardContext value={cards}>
@@ -523,8 +548,9 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
               nodesConnectable={!disabled}
               nodesDraggable={!disabled}
               onNodesChange={onNodesChange}
-              onNodeClick={(_, node) => {
-                setSheetShut(false)
+              onNodeClick={(event, node) => {
+                // A tap on a port begins a wire, for which the sheet would take the room.
+                setSheetShut((event.target as Element).closest('.react-flow__handle') !== null)
                 if (!several) return
                 const next = new Set(selected)
                 if (!next.delete(node.id)) next.add(node.id)
@@ -566,10 +592,10 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
             </div>
           )}
           <div className="flex shrink-0 justify-center border-t p-2">
-            <ActionBar className="flex-wrap justify-center border-0 p-0 shadow-none">
+            <ActionBar className="justify-center border-0 p-0 shadow-none narrow:gap-0">
               <Button disabled={disabled} onClick={() => openMenu()}>
                 <PlusIcon />
-                Add node
+                <span className="narrow:sr-only">Add node</span>
               </Button>
               <IconButton label="Select several" aria-pressed={several} variant={several ? 'outline' : 'ghost'} onClick={() => setSeveral(!several)}>
                 <SquareDashedMousePointerIcon />
@@ -611,12 +637,7 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
           </aside>
         )}
         {sheet && (
-          <aside aria-label="Node settings" className="relative flex h-[50%] shrink-0 flex-col rounded-t-xl border-t bg-background shadow-lg">
-            <div className="flex shrink-0 justify-end px-2 pt-1">
-              <IconButton label="Close settings" size="icon-xs" className="size-9" onClick={() => setSheetShut(true)}>
-                <XIcon />
-              </IconButton>
-            </div>
+          <aside aria-label="Node settings" className="flex h-[50%] shrink-0 flex-col rounded-t-xl border-t bg-background shadow-lg">
             {settings}
           </aside>
         )}

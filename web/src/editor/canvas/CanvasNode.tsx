@@ -92,7 +92,7 @@ export const CanvasNode = memo(function CanvasNode({ data: { node, name, output,
       <div className="flex flex-col gap-2 p-2">
         <Body node={node} name={name} />
         {takesPhoto(node) && (
-          <Button variant="outline" className="nodrag nopan" disabled={disabled} onClick={() => actions.usePhoto(node.id)}>
+          <Button variant="outline" className="nodrag nopan" disabled={disabled} onClick={() => actions.wirePhoto(node.id)}>
             Use the photo
           </Button>
         )}
