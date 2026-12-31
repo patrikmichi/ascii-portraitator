@@ -195,6 +195,7 @@ export function App({ session }: { session: Session }) {
     [act],
   )
   const undo = useCallback(() => travel('undo'), [travel])
+  const latest = useRef(present)
   /** Applies a whole picture, and says what of the texts on the one before did not fit into it. */
   const apply = useCallback(
     (doc: Doc, keepsMotion?: boolean) => {
@@ -393,7 +394,6 @@ export function App({ session }: { session: Session }) {
   /** The offer to take the whole of a look after all, and the step it was made at. */
   const offer = useRef<{ after?: Doc }>(undefined)
   const settings = useRef(present.recipe)
-  const latest = useRef(present)
   useEffect(() => {
     settings.current = present.recipe
     latest.current = present
