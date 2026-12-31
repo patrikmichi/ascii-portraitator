@@ -28,7 +28,7 @@ Photos stay on your device. Only a fal.ai cutout model sends a photo away, and t
 
 ## Set an effect on the picture
 
-Bloom, Vignette, Zoom blur, Tilt blur, Lens distortion, Kaleidoscope and Light leak are also set on the picture itself, while **Effects** is open. Drag the dot to move the effect, the grip on a ring to size Bloom, Vignette or Zoom blur, the lines of Tilt blur, and the end of the Kaleidoscope line to turn it. The handles take a finger and the arrow keys, further with Shift. They are never part of a picture you export, and leave the picture while you crop, brush or compare.
+Bloom, Vignette, Zoom blur, Tilt blur, Lens distortion, Kaleidoscope and Light leak are also set on the picture itself, while **Effects** is open. Drag the dot to move the effect, the grip on a ring to size Bloom, Vignette or Zoom blur, the lines of Tilt blur, and the end of the Kaleidoscope line to turn it. The handles take a finger and the arrow keys, further with Shift. Escape in the middle of a drag puts the value back. Bloom covers the whole picture as made, where its position does not show, so moving it for the first time also makes its radius smaller. The handles are never part of a picture you export, and leave the picture while you crop, brush or compare.
 
 With several such effects on, the handles belong to the one you worked on last; **Show guides** under an effect moves them there, and **Hide guides** takes them away. The panel has the same place as a small pad with the photo and two numbers, which **Flow** has too.
 

@@ -23,7 +23,7 @@ export type Param = {
    */
   leftOut?: boolean
 } & (
-  | { type: 'number'; default: number; min: number; max: number; step?: number; integer?: boolean }
+  | { type: 'number'; default: number; min: number; max: number; step?: number; integer?: boolean; maxText?: string }
   | { type: 'choice'; default: string; options: readonly { value: string; label: string }[] }
   | { type: 'boolean'; default: boolean }
   | { type: 'color'; default: string }

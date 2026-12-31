@@ -77,7 +77,7 @@ A place in the picture, such as `bloom.center`, is two shares from 0 to 1, acros
 portraitator render headshot.jpg --set bloom.center=0.3,0.25 --set bloom.area=0.4
 ```
 
-In a recipe it is written `[0.3, 0.25]`.
+In a recipe it is written `[0.3, 0.25]`. Bloom's position shows only with a `bloom.area` smaller than the 1.5 it has as made, which covers the whole picture.
 
 ### Merged pictures
 

@@ -13,6 +13,8 @@ import { SwitchSetting } from './SwitchSetting'
 interface Props {
   param: Param
   value: ParamValue
+  /** The name of the effect the setting is of, where its control says it. */
+  of?: string | undefined
   disabled?: boolean | undefined
   error?: string | undefined
   /** One handler for all rows, so that a change of one setting leaves the others be. */
@@ -70,6 +72,7 @@ export const ParamSetting = memo(function ParamSetting(props: Props) {
           max={param.max}
           step={stepOf(param)}
           integer={param.integer}
+          maxText={param.maxText}
           onChange={onChange}
         />
       )
@@ -82,7 +85,7 @@ export const ParamSetting = memo(function ParamSetting(props: Props) {
     case 'text':
       return <TextSetting {...props} param={param} />
     case 'point':
-      return <PointSetting {...common} value={value as Place} initial={param.default} onChange={onChange} />
+      return <PointSetting {...common} of={props.of} value={value as Place} initial={param.default} onChange={onChange} />
     case 'curve':
       return <CurveSetting params={[param]} values={{ [param.id]: value }} disabled={disabled ?? false} onChange={props.onChange} onCommit={onCommit} />
   }

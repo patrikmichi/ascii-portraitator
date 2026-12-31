@@ -312,7 +312,7 @@ test('holds the page up for no long task while a handle is dragged on the pictur
     await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
     await page.mouse.up()
   })
-  await expect(grip).not.toHaveAttribute('aria-valuetext', '150%')
+  await expect(grip).not.toHaveAttribute('aria-valuetext', 'Whole picture')
   expect(await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(before)
 })
 

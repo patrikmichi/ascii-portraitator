@@ -18,6 +18,8 @@ interface Props {
   id?: string | undefined
   /** The unit where the id and the range do not tell it. */
   unit?: Unit | undefined
+  /** What the largest value is called, shown in place of its number. */
+  maxText?: string | undefined
   disabled?: boolean | undefined
   onChange(value: number, transient?: boolean): void
   onCommit(): void
@@ -25,7 +27,7 @@ interface Props {
 
 /** A slider with a typed value. A slider drag is one change. */
 export function NumberSetting(props: Props) {
-  const { label, value, initial, min, max, step, integer, disabled, onChange, onCommit } = props
+  const { label, value, initial, min, max, step, integer, maxText, disabled, onChange, onCommit } = props
   const [draft, setDraft] = useState<string>()
   const [error, setError] = useState<string>()
   const dragged = useDragged(value, (next: number) => onChange(next, true), onCommit)
@@ -33,7 +35,8 @@ export function NumberSetting(props: Props) {
   // The typed value and the messages are in the unit shown; the slider keeps the setting's own.
   const { suffix, scale } = props.unit ?? unitOf({ id: props.id ?? '', min, max, integer })
   const read = (own: number) => formatNumber(own * scale, step * scale)
-  const shown = draft ?? read(dragged.value)
+  const named = dragged.value === max ? maxText : undefined
+  const shown = draft ?? named ?? read(dragged.value)
 
   const discard = () => {
     setDraft(undefined)
@@ -82,13 +85,14 @@ export function NumberSetting(props: Props) {
               if (event.key === 'Escape') discard()
             }}
           />
-          {suffix && <span className="text-muted-foreground">{suffix}</span>}
+          {suffix && !(named && draft === undefined) && <span className="text-muted-foreground">{suffix}</span>}
         </span>
       }
     >
       <Slider
         label={label}
         neutral={neutralOf(props.id ?? '')}
+        valueText={named}
         min={min}
         max={max}
         step={step}

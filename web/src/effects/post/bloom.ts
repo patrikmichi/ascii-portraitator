@@ -12,7 +12,7 @@ export const bloom: PostEffect = {
     { id: 'threshold', label: 'Threshold', type: 'number', default: 0.6, min: 0, max: 0.9, primary: true },
     { id: 'center', label: 'Position', type: 'point', default: [0.5, 0.5], primary: true, leftOut: true },
     // At the most it reaches past every corner from any place, and the whole picture is lit.
-    { id: 'area', label: 'Radius', type: 'number', default: 1.5, min: 0.05, max: 1.5, primary: true, leftOut: true },
+    { id: 'area', label: 'Radius', type: 'number', default: 1.5, min: 0.05, max: 1.5, primary: true, leftOut: true, maxText: 'Whole picture' },
     { id: 'softness', label: 'Softness', type: 'number', default: 0.5, min: 0, max: 1, primary: true, leftOut: true },
     { id: 'spread', label: 'Spread', type: 'number', default: 0.5, min: 0, max: 1, primary: true, leftOut: true },
     { id: 'tint', label: 'Tint', type: 'color', default: '#FFFFFF', primary: true, leftOut: true },

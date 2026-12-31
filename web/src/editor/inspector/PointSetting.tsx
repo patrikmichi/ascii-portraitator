@@ -1,17 +1,32 @@
-import { useContext, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Input } from '@/components/ui/input'
 import type { Place } from '../../engine'
 import { drawPhoto, turnedSize } from '../frame/turn'
+import type { EditorPhoto } from '../photo'
 import { Field } from './Field'
 import { HistogramPhoto } from './histogram'
 import { placeText, share, stepped } from './place'
-import { useDragged } from './useDragged'
+import { CancelChange, useDragged } from './useDragged'
 
-/** Enough for the pad on a dense screen. */
-const padWidth = 480
+/** The small copy of the open photo, which the pads are drawn with. */
+export const PadPhoto = createContext<EditorPhoto | undefined>(undefined)
+
+/** Each small copy as a bitmap, made once for every pad that shows it. */
+const bitmaps = new WeakMap<ImageData, OffscreenCanvas>()
+
+function bitmapOf(image: ImageData): OffscreenCanvas {
+  let bitmap = bitmaps.get(image)
+  if (!bitmap) {
+    bitmaps.set(image, (bitmap = new OffscreenCanvas(image.width, image.height)))
+    bitmap.getContext('2d')!.putImageData(image, 0, 0)
+  }
+  return bitmap
+}
 
 interface Props {
   label: string
+  /** What the place is of, which screen readers hear with its name. */
+  of?: string | undefined
   value: Place
   initial: Place
   disabled?: boolean | undefined
@@ -48,7 +63,7 @@ function Percent({ label, axis, value, disabled, onEnter }: { label: string; axi
         disabled={disabled}
         value={shown}
         style={{ width: `${Math.max(shown.length, 2)}ch` }}
-        className="box-content h-6 rounded-sm border-transparent bg-transparent px-1 py-0 text-right font-mono text-xs hover:border-input focus-visible:border-input aria-invalid:border-destructive md:text-xs dark:bg-transparent pointer-coarse:h-9"
+        className="box-content h-6 rounded-sm border-transparent bg-transparent px-1 py-0 text-right font-mono text-xs hover:border-input focus-visible:border-input aria-invalid:border-destructive md:text-xs dark:bg-transparent pointer-coarse:h-11"
         onChange={(event) => setDraft(event.target.value)}
         onBlur={enter}
         onKeyDown={(event) => {
@@ -62,15 +77,22 @@ function Percent({ label, axis, value, disabled, onEnter }: { label: string; axi
 }
 
 /** A place in the picture: a small pad with the photo in it, and two numbers. A drag on the pad is one change. */
-export function PointSetting({ label, value, initial, disabled, onChange, onCommit }: Props) {
-  const dragged = useDragged(value, (next: Place) => onChange(next, true), onCommit)
+export function PointSetting({ label, of, value, initial, disabled, onChange, onCommit }: Props) {
+  const name = of ? `${of} ${label.toLowerCase()}` : label
+  const holding = useRef<number>(undefined)
+  const cancel = useContext(CancelChange)
+  const dragged = useDragged(value, (next: Place) => onChange(next, true), onCommit, cancel)
   const photo = useContext(HistogramPhoto)
+  const small = useContext(PadPhoto)
   const canvas = useRef<HTMLCanvasElement>(null)
   const { image, turn } = photo ?? {}
   const crop = photo?.crop ?? (image && { x: 0, y: 0, ...turnedSize(image, turn) })
   useEffect(() => {
-    if (image && crop) drawPhoto(canvas.current!, image, crop, turn, Math.min(padWidth, Math.round(crop.width)))
-  }, [image, turn, crop?.x, crop?.y, crop?.width, crop?.height])
+    if (!image || !small || !crop) return
+    const scale = small.image.width / image.width
+    const part = { x: crop.x * scale, y: crop.y * scale, width: crop.width * scale, height: crop.height * scale }
+    drawPhoto(canvas.current!, small.image, part, turn, Math.max(1, Math.round(part.width)), bitmapOf(small.image))
+  }, [image, small, turn, crop?.x, crop?.y, crop?.width, crop?.height])
   const ratio = crop ? crop.width / crop.height : 1
   const [x, y] = dragged.value
 
@@ -84,6 +106,12 @@ export function PointSetting({ label, value, initial, disabled, onChange, onComm
     return true
   }
 
+  const release = ({ pointerId }: PointerEvent) => {
+    if (holding.current !== pointerId) return
+    holding.current = undefined
+    dragged.commit()
+  }
+
   return (
     <Field
       label={label}
@@ -91,15 +119,15 @@ export function PointSetting({ label, value, initial, disabled, onChange, onComm
       onReset={value[0] === initial[0] && value[1] === initial[1] ? undefined : () => onChange(initial)}
       value={
         <span className="flex gap-2">
-          <Percent label={`${label} across value`} axis="X" value={x} disabled={disabled} onEnter={typed(0)} />
-          <Percent label={`${label} down value`} axis="Y" value={y} disabled={disabled} onEnter={typed(1)} />
+          <Percent label={`${name} across value`} axis="X" value={x} disabled={disabled} onEnter={typed(0)} />
+          <Percent label={`${name} down value`} axis="Y" value={y} disabled={disabled} onEnter={typed(1)} />
         </span>
       }
     >
       <div
         role="slider"
         tabIndex={disabled ? -1 : 0}
-        aria-label={label}
+        aria-label={name}
         aria-disabled={disabled}
         aria-valuemin={0}
         aria-valuemax={100}
@@ -111,22 +139,31 @@ export function PointSetting({ label, value, initial, disabled, onChange, onComm
         onPointerDown={(event) => {
           if (event.button !== 0) return
           event.preventDefault()
+          if (holding.current !== undefined) return
+          holding.current = event.pointerId
           event.currentTarget.focus()
           event.currentTarget.setPointerCapture(event.pointerId)
           dragged.change(at(event))
         }}
-        onPointerMove={(event) => event.currentTarget.hasPointerCapture(event.pointerId) && dragged.change(at(event))}
-        onPointerUp={dragged.commit}
-        onPointerCancel={dragged.commit}
+        onPointerMove={(event) => holding.current === event.pointerId && dragged.change(at(event))}
+        onPointerUp={release}
+        onPointerCancel={release}
+        onLostPointerCapture={release}
         onKeyDown={(event) => {
+          if (event.key === 'Escape' && (holding.current !== undefined || dragged.active)) {
+            event.preventDefault()
+            event.stopPropagation()
+            holding.current = undefined
+            return dragged.cancel()
+          }
           const next = stepped(dragged.value, event)
           if (!next || event.ctrlKey || event.metaKey || event.altKey) return
           event.preventDefault()
           dragged.change(next)
         }}
         // A run of arrow presses is one step, which ends when the key is let go.
-        onKeyUp={(event) => event.key.startsWith('Arrow') && dragged.commit()}
-        onBlur={() => dragged.active && dragged.commit()}
+        onKeyUp={(event) => event.key.startsWith('Arrow') && holding.current === undefined && dragged.commit()}
+        onBlur={() => dragged.active && holding.current === undefined && dragged.commit()}
       >
         <canvas ref={canvas} aria-hidden="true" className={`size-full rounded-md ${image ? '' : 'invisible'}`} />
         <span

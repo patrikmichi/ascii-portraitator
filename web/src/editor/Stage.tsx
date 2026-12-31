@@ -155,7 +155,7 @@ interface Props extends DropProps, DockProps, TextActions, GuideActions {
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, artwork, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling, clock, guided, onGuide } = props
+  const { photo, name, recipe, artwork, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling, clock, guided, onGuide, onCancel } = props
   const [viewport, box] = useBox()
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
@@ -403,6 +403,14 @@ export const Stage = memo(function Stage(props: Props) {
     event.preventDefault()
     panBy(dx * 40, dy! * 40)
   }
+  /** Pans to a handle or a text that Tab has reached outside the view. */
+  const reveal = ({ key, target, currentTarget }: KeyboardEvent) => {
+    if (key !== 'Tab' || target === currentTarget) return
+    const box = currentTarget.getBoundingClientRect()
+    const at = (target as Element).getBoundingClientRect()
+    const into = (start: number, end: number, from: number, to: number) => (start < from ? from - start : end > to ? to - end : 0)
+    panBy(into(at.left, at.right, box.left, box.right), into(at.top, at.bottom, box.top, box.bottom))
+  }
 
   // The brush paints on the part in sight, which keeps its canvas no larger than the stage.
   const seen = placed && room ? visiblePart(placed, room) : undefined
@@ -485,6 +493,7 @@ export const Stage = memo(function Stage(props: Props) {
             aria-description={movable ? 'Drag, scroll or use the arrow keys to move the view.' : undefined}
             tabIndex={movable && !cropping ? 0 : undefined}
             onKeyDown={movable ? nudge : undefined}
+            onKeyUp={reveal}
             onPointerDown={(event) => {
               if (brush || event.button !== 0) return
               pressed.current = local(event)
@@ -500,13 +509,14 @@ export const Stage = memo(function Stage(props: Props) {
               if (at && Math.hypot(at.x - from.x, at.y - from.y) < 4) onPick(undefined)
             }}
             onPointerCancel={release}
-            className={`relative size-full overflow-hidden ${movable ? 'cursor-grab touch-none active:cursor-grabbing' : 'touch-none'}`}
+            // Focus would scroll a box that only hides what is past its edges, and the view is panned instead.
+            className={`relative size-full overflow-clip ${movable ? 'cursor-grab touch-none active:cursor-grabbing' : 'touch-none'}`}
           >
             <div
               data-testid="picture"
               data-slide="move"
               // The crop has the photo itself to show, and the artwork would lie behind it.
-              className={`absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px] ${covered ? 'invisible' : ''} ${tilt || tiltPhoto ? 'overflow-hidden' : ''}`}
+              className={`absolute bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-size-[16px_16px] ${covered ? 'invisible' : ''} ${tilt || tiltPhoto ? 'overflow-clip' : ''}`}
               style={laid}
             >
               <div className="absolute inset-0" style={tilt}>
@@ -553,7 +563,7 @@ export const Stage = memo(function Stage(props: Props) {
                 />
               )}
               {guided && laid && crop && !cropping && !brush && !compared && !bare && (
-                <Guides key={guided.id} step={guided} size={laid} onGuide={onGuide} onCommit={onCommit} />
+                <Guides key={guided.id} step={guided} size={laid} onGuide={onGuide} onCommit={onCommit} onCancel={onCancel} />
               )}
               {pending.length > 0 && <PendingStrokes released={pending} crop={crop!} />}
               {brush && brushed && (

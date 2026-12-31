@@ -1,4 +1,4 @@
-import { Fragment, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { Fragment, useRef, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { allParams, type Params, type ParamValue, type Place, type PostEffect, type PostStep } from '../../engine'
 import { registry } from '../../effects'
 import { placeText, share, stepped } from '../inspector/place'
@@ -15,6 +15,7 @@ export interface GuideActions {
   /** Changes settings of an effect. A transient change becomes one undo step at the next `onCommit`. */
   onGuide(id: string, part: Params, transient?: boolean): void
   onCommit(): void
+  onCancel(): void
 }
 
 interface Props extends GuideActions {
@@ -25,6 +26,13 @@ interface Props extends GuideActions {
 
 /** A pointer where a drag began or is now, as shares of the picture. */
 type At = Place
+
+/** The pointer that has a handle, one at a time, and what its moves change. */
+interface Hold {
+  pointer: number
+  area: DOMRect
+  move(to: At): Params
+}
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 const thousandth = (value: number) => Math.round(value * 1000) / 1000
@@ -45,16 +53,17 @@ interface HandleProps {
   press(event: KeyboardEvent): Params | undefined
   change(part: Params): void
   commit(): void
+  cancel(): void
   active: boolean
+  holdRef: RefObject<Hold | undefined>
 }
 
 /** A grip on the picture, dragged by pointer or finger and moved by the arrow keys. */
-function Handle({ label, value, text, min, max, left, top, cursor, grip, grab, press, change, commit, active }: HandleProps) {
-  const drag = useRef<{ area: DOMRect; move(to: At): Params }>(undefined)
+function Handle({ label, value, text, min, max, left, top, cursor, grip, grab, press, change, commit, cancel, active, holdRef }: HandleProps) {
   const at = ({ clientX, clientY }: PointerEvent, area: DOMRect): At => [(clientX - area.left) / area.width, (clientY - area.top) / area.height]
-  const end = () => {
-    if (!drag.current) return
-    drag.current = undefined
+  const end = ({ pointerId }: PointerEvent) => {
+    if (holdRef.current?.pointer !== pointerId) return
+    holdRef.current = undefined
     commit()
   }
   return (
@@ -73,19 +82,28 @@ function Handle({ label, value, text, min, max, left, top, cursor, grip, grab, p
         // The stage would move the view.
         event.stopPropagation()
         event.preventDefault()
+        if (holdRef.current) return
         event.currentTarget.focus()
         event.currentTarget.setPointerCapture(event.pointerId)
         const area = event.currentTarget.parentElement!.getBoundingClientRect()
-        drag.current = { area, move: grab(at(event, area)) }
+        holdRef.current = { pointer: event.pointerId, area, move: grab(at(event, area)) }
       }}
       onPointerMove={(event) => {
-        if (!drag.current) return
+        const held = holdRef.current
+        if (held?.pointer !== event.pointerId) return
         event.stopPropagation()
-        change(drag.current.move(at(event, drag.current.area)))
+        change(held.move(at(event, held.area)))
       }}
       onPointerUp={end}
       onPointerCancel={end}
+      onLostPointerCapture={end}
       onKeyDown={(event) => {
+        if (event.key === 'Escape' && (holdRef.current || active)) {
+          event.preventDefault()
+          event.stopPropagation()
+          holdRef.current = undefined
+          return cancel()
+        }
         if (event.ctrlKey || event.metaKey || event.altKey) return
         const part = press(event)
         if (!part) return
@@ -94,8 +112,8 @@ function Handle({ label, value, text, min, max, left, top, cursor, grip, grab, p
         change(part)
       }}
       // A run of arrow presses is one step, which ends when the key is let go.
-      onKeyUp={(event) => event.key.startsWith('Arrow') && commit()}
-      onBlur={() => active && commit()}
+      onKeyUp={(event) => event.key.startsWith('Arrow') && !holdRef.current && commit()}
+      onBlur={() => active && !holdRef.current && commit()}
     >
       <span
         className={`rounded-full border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.6)] ${grip ? 'size-3 border-black bg-white pointer-coarse:size-3.5' : 'size-3.5 border-white bg-black pointer-coarse:size-4'}`}
@@ -121,13 +139,14 @@ function Lines({ children }: { children: (props: { className: string; strokeWidt
 }
 
 /** The handles of one effect over the picture: a dot for its place, and a ring, a band or a line. */
-export function Guides({ step, size, onGuide, onCommit }: Props) {
+export function Guides({ step, size, onGuide, onCommit, onCancel }: Props) {
+  const holdRef = useRef<Hold>(undefined)
   const effect = registry.post.find(({ id }) => id === step.id)!
-  const dragged = useDragged<Params>({}, (part) => onGuide(effect.id, part, true), onCommit)
+  const dragged = useDragged<Params>({}, (part) => onGuide(effect.id, part, true), onCommit, onCancel)
   const given = allParams(effect.params, step.params)
   const values = { ...given, ...dragged.value }
   const change = (part: Params) => dragged.change({ ...dragged.value, ...part })
-  const common = { change, commit: dragged.commit, active: dragged.active }
+  const common = { change, commit: dragged.commit, cancel: dragged.cancel, active: dragged.active, holdRef }
   const { ring, band, angle } = guidesOf(effect.id)
   const { width, height } = size
   const point = effect.params.find((param) => param.type === 'point')
@@ -143,7 +162,7 @@ export function Guides({ step, size, onGuide, onCommit }: Props) {
 
   const ringGrip = () => {
     const { param, unit } = ring!
-    const { min, max, label: name } = range(param)
+    const { min, max, label: name, maxText } = range(param)
     const value = values[param] as number
     const [rx, ry] = unit(values, size)
     // Toward the side with more room, and clear of the dot however small the ring.
@@ -162,7 +181,7 @@ export function Guides({ step, size, onGuide, onCommit }: Props) {
           {...place}
           label={label(name)}
           value={Math.round(value * 100)}
-          text={percent(value)}
+          text={(value === max && maxText) || percent(value)}
           min={Math.round(min * 100)}
           max={Math.round(max * 100)}
           cursor="cursor-ew-resize"
@@ -214,9 +233,11 @@ export function Guides({ step, size, onGuide, onCommit }: Props) {
       const by = down(event)
       return by === undefined ? undefined : setAt(at + by)
     }
-    const widen = (event: KeyboardEvent) => {
+    // Up and down move the edge, which widens or narrows the band by the side it is on.
+    const widen = (side: number) => (event: KeyboardEvent) => {
       const by = more(event, 0.01)
-      return by === undefined ? undefined : setReach(reach + by)
+      const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown'
+      return by === undefined ? undefined : setReach(reach + (vertical ? -side * by : by))
     }
     return {
       lines: [at - reach, at, at + reach],
@@ -231,7 +252,7 @@ export function Guides({ step, size, onGuide, onCommit }: Props) {
                 side < 0 ? 0.2 : 0.8,
                 ([, from]) => ([, to]) => setReach(reach + side * (to - from)),
                 reach,
-                widen,
+                widen(side),
                 percent(reach),
                 half.max,
               )}
