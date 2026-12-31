@@ -312,14 +312,16 @@ export function reduce(history: History, action: Action): History {
     case 'canvas': {
       // Applied onto the change still being made, which a last change that is not transient ends.
       const end = (made: History) => (action.transient ? made : commit(made))
-      const next = onCanvas(history.present, action.update)
+      // Choosing a style alone, and with it the shown output, is no step, as selecting a branch is
+      // none. It is what was asked that says so: a new output alone moves the chosen style too.
+      let choice = false
+      const next = onCanvas(history.present, (canvas) => {
+        const asked = action.update(canvas)
+        choice = asked.chosen !== canvas.chosen && asked.graph === canvas.graph && asked.positions === canvas.positions
+        return asked
+      })
       if (next === history.present) return end(history)
-      const { canvas } = history.present
-      // Choosing another style, and with it the shown output, is no step, as selecting a branch is none.
-      const chose = canvas && next.canvas!.chosen !== canvas.chosen
-      if (canvas && next.canvas!.positions === canvas.positions && (chose ? next.canvas!.graph.nodes === canvas.graph.nodes : next.canvas!.graph === canvas.graph)) {
-        return end({ ...history, present: next })
-      }
+      if (choice) return end({ ...history, present: next })
       return end(change(history, next))
     }
     case 'places': {

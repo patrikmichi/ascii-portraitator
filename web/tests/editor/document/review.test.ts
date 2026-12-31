@@ -135,3 +135,25 @@ test('the looks saved before still open what they showed', () => {
   }
   vi.unstubAllGlobals()
 })
+
+const apart = graphed([style('a', 'photo'), style('b', 'photo', 'dither')], 'a')
+const act = (update: (now: Canvas) => Canvas) => reduce(start(on(apart, 'a')), { type: 'canvas', update })
+const shown = ({ present }: ReturnType<typeof start>) => [present.canvas!.graph.output, present.canvas!.chosen]
+
+test.each([
+  ['another output alone', (now: Canvas) => ({ ...now, graph: { ...now.graph, output: 'b' } })],
+  ['the output and the chosen style together', (now: Canvas) => ({ ...now, graph: { ...now.graph, output: 'b' }, chosen: 'b' })],
+])('setting %s is one step, which undo takes back', (_, update) => {
+  const set = act(update)
+  expect(shown(set)).toEqual(['b', 'b'])
+  expect(set.past).toHaveLength(1)
+  const undone = reduce(set, { type: 'undo' })
+  expect(shown(undone)).toEqual(['a', 'a'])
+  expect(shown(reduce(undone, { type: 'redo' }))).toEqual(['b', 'b'])
+})
+
+test('choosing alone is no step, though a result apart becomes the output with it', () => {
+  const chosen = act((now) => ({ ...now, chosen: 'b' }))
+  expect(shown(chosen)).toEqual(['b', 'b'])
+  expect(chosen.past).toHaveLength(0)
+})
