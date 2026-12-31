@@ -371,25 +371,30 @@ func TestGenerationsThatCannotStart(t *testing.T) {
 	copy(large, small)
 	a.ended(a.started(edit(), large, large, large, large))
 
-	// A result that could not be kept is not paid for.
-	a.quit()
-	f = newFake(t)
-	blocked := filepath.Join(t.TempDir(), "results")
-	a = startApp(t, f.client(nil), blocked, nil)
-	if err := os.RemoveAll(blocked); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := a.create(edit(), small); got.status != 500 || submits(f) != 0 {
-		t.Errorf("unusable folder: %d %s, %d submits", got.status, got.body, submits(f))
-	}
-
 	a.quit()
 	a = startApp(t, f.client(func() (string, error) { return "", nil }), t.TempDir(), nil)
 	if got := a.create(edit(), small); got.status != 401 {
 		t.Errorf("no key: %d %s", got.status, got.body)
+	}
+}
+
+// TestAResultThatCannotBeKeptIsNotPaidFor takes the results folder away from a
+// running app.
+func TestAResultThatCannotBeKeptIsNotPaidFor(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows keeps a folder whose lock file is open")
+	}
+	f := newFake(t)
+	dir := filepath.Join(t.TempDir(), "results")
+	a := startApp(t, f.client(nil), dir, nil)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.create(edit(), pngOf(t, photo(8, 8))); got.status != 500 || submits(f) != 0 {
+		t.Errorf("%d %s, %d submits", got.status, got.body, submits(f))
 	}
 }
 
