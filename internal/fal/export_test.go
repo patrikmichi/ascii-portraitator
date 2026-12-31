@@ -25,6 +25,9 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+// KeepHistory lets fal.ai keep the history of this job.
+func KeepHistory(job *Job) { job.noHistory = false }
+
 // MissingResult records whether the queue answered c that a result it asked for
 // is not there.
 func MissingResult(c *Client) *atomic.Bool {
