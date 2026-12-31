@@ -6,13 +6,18 @@ test.beforeEach(({ page }) => open(page))
 const effects = ['bloom', 'vignette', 'zoom-blur', 'lens-distortion', 'kaleidoscope', 'light-leak']
 
 for (const id of effects) {
-  test(`${id} without its newer settings draws every pixel as before it had them`, async ({ page }) => {
-    const differing = await page.evaluate(async (id) => {
+  test(`${id} without its newer settings draws as before it had them`, async ({ page }) => {
+    const differences = await page.evaluate(async (id) => {
       const { againstBefore } = await import('/tests/rendering/post/place.ts' as string)
-      return againstBefore(id) as Promise<Record<string, number>>
+      return againstBefore(id) as Promise<Record<string, { differing: number; max: number }>>
     }, id)
-    expect(Object.keys(differing).length).toBeGreaterThan(4)
-    for (const [name, pixels] of Object.entries(differing)) expect.soft(pixels, name).toBe(0)
+    expect(Object.keys(differences).length).toBeGreaterThan(4)
+    // Not every GPU rounds a place that is a setting as it does a fixed one, so a few pixels may be
+    // one step of 255 off.
+    for (const [name, { differing, max }] of Object.entries(differences)) {
+      expect.soft(max, `${name}, the most a pixel differs`).toBeLessThanOrEqual(1)
+      expect.soft(differing, `${name}, pixels that differ`).toBeLessThanOrEqual(25)
+    }
   })
 
   test(`each newer setting of ${id} changes the picture, the same in tiles`, async ({ page }) => {
