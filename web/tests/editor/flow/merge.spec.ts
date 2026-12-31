@@ -19,6 +19,12 @@ const pixels = (canvas: Locator) => canvas.evaluate((element: HTMLCanvasElement)
 const artwork = (page: Page) => page.getByTestId('artwork')
 const still = (page: Page) => expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0)
 
+async function showSaved(page: Page) {
+  await page.getByRole('button', { name: /^Which looks/ }).click()
+  await page.getByRole('menuitemradio', { name: 'Saved', exact: true }).click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+}
+
 async function openSample(page: Page) {
   await page.goto('/')
   await expect(artwork(page)).toBeVisible()
@@ -358,7 +364,7 @@ test('a saved merged look asks for a picture any side needs, and tells that JPG 
     localStorage.setItem('portraitator-merged-presets', JSON.stringify(saved))
   })
   await openSample(page)
-  await page.getByRole('tab', { name: 'Saved' }).click()
+  await showSaved(page)
   await page.getByRole('radio', { name: 'Two sides' }).click()
   await expect(page.getByText('This look uses a background picture of your own.')).toBeVisible()
   await button(page, 'Export').click()
@@ -384,7 +390,7 @@ test('a merged look that cannot take all the texts says how many it left out, an
     localStorage.setItem('portraitator-merged-presets', JSON.stringify(saved))
   })
   await openSample(page)
-  await page.getByRole('tab', { name: 'Saved' }).click()
+  await showSaved(page)
   await page.getByRole('radio', { name: 'Lettered' }).click()
   await page.getByRole('radio', { name: 'Bare' }).click()
   const told = page.getByText('Left out 2 texts')
