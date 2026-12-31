@@ -4,6 +4,7 @@ portraits/
 outputs/
 dist/
 *.portraitator
+!/web/tests/editor/document/fixtures/*.portraitator
 node_modules/
 # The web build is embedded in the binary. Only the placeholder is tracked.
 !internal/webui/dist/
