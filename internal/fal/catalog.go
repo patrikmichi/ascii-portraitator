@@ -78,7 +78,7 @@ func readCatalog() []Model {
 		model := read.Model
 		model.sizeField, model.minSide = read.SizeField, read.MinSide
 		for _, size := range read.Sizes {
-			size.Size.value = size.Value
+			size.value = size.Value
 			model.Sizes = append(model.Sizes, size.Size)
 		}
 		models[i] = model

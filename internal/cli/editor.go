@@ -12,6 +12,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/patrikmichi/ascii-portraitator/internal/fal"
+	"github.com/patrikmichi/ascii-portraitator/internal/generations"
+	"github.com/patrikmichi/ascii-portraitator/internal/models"
 	"github.com/patrikmichi/ascii-portraitator/internal/server"
 	"github.com/patrikmichi/ascii-portraitator/internal/webui"
 )
@@ -34,12 +36,20 @@ func newEditor() *cobra.Command {
 				return err
 			}
 			stderr := cmd.ErrOrStderr()
+			log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+			client := fal.New(falKey)
+			results, err := openResults(client, log)
+			if err != nil {
+				// The editor works without image generation.
+				fmt.Fprintln(stderr, "Image generation is off:", err)
+			}
 			app, err := server.Listen(server.Config{
-				Files:  webui.Files(),
-				Models: folder,
-				Fal:    fal.New(falKey),
-				Port:   port,
-				Log:    slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
+				Files:       webui.Files(),
+				Models:      folder,
+				Fal:         client,
+				Generations: results,
+				Port:        port,
+				Log:         log,
 			})
 			if err != nil {
 				return err
@@ -63,6 +73,15 @@ func newEditor() *cobra.Command {
 	cmd.Flags().IntVar(&port, "port", 0, fmt.Sprintf("port on this computer (default %d, or a free one when that is taken)", server.DefaultPort))
 	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "do not open a browser tab")
 	return cmd
+}
+
+// openResults opens the folder of generated pictures, next to the model folder.
+func openResults(client *fal.Client, log *slog.Logger) (*generations.Store, error) {
+	dir, err := models.DefaultDir()
+	if err != nil {
+		return nil, err
+	}
+	return generations.Open(filepath.Join(filepath.Dir(dir), "generations"), client, log)
 }
 
 // openerCommand opens a file with the program the system uses for it.
