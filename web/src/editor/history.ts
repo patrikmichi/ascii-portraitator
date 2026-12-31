@@ -1,13 +1,17 @@
-import { isMerged, maxTexts, type AnyRecipe, type PostStep, type Recipe, type Text, type Turn } from '../engine'
+import { isMerged, type AnyRecipe, type PostStep, type Recipe, type Turn } from '../engine'
 import { parseRecipe, registry } from '../effects'
 import type { Picture } from './background/picture'
 import type { Stroke } from './cutout/mask'
-import { applied, changed, select, selectedBranch, single, type Branches } from './flow/branches'
-import { branchesFrom, mergeById, showOutput, shownOutput } from './flow/merges'
+import type { Canvas } from './canvas/types'
+import type { Marks, Positions } from './document/branches'
+import { branchChanged, developedAs, movedCards, onCanvas, showing, written } from './document/state'
+import { canvasTexts, hasTexts, takenOver } from './document/texts'
+import { select, type Branches } from './flow/branches'
+import { branchesFrom, showOutput } from './flow/merges'
 import type { Frame } from './frame/crop'
 import { colorFilterId, withoutStep, withStep } from './inspector/steps'
 import { keepingMotion, motionless } from './motion/recipe'
-import { keepingTexts, textsOf } from './text/texts'
+import { keepingTexts } from './text/texts'
 
 /** The look, saved look or opened file the settings started from. */
 export interface Source {
@@ -33,10 +37,12 @@ export interface Doc {
   /** The effects switched off without being forgotten, which the recipe does not hold. */
   bypassed?: readonly PostStep[] | undefined
   /**
-   * The looks tried side by side, once there was more than the settings above, which are those
-   * of the selected one.
+   * The nodes, once there is more than the settings above, which are those of the chosen style.
+   * They are written into its nodes with every change.
    */
-  branches?: Branches | undefined
+  canvas?: Canvas | undefined
+  /** What is known of the canvas's other nodes that no node holds. */
+  marks?: Marks | undefined
   /** The step to these settings switched the cutout on, which its undo takes back. */
   turnsCutoutOn?: boolean | undefined
 }
@@ -74,6 +80,10 @@ export type Action =
   | { type: 'select'; id: number }
   /** Adds, removes or merges branches. */
   | { type: 'branches'; update(branches: Branches): Branches; transient?: boolean | undefined }
+  /** Changes the nodes, their places or the chosen style. */
+  | { type: 'canvas'; update(canvas: Canvas): Canvas; transient?: boolean | undefined }
+  /** Moves cards of the Flow screen. */
+  | { type: 'places'; update(positions: Positions): Positions }
   /** Shows another output of merged branches, which is no step. */
   | { type: 'output'; id: number }
   /** Switches an effect off so that it can come back, switches it on as it was or as made, or takes it away. */
@@ -91,57 +101,25 @@ export type Action =
 
 const limit = 200
 
-/** A picked picture as a document: one recipe, or the branches and merges it was made of. */
+/** A picked picture as a document: one recipe, or the nodes of the branches it was made of. */
 export function pictureDoc(picture: AnyRecipe, source: (look: Recipe) => Source): Doc {
   if (!isMerged(picture)) return { recipe: picture, source: source(picture) }
   const branches = branchesFrom(picture, source)
-  const { recipe, source: from } = selectedBranch(branches)
-  return { recipe, source: from, branches }
+  return showing({ recipe: branches.list[0]!.recipe, source: branches.list[0]!.source }, branches)
 }
 
 /** A saved look as a document. Of a merged one, each branch holds its look to go back to. */
 export const presetDoc = ({ id, name, recipe: picture }: { id: string; name: string; recipe: AnyRecipe }): Doc =>
   pictureDoc(picture, (recipe) => ({ kind: 'preset', id, ...(isMerged(picture) && { opened: { name, recipe } }) }))
 
-/** The branches a picture is made of, the one on top first. */
-function sidesOf(branches: Branches, id: number): number[] {
-  const merge = mergeById(branches, id)
-  return merge ? [...new Set([...sidesOf(branches, merge.inputs[1]), ...sidesOf(branches, merge.inputs[0])])] : [id]
-}
-
 /**
- * What a merged look without texts of its own takes over from the picture that was shown: the
- * texts of every side of it, as many as one look holds. Those on top are kept first, and they are
- * listed last, so that what lay on top is still drawn over the rest.
+ * What a picture of several styles without texts of its own takes over from the one that was
+ * shown: the texts of every style of it, as many as one look holds.
  */
-function takenTexts(doc: Doc, now: Doc): { texts: Text[]; left: number } {
-  if (!doc.branches || doc.branches.list.some(({ recipe }) => recipe.texts)) return { texts: [], left: 0 }
-  const shown = now.branches
-    ? sidesOf(now.branches, shownOutput(now.branches)).map((id) => now.branches!.list.find((branch) => branch.id === id)!.recipe)
-    : [now.recipe]
-  let texts: Text[] = []
-  let left = 0
-  for (const recipe of shown) {
-    const own = textsOf(recipe)
-    const room = Math.min(own.length, maxTexts - texts.length)
-    texts = [...own.slice(own.length - room), ...texts]
-    left += own.length - room
-  }
-  return { texts, left }
-}
+const takenTexts = (doc: Doc, now: Doc) => (doc.canvas && !hasTexts(doc) ? takenOver(now) : { texts: [], left: 0 })
 
 /** How many texts of the shown picture applying `doc` would leave out. */
 export const textsLeftOut = (doc: Doc, now: Doc): number => takenTexts(doc, now).left
-
-/** Puts the texts taken over onto the topmost side, which is selected so that they can be edited. */
-function keepingBranchTexts(doc: Doc, now: Doc): Doc {
-  const { texts } = takenTexts(doc, now)
-  if (!texts.length) return doc
-  const branches = doc.branches!
-  const [top] = sidesOf(branches, shownOutput(branches))
-  const list = branches.list.map((branch) => (branch.id === top ? { ...branch, recipe: { ...branch.recipe, texts } } : branch))
-  return showing(doc, { ...branches, list, selected: top! })
-}
 
 export const openedDoc = (name: string, picture: AnyRecipe, frame?: Frame, turn?: Turn, own?: Picture): Doc => ({
   ...pictureDoc(picture, (recipe) => ({ kind: 'opened', id: '', opened: { name, recipe } })),
@@ -150,17 +128,11 @@ export const openedDoc = (name: string, picture: AnyRecipe, frame?: Frame, turn?
   picture: own,
 })
 
-/** The document showing the selected one of these branches. */
-export function showing(doc: Doc, branches: Branches): Doc {
-  const { recipe, source, strength, bypassed } = selectedBranch(branches)
-  return { ...doc, recipe, source, strength, bypassed, branches }
-}
-
-/** Keeps the selected branch what the document shows, and no effect both on and off. */
-function branched(doc: Doc): Doc {
+/** No effect of the chosen style both on and off, and its nodes saying the settings. */
+function settled(doc: Doc, before: Doc): Doc {
   const off = doc.bypassed?.filter(({ id }) => !doc.recipe.post.some((step) => step.id === id))
   const own = doc.bypassed ? { ...doc, bypassed: off!.length ? off : undefined } : doc
-  return own.branches ? { ...own, branches: changed(own.branches, own) } : own
+  return written(own, before)
 }
 
 export const start = (doc: Doc): History => ({ past: [], present: doc, future: [] })
@@ -168,13 +140,14 @@ export const start = (doc: Doc): History => ({ past: [], present: doc, future: [
 /** The settings without a change that is still being made. */
 export const committed = (history: History): Doc => history.before ?? history.present
 
-const compared = ({ recipe, frame, turn, bypassed, branches }: Doc) => [
+const compared = ({ recipe, frame, turn, bypassed, canvas, marks }: Doc) => [
   recipe,
   frame,
   turn,
   bypassed,
-  branches?.list.map((branch) => [branch.recipe, branch.bypassed]),
-  branches?.merges,
+  canvas?.graph,
+  canvas?.positions,
+  Object.entries(marks ?? {}).map(([id, mark]) => [id, mark.bypassed]),
 ]
 
 const same = (one: Doc, other: Doc) =>
@@ -207,7 +180,7 @@ function commit(history: History): History {
 
 const change = (history: History, { turnsCutoutOn: _, ...present }: Doc): History => ({
   ...history,
-  present: branched(present),
+  present: settled(present, history.present),
   before: history.before ?? history.present,
 })
 
@@ -294,36 +267,43 @@ export function reduce(history: History, action: Action): History {
       return action.transient ? next : commit(next)
     }
     case 'apply': {
-      const { strokes, frame, turn, picture, branches, recipe: now } = history.present
-      // A merged picture comes with branches of its own, which take the place of all there were.
-      if (action.doc.branches) {
-        const doc = keepingBranchTexts({ ...action.doc, strokes, frame, turn, picture }, history.present)
+      const { present } = history
+      const { strokes, frame, turn, picture, canvas, marks, recipe: now } = present
+      // A picture of several styles takes the place of all the nodes there were.
+      if (action.doc.canvas) {
+        const doc = canvasTexts({ ...action.doc, strokes, frame, turn, picture }, takenTexts(action.doc, present).texts)
         return commit(change(commit(history), doc))
       }
-      const recipe = keepingTexts(action.doc.recipe, now)
-      const doc = { ...action.doc, recipe: action.keepsMotion ? keepingMotion(recipe, now) : recipe, strokes, frame, turn, picture }
-      return commit(change(commit(history), branches ? showing(doc, applied(branches, doc)) : doc))
+      const kept = keepingTexts(action.doc.recipe, now)
+      const recipe = developedAs(action.keepsMotion ? keepingMotion(kept, now) : kept, present)
+      const doc = { ...action.doc, recipe, strokes, frame, turn, picture, canvas, marks }
+      return commit(change(commit(history), doc))
     }
-    case 'select': {
-      const { branches } = history.present
-      if (!branches || branches.selected === action.id) return history
+    case 'select':
+    case 'output': {
       const done = commit(history)
-      const next = select(done.present.branches!, action.id)
-      return next === done.present.branches ? done : { ...done, present: showing(done.present, next) }
+      const pick = action.type === 'select' ? select : showOutput
+      const next = branchChanged(done.present, (branches) => pick(branches, action.id))
+      return next === done.present ? done : { ...done, present: next }
     }
     case 'branches': {
       const done = action.transient ? history : commit(history)
-      const now = done.present.branches ?? single(done.present)
-      const next = action.update(now)
-      if (next === now) return done
-      const made = change(done, showing(done.present, next))
+      const next = branchChanged(done.present, action.update)
+      if (next === done.present) return done
+      const made = change(done, next)
       return action.transient ? made : commit(made)
     }
-    case 'output': {
+    case 'canvas': {
+      const done = action.transient ? history : commit(history)
+      const next = onCanvas(done.present, action.update)
+      if (next === done.present) return done
+      const made = change(done, next)
+      return action.transient ? made : commit(made)
+    }
+    case 'places': {
       const done = commit(history)
-      const { branches } = done.present
-      const next = branches && showOutput(branches, action.id)
-      return !next || next === branches ? done : { ...done, present: showing(done.present, next) }
+      const next = movedCards(done.present, action.update)
+      return next === done.present ? done : commit(change(done, next))
     }
     case 'step': {
       const done = commit(history)
@@ -340,8 +320,8 @@ export function reduce(history: History, action: Action): History {
     }
     case 'reset': {
       const done = commit(history)
-      const { source, branches } = done.present
-      return step(done, { recipe: action.recipe, source, branches }, action.turnsCutoutOn)
+      const { source, canvas, marks } = done.present
+      return step(done, { recipe: action.recipe, source, canvas, marks }, action.turnsCutoutOn)
     }
     case 'frame':
     case 'turn': {

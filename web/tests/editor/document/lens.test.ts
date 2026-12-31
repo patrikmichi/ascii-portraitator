@@ -41,6 +41,13 @@ describe('a chain', () => {
     expect(node(without, 'both')).toMatchObject({ inputs: [{ from: 'a' }, { from: 'b' }] })
   })
 
+  test('gives each of two equal texts a node of its own', () => {
+    const one = changed(two, 'a', { texts: [{ content: 'Same' }] })
+    const made = changed(one, 'a', { texts: [{ content: 'Same' }, { content: 'Same' }] })
+    expect(new Set(idsOf(made)).size).toBe(made.nodes.length)
+    expect(chainOf(made, 'a')!.recipe.texts).toHaveLength(2)
+  })
+
   test('takes the output with its end', () => {
     const made = changed(graph([{ id: 'photo', type: 'photo' }, style('a', 'photo')], 'a'), 'a', { post: [{ id: 'grain' }] })
     expect(made.output).toBe('a:effect:grain')

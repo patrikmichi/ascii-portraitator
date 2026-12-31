@@ -56,11 +56,11 @@ export function useKeeping(session: Session, state: State | undefined, latest: (
     return () => void (keeper.current = undefined)
   }, [db, owner, blocked, read, session])
 
-  const { photo, name, mask, cutout, doc, positions } = state ?? {}
+  const { photo, name, mask, cutout, doc } = state ?? {}
   useEffect(() => {
     if (state) keeper.current?.save(state)
     // The object is new at every render; what it holds says whether there is anything to write.
-  }, [keepers, photo, name, mask, cutout, doc, positions])
+  }, [keepers, photo, name, mask, cutout, doc])
 
   const now = useRef(latest)
   useEffect(() => void (now.current = latest))

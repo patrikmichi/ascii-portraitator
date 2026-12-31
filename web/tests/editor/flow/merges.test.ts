@@ -21,6 +21,7 @@ import {
   swapped,
 } from '../../../src/editor/flow/merges'
 import { committed, openedDoc, reduce, start, type Doc, type History } from '../../../src/editor/history'
+import { showing, viewOf } from '../../../src/editor/document/state'
 
 const recipe = (style: string, changes: object = {}): Recipe => parseRecipe({ version: 1, style: { id: style }, ...changes })
 const source = { kind: 'look' as const, id: 'x' }
@@ -85,16 +86,17 @@ test('a new branch takes a number that no merge has', () => {
 
 test('all that is merged loops as long as the branch that was changed', () => {
   const still = merged(branches(3), 1, 2)
-  const doc: Doc = { ...still.list[0]!, branches: { ...still, selected: 1 } }
+  const doc: Doc = showing({ ...still.list[0]! }, { ...still, selected: 1 })
   const moving = reduce(start(doc), {
     type: 'edit',
     update: (now) => parseRecipe({ ...now, motion: { seconds: 6, effects: [{ id: 'shimmer' }] } }),
   })
-  const seconds = moving.present.branches!.list.map((branch) => secondsIn(branch.recipe))
-  expect(seconds).toEqual([6, 6, 3])
-  expect(secondsIn(pictureOf(moving.present.branches!, 4))).toBe(6)
-  const joined = merged(moving.present.branches!, 3, 4)
-  expect(joined.list.map((branch) => secondsIn(branch.recipe))).toEqual([3, 3, 3])
+  const seconds = viewOf(moving.present)!.branches.list.map((branch) => secondsIn(branch.recipe))
+  // One loop for the whole canvas; a branch that does not move looks the same in any.
+  expect(seconds).toEqual([6, 6, 6])
+  expect(secondsIn(pictureOf(viewOf(moving.present)!.branches, 4))).toBe(6)
+  const joined = merged(viewOf(moving.present)!.branches, 3, 4)
+  expect(joined.list.map((branch) => secondsIn(branch.recipe))).toEqual([6, 6, 6])
 })
 
 test('the output shown holds the selected branch', () => {
@@ -154,29 +156,29 @@ test('a merged picture that is opened brings its branches and merges, and draws 
   const opened = branchesFrom(picture, () => source)
   expect(shownPicture({ recipe: opened.list[0]!.recipe, branches: opened })).toEqual(pictureOf(opened, shownOutput(opened)))
   expect(stylesIn(opened, shownOutput(opened))).toEqual(stylesIn(full(), 5))
-  expect(openedDoc('Shared look', picture).branches!.list).toHaveLength(3)
+  expect(viewOf(openedDoc('Shared look', picture))!.branches.list).toHaveLength(3)
 })
 
 test('each change to a merge is one step of undo, and a look replaces all of it', () => {
   const step = (history: History, update: (now: Branches) => Branches, transient?: boolean) =>
     reduce(history, { type: 'branches', update, transient })
   const two = branches(2)
-  let history = start({ ...two.list[0]!, branches: { ...two, selected: 1 } })
+  let history = start(showing({ ...two.list[0]! }, { ...two, selected: 1 }))
   history = step(history, (now) => merged(now, 1, 2))
   for (const opacity of [0.8, 0.6, 0.4]) history = step(history, (now) => setMerge(now, 3, { opacity }), true)
-  expect(committed(history).branches!.merges![0]!.opacity).toBe(1)
+  expect(viewOf(committed(history))!.branches.merges![0]!.opacity).toBe(1)
   history = reduce(history, { type: 'commit' })
   expect(history.past).toHaveLength(2)
   history = reduce(history, { type: 'undo' })
-  expect(history.present.branches!.merges![0]!.opacity).toBe(1)
+  expect(viewOf(history.present)!.branches.merges![0]!.opacity).toBe(1)
   history = reduce(history, { type: 'undo' })
-  expect(history.present.branches!.merges).toBeUndefined()
+  expect(viewOf(history.present)!.branches.merges).toBeUndefined()
   history = reduce(reduce(history, { type: 'redo' }), { type: 'redo' })
-  expect(history.present.branches!.merges![0]!.opacity).toBe(0.4)
+  expect(viewOf(history.present)!.branches.merges![0]!.opacity).toBe(0.4)
   // Showing another output is no step.
   expect(reduce(history, { type: 'output', id: 3 }).past).toHaveLength(2)
 
   const applied = reduce(history, { type: 'apply', doc: openedDoc('Shared look', pictureOf(full(), 5)) })
-  expect(applied.present.branches!.list).toHaveLength(3)
-  expect(reduce(applied, { type: 'undo' }).present.branches!.list).toHaveLength(2)
+  expect(viewOf(applied.present)!.branches.list).toHaveLength(3)
+  expect(viewOf(reduce(applied, { type: 'undo' }).present)!.branches.list).toHaveLength(2)
 })

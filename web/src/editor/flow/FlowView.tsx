@@ -307,7 +307,6 @@ function Canvas(props: Props) {
   }
 
   /** Forgets where the nodes of a branch were, so that a new one is laid out. */
-  const unplaced = (branch: number) => onPositions((now) => Object.fromEntries(Object.entries(now).filter(([id]) => !id.startsWith(`${branch}:`))))
 
   const branchWith = (recipe: Recipe, source: Source) => {
     if (branches.list.length >= mostBranches) {
@@ -315,7 +314,6 @@ function Canvas(props: Props) {
       return
     }
     const id = added(branches, { recipe, source }).selected
-    unplaced(id)
     onBranches((now) => added(now, { recipe, source }))
     setWanted(`${id}:style:0`)
     setChosen(`${id}:style:0`)
@@ -356,7 +354,6 @@ function Canvas(props: Props) {
     },
     combine: (first, second) => {
       // A number that a deleted node had is free again; what was placed under it is not the merge's.
-      unplaced(Math.max(...nodeIds(branches)) + 1)
       onBranches((now) => merged(now, first, second))
     },
     replaceEffect,

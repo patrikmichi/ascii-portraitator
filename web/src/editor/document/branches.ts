@@ -11,11 +11,12 @@
 import { parseRecipe } from '../../effects'
 import { loopSeconds, maxMerges, secondsIn, type Graph, type GraphNode, type MergeInput, type MergeMask, type NodeOf, type PostStep, type Recipe } from '../../engine'
 import type { Canvas, Place } from '../canvas/types'
+import { freeId } from '../canvas/edit'
 import { mostBranches, type Branch, type Branches, type Merge } from '../flow/branches'
 import { outputs, shownOutput, treeOf } from '../flow/merges'
 import { moves } from '../motion/recipe'
 import type { Source } from '../history'
-import { chainOf, chosenStyle, follower, nodeOf } from './lens'
+import { chainOf, chosenStyle, follower, kept, nodeOf } from './lens'
 
 /** What Studio knows of a style or a merge and no node holds. */
 export interface Mark {
@@ -51,14 +52,22 @@ function secondsOfAll({ list, selected }: Branches): number | undefined {
   return found && secondsIn(found.recipe)
 }
 
-export function graphFor(branches: Branches, { ids, adjust: kept, exports }: Shape): Graph {
+export function graphFor(branches: Branches, { ids, adjust: kept, exports }: Shape): { graph: Graph; ids: Ids } {
   const { list } = branches
   const nodes: GraphNode[] = []
   const add = (node: GraphNode) => {
     nodes.push(node)
     return node.id
   }
-  const node = (card: string) => nodeFor(card, ids)
+  /** The names given to cards, so that no two take the same one. */
+  const taken = new Set(Object.values(ids))
+  const made: Record<string, string> = { ...ids }
+  const node = (card: string) => {
+    if (made[card] !== undefined) return made[card]
+    const id = freeId(taken, nodeFor(card, {}))
+    taken.add(id)
+    return (made[card] = id)
+  }
   const photo = add({ id: node('photo'), type: 'photo' })
   const { adjust, faceDetail } = list[0]!.recipe
   const usual = parseRecipe({ version: 1, style: list[0]!.recipe.style })
@@ -102,29 +111,27 @@ export function graphFor(branches: Branches, { ids, adjust: kept, exports }: Sha
   const order = (branches.merges ?? []).map(({ id }) => node(`${id}:merge`))
   const listed = order.map((id) => nodes.find((each) => each.id === id)!)
   const sorted = nodes.map((each) => (order.includes(each.id) ? listed.shift()! : each))
-  return { version: 3, ...(seconds !== undefined && seconds !== loopSeconds.default && { seconds }), nodes: sorted, output: ends.get(shown)! }
+  const length = seconds !== undefined && seconds !== loopSeconds.default ? { seconds } : {}
+  return { graph: { version: 3, ...length, nodes: sorted, output: ends.get(shown)! }, ids: made }
 }
 
 /** The positions, saved under cards, under the nodes of those cards. */
 export const placed = (positions: Positions, ids: Ids): Positions =>
   Object.fromEntries(Object.entries(positions).map(([card, place]) => [nodeFor(card, ids), place]))
 
-/** The canvas of saved branches, with the places their cards had. */
-export function canvasOf(branches: Branches, positions: Positions = {}, ids: Ids = {}): { canvas: Canvas; marks: Marks } {
+/** The canvas of branches, with the places their cards have. */
+export function canvasOf(branches: Branches, positions: Positions = {}, names: Ids = {}): { canvas: Canvas; marks: Marks; ids: Ids } {
   const tops = outputs(branches)
-  const graph = graphFor(branches, {
-    ids,
+  const { graph, ids } = graphFor(branches, {
+    ids: names,
     adjust: positions.adjust !== undefined,
     exports: new Set(tops.filter((id) => tops.length > 1 || positions[`${id}:output`])),
   })
-  const marks = Object.fromEntries(
-    [...branches.list, ...(branches.merges ?? [])].map((each) => [
-      nodeFor('source' in each ? `${each.id}:style:0` : `${each.id}:merge`, ids),
-      { ...('source' in each && { source: each.source, strength: each.strength }), bypassed: each.bypassed },
-    ]),
-  )
-  const chosen = nodeFor(`${branches.selected}:style:0`, ids)
-  return { canvas: { graph, positions: placed(positions, ids), chosen }, marks }
+  const marks = Object.fromEntries([
+    ...branches.list.map(({ id, source, strength, bypassed }) => [ids[`${id}:style:0`]!, { source, strength, bypassed }]),
+    ...(branches.merges ?? []).map(({ id, bypassed }) => [ids[`${id}:merge`]!, { bypassed }]),
+  ])
+  return { canvas: { graph, positions: placed(positions, ids), chosen: ids[`${branches.selected}:style:0`]! }, marks, ids }
 }
 
 export interface Branched {
@@ -210,7 +217,7 @@ export function branchesOf({ graph, positions, chosen }: Canvas, marks: Marks, s
     named(`${number}:merge`, node.id)
     ends.set(end, number)
     const off = marks[node.id]?.bypassed
-    joined.push({
+    joined.push(kept<Merge>({
       id: number,
       inputs: [inputs[0], inputs[1]],
       blend: second!.blend,
@@ -219,7 +226,7 @@ export function branchesOf({ graph, positions, chosen }: Canvas, marks: Marks, s
       post,
       seed: node.seed,
       ...(off?.length && { bypassed: off }),
-    })
+    }))
   }
   const exports = new Set<number>()
   for (const node of graph.nodes) {
@@ -237,7 +244,7 @@ export function branchesOf({ graph, positions, chosen }: Canvas, marks: Marks, s
   }
   const tops = outputs(branches)
   if ([...exports].some((id) => !tops.includes(id))) return
-  if (canonical(graphFor(branches, { ids, adjust, exports })) !== canonical(graph)) return
+  if (canonical(graphFor(branches, { ids, adjust, exports }).graph) !== canonical(graph)) return
   const cards = new Map<string, string>(Object.entries(ids).map(([card, id]) => [id, card]))
   for (const [id, number] of numbers) if (!cards.has(id)) cards.set(id, styles.some((node) => node.id === id) ? `${number}:style:0` : `${number}:merge`)
   return { branches, ids, positions: Object.fromEntries(Object.entries(positions).map(([id, place]) => [cards.get(id) ?? id, place])) }

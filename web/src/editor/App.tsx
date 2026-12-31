@@ -24,14 +24,16 @@ import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
 import { foundMask } from './cutout/mask'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
-import { readBranches, savedBranches, single, type Branches } from './flow/branches'
+import { readBranches, savedBranches, single } from './flow/branches'
 import { EffectList } from './flow/EffectList'
 import { FlowLoader } from './flow/FlowLoader'
 import type { FlowControl } from './flow/FlowView'
-import { leavesOf, nodeIds, outputs, pictureOf as nodePicture, shownOutput, shownPicture } from './flow/merges'
+import { leavesOf, nodeIds, outputs, pictureOf as nodePicture, shownOutput } from './flow/merges'
 import { SidePicker } from './SidePicker'
-import { carried, renumbered, type Positions } from './flow/positions'
-import { committed, openedDoc, presetDoc, reduce, showing, start, textsLeftOut, type Doc, type Source } from './history'
+import { renumbered, type Positions } from './flow/positions'
+import { committed, openedDoc, presetDoc, reduce, start, textsLeftOut, type Doc, type Source } from './history'
+import { pictureOfDoc } from './document/picture'
+import { showing, viewOf } from './document/state'
 import { showInPanel } from './inspector/showInPanel'
 import { GuideContext, type GuideControl } from './guides/context'
 import { hasGuides } from './guides/guides'
@@ -107,6 +109,8 @@ const pictureLost = () => void toast.error('The background picture could not be 
 /** The one toast that offers something for the last step, such as an Undo or the whole of a look. */
 const offerId = 'layer-look'
 
+const none: Positions = {}
+
 export function App({ session }: { session: Session }) {
   /** The work of the visit before, as it was found when the tab was opened. */
   const [kept] = useState(() => (session.read.kind === 'work' ? session.read.work : undefined))
@@ -141,7 +145,9 @@ export function App({ session }: { session: Session }) {
   const flowing = mode === 'flow' && !narrow
   const flowControl = useRef<FlowControl>(null)
   const [flowZoom, setFlowZoom] = useState<number>()
-  const branches = useMemo(() => present.branches ?? single(present), [present])
+  const graphView = viewOf(present)
+  const branches = useMemo(() => graphView?.branches ?? single(present), [graphView, present])
+  const positions = graphView?.positions ?? none
   const { added, local, reload } = useModels()
   const providers = useMemo(() => [...added, ...(local?.providers ?? [])], [added, local])
   const cutout = useCutout(current, providers, announce)
@@ -254,21 +260,12 @@ export function App({ session }: { session: Session }) {
   /** The settings of a project whose photo is about to be shown. */
   const arriving = useRef<Arrival>(undefined)
   const { setOn } = cutout
-  /** Where nodes were put by hand. No step of the history, which is one of the settings. */
-  const [positions, setPositions] = useState<Positions>(kept?.positions ?? {})
-  /** The branches that the positions were last brought up to; none while a project arrives. */
-  const placed = useRef<Branches>(undefined)
-  useEffect(() => {
-    const before = placed.current
-    placed.current = branches
-    if (before) setPositions((now) => carried(now, before, branches))
-  }, [branches])
   const restore = useCallback(
     ({ recipe, frame, turn, picture, cutout, branches, positions }: Project, image: ImageData) => {
       const doc = openedDoc('Saved project', recipe, frame, turn, picture && pictureOf(picture))
       const source = (recipe: Recipe): Source => ({ kind: 'opened', id: '', opened: { name: 'Saved project', recipe } })
-      arriving.current = { image, doc: branches ? showing(doc, readBranches(branches, source)) : doc }
-      setPositions(positions ?? {})
+      const graph = branches ? readBranches(branches, source) : positions && single(doc)
+      arriving.current = { image, doc: graph ? showing(doc, graph, positions) : doc }
       setOn(cutout)
     },
     [setOn],
@@ -278,7 +275,6 @@ export function App({ session }: { session: Session }) {
     if (!kept) return
     void openKept(kept, (image) => {
       arriving.current = { image, doc: kept.doc }
-      setPositions(kept.positions)
       setOn(kept.cutout)
     }).then((shown) => shown === false && setUnopened(true))
   }, [kept, openKept, setOn])
@@ -302,8 +298,6 @@ export function App({ session }: { session: Session }) {
   useEffect(() => {
     // A picture still on its way was meant for the photo before.
     picked.current++
-    // A project brings places for branches of its own, which the ones shown so far say nothing about.
-    if (arriving.current?.image === image) placed.current = undefined
     dispatch({ type: 'photo', doc: arrived(arriving, image) })
     setSettledOn(image)
     setBrush(undefined)
@@ -315,7 +309,7 @@ export function App({ session }: { session: Session }) {
   const untouched = introducing && actedOn !== image && !history.past.length
   const state: State | undefined =
     current && settledOn === image && !untouched
-      ? { name: current.name, photo: current.file, mask: foundMask(cutout.kept), cutout: cutout.on, doc: settled, positions }
+      ? { name: current.name, photo: current.file, mask: foundMask(cutout.kept), cutout: cutout.on, doc: settled }
       : undefined
   const keeping = useKeeping(session, state, () => state && { ...state, doc: present }, restoring, unopened)
   const [clearing, setClearing] = useState(false)
@@ -523,9 +517,9 @@ export function App({ session }: { session: Session }) {
           ? lookDoc(looks.find((each) => each.id === id)!)
           : presetDoc(presets.find((each) => each.id === id)!)
       // A look that brings a motion plays it.
-      if ((doc.branches?.list ?? [doc]).some(({ recipe }) => moves(recipe)) && !reducedMotion()) clock.restart()
+      if ((viewOf(doc)?.branches.list ?? [doc]).some(({ recipe }) => moves(recipe)) && !reducedMotion()) clock.restart()
       // A merged look takes the place of the branches, layers and all.
-      if (!layered || doc.branches) return apply(doc, true)
+      if (!layered || doc.canvas) return apply(doc, true)
       const whole = doc.recipe.layers !== undefined
       const update = (now: Recipe) => {
         const next = whole ? withStack(now, doc.recipe) : withLook(now, edited, doc.recipe)
@@ -598,7 +592,7 @@ export function App({ session }: { session: Session }) {
     [ensurePhoto, act, travel, clock],
   )
   /** What Studio draws: the merged picture where the selected branch goes into one. */
-  const artwork = shownPicture(present)
+  const artwork = pictureOfDoc(present)
   const playable = flowing ? nodeIds(branches).some((id) => moves(nodePicture(branches, id))) : moves(artwork)
   // Nothing left to play: the picture is the still one again.
   useEffect(() => {
@@ -635,7 +629,7 @@ export function App({ session }: { session: Session }) {
   )
 
   const name = (text: string) => {
-    const saved = naming === 'new' ? { id: newId(), name: text, recipe: shownPicture(settled) } : { ...naming!, name: text }
+    const saved = naming === 'new' ? { id: newId(), name: text, recipe: pictureOfDoc(settled) } : { ...naming!, name: text }
     const next = naming === 'new' ? [...presets, saved] : presets.map((each) => (each === naming ? saved : each))
     if (!storePresets(next)) return false
     setPresets(next)
@@ -669,8 +663,8 @@ export function App({ session }: { session: Session }) {
     // A picture that has just come back may still be decoding.
     const own = held && (decoding ? await decodePicture(held.file, held) : picture)
     const brushed = strokes && cutout.kept ? await paintOver(cutout.kept, strokes) : undefined
-    const kept = settled.branches ?? single(settled)
-    const graph = { branches: savedBranches(kept), positions: renumbered(positions, nodeIds(kept)) }
+    const saved = viewOf(settled)!
+    const graph = { branches: savedBranches(saved.branches), positions: renumbered(saved.positions, nodeIds(saved.branches)) }
     const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own, graph)
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
@@ -693,12 +687,12 @@ export function App({ session }: { session: Session }) {
   const copySettings = useCallback(async () => {
     finishCrop()
     try {
-      await navigator.clipboard.writeText(JSON.stringify(shownPicture(settled)))
+      await navigator.clipboard.writeText(JSON.stringify(pictureOfDoc(settled)))
       toast.success('Settings copied')
     } catch (error) {
       console.warn('The settings could not be copied', error)
       // The dialog shows the text, to be copied by hand.
-      setShared(shownPicture(settled))
+      setShared(pictureOfDoc(settled))
     }
   }, [settled, finishCrop])
   const openImport = useCallback(() => setImporting(true), [])
@@ -897,7 +891,7 @@ export function App({ session }: { session: Session }) {
   }, [bring, restoring])
   const share = useCallback(() => {
     finishCrop()
-    setShared(shownPicture(settled))
+    setShared(pictureOfDoc(settled))
   }, [settled, finishCrop])
   const closeShare = useCallback(() => setShared(undefined), [])
 
@@ -1125,7 +1119,7 @@ export function App({ session }: { session: Session }) {
                     onZoom={setFlowZoom}
                     branches={branches}
                     positions={positions}
-                    onPositions={setPositions}
+                    onPositions={(update) => dispatch({ type: 'places', update })}
                     disabled={!current}
                     name={current?.name}
                     small={small}
@@ -1258,8 +1252,8 @@ export function App({ session }: { session: Session }) {
           {!flowing && (
             <aside id="settings" aria-label="Settings" tabIndex={-1} className="relative min-h-0 min-w-0 border-l bg-background [grid-area:settings] narrow:border-t narrow:border-l-0">
               <div className="flex h-full min-h-0 flex-col">
-              {present.branches?.merges && leavesOf(present.branches, shownOutput(present.branches)).length > 1 && (
-                <SidePicker branches={present.branches} onSelect={selectBranch} />
+              {graphView?.branches.merges && leavesOf(graphView.branches, shownOutput(graphView.branches)).length > 1 && (
+                <SidePicker branches={graphView.branches} onSelect={selectBranch} />
               )}
               <div className="relative min-h-0 flex-1">
               <HistogramPhoto value={photo}>

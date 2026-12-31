@@ -18,6 +18,21 @@ export interface Chain {
   recipe: Recipe
 }
 
+const held = new Map<string, unknown>()
+
+/**
+ * The same object for a value that says the same, so that what is drawn of a graph is not drawn
+ * again when the graph is read again.
+ */
+export function kept<T>(value: T): T {
+  const key = JSON.stringify(value)
+  const found = held.get(key) as T | undefined
+  held.delete(key)
+  held.set(key, found ?? value)
+  if (held.size > 64) held.delete(held.keys().next().value!)
+  return found ?? value
+}
+
 export const nodeOf = (graph: Graph, id: string | undefined): GraphNode | undefined => graph.nodes.find((node) => node.id === id)
 
 /** The recipe of nodes wired one after another over the photo, when one recipe says them. */
@@ -26,7 +41,7 @@ function said(graph: Graph, row: readonly GraphNode[]): Recipe | undefined {
   const nodes = row.map((node, i) => ({ ...node, input: i ? row[i - 1]!.id : photo }) as GraphNode)
   try {
     const picture = recipeOf({ ...graph, nodes: [{ id: photo, type: 'photo' }, ...nodes], output: row.at(-1)!.id })
-    return picture && !isMerged(picture) ? picture : undefined
+    return picture && !isMerged(picture) ? kept(picture) : undefined
   } catch {
     // More texts than a recipe holds, for one.
     return
@@ -96,8 +111,14 @@ function tailFor(graph: Graph, { style, tail }: Chain, { texts = [], post }: Rec
     return id
   }
   const lettered = tail.filter((node) => node.type === 'text')
+  // A text keeps its node when one before it is deleted or they change their order.
+  const free = [...lettered]
+  const found = texts.map((text) => {
+    const at = free.findIndex((node) => same(node.text, text))
+    return at < 0 ? undefined : free.splice(at, 1)[0]!.id
+  })
   return [
-    ...texts.map((text, i): Tail => ({ id: lettered[i]?.id ?? named(`${style.id}:text:${i}`), type: 'text', text })),
+    ...texts.map((text, i): Tail => ({ id: found[i] ?? free.shift()?.id ?? named(`${style.id}:text:${i}`), type: 'text', text })),
     ...post.map(({ id: effect, scope, params }): Tail => {
       const old = tail.find((node) => node.type === 'effect' && node.effect === effect)
       return { id: old?.id ?? named(`${style.id}:effect:${effect}`), type: 'effect', effect, scope, params }

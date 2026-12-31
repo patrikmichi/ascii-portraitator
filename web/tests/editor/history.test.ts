@@ -3,6 +3,7 @@ import { initialDoc, lookDoc } from '../../src/editor/catalog'
 import { added } from '../../src/editor/flow/branches'
 import { committed, openedDoc, reduce, start, type Action, type History } from '../../src/editor/history'
 import { looks } from '../../src/looks'
+import { viewOf } from '../../src/editor/document/state'
 
 const after = (...actions: Action[]): History => actions.reduce(reduce, start(initialDoc))
 
@@ -247,13 +248,13 @@ const addBranch: Action = {
   update: (branches) => added(branches, lookDoc(looks.find((look) => look.id === 'a-phosphor')!)),
 }
 const styleOf = (history: History) => history.present.recipe.style.id
-const branchesOf = (history: History) => history.present.branches!.list
+const branchesOf = (history: History) => viewOf(history.present)!.branches.list
 
 it('adds a branch as one step, and shows it', () => {
   const two = after(addBranch)
   expect(two.past).toHaveLength(1)
   expect(branchesOf(two)).toHaveLength(2)
-  expect(two.present.recipe).toBe(branchesOf(two)[1]!.recipe)
+  expect(two.present.recipe).toEqual(branchesOf(two)[1]!.recipe)
   expect(reduce(two, { type: 'undo' }).present).toBe(initialDoc)
 })
 

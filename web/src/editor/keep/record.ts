@@ -6,10 +6,11 @@ import { parseRecipe } from '../../effects'
 import type { Mask } from '../../masking/types'
 import type { Picture } from '../background/picture'
 import type { Stroke } from '../cutout/mask'
-import { readBranches, savedBranches, single } from '../flow/branches'
+import { showing, viewOf } from '../document/state'
+import { readBranches, savedBranches } from '../flow/branches'
 import { nodeIds } from '../flow/merges'
-import { readPositions, renumbered, type Positions } from '../flow/positions'
-import { showing, type Doc, type Source } from '../history'
+import { readPositions, renumbered } from '../flow/positions'
+import type { Doc, Source } from '../history'
 import { checkedFrame, checkedTurn } from '../project/file'
 import type { Entries } from './db'
 
@@ -26,7 +27,6 @@ export interface Work {
   mask: Mask | undefined
   cutout: boolean
   doc: Doc
-  positions: Positions
 }
 
 export type Read = { kind: 'none' } | { kind: 'work'; work: Work; id: string } | { kind: 'newer' | 'damaged' }
@@ -41,8 +41,8 @@ export interface MaskEntry extends Mask {
   photo: string
 }
 
-export function settingsEntry({ doc, cutout, positions }: Pick<Work, 'doc' | 'cutout' | 'positions'>, photo: string) {
-  const branches = doc.branches ?? single(doc)
+export function settingsEntry({ doc, cutout }: Pick<Work, 'doc' | 'cutout'>, photo: string) {
+  const { branches, positions } = viewOf(doc)!
   return {
     version: branches.merges ? version : 1,
     photo,
@@ -112,9 +112,12 @@ function readWork(entries: Entries, settings: Fields): { work: Work; id: string 
     return strength ? { ...branch, strength } : branch
   })
   const selected = list.find((branch) => branch.id === branches.selected)!
+  const positions = readPositions(settings.positions)
   const bare: Doc = {
     recipe: selected.recipe,
     source: selected.source,
+    strength: selected.strength,
+    bypassed: selected.bypassed,
     frame: checkedFrame(settings.frame),
     turn: checkedTurn(settings.turn),
     strokes: readStrokes(settings.strokes),
@@ -133,8 +136,8 @@ function readWork(entries: Entries, settings: Fields): { work: Work; id: string 
     photo: blob,
     mask,
     cutout: settings.cutout === true,
-    doc: showing(bare, { ...branches, list }),
-    positions: readPositions(settings.positions),
+    // One recipe with no node moved needs no canvas.
+    doc: list.length > 1 || Object.keys(positions).length ? showing(bare, { ...branches, list }, positions) : bare,
   }
   return { work, id }
 }
