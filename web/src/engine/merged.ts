@@ -4,7 +4,7 @@
  * for the screen is kept by node, so that a change to one side draws that side again and no other.
  */
 import { fitSize } from './geometry'
-import type { Registry } from './effect'
+import { allParams, type Registry } from './effect'
 import type { Gpu, Target } from './gpu'
 import type { Matte } from './matte'
 import { looksIn, movesIn, nodeById, secondsIn, sideRecipe, type MergedRecipe, type MergeMask, type MergeNode } from './merge'
@@ -334,7 +334,10 @@ export function createMerger(host: MergeHost) {
 
     const whole = wholeOf(photo, options)
     const unit = Math.max(whole.width, whole.height)
-    const effects = each.post.map((step) => ({ step, effect: registry.post.find((effect) => effect.id === step.id)! }))
+    const effects = each.post.map((step) => {
+      const effect = registry.post.find((effect) => effect.id === step.id)!
+      return { step: { ...step, params: allParams(effect.params, step.params) }, effect }
+    })
     const reaches = effects.flatMap(({ step, effect }) => effect.passes.map((pass) => pass.reach?.(step.params) ?? 0))
     const region = options.region
     const area = grown(region ?? { x: 0, y: 0, ...whole }, margin(reaches, unit), whole)

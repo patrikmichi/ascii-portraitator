@@ -39,6 +39,14 @@ export async function againstBefore(id: string) {
         const was = (await then.render(photo, look, options)).image
         differing[`${at} ${turned} ${backdrop}`] = compare(was, (await now.render(photo, look, options)).image).differing
       }
+      // The same effect over layers, and on the node that merges two looks.
+      const post = [{ id, params }]
+      const layers = [{ style: { id: 'ascii' }, area: 'all', opacity: 0.6, blend: 'screen' }]
+      for (const [name, picture] of Object.entries({ layers: recipe('full-block', { color: { mode: 'photo' }, post, layers }), merge: merged([], post) })) {
+        const options = { size: 500, tileSize: turned ? 256 : undefined }
+        const was = (await then.render(photo, picture, options)).image
+        differing[`${at} ${turned} ${name}`] = compare(was, (await now.render(photo, picture, options)).image).differing
+      }
     }
   }
   const used = [...looks.looks, ...looks.motions].filter(({ recipe }) =>
@@ -90,8 +98,8 @@ export async function newSettings(id: string) {
   return results
 }
 
-/** A merged picture of two looks, each with effects of its own. */
-function merged(post: object[]) {
+/** A merged picture of two looks, each with effects of its own, and effects on the node that merges them. */
+function merged(post: object[], after: object[] = []) {
   const { effects, recipe } = window.studio
   const side = (id: string, ink: string) => {
     const { version: _, adjust: __, faceDetail: ___, ...look } = recipe('ascii', { post, color: { ink } })
@@ -100,7 +108,7 @@ function merged(post: object[]) {
   return effects.parsePicture({
     version: 2,
     adjust: { auto: false },
-    nodes: [side('a', '#FF8800'), side('b', '#0088FF'), { id: 'c', type: 'merge', inputs: ['a', 'b'], blend: 'screen' }],
+    nodes: [side('a', '#FF8800'), side('b', '#0088FF'), { id: 'c', type: 'merge', inputs: ['a', 'b'], blend: 'screen', post: after }],
   })
 }
 
@@ -117,7 +125,7 @@ export async function moved(id: string) {
   const pictures = {
     look: recipe('full-block', { color: { mode: 'photo' }, post }),
     layers: recipe('full-block', { color: { mode: 'photo' }, post, layers }),
-    merge: merged(post),
+    merge: merged(post, post),
     motion: recipe('full-block', { color: { mode: 'photo' }, post, motion: { seconds: 2, effects: [{ id: 'shimmer' }] } }),
   }
   const results: Record<string, { tiled: number; mean: number }> = {}
