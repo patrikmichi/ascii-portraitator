@@ -269,3 +269,24 @@ test('has no serious accessibility problem in either theme', async ({ page }) =>
     await theme.click()
   }
 })
+
+test('tells the renderer to let go of what a deleted merge held', async ({ page }) => {
+  // The nodes named in each picture asked of the drawing worker.
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage as (message: unknown, transfer?: Transferable[]) => void
+    const kept: string[] = []
+    Object.assign(window, { kept })
+    Worker.prototype.postMessage = function (this: Worker, message: { type?: string; options?: { sides?: { owner: string; nodes: string[] } } }, transfer?: Transferable[]) {
+      const sides = message?.type === 'draw' ? message.options?.sides : undefined
+      if (sides) kept.push(`${sides.owner}:${sides.nodes.join()}`)
+      post.call(this, message, transfer)
+    } as never
+  })
+  await twoBranches(page)
+  await merge(page)
+  const last = () => page.evaluate(() => (window as unknown as { kept: string[] }).kept.at(-1))
+  expect(await last()).toMatch(/^flow:.+/)
+  await node(page, 'Merge 1').focus()
+  await page.keyboard.press('Delete')
+  await expect.poll(last).toBe('flow:')
+})

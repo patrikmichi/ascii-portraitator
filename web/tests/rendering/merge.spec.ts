@@ -166,3 +166,44 @@ test('a merged loop ends where it began, with other motion on each side', async 
   )
   expect(results).toEqual([0, true, 0])
 })
+
+test('a side is drawn once for its own preview and for the merge, and again only when it changes', async ({ page }) => {
+  const calls = await page.evaluate(
+    async ({ picture, changed, side }) => {
+      const { engine, effects, portrait } = window.studio
+      let count = 0
+      for (const name of ['drawArrays', 'drawArraysInstanced'] as const) {
+        const draw = WebGL2RenderingContext.prototype[name] as (...args: number[]) => void
+        WebGL2RenderingContext.prototype[name] = function (this: WebGL2RenderingContext, ...args: number[]) {
+          count++
+          draw.apply(this, args)
+        } as never
+      }
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const nodes = ['left', 'right', 'both']
+      const drawn = async (input: object, self?: string) => {
+        count = 0
+        ;(await renderer.renderBitmap(photo, effects.parsePicture(input), { size: 400, sides: { owner: 'flow', nodes, ...(self && { self }) } })).close()
+        return count
+      }
+      const merged = effects.parsePicture(picture) as import('../../src/engine').MergedRecipe
+      const own = (i: number) => engine.sideRecipe(merged, merged.nodes[i] as import('../../src/engine').LookNode)
+      // Each side first, as its own preview draws it.
+      const left = await drawn(own(0), 'left')
+      const right = await drawn(own(1), 'right')
+      const both = await drawn(picture)
+      const again = await drawn(picture)
+      const one = await drawn(changed)
+      const single = await drawn(side)
+      return { left, right, both, again, one, single }
+    },
+    { picture: picture(), changed: picture(merge(), [left, { ...right, post: [] }]), side: { version: 1, adjust: { auto: false }, faceDetail: 0.5, ...{ style: left.style, post: left.post } } },
+  )
+  // The sides are there already, so the merge blends them and draws nothing else.
+  expect(calls.both).toBeLessThan(Math.min(calls.left, calls.right))
+  // Only the finished picture is put on the canvas again.
+  expect(calls.again).toBeLessThan(calls.both)
+  expect(calls.one).toBeGreaterThan(calls.both)
+  expect(calls.one).toBeLessThan(calls.left + calls.right)
+})

@@ -154,8 +154,10 @@ export function usePreviews(photo: EditorPhoto | undefined, list: readonly Shown
       lives.current.set(id, life)
       queue.request(id, { photo, recipe, merging, life, phase })
     }
+    let gone = false
     for (const id of lives.current.keys()) {
       if (list.some((node) => node.id === id)) continue
+      gone = true
       asked.current.delete(id)
       lives.current.delete(id)
       queue.forget(id)
@@ -166,6 +168,8 @@ export function usePreviews(photo: EditorPhoto | undefined, list: readonly Shown
         return rest
       })
     }
+    // The renderer lets go of what a node held with the next picture it draws, so one is drawn.
+    if (gone && list.length) asked.current.delete(selected)
   })
 
   const latest = useRef(list)
