@@ -64,6 +64,14 @@ interface Made {
   temporary: boolean
 }
 
+/** What one rendering has drawn that it may ask for again. */
+interface Rendering {
+  /** The longest edge asked of the rendering itself; effects read copies of other sizes. */
+  size: number
+  nodes: Map<string, Made>
+  mattes: Map<string, Matte>
+}
+
 /** Bytes of drawings kept for the next rendering. */
 const budget = 192 * 1024 * 1024
 /** Longest edge drawn without reading back, which a picture for the screen stays under. */
@@ -93,7 +101,8 @@ export function createMerger(host: MergeHost) {
   const { registry } = host
   /** By owner and slot, the latest used last. */
   const kept = new Map<string, Map<string, Kept>>()
-  const mattes = new Map<string, Matte>()
+  /** By owner, node and size, the mask last drawn there. */
+  const mattes = new Map<string, { owner: string; node: string; key: string; matte: Matte }>()
   /** One rendering at a time, so that none releases what another still reads. */
   let queue: Promise<unknown> = Promise.resolve()
 
@@ -110,12 +119,15 @@ export function createMerger(host: MergeHost) {
     slots!.delete(slot)
   }
 
-  /** Lets go of the drawings of nodes that are no longer there. */
+  /** Lets go of the drawings and masks of nodes that are no longer there. */
   function retain({ owner, nodes }: Sides) {
     for (const [slot, { node }] of kept.get(owner) ?? []) {
       if (nodes.includes(node)) continue
       drop(owner, slot)
       host.forget(`${owner} ${node}`)
+    }
+    for (const [slot, entry] of mattes) {
+      if (entry.owner === owner && !nodes.includes(entry.node)) mattes.delete(slot)
     }
   }
 
@@ -172,18 +184,29 @@ export function createMerger(host: MergeHost) {
     return found(sides, slot, key) ?? keep(sides, slot, node, key, await host.paint(photo, recipe, own))
   }
 
-  async function matteFor(photo: Photo, picture: MergedRecipe, mask: MergeMask, options: SideOptions): Promise<Matte> {
+  async function matteFor(
+    photo: Photo,
+    picture: MergedRecipe,
+    mask: MergeMask,
+    options: SideOptions,
+    rendering: Rendering,
+    at?: { owner: string; node: string },
+  ): Promise<Matte> {
     const { adjust, faceDetail } = picture
     const longest = options.preview ? options.size : undefined
     const key = JSON.stringify([mask, adjust, faceDetail, longest, photoKey(photo)])
-    let matte = mattes.get(key)
+    const slot = at && `${at.owner} ${at.node} ${longest}`
+    let matte = rendering.mattes.get(key) ?? [...mattes.values()].find((each) => each.key === key)?.matte
     if (!matte) {
       const recipe: Recipe = { ...chainOf(picture, []), backdrop: 'palette' }
       matte = await host.matte(photo, recipe, mask, options)
     }
-    mattes.delete(key)
-    mattes.set(key, matte)
-    if (mattes.size > 8) mattes.delete(mattes.keys().next().value!)
+    rendering.mattes.set(key, matte)
+    if (at && slot) {
+      mattes.delete(slot)
+      mattes.set(slot, { ...at, key, matte })
+      if (mattes.size > 8) mattes.delete(mattes.keys().next().value!)
+    }
     return matte
   }
 
@@ -263,7 +286,37 @@ export function createMerger(host: MergeHost) {
     return result
   }
 
-  async function node(photo: Photo, picture: MergedRecipe, id: string, options: SideOptions, sides: Sides | undefined): Promise<Made> {
+  /**
+   * A node drawn once in a rendering for each size and area asked for. What more than one merge
+   * takes in, and the reduced copies that effects read, stay until the rendering ends.
+   */
+  async function node(
+    photo: Photo,
+    picture: MergedRecipe,
+    id: string,
+    options: SideOptions,
+    sides: Sides | undefined,
+    rendering: Rendering,
+  ): Promise<Made> {
+    const slot = slotOf(id, wholeOf(photo, options), options.region)
+    const held = rendering.nodes.get(slot)
+    if (held) return { ...held, temporary: false }
+    const made = await nodeAt(photo, picture, id, options, sides, rendering)
+    const uses = picture.nodes.reduce((sum, each) => sum + (each.type === 'merge' ? each.inputs.filter((input) => input === id).length : 0), 0)
+    if (uses < 2 && options.size === rendering.size) return made
+    // What the merger keeps is its own to release, after the rendering.
+    rendering.nodes.set(slot, made)
+    return { ...made, temporary: false }
+  }
+
+  async function nodeAt(
+    photo: Photo,
+    picture: MergedRecipe,
+    id: string,
+    options: SideOptions,
+    sides: Sides | undefined,
+    rendering: Rendering,
+  ): Promise<Made> {
     const each = nodeById(picture, id)
     if (each.type === 'look') return look(photo, sideRecipe(picture, each), id, options, sides)
 
@@ -274,12 +327,16 @@ export function createMerger(host: MergeHost) {
     const region = options.region
     const area = grown(region ?? { x: 0, y: 0, ...whole }, margin(reaches, unit), whole)
     const slot = slotOf(id, whole, region)
-    const matte = each.mask && (await matteFor(photo, picture, each.mask, options))
+    const at = sides?.nodes.includes(id) ? { owner: sides.owner, node: id } : undefined
+    if (at && !each.mask) {
+      for (const [key, entry] of mattes) if (entry.owner === at.owner && entry.node === id) mattes.delete(key)
+    }
+    const matte = each.mask && (await matteFor(photo, picture, each.mask, options, rendering, at))
 
     /** The two inputs laid over one another at one size, or what `slot` still holds of them. */
     const merged = async (at: SideOptions, size: { width: number; height: number }, slot?: string): Promise<Made> => {
-      const first = await node(photo, picture, each.inputs[0], at, sides)
-      const second = await node(photo, picture, each.inputs[1], at, sides)
+      const first = await node(photo, picture, each.inputs[0], at, sides, rendering)
+      const second = await node(photo, picture, each.inputs[1], at, sides, rendering)
       const key = JSON.stringify([first.key, second.key, each.blend, each.opacity, each.mask])
       const made = (slot !== undefined && found(sides, slot, key)) || {
         drawn: blend(first.drawn, second.drawn, each, matte, size),
@@ -351,6 +408,8 @@ export function createMerger(host: MergeHost) {
     return image
   }
 
+  const newRendering = (size: number): Rendering => ({ size, nodes: new Map(), mattes: new Map() })
+
   /** Runs `work` alone, and once more when the graphics context is lost during it. */
   function alone<T>(work: () => Promise<T>): Promise<T> {
     const run = async () => {
@@ -382,14 +441,19 @@ export function createMerger(host: MergeHost) {
     take: (drawn: Drawn) => T,
   ): Promise<T> {
     return alone(async () => {
-      const made =
-        'look' in picture
-          ? await look(photo, picture.look, picture.node, options, sides)
-          : await node(photo, picture, picture.nodes.at(-1)!.id, options, sides)
+      const rendering = newRendering(options.size)
       try {
-        return take(made.drawn)
+        const made =
+          'look' in picture
+            ? await look(photo, picture.look, picture.node, options, sides)
+            : await node(photo, picture, picture.nodes.at(-1)!.id, options, sides, rendering)
+        try {
+          return take(made.drawn)
+        } finally {
+          done(made)
+        }
       } finally {
-        done(made)
+        for (const held of rendering.nodes.values()) done(held)
         trim()
       }
     })
@@ -398,11 +462,12 @@ export function createMerger(host: MergeHost) {
   return {
     draw,
     read,
-    matte: (photo: Photo, picture: MergedRecipe, mask: MergeMask) => alone(() => matteFor(photo, picture, mask, { size: 0, tileSize: tile })),
+    matte: (photo: Photo, picture: MergedRecipe, mask: MergeMask) =>
+      alone(() => matteFor(photo, picture, mask, { size: 0, tileSize: tile }, newRendering(0))),
     retain,
-    /** The bytes of the drawings kept. */
+    /** The bytes of the drawings and masks kept. */
     get bytes(): number {
-      return held()
+      return held() + [...new Set([...mattes.values()].map(({ matte }) => matte))].reduce((sum, { data }) => sum + data.byteLength, 0)
     },
     clear(): void {
       for (const [owner, slots] of kept) for (const slot of slots.keys()) drop(owner, slot)

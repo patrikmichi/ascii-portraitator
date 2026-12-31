@@ -221,3 +221,62 @@ test('a side is drawn once for its own preview and for the merge, and again only
   expect(calls.one).toBeGreaterThan(calls.both)
   expect(calls.one).toBeLessThan(calls.left + calls.right)
 })
+
+test('a node that several merges take in is drawn once in a rendering, with effects that read a reduced copy too', async ({ page }) => {
+  const calls = await page.evaluate(
+    async ({ left, right }) => {
+      const { engine, effects, portrait } = window.studio
+      let count = 0
+      for (const name of ['drawArrays', 'drawArraysInstanced'] as const) {
+        const draw = WebGL2RenderingContext.prototype[name] as (...args: number[]) => void
+        WebGL2RenderingContext.prototype[name] = function (this: WebGL2RenderingContext, ...args: number[]) {
+          count++
+          draw.apply(this, args)
+        } as never
+      }
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const drawn = async (merges: [string, string][], post: object[]) => {
+        const nodes = [left, right, ...merges.map((inputs, i) => ({ id: `m${i}`, type: 'merge', inputs, post }))]
+        count = 0
+        await renderer.render(photo, effects.parsePicture({ version: 2, adjust: { auto: false }, nodes }), { size: 900 })
+        return count
+      }
+      const chain: [string, string][] = [['left', 'right'], ['m0', 'left'], ['m1', 'right'], ['m2', 'm0']]
+      await drawn([chain[0]!], [])
+      const plain = { one: await drawn([chain[0]!], []), four: await drawn(chain, []) }
+      const bloom = [{ id: 'bloom' }]
+      return { ...plain, bloomOne: await drawn([chain[0]!], bloom), bloomFour: await drawn(chain, bloom) }
+    },
+    { left, right },
+  )
+  // Three blends more, and no look drawn again.
+  expect(calls.four).toBe(calls.one + 3)
+  // Each effect runs at the full size over one blend of each size it reads.
+  expect(calls.bloomFour - calls.bloomOne).toBeLessThan(4 * (calls.bloomOne - calls.one + 4))
+})
+
+test('lets go of the masks of a merge that is gone, and of a mask that was taken off', async ({ page }) => {
+  const bytes = await page.evaluate(
+    async ({ picture, plain, side }) => {
+      const { engine, effects, portrait } = window.studio
+      const renderer = engine.createRenderer(effects.registry)
+      const photo = portrait()
+      const after = async (input: object, nodes: string[]) => {
+        ;(await renderer.renderBitmap(photo, effects.parsePicture(input), { size: 400, sides: { owner: 'flow', nodes } })).close()
+        return renderer.keptSideBytes
+      }
+      const all = ['left', 'right', 'both']
+      return { masked: await after(picture, all), unmasked: await after(plain, all), back: await after(picture, all), gone: await after(side, []) }
+    },
+    {
+      picture: picture(merge({ mask: { source: 'gradient' } })),
+      plain: picture(),
+      side: { version: 1, style: left.style },
+    },
+  )
+  // The mask is held beside the three drawings, and only as long as a merge wears it.
+  expect(bytes.masked).toBeGreaterThan(bytes.unmasked)
+  expect(bytes.back).toBe(bytes.masked)
+  expect(bytes.gone).toBe(0)
+})
