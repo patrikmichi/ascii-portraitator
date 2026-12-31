@@ -27,9 +27,14 @@ interface Props extends GuideActions {
 /** A pointer where a drag began or is now, as shares of the picture. */
 type At = Place
 
+/** A press that moves less than this, in screen pixels, is no drag. */
+const slack = 3
+
 /** The pointer that has a handle, one at a time, and what its moves change. */
 interface Hold {
   pointer: number
+  down: { x: number; y: number }
+  dragging?: boolean
   area: DOMRect
   move(to: At): Params
 }
@@ -86,13 +91,14 @@ function Handle({ label, value, text, min, max, left, top, cursor, grip, grab, p
         event.currentTarget.focus()
         event.currentTarget.setPointerCapture(event.pointerId)
         const area = event.currentTarget.parentElement!.getBoundingClientRect()
-        holdRef.current = { pointer: event.pointerId, area, move: grab(at(event, area)) }
+        holdRef.current = { pointer: event.pointerId, down: { x: event.clientX, y: event.clientY }, area, move: grab(at(event, area)) }
       }}
       onPointerMove={(event) => {
         const held = holdRef.current
         if (held?.pointer !== event.pointerId) return
         event.stopPropagation()
-        change(held.move(at(event, held.area)))
+        held.dragging = held.dragging || Math.hypot(event.clientX - held.down.x, event.clientY - held.down.y) >= slack
+        if (held.dragging) change(held.move(at(event, held.area)))
       }}
       onPointerUp={end}
       onPointerCancel={end}

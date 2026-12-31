@@ -154,6 +154,42 @@ test('gives Bloom a smaller radius with its first place, however it is set, in t
   await expect(radius(page)).toHaveValue('80')
 })
 
+test('takes a press that barely moves for no drag, and on the pad for a place', async ({ page }) => {
+  await open(page)
+  await add(page, 'Bloom')
+  for (const name of ['Bloom position', 'Bloom radius']) {
+    await grab(page, handle(page, name), 2, 1)
+    await page.mouse.up()
+  }
+  await expect(across(page)).toHaveValue('50')
+  await expect(radius(page)).toHaveValue('Whole picture')
+  await expect(button(page, 'Undo').first()).toBeDisabled()
+  await page.getByTestId('pad').click({ position: { x: 10, y: 10 } })
+  await expect(across(page)).not.toHaveValue('50')
+})
+
+test('gives the picture as made on Reset of Bloom\'s position, and keeps a radius that was changed', async ({ page }) => {
+  await open(page)
+  const made = await add(page, 'Bloom')
+  const reset = button(page, 'Reset Position')
+  await dragTo(page, 'Bloom position', 0.3, 0.3)
+  await redrawn(page, made)
+  await reset.click()
+  await expect(across(page)).toHaveValue('50')
+  await expect(radius(page)).toHaveValue('Whole picture')
+  await expect.poll(() => pixels(page)).toBe(made)
+  // One step takes both back.
+  await undo(page)
+  await expect(across(page)).toHaveValue('30')
+  await expect(radius(page)).toHaveValue('50')
+
+  await radius(page).fill('80')
+  await radius(page).press('Enter')
+  await reset.click()
+  await expect(across(page)).toHaveValue('50')
+  await expect(radius(page)).toHaveValue('80')
+})
+
 /** Takes a handle or the pad with the mouse and moves it, the button staying down. */
 async function grab(page: Page, target: Locator, dx: number, dy: number) {
   await target.scrollIntoViewIfNeeded()
@@ -275,6 +311,18 @@ for (const [name, target] of [
     await expect.poll(() => inView(target(page))).toEqual({ scrolled: 0, inside: true })
   })
 }
+
+test('leaves the stage unscrolled as Tab goes over handles far outside the view', async ({ page }) => {
+  await open(page)
+  await add(page, 'Tilt blur')
+  for (let i = 0; i < 8; i++) await button(page, 'Zoom in').click()
+  const canvas = page.getByRole('group', { name: /^Canvas/ })
+  await canvas.focus()
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('Tab')
+    expect(await canvas.evaluate((stage) => [stage.scrollLeft, stage.scrollTop])).toEqual([0, 0])
+  }
+})
 
 test('draws the pads from one small bitmap, not from copies of the photo', async ({ page }) => {
   await page.addInitScript(() => {
@@ -528,6 +576,7 @@ test.describe('by touch on a phone', () => {
     }
     const [first, second] = [await middle('Zoom blur position'), await middle('Zoom blur clear area')]
     const clear = await handle(page, 'Zoom blur clear area').getAttribute('aria-valuetext')
+    const placed = await handle(page, 'Zoom blur position').getAttribute('aria-valuetext')
     const finger = await page.context().newCDPSession(page)
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: { x: number; y: number; id: number }[]) =>
       finger.send('Input.dispatchTouchEvent', { type, touchPoints })
@@ -536,5 +585,24 @@ test.describe('by touch on a phone', () => {
     for (let step = 1; step <= 6; step++) await touch('touchMove', { ...first, id: 0 }, { x: second.x + step * 8, y: second.y, id: 1 })
     await touch('touchEnd')
     await expect(handle(page, 'Zoom blur clear area')).toHaveAttribute('aria-valuetext', clear!)
+    await expect(handle(page, 'Zoom blur position')).toHaveAttribute('aria-valuetext', placed!)
+  })
+
+  test('keeps the pad with the first finger, a second one doing nothing', async ({ page }) => {
+    await open(page)
+    await add(page, 'Zoom blur')
+    const pad = page.getByTestId('pad').last()
+    await pad.scrollIntoViewIfNeeded()
+    const box = (await pad.boundingBox())!
+    const at = (x: number, id: number) => ({ x: box.x + box.width * x, y: box.y + box.height / 2, id })
+    const finger = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: { x: number; y: number; id: number }[]) =>
+      finger.send('Input.dispatchTouchEvent', { type, touchPoints })
+    await touch('touchStart', at(0.25, 0))
+    await expect(pad).toHaveAttribute('aria-valuetext', '25% across, 50% down')
+    await touch('touchStart', at(0.25, 0), at(0.6, 1))
+    for (let step = 1; step <= 6; step++) await touch('touchMove', at(0.25, 0), at(0.6 + step * 0.05, 1))
+    await touch('touchEnd')
+    await expect(pad).toHaveAttribute('aria-valuetext', '25% across, 50% down')
   })
 })
