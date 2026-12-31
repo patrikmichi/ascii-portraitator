@@ -16,7 +16,7 @@ import { CropStage } from './frame/CropStage'
 import { Level } from './frame/Level'
 import { drawPhoto, turnedSize } from './frame/turn'
 import type { Stroke } from './cutout/mask'
-import { fitSize, maxSize, orientation, RecipeError, type AnyRecipe, type Recipe, type Rect, type Turn } from '../engine'
+import { fitSize, maxSize, orientation, RecipeError, type AnyRecipe, type PostStep, type Recipe, type Rect, type Turn } from '../engine'
 import { Dock, type DockProps } from './Dock'
 import { DropArea, type DropProps } from './DropArea'
 import type { EditorPhoto } from './photo'
@@ -26,6 +26,7 @@ import { frameAt, frameCount, moves, phaseAt, secondsOf } from './motion/recipe'
 import { useHeldTime, usePlaying } from './motion/useClock'
 import { whenStill } from './slide'
 import { TextFrames, type TextActions } from './text/TextFrames'
+import { Guides, type GuideActions } from './guides/Guides'
 import { createPreview, supportsWebGl2, type PreviewJob } from './preview'
 import { compareClips, drawnEnough, onPixels, panned, place, sharpPlace, visiblePart, zoomedAt, type Placement, type Point, type Drawn, type Size, type View } from './view'
 
@@ -103,7 +104,9 @@ export interface StyleError {
   message: string
 }
 
-interface Props extends DropProps, DockProps, TextActions {
+interface Props extends DropProps, DockProps, TextActions, GuideActions {
+  /** The effect whose handles are over the picture. */
+  guided: PostStep | undefined
   /** The text whose frame is marked. */
   chosenText: number | undefined
   /** Told the middle of what is in sight, as shares of the picture, where a new text goes. */
@@ -152,7 +155,7 @@ interface Props extends DropProps, DockProps, TextActions {
 }
 
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, artwork, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling, clock } = props
+  const { photo, name, recipe, artwork, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling, clock, guided, onGuide } = props
   const [viewport, box] = useBox()
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
@@ -548,6 +551,9 @@ export const Stage = memo(function Stage(props: Props) {
                   onDelete={onDelete}
                   onEdit={onEdit}
                 />
+              )}
+              {guided && laid && crop && !cropping && !brush && !compared && !bare && (
+                <Guides key={guided.id} step={guided} size={laid} onGuide={onGuide} onCommit={onCommit} />
               )}
               {pending.length > 0 && <PendingStrokes released={pending} crop={crop!} />}
               {brush && brushed && (

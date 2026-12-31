@@ -4,7 +4,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useMedia } from '@/lib/media'
 import { useTheme } from '@/lib/theme'
-import { fonts, isMerged, loadFont, looksIn, maxTexts, type AnyRecipe, type Recipe, type Text } from '../engine'
+import { fonts, isMerged, loadFont, looksIn, maxTexts, withParam, type AnyRecipe, type Params, type Recipe, type Text } from '../engine'
 import { registry } from '../effects'
 import { looks as allLooks, motions, shuffle } from '../looks'
 import type { CutMask, Mask } from '../masking/types'
@@ -33,6 +33,9 @@ import { SidePicker } from './SidePicker'
 import { carried, renumbered, type Positions } from './flow/positions'
 import { committed, openedDoc, presetDoc, reduce, showing, start, textsLeftOut, type Doc, type Source } from './history'
 import { showInPanel } from './inspector/showInPanel'
+import { GuideContext, type GuideControl } from './guides/context'
+import { hasGuides } from './guides/guides'
+import { withStep } from './inspector/steps'
 import { contentField } from './text/TextSettings'
 import { addedText, changedText, newText, removedText, textsOf, withTexts } from './text/texts'
 import { HistogramPhoto } from './inspector/histogram'
@@ -463,6 +466,32 @@ export function App({ session }: { session: Session }) {
   const placeText = useCallback(
     (index: number, part: Partial<Text>, transient?: boolean) => change((now) => changedText(now, index, part), transient),
     [change],
+  )
+  const placeEffect = useCallback(
+    (id: string, part: Params, transient?: boolean) =>
+      change((now) => {
+        const step = now.post.find((each) => each.id === id)
+        const schema = registry.post.find((each) => each.id === id)!.params
+        if (!step) return now
+        const params = Object.entries(part).reduce((all, [key, value]) => withParam(schema, all, key, value), step.params)
+        return withStep(now, { ...step, params })
+      }, transient),
+    [change],
+  )
+  /** The effect whose handles were asked for last, and whether all handles are hidden. */
+  const [guides, setGuides] = useState<{ aimed?: string; hidden: boolean }>({ hidden: false })
+  const placeable = present.recipe.post.filter((step) => hasGuides(registry.post.find(({ id }) => id === step.id)!))
+  // Handles go with the settings of their effects.
+  const guided = section === 'effects' && !guides.hidden ? (placeable.find(({ id }) => id === guides.aimed) ?? placeable[0]) : undefined
+  const shownGuides = guided?.id
+  const guideControl = useMemo<GuideControl>(
+    () => ({
+      shown: shownGuides,
+      show: (aimed) => setGuides({ aimed, hidden: false }),
+      aim: (aimed) => setGuides((now) => (now.aimed === aimed ? now : { ...now, aimed })),
+      hide: () => setGuides((now) => ({ ...now, hidden: true })),
+    }),
+    [shownGuides],
   )
   const seeAt = useCallback((x: number, y: number) => void (sight.current = { x, y }), [])
   useEffect(() => {
@@ -1213,6 +1242,8 @@ export function App({ session }: { session: Session }) {
                 onCommit={commit}
                 onDelete={deleteText}
                 onEdit={editText}
+                guided={guided}
+                onGuide={placeEffect}
               />
             )}
           </main>
@@ -1224,6 +1255,7 @@ export function App({ session }: { session: Session }) {
               )}
               <div className="relative min-h-0 flex-1">
               <HistogramPhoto value={photo}>
+                <GuideContext value={guideControl}>
                 <Inspector
                   section={section}
                   onSection={setSection}
@@ -1287,6 +1319,7 @@ export function App({ session }: { session: Session }) {
                     />
                   }
                 />
+                </GuideContext>
               </HistogramPhoto>
               </div>
               </div>
