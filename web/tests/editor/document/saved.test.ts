@@ -5,6 +5,7 @@ import { graphOf, parseGraph, parseRecipe } from '../../../src/effects'
 import type { Graph } from '../../../src/engine'
 import { plainOf, readCanvas } from '../../../src/editor/document/saved'
 import { onCanvas, showing, viewOf } from '../../../src/editor/document/state'
+import { reduce, start } from '../../../src/editor/history'
 import type { Doc } from '../../../src/editor/history'
 import { readKept, settingsEntry } from '../../../src/editor/keep/record'
 import { readProject, writeProject } from '../../../src/editor/project/file'
@@ -93,4 +94,13 @@ test.each(['single', 'branches', 'merged', 'several'])('a project and kept work 
   const read = readKept({ photo, settings, mask: undefined, picture: undefined })
   if (read.kind !== 'work') throw new Error(read.kind)
   expect(json(pictureOfDoc(read.work.doc))).toEqual(expected.outputs[expected.shown])
+})
+
+test('choosing another style is no step, and a moved node is one', () => {
+  const history = start(onFree)
+  const chosen = reduce(history, { type: 'canvas', update: (canvas) => ({ ...canvas, chosen: 'over' }) })
+  expect([chosen.present.recipe.style.id, chosen.past.length]).toEqual(['ascii', 0])
+  const moved = reduce(chosen, { type: 'canvas', update: (canvas) => ({ ...canvas, positions: { over: { x: 9, y: 9 } } }) })
+  expect(moved.past).toHaveLength(1)
+  expect(reduce(moved, { type: 'undo' }).present.canvas).toEqual(chosen.present.canvas)
 })

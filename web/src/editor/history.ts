@@ -312,6 +312,9 @@ export function reduce(history: History, action: Action): History {
       const done = action.transient ? history : commit(history)
       const next = onCanvas(done.present, action.update)
       if (next === done.present) return done
+      // Choosing another style is no step, as selecting a branch is none.
+      const { canvas } = done.present
+      if (canvas && next.canvas!.graph === canvas.graph && next.canvas!.positions === canvas.positions) return { ...done, present: next }
       const made = change(done, next)
       return action.transient ? made : commit(made)
     }
