@@ -214,7 +214,7 @@ func TestGenerationAPI(t *testing.T) {
 	}
 	if runtime.GOOS != "windows" {
 		entries, err := os.ReadDir(dir)
-		if err != nil || len(entries) != 2 {
+		if err != nil || len(entries) != 3 {
 			t.Fatalf("entries = %v, %v", entries, err)
 		}
 		for path, want := range map[string]fs.FileMode{dir: 0o700, filepath.Join(dir, id+".json"): 0o600, filepath.Join(dir, id+".image"): 0o600} {
@@ -374,8 +374,11 @@ func TestGenerationsThatCannotStart(t *testing.T) {
 	// A result that could not be kept is not paid for.
 	a.quit()
 	f = newFake(t)
-	blocked := filepath.Join(t.TempDir(), "file")
-	a = startApp(t, f.client(nil), filepath.Join(blocked, "results"), nil)
+	blocked := filepath.Join(t.TempDir(), "results")
+	a = startApp(t, f.client(nil), blocked, nil)
+	if err := os.RemoveAll(blocked); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -449,5 +452,94 @@ func TestGenerationKeepsSecrets(t *testing.T) {
 				t.Errorf("the %s contain the %s", where, name)
 			}
 		}
+	}
+}
+
+// A page that leaves before the request is sent must not pay for anything.
+func TestPageThatLeftSendsNothing(t *testing.T) {
+	f := newFake(t)
+	f.holdEstimate = true
+	a := startApp(t, f.client(nil), t.TempDir(), nil)
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	writer.WriteField("endpoint", "fal-ai/nano-banana-2")
+	writer.WriteField("prompt", testPrompt)
+	writer.Close()
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	request, err := http.NewRequestWithContext(ctx, "POST", a.url+"api/fal/generations", &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("X-Portraitator-Token", a.token)
+	request.Header.Set("Origin", a.origin)
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	left := make(chan error, 1)
+	go func() {
+		response, err := http.DefaultClient.Do(request)
+		if err == nil {
+			response.Body.Close()
+		}
+		left <- err
+	}()
+	waitFor(t, f, 1)
+	leave()
+	if err := <-left; err == nil {
+		t.Fatal("the request was answered")
+	}
+
+	// The place is free once the server is done with the request.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		got := a.do("POST", "api/fal/generations", "application/json", strings.NewReader("{}"))
+		if got.status != http.StatusConflict {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the place was not given back")
+		}
+	}
+	var list []generations.Generation
+	if err := json.Unmarshal(a.do("GET", "api/fal/generations", "", nil).body, &list); err != nil || len(list) != 0 || submits(f) != 0 {
+		t.Errorf("%d generations, %d submits, %v", len(list), submits(f), err)
+	}
+}
+
+func TestSecondCopyOfTheApp(t *testing.T) {
+	f := newFake(t)
+	running(f)
+	dir := t.TempDir()
+	first := startApp(t, f.client(nil), dir, nil)
+	id := first.started(edit(), pngOf(t, photo(8, 8)))
+	second := startApp(t, f.client(nil), dir, nil)
+	if record := second.get(id); record.State != generations.Running {
+		t.Errorf("record = %+v", record)
+	}
+	for name, got := range map[string]answer{
+		"create": second.create(edit(), pngOf(t, photo(8, 8))),
+		"cancel": second.do("POST", "api/fal/generations/"+id+"/cancel", "", nil),
+		"delete": second.do("DELETE", "api/fal/generations/"+id, "", nil),
+	} {
+		if got.status != http.StatusConflict || !strings.Contains(string(got.body), "Another open copy of the app") {
+			t.Errorf("%s: %d %s", name, got.status, got.body)
+		}
+	}
+	if record := first.get(id); record.State != generations.Running || submits(f) != 1 {
+		t.Errorf("record = %+v, %d submits", record, submits(f))
+	}
+}
+
+// A cancellation that fal.ai never confirms may still be charged.
+func TestUnconfirmedCancelSaysSo(t *testing.T) {
+	f := newFake(t)
+	running(f)
+	client := f.client(nil)
+	fal.PointAt(client, f.URL, f.Client().Transport.(*http.Transport).TLSClientConfig, time.Second)
+	a := startApp(t, client, t.TempDir(), nil)
+	id := a.started(edit(), pngOf(t, photo(8, 8)))
+	waitFor(t, f, 3)
+	a.do("POST", "api/fal/generations/"+id+"/cancel", "", nil)
+	if record := a.ended(id); record.State != generations.Cancelled || record.Error != fal.MayCharge {
+		t.Errorf("record = %+v", record)
 	}
 }

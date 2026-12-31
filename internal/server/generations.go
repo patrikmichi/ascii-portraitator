@@ -68,6 +68,8 @@ func (s *Server) failed(w http.ResponseWriter, err error) {
 		refuse(w, failure.Status, failure.Message)
 	case errors.Is(err, generations.ErrBusy):
 		refuse(w, http.StatusConflict, "Another picture is being generated. Wait for it or cancel it.")
+	case errors.Is(err, generations.ErrElsewhere):
+		refuse(w, http.StatusConflict, "Another open copy of the app is handling images. Use that one, or close it.")
 	case errors.Is(err, generations.ErrRunning):
 		refuse(w, http.StatusConflict, "Cancel the generation before deleting it.")
 	case errors.Is(err, generations.ErrNotFound):
@@ -157,9 +159,9 @@ func formImages(files []*multipart.FileHeader) ([][]byte, error) {
 // answers why not.
 func (s *Server) readForm(w http.ResponseWriter, r *http.Request, limit int64, tooLarge string) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	// This fails only for a writer without a connection, which has no deadline either.
-	deadline := http.NewResponseController(w)
-	_ = deadline.SetReadDeadline(time.Now().Add(s.uploadTimeout))
+	// This fails only for a writer without a connection, which has no deadline
+	// either. The server lifts the limit once the body is read to its end.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(s.uploadTimeout))
 	// The limit on memory is above the limit on the body, so no photo reaches the disk.
 	err := r.ParseMultipartForm(2 * limit)
 	if err == nil {
@@ -175,8 +177,6 @@ func (s *Server) readForm(w http.ResponseWriter, r *http.Request, limit int64, t
 		refuse(w, http.StatusBadRequest, "The request is not a readable multipart form.")
 		return false
 	}
-	// The wait for fal.ai that follows is not a slow body.
-	_ = deadline.SetReadDeadline(time.Time{})
 	return true
 }
 

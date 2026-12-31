@@ -89,11 +89,15 @@ GET /api/fal/generations/K3VQJ7M2N5PZC7D4R2TFWYHAXB
 |---|---|
 | `running` | sent, and no result yet |
 | `done` | the picture is saved |
-| `failed` | `error` says why; the model refused, the time limit of three minutes passed, or the result could not be used |
+| `failed` | `error` says why: the model refused, the time limit of three minutes passed, or the result could not be used |
 | `cancelling` | fal.ai was asked to stop |
-| `cancelled` | stopped without a result |
+| `cancelled` | stopped without a result; when fal.ai did not confirm it, `error` says that it may still charge |
 
 One generation runs at a time; another `POST` answers `409` and sends nothing. To run several, start each when the one before has ended. A generation that fal.ai finishes despite a cancellation ends as `done`, because it may be charged. Quitting the program cancels the running one.
+
+A failure after the request has left ends its `error` with "fal.ai may still charge for this request." A request that fal.ai turns down when it arrives, with a 4xx status, does not. Asking for the state or the result is repeated after a network error, 429 or a server error until the time limit; the request itself is sent only once.
+
+Only one open copy of the program changes the results: the first. In another one, `GET` calls work and show what the first has written, and starting, cancelling or deleting answers `409` with "Another open copy of the app is handling images." When the first one closes, the next such call takes over.
 
 `cancel` answers with the generation as it is then, and `GET …/{id}/file` answers with the picture and its `Content-Type`.
 
