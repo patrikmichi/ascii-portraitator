@@ -4,7 +4,7 @@ import { mostNodes, type Graph } from '../../../src/engine'
 import { entriesFor, fitting, found, type Entry } from '../../../src/editor/canvas/catalog'
 import { addEntry, copied, joinMerge, loose, pasted, restyle, settled, withGraph, type Added } from '../../../src/editor/canvas/changes'
 import { namesOf, portName } from '../../../src/editor/canvas/describe'
-import { addGroup, swapInputs, wiresInto } from '../../../src/editor/canvas/edit'
+import { addGroup, connect, swapInputs, wiresInto } from '../../../src/editor/canvas/edit'
 import { jobGraph, keysOf } from '../../../src/editor/canvas/jobs'
 import { heightOf, leftToRight, placesOf } from '../../../src/editor/canvas/layout'
 import { needsOf } from '../../../src/editor/canvas/needs'
@@ -110,6 +110,29 @@ describe('adding', () => {
   })
 })
 
+describe('a look let go on a wire that carries a mask', () => {
+  const masked = canvas(
+    graph(
+      [
+        { id: 'photo', type: 'photo' },
+        { id: 'person', type: 'mask', source: 'person' },
+        { id: 'merge', type: 'merge', inputs: [{ from: 'photo' }, { from: 'photo', mask: 'person' }] },
+      ],
+      'merge',
+    ),
+  )
+
+  test('takes the photo, and leaves the wire as it was', () => {
+    const { canvas: next } = added(addEntry(masked, entry('look:glow'), { at, wire: { from: 'person', to: 'merge', port: 'mask.1' } }))
+    holds(next.graph)
+    expect(wires(next.graph)).toEqual(expect.arrayContaining(['person>merge.mask.1', 'photo>style.input', 'style>grain.input']))
+  })
+
+  test('takes the photo too where the mask is the end that was let go', () => {
+    holds(added(addEntry(masked, entry('look:glow'), { at, from: 'person' })).canvas.graph)
+  })
+})
+
 describe('copying', () => {
   test('keeps the wires among the copies and stands them aside', () => {
     const clip = copied(canvas(twenty), ['grain', 'bloom'])
@@ -118,6 +141,13 @@ describe('copying', () => {
     const places = placesOf(next)
     expect(places[ids[0]!]!.x).toBe(places.grain!.x + 40)
     holds(next.graph)
+  })
+
+  test('stands each paste of one clip apart from the others', () => {
+    const clip = copied(canvas(sample), ['ascii'])
+    const once = added(pasted(canvas(sample), clip))
+    const twice = added(pasted(once.canvas, clip))
+    expect(twice.canvas.positions[twice.ids[0]!]).not.toEqual(twice.canvas.positions[once.ids[0]!])
   })
 
   test('says so where the graph holds no more styles', () => {
@@ -135,6 +165,22 @@ describe('the shown and the chosen', () => {
     expect(start.chosen).toBe('ascii')
     const next = added(addEntry(start, entry('effect:grain'), { at, from: 'ascii' }))
     expect(settled(start, next.canvas).graph.output).toBe(next.ids[0])
+  })
+
+  test('do not follow into the input of a switch that is off', () => {
+    const before = canvas(
+      graph(
+        [
+          { id: 'photo', type: 'photo' },
+          { id: 'ascii', type: 'style', input: 'photo', style: { id: 'ascii' } },
+          { id: 'switch', type: 'switch', inputs: [null, null] },
+        ],
+        'ascii',
+      ),
+    )
+    const into = (port: number) => settled(before, withGraph(before, connect(before.graph, { from: 'ascii', to: 'switch', port: `inputs.${port}` }))).graph.output
+    expect(into(1)).toBe('ascii')
+    expect(into(0)).toBe('switch')
   })
 
   test('stay where a node is added beside them', () => {

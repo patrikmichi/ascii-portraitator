@@ -12,6 +12,9 @@ const shows = (node: GraphNode) => outputOf(node.type) === 'picture' || node.typ
 
 const takersOf = (graph: Graph, id: string) => graph.nodes.filter((node) => wiresOf(node).some((wire) => wire.from === id && wire.type === 'picture'))
 
+/** Whether a node draws from this one: a switch only from the input it is on. */
+const draws = (node: GraphNode, from: string) => node.type !== 'switch' || node.inputs[node.on] === from
+
 /** The last node that gives a picture and leads nowhere, one that was made of others if there is one. */
 function end(graph: Graph): string | undefined {
   const ends = graph.nodes.filter((node) => shows(node) && !takersOf(graph, node.id).length)
@@ -27,7 +30,7 @@ export function settled(before: Canvas, after: Canvas): Canvas {
   let output = graph.nodes.find((node) => node.id === graph.output && shows(node))?.id
   if (output !== undefined && graph !== before.graph) {
     const had = new Set(wiresInto(before.graph).map(({ from, to }) => `${from}>${to}`))
-    for (let next; (next = takersOf(graph, output!).find((node) => shows(node) && !had.has(`${output}>${node.id}`))); ) output = next.id
+    for (let next; (next = takersOf(graph, output!).find((node) => shows(node) && draws(node, output!) && !had.has(`${output}>${node.id}`))); ) output = next.id
   }
   output ??= end(graph)
   const isStyle = (id: string | undefined) => graph.nodes.some((node) => node.id === id && node.type === 'style')
@@ -144,8 +147,13 @@ export function copied(canvas: Canvas, ids: readonly string[]): Clip {
 export function pasted(canvas: Canvas, { nodes, places }: Clip): Added | string {
   const { graph, ids } = paste(canvas.graph, nodes)
   if (!ids.size) return full(canvas.graph, 'photo', nodes.length) ?? full(canvas.graph, 'style', nodes.filter((node) => node.type === 'style').length) ?? 'There is nothing to paste.'
-  // Copies stand a step aside from what they were copied from, and keep how they stood to one another.
-  const given = Object.fromEntries([...ids].map(([old, id]) => [id, { x: places[old]!.x + 40, y: places[old]!.y + 40 }]))
+  // Copies stand a step aside from what they were copied from and from the copies made before, and
+  // keep how they stood to one another.
+  const stood = Object.values(placesOf(canvas))
+  const covers = (by: number) => Object.values(places).some(({ x, y }) => stood.some((at) => at.x === x + by && at.y === y + by))
+  let by = 40
+  while (covers(by)) by += 40
+  const given = Object.fromEntries([...ids].map(([old, id]) => [id, { x: places[old]!.x + by, y: places[old]!.y + by }]))
   return { canvas: withGraph(canvas, graph, given), ids: [...ids.values()] }
 }
 

@@ -107,6 +107,13 @@ async function fromPanel(page: Page, label: string, at: { x: number; y: number }
   )
 }
 
+/** Whether a card stands whole in the canvas, which the sheet makes smaller. */
+async function above(page: Page, name: string) {
+  const card = (await node(page, name).boundingBox())!
+  const canvas = (await region(page).boundingBox())!
+  return card.y >= canvas.y && card.y + card.height <= canvas.y + canvas.height
+}
+
 test.describe('at 1440px', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
@@ -178,8 +185,113 @@ test.describe('at 1440px', () => {
     await add(page, 'effects vignette')
     await fit(page)
     const from = await middle(title(page, 'Effect Vignette'))
+    const before = await steps(page)
     await drag(page, from, await onWire(page))
     await expect.poll(async () => (await wired(page)).length).toBe(3)
+    expect(await steps(page)).toBe(before + 1)
+    await page.evaluate(() => window.canvasHarness.undo())
+    await expect.poll(async () => Math.round((await middle(title(page, 'Effect Vignette'))).y)).toBe(Math.round(from.y))
+  })
+
+  test('takes a node moved by hand or by a held arrow as one step', async ({ page }) => {
+    await open(page)
+    const before = await steps(page)
+    const from = await middle(title(page, 'Style ASCII'))
+    await drag(page, from, { x: from.x, y: from.y + 100 })
+    await expect.poll(() => steps(page)).toBe(before + 1)
+    await node(page, 'Style ASCII').focus()
+    const stood = (await node(page, 'Style ASCII').boundingBox())!
+    for (let i = 0; i < 5; i++) await page.keyboard.down('ArrowDown')
+    await page.keyboard.up('ArrowDown')
+    await expect.poll(async () => (await node(page, 'Style ASCII').boundingBox())!.y).toBeGreaterThan(stood.y + 10)
+    await expect.poll(() => steps(page)).toBe(before + 2)
+    await page.evaluate(() => window.canvasHarness.undo())
+    await expect.poll(async () => Math.round((await node(page, 'Style ASCII').boundingBox())!.y)).toBe(Math.round(stood.y))
+  })
+
+  test('takes a wire away by a button that says so, and offers none that has gone', async ({ page }) => {
+    const problems = await open(page)
+    const pick = async () => {
+      const at = await onWire(page)
+      await page.mouse.click(at.x, at.y)
+    }
+    await pick()
+    await button(page, 'Remove wire').click()
+    await expect.poll(() => wired(page)).toEqual([])
+    await expect(region(page)).toBeFocused()
+    await page.evaluate(() => window.canvasHarness.undo())
+    await pick()
+    await expect(button(page, 'Remove wire')).toBeEnabled()
+    await drag(page, await middle(handle(node(page, 'Photo'), 'out')), await spot(page, 0.1, 0.1))
+    await page.keyboard.press('Escape')
+    await add(page, 'merge')
+    await fit(page)
+    await wire(page, node(page, 'Photo'), node(page, 'Merge'), 'inputs.0')
+    const at = await onWire(page, 1)
+    await page.mouse.click(at.x, at.y)
+    await expect(button(page, 'Remove wire')).toBeEnabled()
+    await page.evaluate(() => window.canvasHarness.undo())
+    await expect(wires(page)).toHaveCount(1)
+    await expect(button(page, 'Delete')).toBeDisabled()
+    expect(problems).toEqual([])
+  })
+
+  test('keeps the focus on the canvas when what had it goes', async ({ page }) => {
+    await open(page)
+    await add(page, 'effects grain')
+    await node(page, 'Effect Grain').getByRole('button', { name: 'Use the photo' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(node(page, 'Effect Grain')).toBeFocused()
+    for (const [card, item, left] of [['Effect Grain', 'Duplicate', 4], ['Effect Grain 2', 'Delete', 3]] as const) {
+      await button(page, `${card} menu`).focus()
+      await page.keyboard.press('Enter')
+      await page.getByRole('menuitem', { name: item }).focus()
+      await page.keyboard.press('Enter')
+      await expect(nodes(page)).toHaveCount(left)
+      await page.waitForTimeout(400)
+      expect(await page.evaluate(() => document.activeElement?.closest('[role="region"]')?.getAttribute('aria-label'))).toBe('Canvas')
+    }
+    await node(page, 'Style ASCII').focus()
+    await page.keyboard.press('Delete')
+    await expect(region(page)).toBeFocused()
+    await node(page, 'Photo').focus()
+    await page.evaluate(() => window.canvasHarness.undo())
+    await page.evaluate(() => window.canvasHarness.undo())
+    await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBe(true)
+  })
+
+  test('gives the focus back when the menu opened on empty canvas is left', async ({ page }) => {
+    await open(page)
+    const empty = await spot(page, 0.1, 0.1)
+    await page.mouse.dblclick(empty.x, empty.y)
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(region(page)).toBeFocused()
+  })
+
+  test('leaves the keys of the mask painter to it', async ({ page }) => {
+    await open(page)
+    await add(page, 'mask')
+    await settings(page).getByRole('combobox', { name: 'Shows its input on' }).click()
+    await page.getByRole('option', { name: 'A painted shape' }).click()
+    await settings(page).getByRole('application').focus()
+    await page.keyboard.press('Delete')
+    await page.keyboard.press('Backspace')
+    await expect(node(page, 'Mask')).toHaveCount(1)
+  })
+
+  test('gathers several by keys too while several are being selected', async ({ page }) => {
+    await open(page)
+    await button(page, 'Select several').click()
+    for (const name of ['Photo', 'Style ASCII']) {
+      await node(page, name).focus()
+      await page.keyboard.press('Enter')
+    }
+    await expect(settings(page)).toContainText('2 nodes selected')
+    await page.keyboard.press('Enter')
+    await expect(settings(page).getByRole('heading', { name: 'Photo' })).toBeVisible()
+    await expect(settings(page)).not.toContainText('nodes selected')
   })
 
   test('takes styles, looks and effects dragged from the panel', async ({ page }) => {
@@ -396,14 +508,19 @@ test.describe('at 390px by touch', () => {
     expect(sheet.width).toBe(390)
     expect(sheet.y).toBeGreaterThan(300)
     // The node the sheet is for stands in what is left of the canvas.
-    await expect
-      .poll(async () => {
-        const card = (await node(page, 'Style ASCII').boundingBox())!
-        const canvas = (await region(page).boundingBox())!
-        return card.y >= canvas.y && card.y + card.height <= canvas.y + canvas.height
-      })
-      .toBe(true)
+    await expect.poll(() => above(page, 'Style ASCII')).toBe(true)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  })
+
+  test('keeps a node that was just added above the sheet, and focus on the canvas when it is shut', async ({ page }) => {
+    await open(page)
+    for (const name of ['Merge', 'Mask']) {
+      await button(page, 'Add node').tap()
+      await page.getByRole('dialog').getByRole('option', { name, exact: true }).tap()
+      await expect.poll(() => above(page, name)).toBe(true)
+    }
+    await button(page, 'Close settings').tap()
+    await expect(node(page, 'Mask')).toBeFocused()
   })
 
   test('gathers several by taps', async ({ page }) => {

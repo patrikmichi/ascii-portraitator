@@ -1,24 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { RecipeError, type Bitmap, type Graph } from '../../engine'
+import type { Bitmap, Graph } from '../../engine'
 import type { EditorPhoto } from '../photo'
-import { createDrawer, type Drawer } from '../render'
-import { jobGraph, keysOf, mattePictures } from './jobs'
+import { createDrawer } from '../render'
+import { drawJob, type Job } from './drawJob'
+import { jobGraph, keysOf } from './jobs'
 import { needsOf } from './needs'
 import { createPreviewQueue } from './previewQueue'
-import { createPreviewStore, type PreviewStore } from './previewStore'
-
-/** The longest edge of a node's preview. */
-const size = 448
-
-interface Job {
-  photo: EditorPhoto
-  graph: Graph
-  /** Every node of the canvas, whose drawings the renderer keeps. */
-  nodes: readonly string[]
-  /** One token for as long as a node can be drawn, to tell a picture drawn for one that no longer can. */
-  life: object
-  key: string
-}
+import { createPreviewStore } from './previewStore'
 
 const ids = new WeakMap<object, number>()
 let count = 0
@@ -30,25 +18,6 @@ const idOf = (value: object | undefined) => {
 
 const parts = ({ image, mask, faces, picture, crop, turn }: EditorPhoto, pictures: Readonly<Record<string, Bitmap>>) =>
   JSON.stringify([idOf(image), idOf(mask), idOf(faces), idOf(picture), crop, turn, Object.entries(pictures).map(([name, each]) => [name, idOf(each)])])
-
-/** Draws one node's picture and puts it on its card, unless the node can no longer be drawn. */
-async function drawJob(drawer: Drawer, store: PreviewStore, id: string, job: Job, stale: () => boolean, newest: () => boolean) {
-  try {
-    const picture = await drawer.draw({ ...job.photo, pictures: { ...job.photo.pictures, ...mattePictures } }, job.graph, {
-      size,
-      preview: true,
-      sides: { owner: 'canvas', nodes: job.nodes },
-    })
-    if (stale()) return void ('close' in picture && picture.close())
-    // A picture of an earlier change is shown on the way to the newest.
-    store.set(id, { picture, busy: !newest() })
-  } catch (error) {
-    if (stale() || !newest()) return
-    if (!(error instanceof RecipeError)) console.warn('A node could not be drawn', error)
-    const problem = error instanceof Error ? error.message : String(error)
-    store.set(id, { picture: store.get(id).picture, problem, busy: false })
-  }
-}
 
 /**
  * A live picture of every node that has one, drawn off the page's thread. `rank` puts the selected

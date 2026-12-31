@@ -221,7 +221,7 @@ function StyleSettings(props: Of<'style'>) {
               problem={undefined}
               picture={{
                 chosen: photo.picture !== undefined,
-                onChoose: () => void toast('Choose your background picture in Studio.', { id: 'picture' }),
+                onChoose: () => void toast('For your own background picture, choose Edit in Studio on this node first, then pick the picture there.', { id: 'picture' }),
                 onRemove: () => change((now) => ({ ...now, backdrop: 'palette' })),
               }}
             />

@@ -238,13 +238,14 @@ export const freePort = (graph: Graph, id: string, type: PortType): Port | undef
 
 /**
  * With nodes that belong together, such as those of a look, added under new names. Their photo is
- * the one `source` names, or the graph's own, or a new one. `entry` are the ports that took the
- * photo, and `end` is the node whose picture is the group's.
+ * the one `source` names where that gives a picture, or the graph's own, or a new one. `entry` are
+ * the ports that took the photo, and `end` is the node whose picture is the group's.
  */
 export function addGroup(graph: Graph, group: Graph, source?: string): { graph: Graph; ids: string[]; entry: Omit<Wire, 'from'>[]; end: string } | undefined {
   const theirs = new Set(group.nodes.filter((node) => node.type === 'photo').map(({ id }) => id))
+  const given = source === undefined ? undefined : nodeOf(graph, source)
   let base = graph
-  let photo = source ?? graph.nodes.find((node) => node.type === 'photo')?.id
+  let photo = (given && outputOf(given.type) === 'picture' ? given : graph.nodes.find((node) => node.type === 'photo'))?.id
   const added: string[] = []
   if (photo === undefined) {
     const made = add(base, 'photo')
@@ -262,17 +263,20 @@ export function addGroup(graph: Graph, group: Graph, source?: string): { graph: 
     taken.add(next)
   }
   if (full(base, 'photo', rest.length) || full(base, 'style', rest.filter((node) => node.type === 'style').length)) return
+  /** The wires among the group, and from the photo into it. */
+  const among: Wire[] = []
   const entry: Omit<Wire, 'from'>[] = []
   const nodes = rest.map((node) =>
     portsOf(node).reduce(
       (now, port) => {
         if (!port.from) return now
-        const from = theirs.has(port.from) ? photo : ids.get(port.from)
-        if (theirs.has(port.from)) entry.push({ to: ids.get(node.id)!, port: port.id })
-        return wired(now, port.id, from)
+        const to = ids.get(node.id)!
+        if (theirs.has(port.from)) entry.push({ to, port: port.id })
+        among.push({ from: theirs.has(port.from) ? photo : ids.get(port.from)!, to, port: port.id })
+        return wired(now, port.id, undefined)
       },
       { ...node, id: ids.get(node.id)! } as GraphNode,
     ),
   )
-  return { graph: withNodes(base, [...base.nodes, ...nodes]), ids: [...added, ...nodes.map(({ id }) => id)], entry, end: ids.get(group.output!)! }
+  return { graph: among.reduce(connect, withNodes(base, [...base.nodes, ...nodes])), ids: [...added, ...nodes.map(({ id }) => id)], entry, end: ids.get(group.output!)! }
 }

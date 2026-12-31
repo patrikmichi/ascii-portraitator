@@ -106,7 +106,7 @@ const edgeAt = (x: number, y: number) =>
     .find(Boolean)
     ?.getAttribute('data-id') ?? undefined
 
-const typing = 'input, textarea, select, [contenteditable], [role="combobox"], [role="menu"], [role="dialog"], [role="listbox"], [role="slider"]'
+const typing = 'input, textarea, select, [contenteditable], [data-own-keys], [role="combobox"], [role="menu"], [role="dialog"], [role="listbox"], [role="slider"]'
 
 function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onChange, onAddPicture, onExport }: CanvasScreenProps) {
   const reactFlow = useReactFlow()
@@ -128,6 +128,12 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
   const [wanted, setWanted] = useState<string>()
   const [clip, setClip] = useState<Clip>()
   const room = useRef<HTMLDivElement>(null)
+  /** Whether nodes have been moved and the step of the move has not ended. */
+  const moving = useRef(false)
+  /** Whether the focus was last on something of the canvas. */
+  const within = useRef(false)
+  /** What had the focus when the menu was opened, which gets it back. */
+  const opener = useRef<HTMLElement>(null)
   const pointer = useRef<Place>(undefined)
 
   /** The canvas as last given or passed on, which a change builds on. */
@@ -144,12 +150,21 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
       if (disabled) return
       const after = settled(latest.current, next)
       latest.current = after
+      if (!transient) moving.current = false
       onChange(after, transient)
     },
     [disabled, onChange],
   )
   const commit = useCallback(() => onChange(latest.current, false), [onChange])
+  const settle = () => {
+    if (!moving.current) return
+    moving.current = false
+    commit()
+  }
   const changeGraph = useCallback((next: Graph, transient?: boolean) => apply(withGraph(latest.current, next), transient), [apply])
+
+  const nodeElement = (id: string | undefined) => (id ? room.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`) : null)
+  const focus = (id?: string) => (nodeElement(id) ?? room.current)?.focus({ preventScroll: true })
 
   const centre = (): Place => {
     const box = room.current!.getBoundingClientRect()
@@ -169,7 +184,7 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     apply(result.canvas)
     select(result.ids)
     // Until what was added takes the focus, keys are for it and not for the node left behind.
-    room.current?.focus({ preventScroll: true })
+    focus()
     setWanted(result.ids.at(-1))
     const added = namesOf(result.canvas.graph)
     setSaid(`${verb} ${result.ids.map((id) => added.get(id)).join(', ')}.`)
@@ -186,7 +201,7 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     apply(withGraph(latest.current, remove(latest.current.graph, ids)))
     select([])
     setSaid(`Deleted ${gone}.`)
-    room.current?.focus({ preventScroll: true })
+    focus()
   }
 
   const copyAll = (ids: readonly string[]) => {
@@ -218,7 +233,10 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
         ;[next, photoId] = [added.canvas, added.ids[0]!]
       }
       const port = freePort(next.graph, id, 'picture')
-      if (port) apply(withGraph(next, connect(next.graph, { from: photoId, to: id, port: port.id })))
+      if (!port) return
+      apply(withGraph(next, connect(next.graph, { from: photoId, to: id, port: port.id })))
+      // The button goes with the need for it.
+      setWanted(id)
     },
     exportNode: onExport,
     duplicate: (id) => void duplicate([id]),
@@ -297,6 +315,12 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     interactionWidth: 24,
   }))
   const wireOf = (id: string | undefined) => wires.find(({ to, port }) => `${to}:${port}` === id)
+  /** The selected wire, unless it has gone with a change made elsewhere. */
+  const under = wireOf(wire)
+  const cut = (of: Wire) => {
+    changeGraph(disconnect(latest.current.graph, of))
+    setWire(undefined)
+  }
 
   const onNodesChange = (changes: NodeChangeset<CardNode>) => {
     const moved: Record<string, Place> = {}
@@ -327,7 +351,8 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
       const now = latest.current
       const stood = placesOf(now)
       if (Object.entries(landed).every(([id, at]) => stood[id]?.x === at.x && stood[id]?.y === at.y)) return
-      apply({ ...now, positions: { ...stood, ...landed } })
+      apply({ ...now, positions: { ...stood, ...landed } }, true)
+      moving.current = !disabled
     }
   }
 
@@ -335,9 +360,9 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
   const onNodeDragStop: OnNodeDrag<CardNode> = (event, node, together) => {
     const point = 'changedTouches' in event ? event.changedTouches[0]! : event
     const under = wireOf(edgeAt(point.clientX, point.clientY))
-    if (!under || together.length > 1 || !loose(latest.current.graph, node.id)) return
+    if (!under || together.length > 1 || !loose(latest.current.graph, node.id)) return settle()
     const next = insert(latest.current.graph, node.id, under)
-    if (next === latest.current.graph) return
+    if (next === latest.current.graph) return settle()
     changeGraph(next)
     setSaid(`Put ${names.get(node.id)} between ${names.get(under.from)} and ${names.get(under.to)}.`)
   }
@@ -359,16 +384,28 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     const at = reactFlow.screenToFlowPosition({ x: clientX, y: clientY })
     const node = latest.current.graph.nodes.find((each) => each.id === fromHandle.nodeId)!
     if (from) {
-      setMenu({ target: { at, exact: true, from: node.id }, fitting: { type: outputOf(node.type)!, end: 'takes' } })
+      showMenu({ target: { at, exact: true, from: node.id }, fitting: { type: outputOf(node.type)!, end: 'takes' } })
     } else {
       const port = portsOf(node).find((each) => each.id === fromHandle.id)!
-      setMenu({ target: { at: { x: at.x - cardWidth, y: at.y }, exact: true, into: { to: node.id, port: port.id } }, fitting: { type: port.type as PortType, end: 'gives' } })
+      showMenu({ target: { at: { x: at.x - cardWidth, y: at.y }, exact: true, into: { to: node.id, port: port.id } }, fitting: { type: port.type as PortType, end: 'gives' } })
     }
+  }
+
+  const showMenu = (next: Menu) => {
+    const has = document.activeElement
+    opener.current = has instanceof HTMLElement && has !== document.body ? has : null
+    setMenu(next)
+  }
+
+  /** Focused by hand, since the dialog passes over what the tab key does not stop at. */
+  const giveBack = () => {
+    ;(opener.current?.isConnected ? opener.current : room.current)?.focus({ preventScroll: true })
+    return false
   }
 
   const openMenu = (point?: Place) => {
     if (disabled) return
-    setMenu({ target: point ? { at: reactFlow.screenToFlowPosition(point), exact: true } : { at: centre() } })
+    showMenu({ target: point ? { at: reactFlow.screenToFlowPosition(point), exact: true } : { at: centre() } })
   }
 
   const entryOf = (event: DragEvent) => {
@@ -400,9 +437,18 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     took(addEntry(now, entry, { at }))
   }
 
+  const toggle = (id: string) => {
+    const next = new Set(selected)
+    if (!next.delete(id)) next.add(id)
+    setSelected(next)
+    setSheetShut(false)
+  }
+
   const onKeyDown = (event: KeyboardEvent) => {
     const target = event.target as Element
     if (target.closest(typing)) return
+    // A move by the arrows is over before anything else is done.
+    if (!event.key.startsWith('Arrow')) settle()
     const node = target.closest('.react-flow__node')?.getAttribute('data-id') ?? undefined
     /** The focused node alone, unless it is one of the selected. */
     const meant = node && !selected.has(node) ? [node] : chosen
@@ -416,13 +462,11 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
       removeAll(meant)
     } else if (command && key === 'v' && clip) paste(clip)
     else if (command && key === 'd' && meant.length) duplicate(meant)
-    else if ((key === 'delete' || key === 'backspace') && (meant.length || wire)) {
-      const under = wireOf(wire)
-      if (under && !node) {
-        changeGraph(disconnect(latest.current.graph, under))
-        setWire(undefined)
-      } else removeAll(meant)
+    else if ((key === 'delete' || key === 'backspace') && (meant.length || under)) {
+      if (under && !node) cut(under)
+      else removeAll(meant)
     } else if (key === 'escape') select([])
+    else if (several && node && (key === 'enter' || key === ' ') && target.classList.contains('react-flow__node')) toggle(node)
     else return
     event.preventDefault()
     event.stopPropagation()
@@ -434,7 +478,7 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
   useEffect(() => {
     if (!wanted || !sizes[wanted]) return
     const frame = requestAnimationFrame(() => {
-      room.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(wanted)}"]`)?.focus({ preventScroll: true })
+      focus(wanted)
       setWanted(undefined)
     })
     return () => cancelAnimationFrame(frame)
@@ -442,6 +486,8 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
 
   // The sheet takes the lower half of the canvas, under which the node it is for must not be left.
   const sheetFor = sheet ? chosen.at(-1) : undefined
+  // A node that was just added has no size at first.
+  const sized = sheetFor !== undefined && sizes[sheetFor] !== undefined
   useEffect(() => {
     if (!sheetFor) return
     const centre = () => {
@@ -452,7 +498,20 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     // A frame later again, when the library has measured the canvas the sheet made smaller.
     let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(centre)))
     return () => cancelAnimationFrame(frame)
-  }, [sheetFor])
+  }, [sheetFor, sized])
+
+  // What had the focus may be gone or disabled by a change, also by one made elsewhere.
+  useEffect(() => {
+    // A frame later, by which the browser has taken the focus from what is disabled.
+    let frame = requestAnimationFrame(
+      () =>
+        (frame = requestAnimationFrame(() => {
+          const has = document.activeElement
+          if (within.current && (!has || has === document.body || has.matches(':disabled'))) focus()
+        })),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [graph, sheet])
 
   useEffect(() => {
     optionsStore.setState({ multiSelectionActive: several })
@@ -468,6 +527,10 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
   }, [graph, sizes])
 
   const one = chosen.length === 1 ? chosen[0] : undefined
+  const shutSheet = () => {
+    setSheetShut(true)
+    focus(chosen.at(-1))
+  }
   const settings =
     one && photo ? (
       <NodeSettings
@@ -485,14 +548,14 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
         onExport={() => onExport(one)}
         onDuplicate={() => duplicate([one])}
         onDelete={() => removeAll([one])}
-        onClose={stacked ? () => setSheetShut(true) : undefined}
+        onClose={stacked ? shutSheet : undefined}
       />
     ) : (
       <div className="flex flex-col gap-3 p-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-[0.9375rem] font-semibold">{chosen.length ? `${chosen.length} nodes selected` : 'Settings'}</h2>
+          <h2 className="text-[0.9375rem] font-semibold">{one ? names.get(one) : chosen.length ? `${chosen.length} nodes selected` : 'Settings'}</h2>
           {stacked && (
-            <IconButton label="Close settings" size="icon-xs" className="pointer-coarse:size-11" onClick={() => setSheetShut(true)}>
+            <IconButton label="Close settings" size="icon-xs" className="pointer-coarse:size-11" onClick={shutSheet}>
               <XIcon />
             </IconButton>
           )}
@@ -516,7 +579,19 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
 
   return (
     <CardContext value={cards}>
-      <div className="flex size-full min-h-0 narrow:flex-col" onKeyDown={onKeyDown}>
+      <div
+        className="flex size-full min-h-0 narrow:flex-col"
+        onKeyDown={onKeyDown}
+        onPointerDownCapture={settle}
+        onKeyUp={(event) => event.key.startsWith('Arrow') && settle()}
+        onFocus={() => (within.current = true)}
+        onBlur={(event) => {
+          if (!event.relatedTarget) return
+          if (event.currentTarget.contains(event.relatedTarget)) return
+          within.current = false
+          settle()
+        }}
+      >
         {!stacked && (
           <nav aria-label="Nodes to add" className="flex w-56 shrink-0 flex-col border-r medium:w-48">
             <h2 className="px-3 pt-3 text-[0.9375rem] font-semibold">Add</h2>
@@ -549,14 +624,12 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
               nodesDraggable={!disabled}
               onNodesChange={onNodesChange}
               onNodeClick={(event, node) => {
+                if (several) toggle(node.id)
                 // A tap on a port begins a wire, for which the sheet would take the room.
                 setSheetShut((event.target as Element).closest('.react-flow__handle') !== null)
-                if (!several) return
-                const next = new Set(selected)
-                if (!next.delete(node.id)) next.add(node.id)
-                setSelected(next)
               }}
               onNodeDragStop={onNodeDragStop}
+              onSelectionDragStop={settle}
               onEdgeClick={(_, edge) => {
                 setSelected(new Set())
                 setWire(edge.id)
@@ -609,8 +682,12 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
               <IconButton label="Duplicate" disabled={!chosen.length || disabled} onClick={() => duplicate(chosen)}>
                 <CopyPlusIcon />
               </IconButton>
-              <IconButton label="Delete" disabled={(!chosen.length && !wire) || disabled} onClick={() => (chosen.length ? removeAll(chosen) : changeGraph(disconnect(latest.current.graph, wireOf(wire)!)))}>
-                {chosen.length || !wire ? <Trash2Icon /> : <UnplugIcon />}
+              <IconButton
+                label={under && !chosen.length ? 'Remove wire' : 'Delete'}
+                disabled={(!chosen.length && !under) || disabled}
+                onClick={() => (chosen.length ? removeAll(chosen) : cut(under!))}
+              >
+                {under && !chosen.length ? <UnplugIcon /> : <Trash2Icon />}
               </IconButton>
               <IconButton
                 label="Tidy up"
@@ -643,7 +720,7 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
         )}
       </div>
       <Dialog open={menu !== undefined} onOpenChange={(open) => !open && setMenu(undefined)}>
-        <DialogContent showCloseButton={false} className="flex h-[min(28rem,80dvh)] flex-col gap-0 p-0">
+        <DialogContent showCloseButton={false} finalFocus={giveBack} className="flex h-[min(28rem,80dvh)] flex-col gap-0 p-0">
           <DialogTitle className="border-b px-3 py-2">{menu?.fitting ? 'Add a node that fits' : 'Add a node'}</DialogTitle>
           {menu && <AddList autoFocus label="Search what to add" entries={menu.fitting ? fitting(entries, menu.fitting) : entries} onChoose={(entry) => choose(entry, menu)} />}
         </DialogContent>

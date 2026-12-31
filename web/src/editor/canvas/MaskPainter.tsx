@@ -77,6 +77,7 @@ export function MaskPainter({ picture, size, strokes, name, disabled, onChange }
       <div
         tabIndex={disabled ? -1 : 0}
         role="application"
+        data-own-keys
         aria-label={`Paint the mask of ${name.toLowerCase()}. Arrows move the brush, Space paints.`}
         className="relative w-full overflow-hidden rounded-md bg-muted outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
         style={{ aspectRatio: `${size.width} / ${size.height}` }}
