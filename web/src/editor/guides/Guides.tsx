@@ -3,7 +3,7 @@ import { allParams, type Params, type ParamValue, type Place, type PostEffect, t
 import { registry } from '../../effects'
 import { placeText, share, stepped } from '../inspector/place'
 import { useDragged } from '../inspector/useDragged'
-import { guidesOf } from './guides'
+import { guidesOf } from './guidesOf'
 
 /** How far inside the picture a grip stays, and how far from the effect's place a ring's does. */
 const inset = 10
