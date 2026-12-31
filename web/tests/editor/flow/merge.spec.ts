@@ -298,17 +298,19 @@ test('a new mask has its line to the merge at once, and the keyboard goes on fro
   await merge(page)
   await button(node(page, 'Merge 1'), 'Add mask').press('Enter')
   const mask = node(page, 'Mask, merge 1')
-  await expect(page.locator('.react-flow__edge[data-id="3:mask>3:merge"] path').first()).toBeAttached()
+  const line = page.locator('.react-flow__edge[data-id="3:mask>3:merge"] path').first()
   await expect(mask).toBeFocused()
+  // What the canvas says when it cannot draw a line, which it does as it draws the node.
   expect(complaints).toEqual([])
+  await expect(line).toBeVisible()
 
   // The same from the menu of the merge.
   await page.keyboard.press('Delete')
   await expect(mask).toHaveCount(0)
   await node(page, 'Merge 1').getByRole('button', { name: /menu/i }).click()
   await page.getByRole('menuitem', { name: 'Add mask' }).click()
-  await expect(page.locator('.react-flow__edge[data-id="3:mask>3:merge"] path').first()).toBeAttached()
   await expect(mask).toBeFocused()
+  await expect(line).toBeVisible()
   expect(complaints).toEqual([])
 })
 
