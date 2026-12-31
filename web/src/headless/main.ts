@@ -5,7 +5,9 @@ import {
   fitSize,
   fontById,
   fonts,
+  isMerged,
   layersOf,
+  looksIn,
   leavesMark,
   loadLettering,
   shows,
@@ -17,13 +19,14 @@ import {
   RecipeError,
   type Photo,
   type Recipe,
+  type AnyRecipe,
   type Renderer,
 } from '../engine'
-import { encodePng, gridStyles, isTextStyle, renderGrid, toSvg, renderText, textNotice } from '../export'
+import { encodePng, gridStyles, isTextStyle, mergedTextNotice, renderGrid, textSide, toSvg, renderText, textNotice, uncutNotices } from '../export'
 import { looks } from '../looks'
 import { hasTransparency } from '../masking'
 import { preparePhoto, readPhoto, Refusal, request, withFaces, type Cutting } from './photo'
-import { buildRecipe, styleIds, type Choices } from './recipe'
+import { buildPicture, styleIds, type Choices } from './recipe'
 
 type Format = 'png' | 'svg' | 'text'
 
@@ -127,33 +130,51 @@ const hasMask = ({ mask, matte }: Job): boolean | undefined =>
 
 const holdsText = ({ omitted, layer }: LayerStatus) => !omitted && isTextStyle(layer.style.id, layer.style.params)
 
+/** What a job's format asks of one look, so that nothing is cut out for a job that cannot be drawn. */
+async function checkLook(job: Job, recipe: Recipe, mask: boolean, side: boolean): Promise<void> {
+  const states = layersOf(recipe, { mask })
+  // SVG holds every layer that shows; a text holds one of those drawn. A merged picture holds what
+  // it can of its sides, which is told when it is written.
+  const drawn = states.filter(job.format === 'svg' ? shows : (each) => !each.omitted)
+  const textless = drawn.filter((each) => !holdsText(each))
+  if (!side && (job.format === 'svg' ? textless.length : job.format !== 'png' && textless.length === drawn.length)) {
+    const id = textless[0]?.layer.style.id ?? recipe.style.id
+    throw new Error(`The ${id} style has no ${job.format === 'svg' ? 'SVG' : 'text'} form.`)
+  }
+  // A text takes its layer's characters whatever the layer's opacity.
+  const written = job.format === 'text' || job.text ? states.findLast(holdsText) : undefined
+  // A text file without a preview holds that one layer and draws no other.
+  const alone = job.format === 'text' && !job.preview && !side
+  for (const { index, layer } of states.filter((each) => (!alone && shows(each)) || each === written)) {
+    await checkFont(layer, index ? `layers[${index - 1}].style.params` : 'style.params')
+  }
+  // Also refuses a letter that a text's font lacks. A text file alone leaves out the titles over
+  // the picture.
+  await loadLettering(alone ? recipe.texts?.filter((each) => each.into) : recipe.texts)
+}
+
+/** Whether a look holds characters that the format can be made of. */
+function writes(look: Recipe, format: 'svg' | 'text', mask: boolean): boolean {
+  const states = layersOf(look, { mask })
+  return format === 'svg' ? states.filter(shows).every(holdsText) : states.some((each) => !each.omitted && holdsText(each))
+}
+
 /** Every recipe of a job, after all that can be told of it has been checked. */
-async function check(job: Job, styles: readonly (string | undefined)[], mask: boolean): Promise<Recipe[]> {
+async function check(job: Job, styles: readonly (string | undefined)[], mask: boolean): Promise<AnyRecipe[]> {
+  if (job.grid && (job.recipe as { version?: unknown } | undefined)?.version === 2) {
+    throw new Error('A style grid shows one look, not a merged picture.')
+  }
   const recipes = styles.map((style) => {
     // A setting of another picture's style is that picture's alone.
     const sets = job.sets?.filter(({ effect }) => effect === style || !styles.includes(effect))
-    return buildRecipe({ ...job, sets }, style, job.size)
+    return buildPicture({ ...job, sets }, style, job.size)
   })
   for (const recipe of recipes) {
-    const states = layersOf(recipe, { mask })
-    // SVG holds every layer that shows; a text holds one of those drawn.
-    const drawn = states.filter(job.format === 'svg' ? shows : (each) => !each.omitted)
-    const textless = drawn.filter((each) => !holdsText(each))
-    if (job.format === 'svg' ? textless.length : job.format !== 'png' && textless.length === drawn.length) {
-      const id = textless[0]?.layer.style.id ?? recipe.style.id
-      throw new Error(`The ${id} style has no ${job.format === 'svg' ? 'SVG' : 'text'} form.`)
+    const format = job.format
+    if (format !== 'png' && isMerged(recipe) && !looksIn(recipe).some((look) => writes(look, format, mask))) {
+      throw new Error(`No side of this merged picture has ${format === 'svg' ? 'an SVG' : 'a text'} form.`)
     }
-    // A text takes its layer's characters whatever the layer's opacity.
-    const written = job.format === 'text' || job.text ? states.findLast(holdsText) : undefined
-    // A text file without a preview holds that one layer and draws no other.
-    const alone = job.format === 'text' && !job.preview
-    for (const { index, layer } of states.filter((each) => (!alone && shows(each)) || each === written)) {
-      await checkFont(layer, index ? `layers[${index - 1}].style.params` : 'style.params')
-    }
-    // Also refuses a letter that a text's font lacks. A text file alone leaves out the titles over
-    // the picture.
-    const inPhoto = job.format === 'text' && !job.preview
-    await loadLettering(inPhoto ? recipe.texts?.filter((each) => each.into) : recipe.texts)
+    for (const look of looksIn(recipe)) await checkLook(job, look, mask, isMerged(recipe))
   }
   return recipes
 }
@@ -173,7 +194,7 @@ async function run(job: Job): Promise<Report> {
   }
 
   const styles = stylesOf(job)
-  let recipes: Recipe[]
+  let recipes: AnyRecipe[]
   let read: ImageData | undefined
   try {
     // A cutout that may or may not be made is taken as made, which draws the most.
@@ -202,27 +223,34 @@ async function run(job: Job): Promise<Report> {
     if (error instanceof Refusal) return report([], undefined, error.message)
     throw error
   }
-  const missing = recipes.some((recipe) => missingPicture(photo, recipe))
+  const missing = recipes.some((recipe) => looksIn(recipe).some((look) => missingPicture(photo, look)))
     ? 'The look uses a background picture of its own, and none was given.'
     : undefined
-  if (job.grid) return report([await drawGrid(job, photo, styles as string[], recipes)], missing)
+  if (job.grid) return report([await drawGrid(job, photo, styles as string[], recipes as Recipe[])], missing)
 
   if (recipes.some((recipe) => recipe.faceDetail > 0)) photo = await withFaces(photo)
   const outputs: Output[] = []
   const notices = new Set(missing ? [missing] : [])
   for (const [i, recipe] of recipes.entries()) {
     const style = styles[i]
-    const name = style ?? (typeof job.recipe === 'string' ? job.recipe : recipe.style.id)
+    const id = isMerged(recipe) ? 'merged' : recipe.style.id
+    if (!photo.mask) for (const notice of uncutNotices(recipe)) notices.add(notice)
+    const name = style ?? (typeof job.recipe === 'string' ? job.recipe : id)
     const { width, height } = fitSize(photo.crop!, job.size)
     const add = async (format: Format, body: Blob | string, size: Partial<Output> = { width, height }) => {
       await post(job.result, name, format, body)
-      outputs.push({ name, format, style: style ?? recipe.style.id, ...size })
+      outputs.push({ name, format, style: style ?? id, ...size })
     }
     const text = async () => {
-      const source = layersOf(recipe, photo).findLast(holdsText)
-      if (!source) return
+      const side = textSide(recipe, photo)
+      const source = side && layersOf(side, photo).findLast(holdsText)
+      if (!side || !source) {
+        if (isMerged(recipe)) notices.add('No side of this merged picture has a text form, so no text was written.')
+        return
+      }
       const written = await renderText(renderer, photo, recipe)
-      if (recipe.texts?.some((each) => !each.into && leavesMark(each))) notices.add(textNotice)
+      if (isMerged(recipe)) notices.add(mergedTextNotice)
+      if (side.texts?.some((each) => !each.into && leavesMark(each))) notices.add(textNotice)
       // Every line has the full width and ends in a newline.
       const lines = written.split('\n')
       const columns = [...lines[0]!].length

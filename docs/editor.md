@@ -26,6 +26,12 @@ Photos stay on your device. Only a fal.ai cutout model sends a photo away, and t
    - **Crop** — aspect ratio, rotation, straightening, and framing around the face or the person
 4. **Compare** the result with the photo from the toolbar.
 
+## Merge finished pictures
+
+In **Flow**, each branch ends in an output. Drag one output onto another, or choose **Merge with** in its menu, to draw one over the other. The **Merge** node sets the order, blend mode and opacity, takes effects, and takes a **Mask** that says where the top input shows: the person, the background, light or dark areas, a gradient, or a shape painted by pointer or by arrows and Space. A merge's mask and opacity apply to everything in its top input, its texts too. A merged picture can be merged again, up to four merges.
+
+Studio shows the merged picture and lets you choose which side its settings belong to. **All outputs** in the export dialog writes each picture that nothing else takes in; the Export button of a node writes that node's picture. Projects, saved looks and the work kept in the browser hold merges. A share link leaves out painted shapes. Versions of the program from before merges refuse such a project or recipe. They do not list such a saved look, and leave it in place.
+
 ## Export and keep your work
 
 **Export** writes PNG, JPG, WebP, SVG, text, or a grid of six styles. Pictures are 2K, 4K, or the size of the photo, up to 8192 pixels on the longest edge. SVG and text exist for the styles made of characters.

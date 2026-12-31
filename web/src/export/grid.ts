@@ -1,4 +1,4 @@
-import { font, groundOf, loadFont, type Photo, type Recipe, type Renderer } from '../engine'
+import { font, groundOf, isMerged, loadFont, type AnyRecipe, type Photo, type Renderer } from '../engine'
 import { parseRecipe, registry } from '../effects'
 
 export const gridStyles = ['ascii', 'dither', 'voxel', 'pixel', 'half-block', 'full-block']
@@ -10,9 +10,10 @@ const layout = { width: 4096, height: 2833, tile: 1280, left: 43, top: 38, acros
 export async function renderGrid(
   renderer: Renderer,
   photo: Photo,
-  recipe: Recipe,
+  recipe: AnyRecipe,
   styles: readonly string[] = gridStyles,
 ): Promise<ImageData> {
+  if (isMerged(recipe)) throw new Error('A style grid shows one look, not a merged picture.')
   if (!styles.length || styles.length > 6) throw new Error('A grid holds from 1 to 6 styles.')
   const { width, height, tile } = layout
   const canvas = new OffscreenCanvas(width, height)

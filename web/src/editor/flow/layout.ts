@@ -1,4 +1,4 @@
-import type { Graph } from './graph'
+import { laneOf, type Graph } from './graph'
 import type { Positions } from './positions'
 
 export const nodeWidth = 288
@@ -14,7 +14,7 @@ export function layout({ nodes }: Graph, branches: readonly number[]): Positions
   const rows = new Map<number, number>()
   const stacked = new Map<string, number>()
   const places = nodes.map((node) => {
-    const branch = 'branch' in node ? node.branch : branches[0]!
+    const branch = laneOf(node) ?? branches[0]!
     const at = `${branch}:${node.column}`
     const row = stacked.get(at) ?? 0
     stacked.set(at, row + 1)

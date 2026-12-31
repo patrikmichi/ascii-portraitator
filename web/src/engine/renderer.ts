@@ -14,6 +14,9 @@ import { gradientLine, pictureSize, softened } from './backdrop'
 import { createGpu, type Gpu, type Target, type Textures, type Uniforms } from './gpu'
 import { laidLast, leavesMark, letterInto, loadLettering, overlap, paintText, setText, touches, type Lettered, type Lettering, type SetText } from './textPaint'
 import { createCellGrid, filled, type CellGrid } from './grid'
+import { matteOf, type Matte } from './matte'
+import { isMerged, type AnyRecipe, type MergedRecipe, type MergeMask } from './merge'
+import { createMerger, onCard, type Drawn as Stage, type Sides, type SideOptions } from './merged'
 import { backdrops, blends, groundOf, layersOf, parseRecipe, RecipeError, scopes, shows, type LayerStatus, type Recipe } from './recipe'
 import { averaged, blur, enlarged, premultiply, resample, spread } from './sample'
 import { zoneCoverage } from './shapeMatch'
@@ -73,6 +76,11 @@ export interface RenderOptions {
    * depends on the photo, recipe, size and phase alone. Without it the picture is still.
    */
   phase?: number
+  /**
+   * Keeps what a merged picture's nodes drew for the next rendering. With `self`, a recipe without
+   * a merge is that node of one, drawn and kept as such.
+   */
+  sides?: Sides & { self?: string }
 }
 
 export interface Rendering {
@@ -145,6 +153,11 @@ interface Scene {
   crop: Rect
   photo: Bitmap
   textures: Textures
+  /**
+   * The picture that the post effects are drawn over, in place of layers: the whole of it at a
+   * size, or as much of it as this rendering reads.
+   */
+  base?: ((width: number, height: number) => Drawn) | undefined
 }
 
 function paramUniforms(schema: readonly Param[], params: Params): Uniforms {
@@ -440,7 +453,7 @@ interface Upload {
 }
 
 /** What a stage drew of `area`: on the graphics processor where a texture holds it, else read back. */
-type Drawn = { area: Rect } & ({ target: Target } | { image: ImageData })
+type Drawn = Stage & { /** Whoever gave it releases it. */ lent?: boolean }
 
 /** A rectangle with `by` pixels more on every side, within the image. */
 function grown({ x, y, width, height }: Rect, by: number, imageWidth: number, imageHeight: number): Rect {
@@ -874,7 +887,8 @@ function drawImage(
   const room = (gpu.maxTexture * 7) / 16
   const far =
     Math.max(width, height) > gpu.maxTexture ? steps.findLastIndex((step) => margin(step, unit) > room) : -1
-  const first = far + 1
+  const given = far < 0 ? scene.base : undefined
+  const first = given ? 1 : far + 1
   const starts = tiled ? cuts(steps.slice(first), unit, limit).map((start) => start + first) : []
   const bounds = [first, ...starts, steps.length]
   // From the last rendering back: each draws what the ones after it read of the region.
@@ -883,7 +897,7 @@ function drawImage(
     const around = margin(steps.slice(bounds[i], bounds[i + 1]).flat(), unit)
     areas.unshift(grown(areas[0]!, around, width, height))
   }
-  let drawn: Drawn | undefined
+  let drawn: Drawn | undefined = given && { ...given(width, height), lent: true }
   if (far >= 0) {
     // Each pass reads two pixels more than its reach, which the smaller size does not shrink.
     const longest = Math.floor((unit * (room - 2 * steps[far]!.length)) / margin(steps[far]!, unit))
@@ -907,7 +921,7 @@ function drawImage(
       rendering(bounds[i]!, bounds[i + 1]!, below, area, readInto(gpu, image))
       drawn = { area, image }
     }
-    if (below && 'target' in below) gpu.release([below.target], [])
+    if (below && 'target' in below && !below.lent) gpu.release([below.target], [])
   })
   gpu.release(
     reduced.filter((each) => each !== undefined),
@@ -1316,6 +1330,114 @@ export function createRenderer(registry: Registry) {
     )
   }
 
+  /** Somewhere to draw `area`, and how its tiles get there. */
+  function stageFor(gpu: Gpu, area: Rect, seed: number): { drawn: Stage; take: Take } {
+    if (Math.max(area.width, area.height) > Math.min(onCard, gpu.maxTexture)) {
+      const image = new ImageData(area.width, area.height)
+      return { drawn: { area, image }, take: readInto(gpu, image) }
+    }
+    const target = gpu.target(area.width, area.height)
+    return { drawn: { area, target }, take: copyInto(gpu, cropShader, target, area.width, area.height, seed) }
+  }
+
+  const merger = createMerger({
+    registry,
+    context,
+    paint: (photo, recipe, options) =>
+      paint(photo, recipe, renderOptions(options), ({ gpu, recipe }, area, run) => {
+        const { drawn, take } = stageFor(gpu, area, recipe.seed)
+        run(take)
+        return drawn
+      }),
+    effects: (photo, input, { size, tileSize, region, preview, phase }, base) =>
+      draw(
+        photo,
+        input,
+        ({ gpu, recipe, layers, sheet, ready, upload }) => {
+          const { width, height } = fitSize(ready.crop, size)
+          const { cells, frame } = sheet(layers[0]!, false, false)
+          const scene: Scene = {
+            picture: undefined,
+            gpu,
+            recipe,
+            phase,
+            layers: [],
+            split: false,
+            apart: false,
+            faded: false,
+            // The merged picture ends where its sides did.
+            uncut: true,
+            texts: [],
+            cells,
+            frame,
+            crop: ready.crop,
+            photo: ready.photo.image,
+            textures: { u_mask: upload.mask },
+            base,
+          }
+          const area = region ?? { x: 0, y: 0, width, height }
+          const { drawn, take } = stageFor(gpu, area, recipe.seed)
+          drawImage(registry, scene, width, height, recipe.post.length, tileSize, area, take)
+          gpu.check(`a picture of ${width}×${height}px`)
+          return drawn
+        },
+        { longest: preview ? size : undefined, phase },
+      ),
+    matte: (photo, input, mask, { size, preview }) =>
+      draw(
+        photo,
+        input,
+        ({ layers, sheet, ready }) => {
+          const whole = sheet({ ...layers[0]!, layer: { ...layers[0]!.layer, area: 'all' } }, false, false)
+          return matteOf(mask, ready.frame, whole.frame)
+        },
+        { longest: preview ? size : undefined },
+      ),
+    forget: (owner) => disown(owner),
+  })
+
+  const renderOptions = ({ size, tileSize, region, preview, phase, owner }: SideOptions): RenderOptions => ({
+    size,
+    tileSize,
+    ...(region && { region }),
+    ...(preview && { preview }),
+    ...(phase !== undefined && { phase }),
+    ...(owner !== undefined && { owner }),
+  })
+
+  function disown(owner: string): void {
+    cut.disown(owner)
+    whole.disown(owner)
+    store.discard((name) => name.startsWith(cellsNamed(owner)))
+  }
+
+  /** What a merged picture, or one node of one, is drawn from; none for a recipe drawn by itself. */
+  function mergedInput(input: AnyRecipe, { sides }: RenderOptions) {
+    if (sides) merger.retain(sides)
+    if (isMerged(input)) return input
+    return sides?.self === undefined ? undefined : { look: parseRecipe(input, registry), node: sides.self }
+  }
+
+  async function mergedPicture<T>(
+    photo: Photo,
+    picture: NonNullable<ReturnType<typeof mergedInput>>,
+    { size, tileSize = 1024, region, preview, phase, sides }: RenderOptions,
+    take: (drawn: Stage) => T,
+  ): Promise<T> {
+    return merger.draw(photo, picture, { size, tileSize, region, preview, phase }, sides, take)
+  }
+
+  /** The part that was asked for of a drawing that may hold more around it. */
+  function cropped(image: ImageData, { area }: Stage, region: Rect | undefined): ImageData {
+    if (!region || (area.width === region.width && area.height === region.height)) return image
+    const part = new ImageData(region.width, region.height)
+    for (let y = 0; y < region.height; y++) {
+      const at = ((region.y - area.y + y) * area.width + region.x - area.x) * 4
+      part.data.set(image.data.subarray(at, at + region.width * 4), y * region.width * 4)
+    }
+    return part
+  }
+
   /** How many pictures for the screen have been asked for, so that only the newest is kept. */
   let asked = 0
 
@@ -1423,8 +1545,14 @@ export function createRenderer(registry: Registry) {
       }, { inPhoto: true, phase })
     },
 
-    async render(photo: Photo, input: Recipe, options: RenderOptions): Promise<Rendering> {
-      return paint(photo, input, options, (scene, region, run) => {
+    async render(photo: Photo, input: AnyRecipe, options: RenderOptions): Promise<Rendering> {
+      const picture = mergedInput(input, options)
+      if (picture) {
+        const image = await mergedPicture(photo, picture, options, (drawn) => cropped(merger.read(drawn), drawn, options.region))
+        return { image, cells: createCellGrid(1, 1) }
+      }
+      const recipe = input as Recipe
+      return paint(photo, recipe, options, (scene, region, run) => {
         const image = new ImageData(region.width, region.height)
         run(readInto(scene.gpu, image))
         return { image, cells: scene.cells }
@@ -1434,8 +1562,22 @@ export function createRenderer(registry: Registry) {
     /**
      * The same picture for the screen, which is never read back: it stays on the GPU.
      */
-    async renderBitmap(photo: Photo, input: Recipe, options: RenderOptions): Promise<ImageBitmap> {
-      return lettered(photo, input, options)
+    async renderBitmap(photo: Photo, input: AnyRecipe, options: RenderOptions): Promise<ImageBitmap> {
+      const picture = mergedInput(input, options)
+      if (!picture) return lettered(photo, input as Recipe, options)
+      const turn = ++asked
+      forgetBelow()
+      const shown = await mergedPicture(photo, picture, options, (drawn) => {
+        if (turn === asked) began = performance.now()
+        const { region } = options
+        if ('image' in drawn) return createImageBitmap(cropped(drawn.image, drawn, region))
+        const gpu = context()
+        const { area } = drawn
+        const part = region ?? area
+        showOn(gpu, part, 1)(drawn.target, { x: 0, y: 0, width: part.width, height: part.height }, [part.x - area.x, part.y - area.y], [0, 0])
+        return (gpu.gl.canvas as OffscreenCanvas).transferToImageBitmap()
+      })
+      return shown
     },
 
     /**
@@ -1458,14 +1600,21 @@ export function createRenderer(registry: Registry) {
       return store.bytes
     },
 
-    /** Lets go of what was kept for an owner's picture, which will not be drawn again. */
-    forget(owner: string): void {
-      cut.disown(owner)
-      whole.disown(owner)
-      store.discard((name) => name.startsWith(cellsNamed(owner)))
+    /** Where the second input of a merge shows, over this photo. */
+    matte(photo: Photo, picture: MergedRecipe, mask: MergeMask): Promise<Matte> {
+      return merger.matte(photo, picture, mask)
     },
 
+    /** The bytes of the drawings of merged pictures' nodes that are kept. */
+    get keptSideBytes(): number {
+      return merger.bytes
+    },
+
+    /** Lets go of what was kept for an owner's picture, which will not be drawn again. */
+    forget: disown,
+
     dispose(): void {
+      merger.clear()
       gpu?.gl.getExtension('WEBGL_lose_context')?.loseContext()
       gpu = undefined
       cut = createFrames(registry, store)

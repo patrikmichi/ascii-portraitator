@@ -27,6 +27,11 @@ import {
   softened,
   type Gradient,
   layoutText,
+  isMerged,
+  nodeById,
+  sideRecipe,
+  type AnyRecipe,
+  type MergedRecipe,
   letterInto,
   loadLettering,
 } from '../engine'
@@ -132,6 +137,8 @@ export interface SvgInput extends SvgMarks {
   hidden?: boolean
   /** The layers above the bottom one. */
   upper?: readonly SvgMarks[]
+  /** The picture is one of several in a document, whose styles would reach the others. */
+  nested?: boolean
 }
 
 /** A color or a gradient over the background color. */
@@ -274,7 +281,7 @@ export function buildSvg(input: SvgInput): string {
   const { width, height, background, photo, mask, outside, fill, upper = [] } = input
   const covers = photo?.opacity !== undefined && photo.opacity < 1 ? ` opacity="${round(photo.opacity)}"` : ''
   const stack = [...(input.hidden ? [] : [input]), ...upper]
-  const shared = new Set(stack.map(({ face = font }) => face.family)).size <= 1
+  const shared = !input.nested && new Set(stack.map(({ face = font }) => face.family)).size <= 1
   const layers = stack.map((each) => marksOf(each, width, height, each === input ? '' : `-${upper.indexOf(each) + 1}-`, shared))
 
   const image = (href: string, [left, top]: readonly [number, number] = [0, 0], extra = '') =>
@@ -411,13 +418,98 @@ export interface Svg {
   notice?: string
 }
 
-export async function toSvg(
+type SvgOptions = {
+  size: number
+  /** With a `phase`, of a moving picture as it stands there. */
+  phase?: number | undefined
+}
+
+/** Ids of one side's document, which stand apart from those of the others beside it. */
+const renamed = (svg: string, prefix: string) => svg.replace(/(\sid="|url\(#|href="#)/g, `$1${prefix}`)
+
+/**
+ * The sides of a merged picture in one document, each laid over the one below by the merge's blend,
+ * opacity and mask. A side without an SVG form is left out, and the effects of the merges are.
+ */
+async function mergedSvg(renderer: Renderer, photo: Photo, picture: MergedRecipe, options: SvgOptions): Promise<Svg> {
+  const omitted: string[] = []
+  const left = new Set<string>()
+  const notices = new Set<string>()
+  const definitions: string[] = []
+  let size: { width: number; height: number } | undefined
+  const looks = picture.nodes.filter((each) => each.type === 'look')
+  /** A side that several merges take in is in the document as often, under ids of its own each time. */
+  let written = 0
+
+  const node = async (id: string): Promise<string | undefined> => {
+    const each = nodeById(picture, id)
+    if (each.type === 'look') {
+      const look = sideRecipe(picture, each)
+      const textless = layersOf(look, turnedPhoto(photo)).filter(shows).some(({ layer }) => !isTextStyle(layer.style.id, layer.style.params))
+      if (textless) {
+        left.add(`Side ${looks.indexOf(each) + 1} (${look.style.id}) has no SVG form and is left out.`)
+        return
+      }
+      const drawn = await lookSvg(renderer, photo, look, options, true)
+      omitted.push(...drawn.omitted)
+      if (drawn.notice) notices.add(drawn.notice)
+      size ??= drawn.size
+      // The document of the whole says once what its effects leave out.
+      return renamed(drawn.svg.replace(`<desc>${postNotice}</desc>\n`, ''), `s${++written}-`).trim()
+    }
+    const [first, second] = [await node(each.inputs[0]), await node(each.inputs[1])]
+    omitted.push(...each.post.map((step) => step.id))
+    if (each.post.length) notices.add(postNotice)
+    // A second input without an SVG form leaves the first as it is. Without the first, the second
+    // is still masked and faded.
+    if (second === undefined) return first
+    const { width, height } = size!
+    let masking = ''
+    if (each.mask) {
+      const name = `merge-${definitions.length}`
+      const matte = await renderer.matte(photo, picture, each.mask)
+      const gray = new Uint8ClampedArray(matte.data.length * 4).fill(255)
+      matte.data.forEach((value, i) => gray.fill(value, i * 4, i * 4 + 3))
+      const href = await dataUrl({ width: matte.width, height: matte.height, data: gray })
+      definitions.push(
+        `<mask id="${name}" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}"><image href="${href}" width="${width}" height="${height}" preserveAspectRatio="none"/></mask>`,
+      )
+      masking = ` mask="url(#${name})"`
+    }
+    const fade = each.opacity < 1 ? ` opacity="${round(each.opacity)}"` : ''
+    const mix = each.blend !== 'normal' ? ` style="mix-blend-mode:${each.blend}"` : ''
+    const under = first === undefined ? '' : `${first}\n`
+    return `<g style="isolation:isolate">\n${under}<g${masking}${fade}${mix}>\n${second}\n</g>\n</g>`
+  }
+
+  const body = await node(picture.nodes.at(-1)!.id)
+  if (body === undefined) throw new Error('No side of this merged picture has an SVG form.')
+  const { width, height } = size!
+  const said = [...notices, ...left]
+  return {
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+${omitted.length ? `<desc>${postNotice}</desc>\n` : ''}${definitions.join('\n')}
+${body}
+</svg>
+`,
+    omitted,
+    ...(said.length && { notice: said.join(' ') }),
+  }
+}
+
+export async function toSvg(renderer: Renderer, photo: Photo, recipe: AnyRecipe, options: SvgOptions): Promise<Svg> {
+  if (isMerged(recipe)) return mergedSvg(renderer, photo, recipe, options)
+  const { size: _, ...svg } = await lookSvg(renderer, photo, recipe, options)
+  return svg
+}
+
+async function lookSvg(
   renderer: Renderer,
   given: Photo,
   recipe: Recipe,
-  /** With a `phase`, of a moving picture as it stands there. */
-  { size, phase }: { size: number; phase?: number | undefined },
-): Promise<Svg> {
+  { size, phase }: SvgOptions,
+  nested = false,
+): Promise<Svg & { size: { width: number; height: number } }> {
   const photo = turnedPhoto(given)
   const look = renderer.parse(recipe)
   const states = layersOf(look, photo)
@@ -580,7 +672,9 @@ export async function toSvg(
       ...(subject && { mask: await dataUrl(subject) }),
       ...(photoAlpha && { ends: await dataUrl(photoAlpha) }),
       ...(apart && { outside: await dataUrl(negative(subject!)) }),
+      ...(nested && { nested }),
     }),
+    size: { width, height },
     omitted,
     ...(notices.length && { notice: notices.join(' ') }),
   }

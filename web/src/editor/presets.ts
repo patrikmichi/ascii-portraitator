@@ -1,16 +1,23 @@
-import type { Recipe } from '../engine'
-import { parseRecipe } from '../effects'
+import { isMerged, type AnyRecipe } from '../engine'
+import { parsePicture } from '../effects'
 
 export interface Preset {
   id: string
   name: string
-  recipe: Recipe
+  recipe: AnyRecipe
 }
 
 const key = 'portraitator-presets'
+/**
+ * Merged looks are kept apart: an editor from before merges drops what it cannot read from the
+ * list it writes back, and so never writes this one.
+ */
+const mergedKey = 'portraitator-merged-presets'
 
-/** The saved presets. One that no longer passes validation is left out. */
-export function loadPresets(): Preset[] {
+/** The saved presets, the merged ones last. One that no longer passes validation is left out. */
+export const loadPresets = (): Preset[] => [...read(key), ...read(mergedKey)]
+
+function read(key: string): Preset[] {
   let stored: unknown
   try {
     stored = JSON.parse(localStorage.getItem(key) ?? '[]')
@@ -22,7 +29,7 @@ export function loadPresets(): Preset[] {
     const { id, name, recipe } = (entry ?? {}) as Record<string, unknown>
     if (typeof id !== 'string' || typeof name !== 'string') return []
     try {
-      return [{ id, name, recipe: parseRecipe(recipe) }]
+      return [{ id, name, recipe: parsePicture(recipe) }]
     } catch {
       return []
     }
@@ -32,7 +39,11 @@ export function loadPresets(): Preset[] {
 /** False when the browser keeps nothing, for example when its storage is full. */
 export function storePresets(presets: readonly Preset[]): boolean {
   try {
-    localStorage.setItem(key, JSON.stringify(presets))
+    for (const [under, merged] of [[mergedKey, true], [key, false]] as const) {
+      const own = presets.filter(({ recipe }) => isMerged(recipe) === merged)
+      // A browser that never held a merged look gets no list of them.
+      if (!merged || own.length || localStorage.getItem(under) !== null) localStorage.setItem(under, JSON.stringify(own))
+    }
     return true
   } catch {
     return false

@@ -3,6 +3,7 @@ import type { Recipe } from '../../engine'
 import { added as withLayer, nextLayer, removed as withoutLayer, stackOf } from '../layers/stack'
 import { addedText, removedText, textsOf } from '../text/texts'
 import { changed, select, selectedBranch, type Branches } from './branches'
+import { refusedInput, refusedMerge } from './merges'
 import { offers, type FlowNode, type Graph } from './graph'
 
 const branch = (branches: Branches, id: number) => branches.list.find((each) => each.id === id)!
@@ -33,10 +34,41 @@ export function joined(branches: Branches, { from, to }: Join, masked: boolean):
   return changed(chosen, { ...own, recipe })
 }
 
+/** The node whose finished picture this is, if it is one. */
+export function finishedBy(graph: Graph, id: string): number | undefined {
+  const node = nodeOf(graph, id)
+  return node?.type === 'output' ? node.branch : node?.type === 'result' ? node.merge : undefined
+}
+
+/** What connecting two finished pictures, or one to an input of a merge, would do. */
+export type Wiring =
+  | { merge: readonly [number, number] }
+  | { rewire: { merge: number; slot: 0 | 1; from: number } }
+  | { refused: string }
+
+export function wiring(graph: Graph, branches: Branches, source: string, target: string, handle?: string | null): Wiring | undefined {
+  const from = finishedBy(graph, source)
+  if (from === undefined) return
+  const into = nodeOf(graph, target)
+  if (into?.type === 'merge') {
+    if (handle !== 'first' && handle !== 'second') return
+    const slot = handle === 'first' ? 0 : 1
+    const refused = refusedInput(branches, into.merge, slot, from)
+    return refused ? { refused } : { rewire: { merge: into.merge, slot, from } }
+  }
+  const onto = finishedBy(graph, target)
+  if (onto === undefined) return
+  const refused = refusedMerge(branches, from, onto)
+  return refused ? { refused } : { merge: [from, onto] }
+}
+
 export type Removal =
   | { branch: number; kind: 'branch' }
   | { branch: number; kind: 'effect'; effect: string }
   | { branch: number; kind: 'change'; update(recipe: Recipe): Recipe }
+  | { merge: number; kind: 'unmerge' }
+  | { merge: number; kind: 'mask' }
+  | { merge: number; kind: 'merge-effect'; effect: string }
 
 /**
  * What deleting a node does. The photo, its adjustments and the last branch stay, and a combine
@@ -44,7 +76,13 @@ export type Removal =
  */
 export function removal(graph: Graph, branches: Branches, id: string): Removal | undefined {
   const node = nodeOf(graph, id)
-  if (!node || !('branch' in node)) return
+  if (!node) return
+  if ('merge' in node) {
+    if (node.type === 'mask') return { merge: node.merge, kind: 'mask' }
+    if (node.type === 'merge-effect') return { merge: node.merge, kind: 'merge-effect', effect: node.step.id }
+    return { merge: node.merge, kind: 'unmerge' }
+  }
+  if (!('branch' in node)) return
   const whole = branches.list.length > 1 ? ({ branch: node.branch, kind: 'branch' } as const) : undefined
   switch (node.type) {
     case 'style':

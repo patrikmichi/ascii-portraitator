@@ -1,4 +1,4 @@
-import { createRegistry, parseRecipe as parse, type Recipe } from '../engine'
+import { createRegistry, parseMerged, parseRecipe as parse, RecipeError, type AnyRecipe, type Recipe } from '../engine'
 import { adjustments } from './adjust'
 import { motion } from './motion'
 import { post } from './post'
@@ -35,4 +35,12 @@ export function parseRecipe(input: unknown): Recipe {
   const written = writtenOut(input)
   const layers = (written as Fields | null | undefined)?.layers
   return parse(Array.isArray(layers) ? { ...(written as Fields), layers: layers.map(writtenOut) } : written, registry)
+}
+
+/** A recipe of either version: one look, or a merge of several. */
+export function parsePicture(input: unknown): AnyRecipe {
+  const version = (input as Fields | null | undefined)?.version
+  if (version === 2) return parseMerged(input, registry, parseRecipe)
+  if (version !== undefined && version !== 1) throw new RecipeError('version', 'must be 1, or 2 for a merged picture')
+  return parseRecipe(input)
 }

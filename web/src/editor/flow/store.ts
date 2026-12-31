@@ -31,6 +31,10 @@ export function createFlowStore(first: Flow): FlowStore {
     addLayer: forward((flow) => flow.addLayer),
     addText: forward((flow) => flow.addText),
     join: forward((flow) => flow.join),
+    merge: forward((flow) => flow.merge),
+    addMergeEffect: forward((flow) => flow.addMergeEffect),
+    show: forward((flow) => flow.show),
+    exportNode: forward((flow) => flow.exportNode),
     remove: forward((flow) => flow.remove),
     attach: forward((flow) => flow.attach),
     retry: forward((flow) => flow.retry),
@@ -70,6 +74,10 @@ export function shownBy(flow: Flow, id: string): readonly unknown[] {
   if (!node) return []
   const { disabled, cutout, photo, small } = flow
   const always = [node.type, disabled, cutout.on, cutout.transparent, cutout.has, cutout.masked]
+  if ('merge' in node) {
+    const inputs = node.type === 'merge' ? node.settings.inputs : []
+    return [...always, flow.branches, flow.noted === node.id, small, photo?.image, photo?.crop, photo?.turn, flow.onExport !== undefined, ...[node.merge, ...inputs].map((id) => flow.previews.get(id))]
+  }
   switch (node.type) {
     case 'photo':
       return [...always, flow.name, photo?.image, photo?.turn, small, flow.frame, flow.turn]

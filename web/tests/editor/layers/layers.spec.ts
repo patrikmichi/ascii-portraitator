@@ -87,6 +87,20 @@ test('takes the whole of a look after all, in one step', async ({ page }) => {
   await expect(rows(page)).toHaveCount(2)
 })
 
+test('says that a motion replaced the layers right after a look was given to one', async ({ page }) => {
+  await open(page)
+  await addLayer(page)
+  await look(page, 'Braille cyan').click()
+  await expect(page.getByText('Changed layer 2')).toBeVisible()
+  await section(page, 'Animation')
+  await look(page, 'Shimmering ASCII').click()
+  const told = page.getByText('Replaced the layers')
+  await expect(told).toBeVisible()
+  // A message taken back at once would still be fading out here.
+  await page.waitForTimeout(1000)
+  await expect(told).toBeVisible()
+})
+
 test('moves layers by key, menu and handle, each move a step that undo takes back', async ({ page }) => {
   await open(page)
   await addAs(page, 'Braille cyan')

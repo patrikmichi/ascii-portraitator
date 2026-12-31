@@ -163,9 +163,9 @@ export class RecipeError extends Error {
   }
 }
 
-type Fields = Record<string, unknown>
+export type Fields = Record<string, unknown>
 
-function object(value: unknown, field: string, keys: readonly string[]): Fields {
+export function object(value: unknown, field: string, keys: readonly string[]): Fields {
   if (value === undefined) return {}
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new RecipeError(field, 'must be an object')
@@ -178,16 +178,16 @@ function object(value: unknown, field: string, keys: readonly string[]): Fields 
 }
 
 /** The default stands in for a field that is left out, never for one that is null. */
-const or = (value: unknown, fallback: unknown): unknown => (value === undefined ? fallback : value)
+export const or = (value: unknown, fallback: unknown): unknown => (value === undefined ? fallback : value)
 
-function number(value: unknown, field: string, min: number, max: number, integer = false): number {
+export function number(value: unknown, field: string, min: number, max: number, integer = false): number {
   if (typeof value !== 'number' || !(value >= min && value <= max) || (integer && !Number.isInteger(value))) {
     throw new RecipeError(field, `must be ${integer ? 'a whole number' : 'a number'} from ${min} to ${max}`)
   }
   return value
 }
 
-function choice<T extends string>(value: unknown, field: string, choices: readonly T[]): T {
+export function choice<T extends string>(value: unknown, field: string, choices: readonly T[]): T {
   const found = choices.find((each) => each === value)
   if (found === undefined) throw new RecipeError(field, `must be one of ${choices.join(', ')}`)
   return found
@@ -295,7 +295,7 @@ function intensity(value: unknown, field = 'intensity'): Intensity {
   }
 }
 
-function postSteps(value: unknown, registry: Registry): PostStep[] {
+export function postSteps(value: unknown, registry: Registry): PostStep[] {
   if (value === undefined) return []
   if (!Array.isArray(value)) throw new RecipeError('post', 'must be a list')
   const steps = new Map<string, PostStep>()

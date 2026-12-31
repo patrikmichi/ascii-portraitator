@@ -655,3 +655,84 @@ test('has no long task while a motion plays', async ({ browser, page }) => {
   await play(page)
   await judge(browser, page, 'playing', () => playFor(page))
 })
+
+test('holds the page up for no long task while a side of four branches in three merges is changed', async ({ page, browser }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Flow', exact: true }).click()
+  const node = (name: string) => page.locator(`.react-flow__node[aria-label="${name}"]`)
+  const drawn = () => expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0, { timeout: 120_000 })
+  const add = async (...items: string[]) => {
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await still(page)
+    await page.getByRole('button', { name: 'Add node', exact: true }).click()
+    for (const [i, name] of items.entries()) {
+      const item = page.getByRole('menuitem', { name, exact: true })
+      if (i < items.length - 1) await item.hover()
+      else await item.click()
+    }
+    await drawn()
+  }
+  await expect(node('Output, branch 1')).toBeVisible()
+  for (const [i, style] of [['Print', 'Halftone dots'], ['Characters', 'Braille dots'], ['Characters', 'ASCII']].entries()) {
+    await add('New branch', ...style)
+    await expect(node(`Output, branch ${i + 2}`)).toBeVisible()
+    await drawn()
+  }
+  // Each merge takes the one before and another branch, which stays the selected one.
+  for (const [i, from] of ['Branch 1', 'Merge 1', 'Merge 2'].entries()) {
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Fit', exact: true }).click()
+    await node(`Output, ${from.toLowerCase()}`).getByRole('button', { name: /^Output menu/ }).click()
+    await page.getByRole('menuitem', { name: 'Merge with' }).hover()
+    await page.getByRole('menuitem', { name: `Branch ${i + 2}`, exact: true }).click()
+    await expect(node(`Merge ${i + 1}`)).toBeVisible()
+    await drawn()
+  }
+  await page.getByRole('button', { name: 'Studio', exact: true }).click()
+  await expect(page.getByRole('group', { name: 'Merged picture. Settings of' }).getByRole('button')).toHaveCount(4)
+  // The side on top, whose settings the picture shows most of.
+  await page.getByRole('group', { name: 'Merged picture. Settings of' }).getByRole('button', { name: 'Branch 4' }).click()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await still(page)
+  const before = await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  await judge(browser, page, 'a slider of one side of three merges', () => drag(page))
+  expect(await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(before)
+
+  // The page stays free however much the worker draws, so what it draws is counted: a change of
+  // one side draws that side and the merges, and not the other three sides.
+  for (const worker of page.workers()) {
+    await worker.evaluate(() => {
+      const counted = self as unknown as { draws: number }
+      counted.draws = 0
+      if (typeof WebGL2RenderingContext === 'undefined') return
+      for (const name of ['drawArrays', 'drawArraysInstanced'] as const) {
+        const draw = WebGL2RenderingContext.prototype[name] as (...args: number[]) => void
+        WebGL2RenderingContext.prototype[name] = function (this: WebGL2RenderingContext, ...args: number[]) {
+          counted.draws++
+          draw.apply(this, args)
+        } as never
+      }
+    })
+  }
+  const counts = () => Promise.all(page.workers().map((worker) => worker.evaluate(() => (self as unknown as { draws?: number }).draws ?? 0)))
+  const drawsOf = async (change: () => Promise<unknown>) => {
+    await still(page)
+    await Promise.all(page.workers().map((worker) => worker.evaluate(() => void ((self as unknown as { draws: number }).draws = 0))))
+    const shown = await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+    await change()
+    await expect.poll(() => artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(shown)
+    await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+    await still(page)
+    return (await counts()).reduce((sum, count) => sum + count, 0)
+  }
+  const side = await drawsOf(() => page.locator('[data-slot="slider-thumb"] input').first().press('ArrowLeft'))
+  // The light of the photo is every side's, so all four are drawn again.
+  await page.getByRole('tab', { name: /^Photo/ }).click()
+  const exposure = page.getByRole('textbox', { name: 'Exposure value' })
+  const all = await drawsOf(async () => {
+    await exposure.fill('1')
+    await exposure.press('Enter')
+  })
+  console.log('draws, one side and every side', side, all)
+  expect(side).toBeLessThan(all * 0.7)
+})

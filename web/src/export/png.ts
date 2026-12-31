@@ -1,4 +1,4 @@
-import { fitSize, maxSize, orientation, type Bitmap, type Photo, type Recipe, type Renderer } from '../engine'
+import { fitSize, isMerged, maxSize, orientation, type AnyRecipe, type Bitmap, type Photo, type Renderer } from '../engine'
 
 const crcTable = Uint32Array.from({ length: 256 }, (_, n) => {
   let value = n
@@ -77,10 +77,10 @@ export interface PngOptions {
 export async function renderPng(
   renderer: Renderer,
   photo: Photo,
-  recipe: Recipe,
+  recipe: AnyRecipe,
   { size, transparent }: PngOptions,
 ): Promise<{ blob: Blob; width: number; height: number }> {
-  const look: Recipe = transparent ? { ...recipe, backdrop: 'transparent' } : recipe
+  const look = transparent && !isMerged(recipe) ? { ...recipe, backdrop: 'transparent' as const } : recipe
   const { image } = await renderer.render(photo, look, { size: longestEdge(size, photo) })
   return { blob: await encodePng(image), width: image.width, height: image.height }
 }

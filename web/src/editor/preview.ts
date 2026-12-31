@@ -1,4 +1,4 @@
-import { RecipeError, type Recipe, type Rect } from '../engine'
+import { RecipeError, type AnyRecipe, type Rect } from '../engine'
 import type { Picture } from './bitmaps'
 import type { EditorPhoto } from './photo'
 import { createPreviewScale } from './previewScale'
@@ -8,7 +8,7 @@ export { supportsWebGl2 } from './bitmaps'
 
 export interface PreviewJob {
   photo: EditorPhoto
-  recipe: Recipe
+  recipe: AnyRecipe
   /** Longest edge to draw. */
   size: number
   /** The part to draw of an image of that size, all of it when absent. */
@@ -55,6 +55,16 @@ export function createPreview(events: PreviewEvents) {
   /** The request that is now to be drawn in full. */
   let full: PreviewJob | undefined
   let resting: ReturnType<typeof setTimeout> | undefined
+  /** The renderer keeps drawings of a merged picture's nodes, which it is told to let go of with them. */
+  let merged = false
+
+  /** What the renderer may keep for the next picture, said while there is or was a merge. */
+  const kept = (recipe: AnyRecipe) => {
+    const nodes = recipe?.version === 2 ? recipe.nodes.map(({ id }) => id) : []
+    const had = merged
+    merged = nodes.length > 0
+    return merged || had ? { sides: { owner: 'stage', nodes } } : {}
+  }
 
   /** Draws in full what was drawn small. */
   const sharpen = () => {
@@ -108,7 +118,7 @@ export function createPreview(events: PreviewEvents) {
       const picture = await renderer.draw(
         job.photo,
         job.recipe,
-        { size, preview: true, ...(job.region && { region: job.region }), ...(job.phase !== undefined && { phase: job.phase }) },
+        { size, preview: true, ...(job.region && { region: job.region }), ...(job.phase !== undefined && { phase: job.phase }), ...kept(job.recipe) },
         job.region ? undefined : (ms) => scale.note(ms, size / job.size),
       )
       events.drawn(picture, job)

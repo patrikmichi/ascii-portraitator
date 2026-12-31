@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
-import type { Recipe } from '../engine'
+import type { AnyRecipe } from '../engine'
 import { paint } from './bitmaps'
 import type { EditorPhoto } from './photo'
 import { useThumbnail, type Thumbnail } from './thumbnails'
 
 /** A recipe drawn on the photo, filling its place, drawn for a shorter edge of `edge` pixels. */
-export function LookPicture({ photo, slot, recipe, edge }: { photo: EditorPhoto | undefined; slot: string; recipe: Recipe; edge?: number }) {
+export function LookPicture({ photo, slot, recipe, edge }: { photo: EditorPhoto | undefined; slot: string; recipe: AnyRecipe; edge?: number }) {
   const drawn = useThumbnail(photo, slot, recipe, edge)
   // While the same photo is drawn anew, for example once it is cut out, the last picture stays.
   const [last, setLast] = useState<{ image: ImageData; thumbnail: Thumbnail }>()

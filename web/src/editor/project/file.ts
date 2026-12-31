@@ -58,6 +58,8 @@ export async function writeProject(image: Bitmap, project: Project): Promise<Blo
   // An older version refuses what it would otherwise open without its branches. With one branch it
   // draws the same picture, and passes over what it does not know.
   const several = branches && branches.branches.length > 1 ? { ...branches, positions: positions ?? {} } : undefined
+  // Merges, too, are refused by a version that does not know them.
+  const version = several ? (several.merges ? 4 : 3) : 2
   const off = branches?.bypassed?.[0]
   const one = !several && { ...(off?.length && { bypassed: off }), ...(positions && Object.keys(positions).length && { positions }) }
   const file = async (encode: (pixels: Bitmap) => Promise<Blob>) =>
@@ -65,7 +67,7 @@ export async function writeProject(image: Bitmap, project: Project): Promise<Blo
       [
         JSON.stringify({
           format,
-          version: several ? 3 : 2,
+          version,
           name,
           photo: await dataUrl(await encode(image)),
           mask: mask ? await dataUrl(await encodePng(grey(mask))) : null,
@@ -235,7 +237,7 @@ function recipeOf(input: unknown): Recipe {
 }
 
 /**
- * Opens versions 1 to 3. `photo` is the image file to open as the project's photo. A background
+ * Opens versions 1 to 4. `photo` is the image file to open as the project's photo. A background
  * picture is decoded as one that was chosen is, unless `given` says how pictures are.
  */
 export async function readProject(file: Blob, given?: Decode): Promise<Project & { photo: Blob }> {
@@ -248,7 +250,7 @@ export async function readProject(file: Blob, given?: Decode): Promise<Project &
     throw invalid()
   }
   if (fields?.format !== format) throw invalid()
-  if (fields.version !== 1 && fields.version !== 2 && fields.version !== 3) {
+  if (![1, 2, 3, 4].includes(fields.version as number)) {
     throw new ProjectError('This project was made by a newer version of ASCII Portraitator.')
   }
   const old = fields.version === 1
@@ -281,7 +283,7 @@ export async function readProject(file: Blob, given?: Decode): Promise<Project &
       : undefined
   const frame = framed && bounded(framed, turnedSize(pixels, turn))
   const read = { name, photo, mask, cutout, frame, turn, picture }
-  if (fields.version === 3) return { ...read, ...branchesOf(fields) }
+  if (fields.version === 3 || fields.version === 4) return { ...read, ...branchesOf(fields) }
   if (!old && (fields.bypassed || fields.positions)) {
     const bypassed = fields.bypassed ? [fields.bypassed] : []
     return { ...read, ...branchesOf({ branches: [fields.recipe], selected: 0, bypassed, positions: fields.positions ?? {} }) }
