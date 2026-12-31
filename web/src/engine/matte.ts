@@ -35,10 +35,65 @@ function blurred(values: Float32Array, width: number, height: number, radius: nu
   return from
 }
 
-/** The painted strokes, one over another. */
-function painted(mask: MergeMask, width: number, height: number): Float32Array {
-  const values = new Float32Array(width * height)
-  for (const { erase, radius, points } of mask.strokes ?? []) {
+/**
+ * Longest edge a painted shape is drawn at, whatever the size of the picture. The matte is read
+ * with linear filtering, which stretches it over the frame.
+ */
+export const paintedLongest = 1024
+
+/** How far left and right a line reaches into the row at `y`, within `reach` of it. */
+function across(ax: number, ay: number, bx: number, by: number, reach: number, y: number, span: [number, number]): boolean {
+  let [left, right] = [Infinity, -Infinity]
+  const length = Math.hypot(bx - ax, by - ay)
+  for (const [x, cy] of [[ax, ay], [bx, by]] as const) {
+    const half = reach * reach - (y - cy) * (y - cy)
+    if (half < 0) continue
+    left = Math.min(left, x - Math.sqrt(half))
+    right = Math.max(right, x + Math.sqrt(half))
+  }
+  // The straight sides, which run beside the line between the two round ends.
+  if (length && by !== ay) {
+    const [ox, oy] = [(-(by - ay) / length) * reach, ((bx - ax) / length) * reach]
+    for (const side of [-1, 1]) {
+      const along = (y - ay - side * oy) / (by - ay)
+      if (along < 0 || along > 1) continue
+      const x = ax + side * ox + along * (bx - ax)
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+    }
+  }
+  span[0] = left
+  span[1] = right
+  return left <= right
+}
+
+/**
+ * The painted strokes, one over another. They are taken from the last to the first, so that a pixel
+ * that a later stroke covers whole is not looked at again: what a brush covers then costs no more
+ * than a row of its edges, however wide it is. `tally` counts the rows and pixels looked at.
+ */
+export function painted(mask: MergeMask, width: number, height: number, tally?: { work: number }): Float32Array {
+  const size = width * height
+  // What the later strokes make of a pixel holds it between these two; they meet once it is settled.
+  const low = new Float32Array(size)
+  const high = new Float32Array(size).fill(1)
+  /** The first pixel from each on that is not settled, a row ending after its last. */
+  const stride = width + 1
+  const next = new Int32Array(stride * height)
+  for (let i = 0; i < next.length; i++) next[i] = i
+  const open = (i: number) => {
+    while (next[i] !== i) {
+      next[i] = next[next[i]!]!
+      i = next[i]!
+    }
+    return i
+  }
+  let left = size
+  let work = 0
+  const span: [number, number] = [0, 0]
+  const strokes = mask.strokes ?? []
+  for (let s = strokes.length - 1; s >= 0 && left > 0; s--) {
+    const { erase, radius, points } = strokes[s]!
     const reach = radius * Math.max(width, height)
     // One point alone is a dot, which is a line of no length.
     for (let i = 0; i < Math.max(2, points.length) - 2 || i === 0; i += 2) {
@@ -46,23 +101,45 @@ function painted(mask: MergeMask, width: number, height: number): Float32Array {
       const [bx, by] = [(points[i + 2] ?? points[i]!) * width, (points[i + 3] ?? points[i + 1]!) * height]
       const [dx, dy] = [bx - ax, by - ay]
       const length = dx * dx + dy * dy
-      const left = Math.max(0, Math.floor(Math.min(ax, bx) - reach - 1))
-      const right = Math.min(width - 1, Math.ceil(Math.max(ax, bx) + reach + 1))
-      const top = Math.max(0, Math.floor(Math.min(ay, by) - reach - 1))
-      const bottom = Math.min(height - 1, Math.ceil(Math.max(ay, by) + reach + 1))
+      const top = Math.max(0, Math.ceil(Math.min(ay, by) - reach - 1))
+      const bottom = Math.min(height - 1, Math.floor(Math.max(ay, by) + reach))
       for (let y = top; y <= bottom; y++) {
-        for (let x = left; x <= right; x++) {
-          const [px, py] = [x + 0.5 - ax, y + 0.5 - ay]
-          const along = length ? Math.max(0, Math.min(1, (px * dx + py * dy) / length)) : 0
-          const cover = reach + 0.5 - Math.hypot(px - along * dx, py - along * dy)
+        work++
+        const row = y * stride
+        if (open(row) === row + width || !across(ax, ay, bx, by, reach + 0.5, y + 0.5, span)) continue
+        const from = Math.max(0, Math.ceil(span[0] - 0.5))
+        const to = Math.min(width - 1, Math.floor(span[1] - 0.5))
+        if (from > to) continue
+        // The part covered whole, which is settled without measuring.
+        let [first, last] = [to + 1, to]
+        if (reach > 0.5 && across(ax, ay, bx, by, reach - 0.5, y + 0.5, span)) {
+          first = Math.max(from, Math.ceil(span[0] - 0.5))
+          last = Math.min(to, Math.floor(span[1] - 0.5))
+          if (first > last) [first, last] = [to + 1, to]
+        }
+        for (let at = open(row + from); at <= row + to; at = open(at + 1)) {
+          const x = at - row
+          let cover = 1
+          if (x < first || x > last) {
+            const [px, py] = [x + 0.5 - ax, y + 0.5 - ay]
+            const along = length ? Math.max(0, Math.min(1, (px * dx + py * dy) / length)) : 0
+            cover = Math.min(1, reach + 0.5 - Math.hypot(px - along * dx, py - along * dy))
+          }
+          work++
           if (cover <= 0) continue
-          const at = y * width + x
-          values[at] = erase ? Math.min(values[at]!, 1 - Math.min(1, cover)) : Math.max(values[at]!, Math.min(1, cover))
+          const pixel = y * width + x
+          if (erase) high[pixel] = Math.min(high[pixel]!, Math.max(1 - cover, low[pixel]!))
+          else low[pixel] = Math.max(low[pixel]!, Math.min(cover, high[pixel]!))
+          if (low[pixel]! >= high[pixel]!) {
+            next[at] = at + 1
+            left--
+          }
         }
       }
     }
   }
-  return values
+  if (tally) tally.work += work
+  return low
 }
 
 /** From 0 to 1 across the softness around the middle; without softness at once. */
@@ -80,12 +157,15 @@ function gradient({ angle = 90, shape = 'linear', softness }: MergeMask, width: 
 }
 
 /**
- * The mask at the size of `subject` and `photo`, which are the same crop: the alpha of the one is
- * the person, and the colors of the other say what is light.
+ * The mask of the crop that `subject` and `photo` show at one size: the alpha of the one is the
+ * person, and the colors of the other say what is light. It has their size, except that a painted
+ * shape stays within `paintedLongest`.
  */
 export function matteOf(mask: MergeMask, subject: Bitmap, photo: Bitmap): Matte {
-  const { width, height } = subject
   const { source, softness, invert } = mask
+  const scale = source === 'shape' ? Math.min(1, paintedLongest / Math.max(subject.width, subject.height)) : 1
+  const width = Math.max(1, Math.round(subject.width * scale))
+  const height = Math.max(1, Math.round(subject.height * scale))
   const radius = Math.round(softness * softest * Math.max(width, height))
   let values: Float32Array
   if (source === 'person' || source === 'background') {
