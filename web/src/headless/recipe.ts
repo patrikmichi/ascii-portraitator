@@ -230,7 +230,7 @@ export function buildPicture(choices: Choices, style: string | undefined, size: 
   const composed = composedGiven(given)
   if (!composed) return buildRecipe(choices, style, size)
   if (style !== undefined || overrides.some((key) => choices[key] !== undefined && !(Array.isArray(choices[key]) && !choices[key].length))) {
-    throw new Error(`A ${composed} is drawn as it is: change its styles in the recipe instead of with options.`)
+    throw new Error(`A ${composed} is drawn as it is: change its ${composed === 'graph' ? 'styles' : 'sides'} in the recipe instead of with options.`)
   }
   const parsed = composed === 'graph' ? parseGraph(given) : parsePicture(given)
   const picture = isGraph(parsed) ? (recipeOf(parsed, has(choices)) ?? parsed) : parsed
