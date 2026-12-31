@@ -243,9 +243,12 @@ export function createMerger<S>(host: MergeHost<S>) {
   function digestOf(step: Step, photo: Photo): string {
     let found = digests.get(step)
     if (found === undefined) {
-      const settings = JSON.stringify(step, (key, value: unknown) =>
-        key === 'from' || key === 'base' || key === 'step' || key === 'id' || key === 'sealed' ? undefined : value,
-      )
+      // The steps under this one are told by their own digests, and the node's name by the slot.
+      const settings = JSON.stringify(step, function (this: unknown, key, value: unknown) {
+        if (this === step && (key === 'id' || key === 'sealed')) return undefined
+        // A gradient's `from` is a color, which is part of the settings.
+        return typeof value === 'object' && (key === 'from' || key === 'base' || key === 'step') ? undefined : value
+      })
       const picture = step.kind === 'image' ? idOf(photo.pictures![step.picture]) : 0
       digests.set(step, (found = digest(JSON.stringify([settings, picture, inputsOf(step).map((input) => digestOf(input, photo))]))))
     }

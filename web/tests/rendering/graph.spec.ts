@@ -477,3 +477,31 @@ test('two chains of texts on the photo that share their first one are kept apart
   })
   expect(differing).toBe(0)
 })
+
+test('a kept drawing is drawn again when a color of its gradient changes', async ({ page }) => {
+  const differing = await page.evaluate(async () => {
+    const { effects, engine, portrait, compare } = window.studio
+    const picture = (from: string) =>
+      effects.parseGraph({
+        version: 3,
+        nodes: [
+          { id: 'photo', type: 'photo' },
+          { id: 'a', type: 'style', input: 'photo', style: { id: 'ascii' }, backdrop: 'gradient', backdropGradient: { from } },
+          { id: 'b', type: 'style', input: 'a', style: { id: 'mosaic' }, area: 'all' },
+        ],
+        output: 'b',
+      })
+    const photo = portrait()
+    const renderer = engine.createRenderer(effects.registry)
+    const sides = { owner: 'flow', nodes: ['photo', 'a', 'b'] }
+    const shown = async (from: string) => {
+      const bitmap = await renderer.renderBitmap(photo, picture(from), { size: 300, sides })
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', { willReadFrequently: true })!
+      context.drawImage(bitmap, 0, 0)
+      return context.getImageData(0, 0, bitmap.width, bitmap.height)
+    }
+    const red = await shown('#FF0000')
+    return compare(red, await shown('#00FF00')).differing
+  })
+  expect(differing).toBeGreaterThan(1000)
+})
