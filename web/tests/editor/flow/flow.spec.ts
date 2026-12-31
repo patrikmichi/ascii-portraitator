@@ -428,7 +428,7 @@ test('reopens a project of several branches with the same graph', async ({ page,
   await button(page, 'Main menu').click()
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save project' }).click()])
   const path = await file.path()
-  expect(JSON.parse(await readFile(path, 'utf8')).version).toBe(3)
+  expect(JSON.parse(await readFile(path, 'utf8')).version).toBe(5)
 
   const other = await openElsewhere(browser, await readFile(path))
   await expect(node(other, 'Text, branch 2')).toBeVisible()

@@ -6,6 +6,7 @@ import type { Canvas } from './canvas/types'
 import type { Marks, Positions } from './document/branches'
 import { branchChanged, developedAs, movedCards, onCanvas, showing, withCanvas, written } from './document/state'
 import { chainOf, chosenStyle } from './document/lens'
+import { pictureOfDoc } from './document/picture'
 import { canvasTexts, hasTexts, takenOver } from './document/texts'
 import { select, type Branches } from './flow/branches'
 import { branchesFrom, showOutput } from './flow/merges'
@@ -279,8 +280,12 @@ export function reduce(history: History, action: Action): History {
     case 'apply': {
       const { present } = history
       const { strokes, frame, turn, picture, canvas, marks, recipe: now } = present
-      // A picture of several styles takes the place of all the nodes there were.
       if (action.doc.canvas) {
+        // What draws the shown picture already, such as a look just saved of it, moves and replaces no node.
+        if (JSON.stringify(pictureOfDoc(action.doc)) === JSON.stringify(pictureOfDoc(present))) {
+          return commit(change(commit(history), { ...present, source: action.doc.source }))
+        }
+        // Otherwise a picture of several styles takes the place of all the nodes there were.
         const doc = canvasTexts({ ...action.doc, strokes, frame, turn, picture }, takenTexts(action.doc, present).texts)
         return commit(change(commit(history), doc))
       }

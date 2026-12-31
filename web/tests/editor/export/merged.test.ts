@@ -161,3 +161,13 @@ test('the work kept on the device holds merges, under a number that editors befo
   expect(savedBranches(viewOf(read.work.doc)!.branches)).toEqual(savedBranches(all))
   expect(readKept({ photo, settings: { ...entry(doc), version: 4 }, mask: undefined, picture: undefined })).toEqual({ kind: 'newer' })
 })
+
+test('a look saved of the shown picture leaves its nodes and their places', () => {
+  const all = branches({ source: 'person', invert: false, softness: 0 })
+  const before = start(showing({ ...all.list[0]! }, all, { '3:merge': { x: 1, y: 2 } }))
+  const saved = { id: 'mine', name: 'Mine', recipe: pictureOfDoc(before.present) }
+  const { present, past } = reduce(before, { type: 'apply', doc: presetDoc(saved) })
+  expect(present.canvas).toEqual(before.present.canvas)
+  expect(present.source).toMatchObject({ kind: 'preset', id: 'mine' })
+  expect(past).toHaveLength(0)
+})

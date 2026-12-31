@@ -167,7 +167,7 @@ test('brings back the Flow branches, their selection, switched off effects and n
   await page.mouse.down()
   await page.mouse.move(title.x + 60, title.y + 90, { steps: 5 })
   await page.mouse.up()
-  await kept(page, '"selected":1')
+  await kept(page, '"chosen":"2"')
   await kept(page, ':output":{')
   const moved = await node(page, 'Output, branch 2').evaluate((element) => element.style.transform)
 
@@ -176,7 +176,7 @@ test('brings back the Flow branches, their selection, switched off effects and n
   await expect(node(page, 'Output, branch 2')).toBeVisible()
   await expect(grain.getByRole('switch', { name: 'Bypass' })).toBeChecked()
   await expect.poll(() => node(page, 'Output, branch 2').evaluate((element) => element.style.transform)).toBe(moved)
-  await expect.poll(async () => (await stored(page, 'settings'))?.selected).toBe(1)
+  await expect.poll(async () => (await stored<{ canvas?: { chosen?: string } }>(page, 'settings'))?.canvas?.chosen).toBe('2')
 })
 
 test('keeps nothing of the sample as it came', async ({ page }) => {
