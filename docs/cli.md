@@ -90,7 +90,7 @@ A recipe of version 2 draws finished pictures over one another. It lists nodes: 
 - `mask` says where the top input shows: `person`, `background`, `light`, `dark`, `gradient` (with `angle` and `shape`) or `shape` (painted `strokes`), each with `invert` and `softness`.
 - A merge takes effects in `post`, and can go into another merge. A picture holds up to four looks and four merges.
 
-The command line draws such a recipe as it is: `--style`, `--preset`, `--set`, `--columns` and the color options are refused, because they would not say which look they mean. `grid` draws one look. SVG holds the sides that have an SVG form, without effects, and text holds one layer of one side; both say what they leave out.
+The command line draws such a recipe as it is: `--style`, `--preset`, `--set`, `--columns` and the color options are refused, because they would not say which look they mean. `grid` draws one look. SVG holds the sides that have an SVG form, without effects, and text holds one layer of one side; both say what they leave out. A recipe with no side in the asked form is refused. `--picture` needs a side with `"backdrop": "picture"`.
 
 ```sh
 portraitator render headshot.jpg --recipe merged.json
