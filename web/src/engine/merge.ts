@@ -123,16 +123,16 @@ export function movesIn(recipe: Recipe, registry: Registry): boolean {
   )
 }
 
-const idLength = 40
+export const longestId = 40
 
-function identifier(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !value || value.length > idLength) {
-    throw new RecipeError(field, `must be text of 1 to ${idLength} characters`)
+export function identifier(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !value || value.length > longestId) {
+    throw new RecipeError(field, `must be text of 1 to ${longestId} characters`)
   }
   return value
 }
 
-function flag(value: unknown, field: string): boolean {
+export function flag(value: unknown, field: string): boolean {
   if (typeof value !== 'boolean') throw new RecipeError(field, 'must be true or false')
   return value
 }
@@ -159,7 +159,7 @@ function strokes(value: unknown, field: string): readonly ShapeStroke[] {
   })
 }
 
-function mask(value: unknown, field: string): MergeMask {
+export function parseMask(value: unknown, field: string): MergeMask {
   const source = choice((value as Fields | null)?.source, `${field}.source`, maskSources)
   const own = source === 'gradient' ? ['angle', 'shape'] : source === 'shape' ? ['strokes'] : []
   const given = object(value, field, ['source', 'invert', 'softness', ...own])
@@ -219,7 +219,7 @@ function mergeNode(node: Fields, field: string, before: ReadonlySet<string>, reg
     inputs: [first!, second!],
     blend: choice(or(given.blend, 'normal'), `${field}.blend`, blends),
     opacity: number(or(given.opacity, 1), `${field}.opacity`, 0, 1),
-    ...(given.mask !== undefined && { mask: mask(given.mask, `${field}.mask`) }),
+    ...(given.mask !== undefined && { mask: parseMask(given.mask, `${field}.mask`) }),
     post: steps,
     seed: number(or(given.seed, 1), `${field}.seed`, 0, 0xffffffff, true),
   }

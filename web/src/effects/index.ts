@@ -1,4 +1,15 @@
-import { createRegistry, parseMerged, parseRecipe as parse, RecipeError, type AnyRecipe, type Recipe } from '../engine'
+import {
+  createRegistry,
+  graphOf as open,
+  parseGraph as parseNodes,
+  parseMerged,
+  parseRecipe as parse,
+  recipeOf as said,
+  RecipeError,
+  type AnyRecipe,
+  type Graph,
+  type Recipe,
+} from '../engine'
 import { adjustments } from './adjust'
 import { motion } from './motion'
 import { post } from './post'
@@ -44,3 +55,13 @@ export function parsePicture(input: unknown): AnyRecipe {
   if (version !== undefined && version !== 1) throw new RecipeError('version', 'must be 1, or 2 for a merged picture')
   return parseRecipe(input)
 }
+
+/** `parseGraph` for the shipped effects, whose style nodes also take the style aliases. */
+export const parseGraph = (input: unknown): Graph => parseNodes(input, registry, parseRecipe)
+
+/** A recipe of either version as a graph that draws the same pixels. */
+export const graphOf = (recipe: AnyRecipe): Graph => open(recipe, registry, parseRecipe)
+
+/** The recipe of version 1 or 2 that draws a graph's output, when one does. */
+export const recipeOf = (graph: Graph, has?: (picture: string) => boolean): AnyRecipe | undefined =>
+  said(graph, registry, parseRecipe, has)
