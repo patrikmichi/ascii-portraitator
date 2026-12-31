@@ -153,41 +153,17 @@ describe('projects', () => {
     expect(opened.frame!.crop).toEqual({ x: 50, y: 0, width: 100, height: 100 })
   })
 
-  it('open with every branch, its switched off effects and the places of the nodes', async () => {
-    const other = parseRecipe({ version: 1, style: { id: 'dither' } })
-    const bypassed = parseRecipe({ version: 1, style: { id: 'ascii' }, post: [{ id: 'grain' }] }).post
-    const saved = {
-      name: 'me.jpg',
-      mask: undefined,
-      cutout: false,
-      frame: undefined,
-      recipe: other,
-      branches: { branches: [recipe, other], selected: 1, bypassed: [[...bypassed], []] },
-      positions: { '2:output': { x: 40, y: -8 } },
-    }
-    const written = await writeProject(image, saved)
-    expect(JSON.parse(await written.text()).version).toBe(3)
-    const { photo: _, ...opened } = await readProject(written, decode)
-    expect(opened).toEqual(saved)
-  })
-
-  it('stay version 2 with one branch', async () => {
-    const saved = { name: 'me.jpg', mask: undefined, cutout: false, frame: undefined, recipe, branches: { branches: [recipe], selected: 0 } }
-    const written = JSON.parse(await (await writeProject(image, saved)).text())
-    expect(written.version).toBe(2)
-    expect(written.branches).toBeUndefined()
-  })
-
   const single = { name: 'me.jpg', mask: undefined, cutout: false, frame: undefined, recipe }
 
-  it('keep the switched off effects and the places of the nodes of one branch', async () => {
+  it('keep the switched off effects and the places of the nodes of one recipe', async () => {
     const bypassed = parseRecipe({ version: 1, style: { id: 'ascii' }, post: [{ id: 'grain' }] }).post
-    const saved = { ...single, branches: { branches: [recipe], selected: 0, bypassed: [bypassed] }, positions: { '1:output': { x: 40, y: -8 } } }
-    const written = await writeProject(image, saved)
+    const positions = { '1:output': { x: 40, y: -8 } }
+    const written = await writeProject(image, { ...single, bypassed, positions })
     // Still a version 2 file: who does not know these two fields draws the same picture.
-    expect(JSON.parse(await written.text())).toMatchObject({ version: 2, bypassed, positions: saved.positions })
-    const { photo: _, ...opened } = await readProject(written, decode)
-    expect(opened).toEqual(saved)
+    expect(JSON.parse(await written.text())).toMatchObject({ version: 2, bypassed, positions })
+    const opened = await readProject(written, decode)
+    expect(opened.branches).toMatchObject({ branches: [recipe], selected: 0, bypassed: [bypassed] })
+    expect(opened.positions).toEqual(positions)
   })
 
   it('of version 2 open with fields they do not know', async () => {
@@ -206,7 +182,8 @@ describe('projects', () => {
     for (const [content, reason] of [
       ['not json', 'damaged'],
       [{ ...good, format: 'other' }, 'damaged'],
-      [{ ...good, version: 5 }, 'newer version'],
+      [{ ...good, version: 6 }, 'newer version'],
+      [{ ...good, version: 5 }, 'cannot draw'],
       [{ ...good, version: 4 }, 'cannot draw'],
       [{ ...good, version: 3 }, 'cannot draw'],
       [{ ...good, version: 3, branches: [good.recipe, good.recipe], selected: 0, positions: { photo: { x: 'left' } } }, 'cannot draw'],

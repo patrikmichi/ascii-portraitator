@@ -4,8 +4,9 @@
  */
 import { parsePicture, parseRecipe } from '../../effects'
 import { maxLooks, maxMerges, type Blend, type MergedRecipe, type MergeMask, type MergeNode, type PostStep, type Recipe } from '../../engine'
+import { readSteps } from '../document/lens'
 import type { Doc } from '../history'
-import { inStep, nodeIds, pictureOf, shownOutput } from './merges'
+import { inStep, nodeIds, pictureOf } from './merges'
 
 export const mostBranches = maxLooks
 
@@ -125,7 +126,7 @@ export function removed(branches: Branches, id: number): Branches {
 /** A merge as a project holds it, which knows the nodes by their places: branches first, from 1. */
 export type SavedMerge = Omit<Merge, 'id'>
 
-/** What a project of several branches holds of them. */
+/** What projects and kept work of before hold of several branches. */
 export interface SavedBranches {
   branches: readonly Recipe[]
   selected: number
@@ -135,23 +136,6 @@ export interface SavedBranches {
   /** The place of the output that is shown, with merges. */
   output?: number
 }
-
-export function savedBranches(branches: Branches): SavedBranches {
-  const { list, selected, merges } = branches
-  const places = new Map(nodeIds(branches).map((id, i) => [id, i + 1]))
-  return {
-    branches: list.map(({ recipe }) => recipe),
-    selected: list.findIndex(({ id }) => id === selected),
-    ...(list.some(({ bypassed }) => bypassed) && { bypassed: list.map(({ bypassed }) => bypassed ?? []) }),
-    ...(merges && {
-      merges: merges.map(({ id: _, inputs, ...merge }) => ({ ...merge, inputs: [places.get(inputs[0])!, places.get(inputs[1])!] as const })),
-      output: places.get(shownOutput(branches))!,
-    }),
-  }
-}
-
-/** Effect steps as a recipe would hold them. */
-const readSteps = (steps: unknown): readonly PostStep[] => parseRecipe({ version: 1, style: { id: 'ascii' }, post: steps }).post
 
 /** The merges of a saved project, checked as the pictures they make. Throws where they make none. */
 function readMerges(branches: Branches, saved: unknown, output: unknown): Branches {

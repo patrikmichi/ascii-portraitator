@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseRecipe } from '../../../src/effects'
-import { added, applied, changed, mostBranches, readBranches, removed, savedBranches, select, selectedBranch, single } from '../../../src/editor/flow/branches'
+import { added, applied, changed, mostBranches, readBranches, removed, select, selectedBranch, single } from '../../../src/editor/flow/branches'
+import { savedBranches } from './saved'
 
 const recipe = (id: string, extra: object = {}) => parseRecipe({ version: 1, style: { id }, ...extra })
 const source = { kind: 'look' as const, id: 'one' }

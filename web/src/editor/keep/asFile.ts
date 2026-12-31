@@ -1,9 +1,6 @@
 /** The kept work as a file, read from the store and without the editor, which may be what failed. */
 import { brushing } from '../cutout/mask'
-import { viewOf } from '../document/state'
-import { savedBranches } from '../flow/branches'
-import { nodeIds } from '../flow/merges'
-import { renumbered } from '../flow/positions'
+import { savedNodes } from '../document/saved'
 import { download } from '../export/files'
 import { baseName } from '../export/formats'
 import { decodePicture } from '../background/picture'
@@ -16,7 +13,6 @@ async function projectOf({ name, photo, mask, cutout, doc }: Work) {
   const { photo: decoded } = await decodePhoto(photo, name)
   const picture = doc.picture && (await decodePicture(doc.picture.file, doc.picture))
   const { recipe, frame, turn, strokes } = doc
-  const { branches, positions } = viewOf(doc)!
   return writeProject(decoded.image, {
     name,
     mask: mask && strokes ? brushing(mask)(strokes) : mask,
@@ -25,10 +21,7 @@ async function projectOf({ name, photo, mask, cutout, doc }: Work) {
     turn,
     picture,
     recipe,
-    ...(doc.canvas && {
-      branches: savedBranches(branches),
-      positions: renumbered(positions, nodeIds(branches)),
-    }),
+    ...savedNodes(doc),
   })
 }
 

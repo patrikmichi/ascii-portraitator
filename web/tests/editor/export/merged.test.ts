@@ -1,6 +1,6 @@
 /** Merged pictures in project files, share links, saved looks and the work kept on the device. */
 import { afterEach, expect, test, vi } from 'vitest'
-import { added, savedBranches, single, type Branches } from '../../../src/editor/flow/branches'
+import { added, single, type Branches } from '../../../src/editor/flow/branches'
 import { mergeEffect, merged, pictureOf, setMerge } from '../../../src/editor/flow/merges'
 import { presetDoc, reduce, start, textsLeftOut, type Doc } from '../../../src/editor/history'
 import { readKept, settingsEntry } from '../../../src/editor/keep/record'
@@ -11,7 +11,9 @@ import { uncutNotices } from '../../../src/export'
 import { parseRecipe } from '../../../src/effects'
 import { looksIn, type MergedRecipe, type MergeMask } from '../../../src/engine'
 import { pictureOfDoc } from '../../../src/editor/document/picture'
+import { savedNodes } from '../../../src/editor/document/saved'
 import { showing, viewOf } from '../../../src/editor/document/state'
+import { savedBranches } from '../flow/saved'
 
 const source = { kind: 'look' as const, id: 'x' }
 const content = (style: string) => ({ recipe: parseRecipe({ version: 1, style: { id: style } }), source })
@@ -29,19 +31,12 @@ const decode: Decode = async () => image
 
 test('a project with merges is of a version that editors before them refuse, and opens with them', async () => {
   const all = branches()
-  const written = await writeProject(image, {
-    name: 'me',
-    mask: undefined,
-    cutout: false,
-    frame: undefined,
-    recipe: all.list[0]!.recipe,
-    branches: savedBranches(all),
-    positions: { '3:merge': { x: 1, y: 2 } },
-  })
-  expect(JSON.parse(await written.text()).version).toBe(4)
+  const doc = showing({ ...all.list[0]! }, all, { '3:merge': { x: 1, y: 2 } })
+  const written = await writeProject(image, { name: 'me', mask: undefined, cutout: false, frame: undefined, recipe: doc.recipe, ...savedNodes(doc) })
+  expect(JSON.parse(await written.text()).version).toBe(5)
   const opened = await readProject(written, decode)
-  expect(opened.branches).toEqual(savedBranches(all))
-  expect(opened.positions).toEqual({ '3:merge': { x: 1, y: 2 } })
+  expect(opened.canvas).toEqual(doc.canvas)
+  expect(opened.marks?.['3']?.bypassed).toEqual(all.merges![0]!.bypassed)
 })
 
 const address = { origin: 'https://example.test', hostname: 'example.test', pathname: '/' }
@@ -157,12 +152,12 @@ test('the work kept on the device holds merges, under a number that editors befo
   const all = branches()
   const doc: Doc = showing({ ...all.list[0]! }, all)
   const entry = (given: Doc) => settingsEntry({ doc: given, cutout: false }, 'p')
-  expect(entry(doc).version).toBe(2)
+  expect(entry(doc).version).toBe(3)
   expect(entry({ ...all.list[0]! }).version).toBe(1)
   const photo = { id: 'p', name: 'me.png', blob: new Blob() }
   const read = readKept({ photo, settings: JSON.parse(JSON.stringify(entry(doc))), mask: undefined, picture: undefined })
   expect(read.kind).toBe('work')
   if (read.kind !== 'work') return
   expect(savedBranches(viewOf(read.work.doc)!.branches)).toEqual(savedBranches(all))
-  expect(readKept({ photo, settings: { ...entry(doc), version: 3 }, mask: undefined, picture: undefined })).toEqual({ kind: 'newer' })
+  expect(readKept({ photo, settings: { ...entry(doc), version: 4 }, mask: undefined, picture: undefined })).toEqual({ kind: 'newer' })
 })

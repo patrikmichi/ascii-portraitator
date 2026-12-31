@@ -24,16 +24,17 @@ import { cutoutWanted, useCutout, type CutResult } from './cutout/useCutout'
 import { foundMask } from './cutout/mask'
 import type { Frame } from './frame/crop'
 import { FrameSettings } from './frame/FrameSettings'
-import { readBranches, savedBranches, single } from './flow/branches'
+import { readBranches, single } from './flow/branches'
 import { EffectList } from './flow/EffectList'
 import { FlowLoader } from './flow/FlowLoader'
 import type { FlowControl } from './flow/FlowView'
 import { leavesOf, nodeIds, outputs, pictureOf as nodePicture, shownOutput } from './flow/merges'
 import { SidePicker } from './SidePicker'
-import { renumbered, type Positions } from './flow/positions'
+import type { Positions } from './flow/positions'
 import { committed, openedDoc, presetDoc, reduce, start, textsLeftOut, type Doc, type Source } from './history'
 import { pictureOfDoc } from './document/picture'
-import { showing, viewOf } from './document/state'
+import { savedNodes } from './document/saved'
+import { showing, viewOf, withCanvas } from './document/state'
 import { showInPanel } from './inspector/showInPanel'
 import { GuideContext, type GuideControl } from './guides/context'
 import { hasGuides } from './guides/guides'
@@ -261,11 +262,18 @@ export function App({ session }: { session: Session }) {
   const arriving = useRef<Arrival>(undefined)
   const { setOn } = cutout
   const restore = useCallback(
-    ({ recipe, frame, turn, picture, cutout, branches, positions }: Project, image: ImageData) => {
+    ({ recipe, frame, turn, picture, cutout, branches, positions, canvas, marks }: Project, image: ImageData) => {
       const doc = openedDoc('Saved project', recipe, frame, turn, picture && pictureOf(picture))
       const source = (recipe: Recipe): Source => ({ kind: 'opened', id: '', opened: { name: 'Saved project', recipe } })
-      const graph = branches ? readBranches(branches, source) : positions && single(doc)
-      arriving.current = { image, doc: graph ? showing(doc, graph, positions) : doc }
+      const chosen = canvas?.chosen ?? ''
+      arriving.current = {
+        image,
+        doc: canvas
+          ? withCanvas(doc, canvas, { ...marks, [chosen]: { ...marks?.[chosen], source: doc.source } })
+          : branches
+            ? showing(doc, readBranches(branches, source), positions)
+            : doc,
+      }
       setOn(cutout)
     },
     [setOn],
@@ -663,9 +671,7 @@ export function App({ session }: { session: Session }) {
     // A picture that has just come back may still be decoding.
     const own = held && (decoding ? await decodePicture(held.file, held) : picture)
     const brushed = strokes && cutout.kept ? await paintOver(cutout.kept, strokes) : undefined
-    const saved = viewOf(settled)!
-    const graph = { branches: savedBranches(saved.branches), positions: renumbered(saved.positions, nodeIds(saved.branches)) }
-    const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own, graph)
+    const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own, savedNodes(settled))
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
 

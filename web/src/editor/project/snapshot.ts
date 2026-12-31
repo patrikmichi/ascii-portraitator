@@ -15,5 +15,5 @@ export const snapshot = (
   recipe: Recipe,
   turn?: Turn,
   picture?: Bitmap,
-  graph?: Pick<Project, 'branches' | 'positions'>,
-): Project => ({ name, mask: brushed ?? foundMask(cutout.kept), cutout: cutout.on, frame, recipe, turn, picture, ...graph })
+  nodes?: Pick<Project, 'positions' | 'bypassed' | 'canvas' | 'marks'>,
+): Project => ({ name, mask: brushed ?? foundMask(cutout.kept), cutout: cutout.on, frame, recipe, turn, picture, ...nodes })

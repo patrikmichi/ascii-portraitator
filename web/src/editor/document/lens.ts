@@ -4,7 +4,7 @@
  * written back into those nodes, and every other node stays as it is.
  */
 import { parseRecipe, recipeOf } from '../../effects'
-import { isMerged, loopSeconds, secondsIn, type Graph, type GraphNode, type NodeOf, type Recipe } from '../../engine'
+import { isMerged, loopSeconds, secondsIn, type Graph, type GraphNode, type NodeOf, type PostStep, type Recipe } from '../../engine'
 import { connect, freeId, idsOf, wiresInto } from '../canvas/edit'
 
 export type Tail = NodeOf<'text'> | NodeOf<'effect'>
@@ -32,6 +32,9 @@ export function kept<T>(value: T): T {
   if (held.size > 64) held.delete(held.keys().next().value!)
   return found ?? value
 }
+
+/** Effect steps from outside, checked as a recipe's are. */
+export const readSteps = (steps: unknown): readonly PostStep[] => parseRecipe({ version: 1, style: { id: 'ascii' }, post: steps }).post
 
 export const nodeOf = (graph: Graph, id: string | undefined): GraphNode | undefined => graph.nodes.find((node) => node.id === id)
 

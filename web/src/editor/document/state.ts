@@ -32,7 +32,7 @@ export function viewOf(doc: Doc): Branched | undefined {
 }
 
 /** The document with the chosen style's settings taken from its nodes and from what is known of them. */
-function read(doc: Doc, canvas: Canvas, marks: Marks): Doc {
+export function withCanvas(doc: Doc, canvas: Canvas, marks: Marks): Doc {
   const id = chosenStyle(canvas.graph, canvas.chosen)
   const chain = chainOf(canvas.graph, id)
   if (!chain) return { ...doc, canvas, marks }
@@ -45,7 +45,7 @@ function read(doc: Doc, canvas: Canvas, marks: Marks): Doc {
 export function onCanvas(doc: Doc, change: (canvas: Canvas) => Canvas): Doc {
   const made = doc.canvas ? { canvas: doc.canvas, marks: marksOf(doc) } : canvasOf(single(doc))
   const next = change(made.canvas)
-  return next === made.canvas ? doc : read(doc, next, made.marks)
+  return next === made.canvas ? doc : withCanvas(doc, next, made.marks)
 }
 
 /** The document of branches, showing the selected one. */

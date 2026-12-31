@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest'
 import { parsePicture, parseRecipe } from '../../../src/effects'
 import { isMerged, secondsIn, type MergedRecipe, type Recipe } from '../../../src/engine'
-import { added, readBranches, removed, savedBranches, single, unmerged, type Branches } from '../../../src/editor/flow/branches'
+import { added, readBranches, removed, single, unmerged, type Branches } from '../../../src/editor/flow/branches'
 import {
   branchesFrom,
   leavesOf,
@@ -22,6 +22,7 @@ import {
 } from '../../../src/editor/flow/merges'
 import { committed, openedDoc, reduce, start, type Doc, type History } from '../../../src/editor/history'
 import { showing, viewOf } from '../../../src/editor/document/state'
+import { savedBranches } from './saved'
 
 const recipe = (style: string, changes: object = {}): Recipe => parseRecipe({ version: 1, style: { id: style }, ...changes })
 const source = { kind: 'look' as const, id: 'x' }
