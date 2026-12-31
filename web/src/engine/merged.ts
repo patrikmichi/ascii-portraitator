@@ -276,24 +276,25 @@ export function createMerger(host: MergeHost) {
     const slot = slotOf(id, whole, region)
     const matte = each.mask && (await matteFor(photo, picture, each.mask, options))
 
-    /** The two inputs laid over one another at one size. */
-    const merged = async (at: SideOptions, size: { width: number; height: number }): Promise<Made> => {
+    /** The two inputs laid over one another at one size, or what `slot` still holds of them. */
+    const merged = async (at: SideOptions, size: { width: number; height: number }, slot?: string): Promise<Made> => {
       const first = await node(photo, picture, each.inputs[0], at, sides)
       const second = await node(photo, picture, each.inputs[1], at, sides)
       const key = JSON.stringify([first.key, second.key, each.blend, each.opacity, each.mask])
-      const drawn = blend(first.drawn, second.drawn, each, matte, size)
+      const made = (slot !== undefined && found(sides, slot, key)) || {
+        drawn: blend(first.drawn, second.drawn, each, matte, size),
+        key,
+        temporary: true,
+      }
       done(first)
       done(second)
-      return { drawn, key, temporary: true }
+      return made
     }
 
     const full = { ...options, region: region && area }
     if (!effects.length) {
-      const made = await merged(full, whole)
-      const same = found(sides, slot, made.key)
-      if (!same) return keep(sides, slot, id, made.key, made.drawn)
-      done(made)
-      return same
+      const made = await merged(full, whole, slot)
+      return made.temporary ? keep(sides, slot, id, made.key, made.drawn) : made
     }
 
     // Effects that read a reduced copy of the whole picture have it drawn at that size.

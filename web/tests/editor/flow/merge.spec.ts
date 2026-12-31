@@ -258,11 +258,9 @@ test('has no serious accessibility problem in either theme', async ({ page }) =>
       .map(({ id, nodes }) => `${id}: ${nodes.map((each) => each.target.join(' ')).join(', ')}`)
   const theme = page.getByRole('button', { name: /^Switch to (light|dark) theme$/ })
   for (let i = 0; i < 2; i++) {
-    await page.screenshot({ path: `${process.env.SHOTS}/flow-${i}.png` })
     expect(await problems()).toEqual([])
     await button(page, 'Studio').click()
     await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
-    await page.screenshot({ path: `${process.env.SHOTS}/studio-${i}.png` })
     expect(await problems()).toEqual([])
     await button(page, 'Flow').click()
     await still(page)

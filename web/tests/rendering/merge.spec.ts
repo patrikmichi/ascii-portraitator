@@ -202,7 +202,7 @@ test('a side is drawn once for its own preview and for the merge, and again only
   )
   // The sides are there already, so the merge blends them and draws nothing else.
   expect(calls.both).toBeLessThan(Math.min(calls.left, calls.right))
-  // Only the finished picture is put on the canvas again.
+  // Nothing is blended again, so only the finished picture is put on the canvas.
   expect(calls.again).toBeLessThan(calls.both)
   expect(calls.one).toBeGreaterThan(calls.both)
   expect(calls.one).toBeLessThan(calls.left + calls.right)
