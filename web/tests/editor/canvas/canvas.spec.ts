@@ -568,6 +568,8 @@ test.describe('at 390px by touch', () => {
 
   test('gathers several by taps', async ({ page }) => {
     await open(page)
+    // The first view is of the shown node, and these two are off to its side.
+    await button(page, 'Fit').tap()
     await button(page, 'Select several').tap()
     await title(page, 'Photo').tap()
     await title(page, 'Style ASCII').tap()
