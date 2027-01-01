@@ -642,10 +642,11 @@ export function App({ session }: { session: Session }) {
   /** What Studio draws: the merged picture where the selected branch goes into one. */
   const artwork = pictureOfDoc(present)
   const playable = moves(artwork)
-  // Nothing left to play: the picture is the still one again.
+  // Nothing left to play: the picture is the still one again. Also on coming back from Flow, where
+  // another node than the shown one may have been playing.
   useEffect(() => {
     if (!playable) clock.stop()
-  }, [playable, clock])
+  }, [playable, flowing, clock])
   // Cropping and brushing hold the picture still.
   const spaced = playable && !cropping && !brush
   useEffect(() => {

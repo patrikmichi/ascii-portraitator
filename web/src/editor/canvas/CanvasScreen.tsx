@@ -41,7 +41,6 @@ import './canvas.css'
 import { paper, type Example } from './starters'
 import { Examples } from './Examples'
 import { namesOf, portName } from './describe'
-import { jobGraph } from './jobs'
 import { connect, disconnect, freePort, insert, portsOf, refusal, remove, wiresInto, type Wire } from './edit'
 import { cardWidth, leftToRight, placesOf } from './layout'
 import { bringsMotion } from './nodeRecipes'
@@ -309,7 +308,8 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favo
   const { store: previews, retry } = usePreviews(graph, names, photo, pictures, unopened, rank, clock)
 
   const playing = usePlaying(clock)
-  const shownMoves = useMemo(() => graph.output !== undefined && jobGraph(graph, graph.output).nodes.some(bringsMotion), [graph])
+  // Of any node, so that the row of the controls does not come and go with what is selected.
+  const animated = useMemo(() => graph.nodes.some(bringsMotion), [graph])
   const frame = photo ? exportSize('original', photo) : { width: 1, height: 1 }
   const height = Math.round(Math.min(170, (222 * frame.height) / frame.width))
   const width = Math.round(Math.min(222, (height * frame.width) / frame.height))
@@ -736,7 +736,7 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favo
             </div>
           )}
           <div className="flex shrink-0 flex-col items-center gap-2 border-t p-2">
-            {(shownMoves || playing) && <PlayBar clock={clock} seconds={loopOf(graph)} />}
+            {(animated || playing) && <PlayBar clock={clock} seconds={loopOf(graph)} />}
             <ActionBar className="justify-center border-0 p-0 shadow-none narrow:gap-0">
               <Button disabled={disabled} onClick={() => openMenu()}>
                 <PlusIcon />

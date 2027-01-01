@@ -209,6 +209,26 @@ test('moves the layer a saved code rain is picked for, and no other', async ({ p
   await expect(page.getByRole('switch', { name: /^Falling code.*layer 1/ })).not.toBeChecked()
 })
 
+test('stops the time on the way from Flow to a still picture', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Flow', exact: true }).click()
+  // A node that moves, wired to nothing that is shown.
+  const panel = page.getByRole('navigation', { name: 'Nodes to add' })
+  await panel.getByRole('combobox').fill('effects grain')
+  await page.keyboard.press('Enter')
+  const node = page.locator('.react-flow__node').filter({ hasText: 'Grain' })
+  await node.getByRole('button', { name: 'Use the photo' }).click()
+  await node.getByRole('heading').click()
+  await page.getByRole('complementary', { name: 'Node settings' }).getByRole('slider', { name: 'Speed' }).press('End')
+  await page.getByRole('button', { name: 'Play' }).click()
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
+  await page.getByRole('button', { name: 'Studio', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Flow', exact: true }).click()
+  await node.getByRole('heading').click()
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible()
+})
+
 test('offers to draw a node of Flow again after its preview failed', async ({ page }) => {
   // The next picture asked of the drawing worker is answered with a failure instead.
   await page.addInitScript(() => {

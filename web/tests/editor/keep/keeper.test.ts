@@ -38,7 +38,7 @@ test('writes each part only when it is another', async () => {
   await tick()
   keeper.save(first)
   keeper.save({ ...first, doc: written({ ...first.doc, recipe: recipe(100) }) })
-  expect(writes.map(({ entries }) => keys(entries))).toEqual([['mask', 'photo', 'picture', 'settings'], ['settings']])
+  expect(writes.map(({ entries }) => keys(entries))).toEqual([['mask', 'photo', 'picture', 'pictures', 'settings'], ['settings']])
 })
 
 test('removes the stored background picture once there is none', async () => {
@@ -62,7 +62,7 @@ test('holds the settings of a photo back until it has arrived, and writes it in 
   keeper.save({ ...first, doc: written({ ...first.doc, recipe: recipe(100) }) })
   expect(writes).toHaveLength(1)
   keeper.save({ ...first, doc: written({ ...first.doc, recipe: recipe(110) }) }, true)
-  expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'picture', 'settings'])
+  expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'picture', 'pictures', 'settings'])
 })
 
 test('holds the settings back while a mask is on its way too', async () => {
@@ -79,6 +79,13 @@ test('holds the settings back while a mask is on its way too', async () => {
   writes[1]!.done()
   await tick()
   expect(keys(writes[2]!.entries)).toEqual(['settings'])
+})
+
+test('leaves no picture of the work before in the store, also when it does not know what that held', () => {
+  const { writes, write } = store()
+  createKeeper(write, () => {}).save(state(90))
+  expect('pictures' in writes[0]!.entries).toBe(true)
+  expect(writes[0]!.entries.pictures).toBeUndefined()
 })
 
 test('removes the stored mask once there is none', async () => {
@@ -102,7 +109,7 @@ test('writes everything again after a failure, and says when it is kept once mor
   writes[0]!.fail()
   await tick()
   keeper.save(first)
-  expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'picture', 'settings'])
+  expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'picture', 'pictures', 'settings'])
   writes[1]!.done()
   await tick()
   expect(told).toEqual([true, false])

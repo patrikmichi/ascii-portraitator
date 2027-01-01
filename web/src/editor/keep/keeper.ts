@@ -68,7 +68,8 @@ export function createKeeper(write: Write, told: (error: unknown) => void, start
       return held ? [[name, { file: held.file, tone: held.tone, shape: held.shape }] as const] : []
     })
     const names = pictures.length ? pictures.map(([name]) => name).join() : undefined
-    if (names !== sent.pictures || (another && names !== undefined)) entries.pictures = names === undefined ? undefined : Object.fromEntries(pictures)
+    // Another photo writes them in any case, so that none of the work before it stays.
+    if (names !== sent.pictures || another) entries.pictures = names === undefined ? undefined : Object.fromEntries(pictures)
     const settings = settingsEntry(state, photo.id)
     const text = JSON.stringify(settings)
     if (another || text !== sent.settings) entries.settings = settings
