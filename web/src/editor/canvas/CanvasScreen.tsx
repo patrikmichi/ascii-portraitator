@@ -91,6 +91,9 @@ interface Menu {
   fitting?: Fitting
 }
 
+/** The smallest zoom at which the words on a card are read. */
+const legibleZoom = 0.8
+
 /** Why the wire being dragged cannot be, at the top of the canvas while the pointer is on a port. */
 function Refusal({ graph }: { graph: Graph }) {
   const why = useConnection((connection) => {
@@ -553,11 +556,19 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favo
 
   // A canvas that comes with nodes is shown whole once, when they have their sizes.
   const fitted = useRef(false)
-  const fit = () => void reactFlow.fitView({ padding: '32px', maxZoom: 1, minZoom })
+  const fit = () => reactFlow.fitView({ padding: '32px', maxZoom: 1, minZoom })
+  /** All of it, or on a narrow screen that cannot be read so, the shown node and what is around it. */
+  const firstView = async () => {
+    await fit()
+    const shown = graph.output === undefined ? undefined : reactFlow.getNode(graph.output)
+    if (!stacked || !shown || reactFlow.getZoom() >= legibleZoom) return
+    const { width, height } = sizes[shown.id]!
+    await reactFlow.setCenter(shown.position.x + width / 2, shown.position.y + height / 2, { zoom: legibleZoom })
+  }
   useEffect(() => {
     if (fitted.current || !graph.nodes.every(({ id }) => sizes[id])) return
     fitted.current = true
-    if (graph.nodes.length) fit()
+    if (graph.nodes.length) void firstView()
   }, [graph, sizes])
 
   /** Puts an example in the place of what is on the canvas, as one step. */
@@ -751,12 +762,12 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favo
                 disabled={disabled}
                 onClick={() => {
                   apply({ ...latest.current, positions: placesOf({ graph: latest.current.graph, positions: {} }) })
-                  requestAnimationFrame(fit)
+                  requestAnimationFrame(() => void fit())
                 }}
               >
                 <LayoutGridIcon />
               </IconButton>
-              <IconButton label="Fit" onClick={fit}>
+              <IconButton label="Fit" onClick={() => void fit()}>
                 <MaximizeIcon />
               </IconButton>
             </ActionBar>

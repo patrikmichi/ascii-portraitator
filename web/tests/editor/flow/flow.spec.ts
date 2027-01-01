@@ -418,6 +418,23 @@ test('starts from each of three examples, each one step', async ({ page }) => {
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 
+  test('opens at a size that is read, on the shown node, and shows all of it on Fit', async ({ page }) => {
+    await openSample(page)
+    await openFlow(page)
+    const zoom = () => page.locator('.react-flow__viewport').evaluate((view) => new DOMMatrix(getComputedStyle(view).transform).a)
+    await expect.poll(zoom).toBe(0.8)
+    const pane = (await page.locator('.react-flow').boundingBox())!
+    const shown = (await nodes(page).filter({ hasText: 'Shown' }).boundingBox())!
+    expect(Math.abs(shown.x + shown.width / 2 - (pane.x + pane.width / 2))).toBeLessThan(2)
+    await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/flow-390-first.png` })
+    await button(page, 'Fit').tap()
+    await expect.poll(zoom).toBeLessThan(0.8)
+    for (const card of await nodes(page).all()) {
+      const { x, width } = (await card.boundingBox())!
+      expect(x >= 0 && x + width <= 390).toBe(true)
+    }
+  })
+
   test('builds two styles into a merge by touch, with settings in a sheet', async ({ page }) => {
     await openSample(page)
     await openFlow(page)
