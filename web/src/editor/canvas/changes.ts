@@ -1,11 +1,13 @@
 /** Changes to a canvas as a whole: the graph, where its nodes stand, and which of them are chosen. */
 import { graphOf } from '../../effects'
-import { outputOf, wiresOf, type Bitmap, type Graph, type GraphNode, type NodeOf } from '../../engine'
+import { isGraph, outputOf, wiresOf, type Bitmap, type Graph, type GraphNode, type NodeOf, type Picturable } from '../../engine'
 import type { Entry } from './catalog'
 import { add, addGroup, connect, copy, freePort, full, insert, paste, portsOf, update, wiresInto, type Wire } from './edit'
 import { styleFields } from './nodeRecipes'
 import { boxesOf, cardWidth, freePlace, heightOf, placesOf, type Box } from './layout'
 import type { Canvas, Place } from './types'
+
+const nodesOf = (look: Picturable) => (isGraph(look) ? look : graphOf(look))
 
 /** Whether a node's picture can be the one the editor shows. */
 const shows = (node: GraphNode) => outputOf(node.type) === 'picture' || node.type === 'preview' || node.type === 'export'
@@ -87,7 +89,7 @@ export function addEntry(canvas: Canvas, entry: Entry, target: Target): Added | 
 
   if ('look' in entry) {
     const { wire, from, into } = target
-    const group = addGroup(graph, graphOf(entry.look.recipe), wire?.from ?? from)
+    const group = addGroup(graph, nodesOf(entry.look.recipe), wire?.from ?? from)
     if (!group) return full(graph, 'style') ?? full(graph, 'photo') ?? 'This look does not fit the canvas.'
     let next = group.graph
     const out = wire ?? into
@@ -113,7 +115,7 @@ export function addEntry(canvas: Canvas, entry: Entry, target: Target): Added | 
 /** A style entry or a look let go over a style node gives it that style, and leaves its wires. */
 export function restyle(canvas: Canvas, id: string, entry: Entry): Canvas | undefined {
   if ('look' in entry) {
-    const styles = graphOf(entry.look.recipe).nodes.filter((node) => node.type === 'style')
+    const styles = nodesOf(entry.look.recipe).nodes.filter((node) => node.type === 'style')
     if (styles.length !== 1) return
     const { id: _, type: __, input: ___, ...fields } = styles[0] as NodeOf<'style'>
     return { ...canvas, graph: update<'style'>(canvas.graph, id, fields) }

@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest'
 import { initialDoc, lookDoc } from '../../src/editor/catalog'
-import { added } from '../../src/editor/flow/branches'
+import { readBranches } from '../../src/editor/document/old'
 import { committed, openedDoc, reduce, start, type Action, type History } from '../../src/editor/history'
 import { looks } from '../../src/looks'
-import { viewOf } from '../../src/editor/document/state'
+import { showing } from '../../src/editor/document/state'
 
 const after = (...actions: Action[]): History => actions.reduce(reduce, start(initialDoc))
 
@@ -243,70 +243,38 @@ it('takes a background picture as a step, keeps it through looks and the next ph
   expect(reduce(chosen, { type: 'reset', recipe: initialDoc.recipe }).present.picture).toBeUndefined()
 })
 
-const addBranch: Action = {
-  type: 'branches',
-  update: (branches) => added(branches, lookDoc(looks.find((look) => look.id === 'a-phosphor')!)),
-}
-const styleOf = (history: History) => history.present.recipe.style.id
-const branchesOf = (history: History) => viewOf(history.present)!.branches.list
+const phosphorLook = lookDoc(looks.find((look) => look.id === 'a-phosphor')!)
+/** The first look and another beside it, as a saved project of two brings them. */
+const two = () =>
+  start(showing(initialDoc, readBranches({ branches: [initialDoc.recipe, phosphorLook.recipe], selected: 1 }, () => initialDoc.source)))
+const from = (history: History, ...actions: Action[]): History => actions.reduce(reduce, history)
+const choose = (style: string): Action => ({ type: 'canvas', update: (canvas) => ({ ...canvas, chosen: style }) })
+const styleNodes = (history: History) => history.present.canvas!.graph.nodes.filter((node) => node.type === 'style')
 
-it('adds a branch as one step, and shows it', () => {
-  const two = after(addBranch)
-  expect(two.past).toHaveLength(1)
-  expect(branchesOf(two)).toHaveLength(2)
-  expect(two.present.recipe).toEqual(branchesOf(two)[1]!.recipe)
-  expect(reduce(two, { type: 'undo' }).present).toBe(initialDoc)
+it('writes a change to the style shown, and the shared settings to all', () => {
+  const changed = from(two(), faceDetail(0.9), choose('1'), { type: 'edit', update: (recipe) => ({ ...recipe, seed: 7 }) })
+  expect(styleNodes(changed).map(({ seed }) => seed === 7)).toEqual([true, false])
+  expect(changed.present.canvas!.graph.nodes.filter((node) => node.type === 'adjust')).toMatchObject([{ faceDetail: 0.9 }])
+  expect(changed.past).toHaveLength(2)
 })
 
-it('writes a change to the branch shown, and the shared settings to all', () => {
-  const two = after(addBranch, faceDetail(0.9), { type: 'select', id: 1 }, {
-    type: 'edit',
-    update: (recipe) => ({ ...recipe, seed: 7 }),
-  })
-  expect(branchesOf(two).map(({ recipe }) => [recipe.seed === 7, recipe.faceDetail])).toEqual([[true, 0.9], [false, 0.9]])
-  const undone = reduce(two, { type: 'undo' })
-  expect(branchesOf(undone)[0]!.recipe.seed).toBe(initialDoc.recipe.seed)
+it('chooses another style without a step, keeping a change still being made', () => {
+  const chosen = from(two(), faceDetail(0.9, true), choose('1'))
+  expect(chosen.past).toHaveLength(1)
+  expect(chosen.present.recipe.style.id).toBe(initialDoc.recipe.style.id)
 })
 
-it('selects without a step, keeping a change still being made', () => {
-  const two = after(addBranch, faceDetail(0.9, true), { type: 'select', id: 1 })
-  expect(two.past).toHaveLength(2)
-  expect(styleOf(two)).toBe(initialDoc.recipe.style.id)
-  expect(reduce(two, { type: 'select', id: 1 })).toBe(two)
-  expect(reduce(two, { type: 'select', id: 9 })).toEqual(two)
-})
-
-it('keeps the shared settings when a look is applied to one of several branches', () => {
+it('keeps the shared settings when a look is applied to one of several styles', () => {
   const look = openedDoc('Shared look', { ...initialDoc.recipe, faceDetail: 0 })
-  const two = after(faceDetail(0.9), addBranch, { type: 'apply', doc: look })
-  expect(two.present.recipe.faceDetail).toBe(0.9)
-  expect(two.present.source).toBe(look.source)
-  expect(branchesOf(two)).toHaveLength(2)
+  const applied = from(two(), faceDetail(0.9), { type: 'apply', doc: look })
+  expect(applied.present.recipe.faceDetail).toBe(0.9)
+  expect(applied.present.source).toBe(look.source)
+  expect(styleNodes(applied)).toHaveLength(2)
 })
 
-it('switches an effect off and on again as it was, each a step, and takes it away', () => {
-  const [step] = phosphor.present.recipe.post
-  const off = reduce(phosphor, { type: 'step', id: step!.id, to: 'off' })
-  expect(off.present.recipe.post).not.toContain(step)
-  expect(off.present.bypassed).toEqual([step])
-  const on = reduce(off, { type: 'step', id: step!.id, to: 'on' })
-  expect(on.present.recipe.post).toEqual(phosphor.present.recipe.post)
-  expect(on.present.bypassed).toBeUndefined()
-  const gone = reduce(off, { type: 'step', id: step!.id, to: 'gone' })
-  expect(gone.present.bypassed).toBeUndefined()
-  expect(gone.past).toHaveLength(2)
-  expect(reduce(gone, { type: 'undo' }).present.bypassed).toEqual([step])
+it('keeps every style through a reset and another photo', () => {
+  const kept = from(two(), { type: 'reset', recipe: initialDoc.recipe }, { type: 'photo' })
+  expect(styleNodes(kept)).toHaveLength(2)
+  expect(kept.present.recipe.style.id).toBe(initialDoc.recipe.style.id)
 })
 
-it('keeps the branches through a reset and another photo', () => {
-  const two = after(addBranch, { type: 'reset', recipe: initialDoc.recipe }, { type: 'photo' })
-  expect(branchesOf(two)).toHaveLength(2)
-  expect(two.present.recipe.style.id).toBe(initialDoc.recipe.style.id)
-})
-
-it('switches on an effect the look does not have, as made', () => {
-  const history = after({ type: 'step', id: 'kaleidoscope', to: 'on' })
-  expect(history.present.recipe.post.map(({ id }) => id)).toContain('kaleidoscope')
-  expect(history.past).toHaveLength(1)
-  expect(reduce(history, { type: 'step', id: 'kaleidoscope', to: 'on' }).past).toHaveLength(1)
-})

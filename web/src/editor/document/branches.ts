@@ -1,21 +1,19 @@
 /**
- * Branches and merges as a graph, and a graph as branches where it is made of nothing else. The
- * forms saved with branches open through the first; the Flow screen that draws branches goes
- * through both.
+ * The looks of a saved form as a graph, and a graph that is one chain as the look it is.
  *
- * A card is a node of that screen, known by names such as `2:effect:grain`. A style or a merge is
- * the node of the graph named by its number; any other card is the node of its own name, unless
- * `ids` names another. A position is kept under the node of its card, and under the card's own name
- * where no node stands for it.
+ * A card is a name such as `1:effect:grain`, under which saved forms keep a node's place. A style
+ * or a merge is the node of the graph named by its number; any other card is the node of its own
+ * name, unless `ids` names another. A position is kept under the node of its card, and under the
+ * card's own name where no node stands for it.
  */
 import { parseRecipe } from '../../effects'
-import { loopSeconds, maxMerges, secondsIn, type Graph, type GraphNode, type MergeInput, type MergeMask, type NodeOf, type PostStep, type Recipe } from '../../engine'
-import type { Canvas, Place } from '../canvas/types'
+import { loopSeconds, secondsIn, type Graph, type GraphNode, type MergeInput, type PostStep, type Recipe } from '../../engine'
 import { freeId } from '../canvas/edit'
-import { mostBranches, type Branch, type Branches, type Merge } from '../flow/branches'
-import { outputs, shownOutput, treeOf } from '../flow/merges'
+import { placesOf } from '../canvas/layout'
+import type { Canvas, Place } from '../canvas/types'
 import type { Source } from '../history'
-import { chainOf, chosenStyle, follower, kept, nodeOf } from './lens'
+import { chainOf } from './lens'
+import { outputs, shownOutput, single, treeOf, type Branches } from './old'
 
 /** What Studio knows of a style or a merge and no node holds. */
 export interface Mark {
@@ -132,13 +130,6 @@ export function canvasOf(branches: Branches, positions: Positions = {}, names: I
   return { canvas: { graph, positions: placed(positions, ids), chosen: ids[`${branches.selected}:style:0`]! }, marks, ids }
 }
 
-export interface Branched {
-  branches: Branches
-  ids: Ids
-  /** The positions under the cards they belong to. */
-  positions: Positions
-}
-
 /** A graph written one way, whether a style's loop length is its own or the graph's. */
 function canonical({ nodes, output, seconds = loopSeconds.default }: Graph): string {
   const timed = nodes.map((node) => {
@@ -161,117 +152,43 @@ function flat(value: unknown, keys: Record<string, true> = {}): Record<string, t
   return keys
 }
 
-/**
- * The canvas as branches and merges, or nothing where it holds what they cannot say: then no
- * change made to branches would keep all of it.
- */
-export function branchesOf({ graph, positions, chosen }: Canvas, marks: Marks, source: (recipe: Recipe) => Source): Branched | undefined {
-  const styles = graph.nodes.filter((node) => node.type === 'style')
-  const merges = graph.nodes.filter((node) => node.type === 'merge')
-  const selected = chosenStyle(graph, chosen)
-  if (!selected || styles.length > mostBranches || merges.length > maxMerges) return
-  const all = [...styles, ...merges]
-  const counted = all.every(({ id }) => /^[1-9]\d{0,5}$/.test(id))
-  const numbers = new Map(all.map(({ id }, i) => [id, counted ? Number(id) : i + 1]))
-  const ids: Record<string, string> = {}
-  const named = (card: string, id: string) => {
-    if (nodeFor(card, {}) !== id) ids[card] = id
-  }
-  /** The number of the branch or merge that each node ends. */
-  const ends = new Map<string, number>()
-  const list: Branch[] = []
-  let adjust = false
-  for (const { id } of styles) {
-    const number = numbers.get(id)!
-    const chain = chainOf(graph, id)!
-    named(`${number}:style:0`, id)
-    if (chain.adjust) {
-      named('adjust', chain.adjust.id)
-      adjust = true
-    }
-    let texts = 0
-    for (const each of chain.tail) named(each.type === 'text' ? `${number}:text:${texts++}` : `${number}:effect:${each.effect}`, each.id)
-    ends.set(chain.tail.at(-1)?.id ?? id, number)
-    const mark = marks[id]
-    // The same object while it says the same, so that its nodes are not drawn again.
-    list.push(
-      kept<Branch>({
-        id: number,
-        recipe: chain.recipe,
-        source: mark?.source ?? source(chain.recipe),
-        ...(mark?.strength && { strength: mark.strength }),
-        ...(mark?.bypassed?.length && { bypassed: mark.bypassed }),
-      }),
-    )
-  }
-  const joined: Merge[] = []
-  // A merge may take one listed after it: each is read after what it takes in.
-  const ready: NodeOf<'merge'>[] = []
-  const waiting = new Set<string>()
-  const byId = new Map(graph.nodes.map((node) => [node.id, node]))
-  const visit = (id: string | undefined) => {
-    const node = byId.get(id ?? '')
-    if (node?.type === 'effect') return visit(node.input)
-    if (node?.type !== 'merge' || waiting.has(node.id)) return
-    waiting.add(node.id)
-    node.inputs.forEach(({ from }) => visit(from))
-    ready.push(node)
-  }
-  merges.forEach(({ id }) => visit(id))
-  for (const node of ready) {
-    const number = numbers.get(node.id)!
-    const [first, second] = node.inputs
-    const inputs = [ends.get(first?.from ?? ''), ends.get(second?.from ?? '')]
-    if (node.inputs.length !== 2 || inputs[0] === undefined || inputs[1] === undefined || inputs[0] === inputs[1]) return
-    let mask: MergeMask | undefined
-    if (second!.mask !== undefined) {
-      const held = nodeOf(graph, second!.mask) as NodeOf<'mask'>
-      const { id, type: _, input: __, ...settings } = held
-      mask = settings
-      named(`${number}:mask`, id)
-    }
-    const post: PostStep[] = []
-    let end = node.id
-    for (let next = follower(graph, end); next?.type === 'effect'; next = follower(graph, end)) {
-      post.push({ id: next.effect, scope: next.scope, params: next.params })
-      named(`${number}:effect:${next.effect}`, next.id)
-      end = next.id
-    }
-    named(`${number}:merge`, node.id)
-    ends.set(end, number)
-    const off = marks[node.id]?.bypassed
-    joined.push(kept<Merge>({
-      id: number,
-      inputs: [inputs[0], inputs[1]],
-      blend: second!.blend,
-      opacity: second!.opacity,
-      ...(mask && { mask }),
-      post,
-      seed: node.seed,
-      ...(off?.length && { bypassed: off }),
-    }))
-  }
-  // The list stands as the graph has the merges.
-  const listed = merges.map(({ id }) => joined.find((merge) => merge.id === numbers.get(id))!)
-  const exports = new Set<number>()
-  for (const node of graph.nodes) {
-    if (node.type !== 'export') continue
-    const number = ends.get(node.input ?? '')
-    if (number === undefined || exports.has(number)) return
-    exports.add(number)
-    named(`${number}:output`, node.id)
-    ends.set(node.id, number)
-  }
-  const branches: Branches = {
-    list,
-    selected: numbers.get(selected)!,
-    ...(listed.length && { merges: listed, output: ends.get(graph.output ?? '') }),
-  }
-  const tops = outputs(branches)
-  if ([...exports].some((id) => !tops.includes(id))) return
-  if (canonical(graphFor(branches, { ids, adjust, exports }).graph) !== canonical(graph)) return
-  const cards = new Map<string, string>(Object.entries(ids).map(([card, id]) => [id, card]))
-  for (const [id, number] of numbers) if (!cards.has(id)) cards.set(id, styles.some((node) => node.id === id) ? `${number}:style:0` : `${number}:merge`)
-  return { branches, ids, positions: Object.fromEntries(Object.entries(positions).map(([id, place]) => [cards.get(id) ?? id, place])) }
+/** A canvas as the one look that it is. */
+export interface Chained {
+  recipe: Recipe
+  /** The places under the names of the cards. */
+  positions: Positions
 }
 
+/**
+ * The canvas as one look over the photo, or nothing where it holds more: then only its graph says
+ * all of it. A node that only its place would bring back is given the one it is shown at.
+ */
+export function chainSaved(canvas: Canvas): Chained | undefined {
+  const { graph } = canvas
+  const [style, ...others] = graph.nodes.filter((node) => node.type === 'style')
+  const ends = graph.nodes.filter((node) => node.type === 'export')
+  if (!style || others.length || ends.length > 1) return
+  const chain = chainOf(graph, style.id)!
+  const cards: Record<string, string> = { '1:style:0': style.id }
+  const photo = graph.nodes.find((node) => node.type === 'photo')
+  if (photo) cards.photo = photo.id
+  if (chain.adjust) cards.adjust = chain.adjust.id
+  if (ends[0]) cards['1:output'] = ends[0].id
+  let texts = 0
+  for (const each of chain.tail) cards[each.type === 'text' ? `1:text:${texts++}` : `1:effect:${each.effect}`] = each.id
+  const ids = Object.fromEntries(Object.entries(cards).filter(([card, id]) => nodeFor(card, {}) !== id))
+  // Only the recipe is compared: where the look is from is no part of the graph.
+  const branches = single({ recipe: chain.recipe, source: { kind: 'look', id: '' } })
+  const made = graphFor(branches, { ids, adjust: chain.adjust !== undefined, exports: new Set(ends.length ? [1] : []) }).graph
+  if (canonical(made) !== canonical(graph)) return
+
+  const usual = parseRecipe({ version: 1, style: chain.recipe.style })
+  const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other)
+  const plain = same([chain.recipe.adjust, chain.recipe.faceDetail], [usual.adjust, usual.faceDetail])
+  // The export, and the adjustments where they are the usual ones, are brought back by their places alone.
+  const lost = [cards['1:output'], plain ? cards.adjust : undefined].filter((id) => id !== undefined && !canvas.positions[id])
+  const shown = lost.length ? placesOf(canvas) : canvas.positions
+  const places = { ...canvas.positions, ...Object.fromEntries(lost.map((id) => [id!, shown[id!]!])) }
+  const named = new Map(Object.entries(cards).map(([card, id]) => [id, card]))
+  return { recipe: chain.recipe, positions: Object.fromEntries(Object.entries(places).map(([id, place]) => [named.get(id) ?? id, place])) }
+}

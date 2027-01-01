@@ -1,6 +1,6 @@
 /** All that can be put on the canvas, by group, as the panel and the Add menu list it. */
 import { registry, styleGroups } from '../../effects'
-import { outputOf, type AnyRecipe, type NodeType, type PortType } from '../../engine'
+import { outputOf, type Picturable, type NodeType, type PortType } from '../../engine'
 import { typeNames } from './describe'
 import { takers, type NodeChoice } from './edit'
 
@@ -9,7 +9,7 @@ export interface CanvasLook {
   kind: 'look' | 'preset'
   id: string
   name: string
-  recipe: AnyRecipe
+  recipe: Picturable
 }
 
 export type Entry = { key: string; label: string; group: string } & ({ type: NodeType; choice?: NodeChoice } | { look: CanvasLook })

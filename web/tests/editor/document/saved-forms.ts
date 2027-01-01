@@ -1,6 +1,5 @@
 /** Branches as the projects and kept work of before hold them. */
-import type { Branches, SavedBranches } from '../../../src/editor/flow/branches'
-import { nodeIds, shownOutput } from '../../../src/editor/flow/merges'
+import { nodeIds, shownOutput, type Branches, type SavedBranches } from '../../../src/editor/document/old'
 
 export function savedBranches(branches: Branches): SavedBranches {
   const { list, selected, merges } = branches

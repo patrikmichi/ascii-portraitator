@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import { recipeOf } from '../../../src/effects'
 import type { Graph } from '../../../src/engine'
-import { branchesOf, canvasOf, nodeFor } from '../../../src/editor/document/branches'
+import { canvasOf, nodeFor } from '../../../src/editor/document/branches'
 import { chainOf, rewritten } from '../../../src/editor/document/lens'
-import { readBranches, type Branches } from '../../../src/editor/flow/branches'
-import { outputs } from '../../../src/editor/flow/merges'
-import { readPositions } from '../../../src/editor/flow/positions'
+import { readBranches, type Branches } from '../../../src/editor/document/old'
+import { outputs } from '../../../src/editor/document/old'
+import { readPositions } from '../../../src/editor/document/old'
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'))
 const expected = fixture('expected.json')
@@ -40,19 +40,6 @@ describe.each(names)('saved %s', (name) => {
   test('keeps the place of every card, under its node where it has one', () => {
     const { canvas, positions } = opened(name)
     for (const [card, place] of Object.entries(positions)) expect(canvas.positions[nodeFor(card, {})]).toEqual(place)
-  })
-
-  test('is read back as the branches and places it came from', () => {
-    const { branches, positions, canvas, marks } = opened(name)
-    const back = branchesOf(canvas, marks, source)!
-    expect(JSON.parse(JSON.stringify(back.branches))).toEqual(JSON.parse(JSON.stringify(branches)))
-    expect(back.positions).toEqual(positions)
-  })
-
-  test('gives the same branches each time it is read, so that their nodes are not drawn again', () => {
-    const { canvas, marks } = opened(name)
-    const [one, other] = [branchesOf(canvas, marks, source)!, branchesOf({ ...canvas, positions: {} }, marks, source)!]
-    for (const [i, branch] of one.branches.list.entries()) expect(other.branches.list[i]).toBe(branch)
   })
 
   test('has in every style a chain that says its branch, and writes nothing for the same one', () => {

@@ -65,13 +65,6 @@ export interface CanvasScreenProps {
 
 const builtInLooks: readonly CanvasLook[] = builtIn.map(({ id, name, recipe }) => ({ kind: 'look', id, name, recipe }))
 
-/** The other ways a look or an effect is dragged in the editor, and the entry each stands for. */
-const draggedTypes: readonly [string, (data: string) => string][] = [
-  [entryType, (data) => data],
-  ['application/x-portraitator-look', (data) => data],
-  ['application/x-portraitator-effect', (data) => `effect:${data}`],
-]
-
 const nodeTypes = { card: CanvasNode }
 const noPictures: ReadonlyMap<string, string> = new Map()
 
@@ -409,8 +402,8 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
   }
 
   const entryOf = (event: DragEvent) => {
-    const carried = draggedTypes.find(([type]) => event.dataTransfer.types.includes(type))
-    return carried && entries.find((entry) => entry.key === carried[1](event.dataTransfer.getData(carried[0])))
+    const key = event.dataTransfer.getData(entryType)
+    return entries.find((entry) => entry.key === key)
   }
 
   const onDrop = (event: DragEvent) => {
@@ -605,7 +598,7 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
             aria-label="Canvas"
             tabIndex={-1}
             className="min-h-0 flex-1 outline-none"
-            onDragOver={(event) => draggedTypes.some(([type]) => event.dataTransfer.types.includes(type)) && event.preventDefault()}
+            onDragOver={(event) => event.dataTransfer.types.includes(entryType) && event.preventDefault()}
             onDrop={onDrop}
             onPointerMove={(event) => (pointer.current = { x: event.clientX, y: event.clientY })}
             onPointerLeave={() => (pointer.current = undefined)}

@@ -8,7 +8,7 @@ import { freeId } from '../../../src/editor/canvas/edit'
 import { chainOf, inStep, rewritten } from '../../../src/editor/document/lens'
 import { missingIn, pictureOfDoc } from '../../../src/editor/document/picture'
 import { plainOf } from '../../../src/editor/document/saved'
-import { marksOf, onCanvas, viewOf } from '../../../src/editor/document/state'
+import { marksOf, onCanvas } from '../../../src/editor/document/state'
 import { committed, reduce, start, type Doc } from '../../../src/editor/history'
 import { readKept, settingsEntry } from '../../../src/editor/keep/record'
 import { loadPresets } from '../../../src/editor/presets'
@@ -94,7 +94,6 @@ test('choosing a style that is apart from the output shows its own result', () =
   const chosen = canvas(on(graph, 'a'), (now) => ({ ...now, chosen: 'b' }))
   expect(chosen.canvas!.graph.output).toBe('grain')
   expect(chosen.recipe.style.id).toBe('dither')
-  expect(viewOf(chosen)).toBeDefined()
   expect(reduce(start(on(graph, 'a')), { type: 'canvas', update: (now) => ({ ...now, chosen: 'b' }) }).past).toHaveLength(0)
 })
 

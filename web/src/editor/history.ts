@@ -1,17 +1,15 @@
 import { isGraph, isMerged, type Graph, type Picturable, type PostStep, type Recipe, type Turn } from '../engine'
-import { parseRecipe, registry } from '../effects'
+import { graphOf, parseRecipe, registry } from '../effects'
 import type { Picture } from './background/picture'
 import type { Stroke } from './cutout/mask'
 import type { Canvas } from './canvas/types'
-import type { Marks, Positions } from './document/branches'
-import { branchChanged, developedAs, movedCards, onCanvas, showing, withCanvas, written } from './document/state'
+import type { Marks } from './document/branches'
+import { developedAs, onCanvas, withCanvas, written } from './document/state'
 import { chainOf, chosenStyle, inStep } from './document/lens'
 import { missingIn, pictureOfDoc } from './document/picture'
 import { canvasTexts, hasTexts, takenOver } from './document/texts'
-import { select, type Branches } from './flow/branches'
-import { branchesFrom, showOutput } from './flow/merges'
 import type { Frame } from './frame/crop'
-import { colorFilterId, withoutStep, withStep } from './inspector/steps'
+import { colorFilterId } from './inspector/steps'
 import { keepingMotion, motionless } from './motion/recipe'
 import { keepingTexts } from './text/texts'
 
@@ -78,18 +76,8 @@ export type Action =
   /** The photo turned or straightened, with the crop that goes with it. */
   | { type: 'turn'; turn: Turn | undefined; frame: Frame | undefined; transient?: boolean | undefined }
   | { type: 'picture'; picture: Picture | undefined }
-  /** Shows another branch, which is no step. */
-  | { type: 'select'; id: number }
-  /** Adds, removes or merges branches. */
-  | { type: 'branches'; update(branches: Branches): Branches; transient?: boolean | undefined }
   /** Changes the nodes, their places or the chosen style. */
   | { type: 'canvas'; update(canvas: Canvas): Canvas; transient?: boolean | undefined }
-  /** Moves cards of the Flow screen. */
-  | { type: 'places'; update(positions: Positions): Positions }
-  /** Shows another output of merged branches, which is no step. */
-  | { type: 'output'; id: number }
-  /** Switches an effect off so that it can come back, switches it on as it was or as made, or takes it away. */
-  | { type: 'step'; id: string; to: 'off' | 'on' | 'gone' }
   /** Another photo: what was brushed, turned and framed belonged to the one before. A project brings its own settings. */
   | { type: 'photo'; doc?: Doc | undefined }
   | { type: 'commit' }
@@ -106,17 +94,18 @@ const limit = 200
 /** A picked picture as a document: one recipe, or the nodes of the branches it was made of. */
 export function pictureDoc(picture: Picturable, source: (look: Recipe) => Source): Doc {
   if (isGraph(picture)) return graphDoc(picture, source)
-  if (!isMerged(picture)) return { recipe: picture, source: source(picture) }
-  const branches = branchesFrom(picture, source)
-  return showing({ recipe: branches.list[0]!.recipe, source: branches.list[0]!.source }, branches)
+  return isMerged(picture) ? graphDoc(graphOf(picture), source) : { recipe: picture, source: source(picture) }
 }
 
-/** A graph as a document, whose nodes have no places yet. */
+/** A graph as a document, whose nodes have no places yet. Each style holds its look to go back to. */
 function graphDoc(graph: Graph, source: (look: Recipe) => Source): Doc {
   const chosen = chosenStyle(graph, undefined)
   const recipe = chainOf(graph, chosen)?.recipe ?? parseRecipe({ version: 1, style: { id: 'ascii' } })
   const canvas = { graph: inStep(graph), positions: {}, ...(chosen !== undefined && { chosen }) }
-  return withCanvas({ recipe, source: source(recipe) }, canvas, chosen === undefined ? {} : { [chosen]: { source: source(recipe) } })
+  const marks = Object.fromEntries(
+    graph.nodes.filter((node) => node.type === 'style').map(({ id }) => [id, { source: source(chainOf(graph, id)!.recipe) }]),
+  )
+  return withCanvas({ recipe, source: source(recipe) }, canvas, marks)
 }
 
 /** A saved look as a document. Of a merged one, each branch holds its look to go back to. */
@@ -140,10 +129,10 @@ export const openedDoc = (name: string, picture: Picturable, frame?: Frame, turn
 })
 
 /** No effect of the chosen style both on and off, and its nodes saying the settings. */
-function settled(doc: Doc, before: Doc): Doc {
+function settled(doc: Doc): Doc {
   const off = doc.bypassed?.filter(({ id }) => !doc.recipe.post.some((step) => step.id === id))
   const own = doc.bypassed ? { ...doc, bypassed: off!.length ? off : undefined } : doc
-  return written(own, before)
+  return written(own)
 }
 
 export const start = (doc: Doc): History => ({ past: [], present: doc, future: [] })
@@ -191,7 +180,7 @@ function commit(history: History): History {
 
 const change = (history: History, { turnsCutoutOn: _, ...present }: Doc): History => ({
   ...history,
-  present: settled(present, history.present),
+  present: settled(present),
   before: history.before ?? history.present,
 })
 
@@ -213,20 +202,6 @@ function scaled(step: PostStep, full: Readonly<Record<string, number>>, value: n
   if (!param || full[step.id] === undefined) return step
   const amount = Math.min(param.max, Math.max(param.min, (full[step.id]! * value) / 100))
   return { ...step, params: { ...step.params, [param.id]: amount } }
-}
-
-function switched(doc: Doc, id: string, to: 'off' | 'on' | 'gone'): Doc {
-  const off = doc.bypassed ?? []
-  const kept = off.filter((step) => step.id !== id)
-  const on = doc.recipe.post.find((step) => step.id === id)
-  const back = off.find((step) => step.id === id)
-  if (to === 'off') return on ? { ...edited(doc, withoutStep(doc.recipe, id)), bypassed: [...kept, on] } : doc
-  if (to === 'on') {
-    if (on) return doc
-    const step = back ?? parseRecipe({ ...doc.recipe, post: [{ id }] }).post[0]!
-    return { ...edited(doc, withStep(doc.recipe, step)), bypassed: kept }
-  }
-  return { ...(on ? edited(doc, withoutStep(doc.recipe, id)) : doc), bypassed: kept }
 }
 
 function withStrength(doc: Doc, value: number): Doc {
@@ -297,20 +272,6 @@ export function reduce(history: History, action: Action): History {
       const doc = { ...action.doc, recipe, strokes, frame, turn, picture, canvas, marks }
       return commit(change(commit(history), doc))
     }
-    case 'select':
-    case 'output': {
-      const done = commit(history)
-      const pick = action.type === 'select' ? select : showOutput
-      const next = branchChanged(done.present, (branches) => pick(branches, action.id))
-      return next === done.present ? done : { ...done, present: next }
-    }
-    case 'branches': {
-      const done = action.transient ? history : commit(history)
-      const next = branchChanged(done.present, action.update)
-      if (next === done.present) return done
-      const made = change(done, next)
-      return action.transient ? made : commit(made)
-    }
     case 'canvas': {
       // Applied onto the change still being made, which a last change that is not transient ends.
       const end = (made: History) => (action.transient ? made : commit(made))
@@ -325,15 +286,6 @@ export function reduce(history: History, action: Action): History {
       if (next === history.present) return end(history)
       if (choice) return end({ ...history, present: next })
       return end(change(history, next))
-    }
-    case 'places': {
-      const done = commit(history)
-      const next = movedCards(done.present, action.update)
-      return next === done.present ? done : commit(change(done, next))
-    }
-    case 'step': {
-      const done = commit(history)
-      return commit(change(done, switched(done.present, action.id, action.to)))
     }
     case 'stroke': {
       const done = commit(history)

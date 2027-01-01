@@ -4,12 +4,12 @@ import { expect, test } from 'vitest'
 import { graphOf, parseGraph, parseRecipe } from '../../../src/effects'
 import type { Graph } from '../../../src/engine'
 import { plainOf, readCanvas } from '../../../src/editor/document/saved'
-import { onCanvas, showing, viewOf } from '../../../src/editor/document/state'
+import { onCanvas, showing } from '../../../src/editor/document/state'
 import { reduce, start } from '../../../src/editor/history'
 import type { Doc } from '../../../src/editor/history'
 import { readKept, settingsEntry } from '../../../src/editor/keep/record'
 import { readProject, writeProject } from '../../../src/editor/project/file'
-import { readBranches } from '../../../src/editor/flow/branches'
+import { readBranches } from '../../../src/editor/document/old'
 import { pictureOfDoc } from '../../../src/editor/document/picture'
 import type { Bitmap } from '../../../src/engine'
 
@@ -39,7 +39,6 @@ test('a chain is a recipe and the places of its cards', () => {
 })
 
 test('a canvas of one node more than a recipe says is not', () => {
-  expect(viewOf(onFree)).toBeUndefined()
   expect(plainOf(onFree)).toBeUndefined()
   const idle = onCanvas(single, (canvas) => ({
     ...canvas,

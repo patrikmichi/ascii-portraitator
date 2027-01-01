@@ -1,4 +1,4 @@
-import { renumbered } from '../../../src/editor/flow/positions'
+import { renumbered } from '../../../src/editor/document/old'
 import { inflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { pictureSize, readProject, writeProject, type Decode } from '../../../src/editor/project/file'

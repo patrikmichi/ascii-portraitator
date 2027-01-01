@@ -4,7 +4,7 @@ import { openedDoc } from '../../../src/editor/history'
 import type { Entries } from '../../../src/editor/keep/db'
 import { createKeeper, type State } from '../../../src/editor/keep/keeper'
 import { readKept } from '../../../src/editor/keep/record'
-import { movedCards, written } from '../../../src/editor/document/state'
+import { onCanvas, written } from '../../../src/editor/document/state'
 
 const recipe = (columns: number) => parseRecipe({ version: 1, style: { id: 'ascii', params: { columns } } })
 const state = (columns: number, photo = new Blob(['one'])): State => ({
@@ -13,7 +13,7 @@ const state = (columns: number, photo = new Blob(['one'])): State => ({
   mask: { width: 2, height: 1, data: new Uint8Array([0, 255]) },
   cutout: true,
   doc: {
-    ...movedCards(openedDoc('Saved', recipe(columns)), () => ({ photo: { x: 1, y: 2 } })),
+    ...onCanvas(openedDoc('Saved', recipe(columns)), (canvas) => ({ ...canvas, positions: { photo: { x: 1, y: 2 } } })),
     strokes: [{ erase: true, radius: 2, points: [1, 1] }],
   },
 })
@@ -37,7 +37,7 @@ test('writes each part only when it is another', async () => {
   writes[0]!.done()
   await tick()
   keeper.save(first)
-  keeper.save({ ...first, doc: written({ ...first.doc, recipe: recipe(100) }, first.doc) })
+  keeper.save({ ...first, doc: written({ ...first.doc, recipe: recipe(100) }) })
   expect(writes.map(({ entries }) => keys(entries))).toEqual([['mask', 'photo', 'picture', 'settings'], ['settings']])
 })
 
@@ -59,9 +59,9 @@ test('holds the settings of a photo back until it has arrived, and writes it in 
   const keeper = createKeeper(write, () => {})
   const first = state(90)
   keeper.save(first)
-  keeper.save({ ...first, doc: written({ ...first.doc, recipe: recipe(100) }, first.doc) })
+  keeper.save({ ...first, doc: written({ ...first.doc, recipe: recipe(100) }) })
   expect(writes).toHaveLength(1)
-  keeper.save({ ...first, doc: written({ ...first.doc, recipe: recipe(110) }, first.doc) }, true)
+  keeper.save({ ...first, doc: written({ ...first.doc, recipe: recipe(110) }) }, true)
   expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'picture', 'settings'])
 })
 
@@ -74,7 +74,7 @@ test('holds the settings back while a mask is on its way too', async () => {
   await tick()
   const next = { ...first, mask: { width: 2, height: 1, data: new Uint8Array([9, 9]) } }
   keeper.save(next)
-  keeper.save({ ...next, doc: written({ ...next.doc, recipe: recipe(100) }, next.doc) })
+  keeper.save({ ...next, doc: written({ ...next.doc, recipe: recipe(100) }) })
   expect(writes).toHaveLength(2)
   writes[1]!.done()
   await tick()

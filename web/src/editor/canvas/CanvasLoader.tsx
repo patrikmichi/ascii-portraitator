@@ -2,15 +2,15 @@ import { Component, lazy, Suspense, type ComponentProps, type ErrorInfo } from '
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 
-const load = () => lazy(() => import('./FlowView'))
+const load = () => lazy(() => import('./CanvasScreen').then(({ CanvasScreen }) => ({ default: CanvasScreen })))
 
 /** React keeps a failed load for good, so a failure is followed by a fresh one. */
 let View = load()
 
 type Props = ComponentProps<typeof View> & { onLeave(): void }
 
-/** The graph, fetched when it is first asked for. Its failure leaves the rest of the editor be. */
-export class FlowLoader extends Component<Props, { failed: boolean }> {
+/** The canvas, fetched when it is first asked for. Its failure leaves the rest of the editor be. */
+export class CanvasLoader extends Component<Props, { failed: boolean }> {
   override state = { failed: false }
 
   static getDerivedStateFromError() {
