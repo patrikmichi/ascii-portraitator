@@ -32,6 +32,8 @@ export interface ExportDialogProps {
   cutting: boolean
   name: string | undefined
   recipe: Picturable
+  /** What the file will be made without. */
+  note?: string | undefined
   /** Every output's picture, where all of them can be exported at once. */
   branches?: readonly Picturable[] | undefined
   /** Where in its loop a recipe's picture stands on screen; absent for the still one. */
@@ -93,7 +95,7 @@ function Making({ done, count, since }: Made) {
   )
 }
 
-function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announce, onClose }: FormProps) {
+function Form({ photo, pending, cutting, name, recipe, note, branches, phaseOf, announce, onClose }: FormProps) {
   const moving = moves(recipe)
   const [wanted, setFormat] = useState<Format>(moving ? 'mp4' : 'png')
   const [edgeChoice, setEdge] = useState<number>()
@@ -360,6 +362,7 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
         {format === 'grid' && (
           <p className="text-xs text-muted-foreground">One PNG with this photo in six styles, in the colors of the look.</p>
         )}
+        {note && <p className="text-xs text-muted-foreground">{note}</p>}
         {unmoved && <p className="text-xs text-muted-foreground">{unmoved}</p>}
         {made && <Making {...made} />}
         {problem && (

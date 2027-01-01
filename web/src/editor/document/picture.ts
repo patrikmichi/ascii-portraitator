@@ -2,7 +2,7 @@
 import { recipeOf } from '../../effects'
 import { RecipeError, type Graph, type Picturable } from '../../engine'
 import type { Doc } from '../history'
-import { chainOf, chosenStyle } from './lens'
+import { behind, chainOf, chosenStyle } from './lens'
 
 /** A picture, or in words for whoever builds the canvas what it lacks to give one. */
 export type Drawn = { picture: Picturable; missing?: never } | { picture?: never; missing: string }
@@ -25,6 +25,12 @@ export function drawnAt(graph: Graph, output: string): Drawn {
   const shown = output === graph.output ? graph : { ...graph, output }
   if (!drawn.has(shown)) drawn.set(shown, draw(shown))
   return drawn.get(shown)!
+}
+
+/** The names of the pictures that image nodes put into the picture of the node `output`. */
+export function picturesBehind(graph: Graph, output: string): string[] {
+  const feeding = behind(graph, output)
+  return graph.nodes.flatMap((node) => (node.type === 'image' && node.picture !== undefined && feeding.has(node.id) ? [node.picture] : []))
 }
 
 /** Of a canvas that branches do not say: its output, or the end of the chosen style's chain without one. */

@@ -121,6 +121,8 @@ interface Props extends DropProps, DockProps, TextActions, GuideActions {
   artwork: Picturable
   /** Why there is no picture to draw, if there is none. */
   lacking?: string | undefined
+  /** What the picture is drawn without. */
+  note?: string | undefined
   /** The time of the motion, which plays or stands. */
   clock: Clock
   /** Why the style's settings cannot be drawn, or undefined once they can. */
@@ -470,6 +472,11 @@ export const Stage = memo(function Stage(props: Props) {
               <p className="text-sm font-medium">Nothing to draw yet</p>
               <p className="max-w-sm text-sm text-muted-foreground">{lacking}</p>
             </div>
+          )}
+          {props.note && !lacking && !cropping && (
+            <p role="status" className="absolute inset-x-3 bottom-3 z-10 mx-auto w-fit rounded-md border bg-background px-3 py-1.5 text-xs">
+              {props.note}
+            </p>
           )}
           {compared && placed && seen && shown && !cropping && (
             <div className="pointer-events-none absolute inset-x-7 top-7 bottom-3 z-10 narrow:inset-3 short:inset-2.5">

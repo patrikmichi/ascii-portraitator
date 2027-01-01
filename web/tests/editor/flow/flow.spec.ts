@@ -478,6 +478,24 @@ test('says that a reset of one style among several resets the adjustments of all
   await expect(page.getByRole('menuitem', { name: /^Reset Style .+, and the adjustments of all$/ })).toBeVisible()
 })
 
+test('says by the picture and in the export dialog that a picture of yours is missing', async ({ page }) => {
+  await openGraph(page, {
+    version: 3,
+    nodes: [
+      { id: 'photo', type: 'photo' },
+      { id: 'a', type: 'style', input: 'photo', style: { id: 'ascii' } },
+      { id: 'paper', type: 'image', picture: 'gone', fit: 'cover', x: 0.5, y: 0.5, size: 1 },
+      { id: 'm', type: 'merge', inputs: [{ from: 'a' }, { from: 'paper', blend: 'multiply' }] },
+    ],
+    output: 'm',
+  })
+  await button(page, 'Studio').click()
+  const note = 'A picture of yours is missing here, so this is drawn without it.'
+  await expect(page.getByRole('status').filter({ hasText: note })).toBeVisible()
+  await button(page, 'Export').click()
+  await expect(page.getByRole('dialog')).toContainText(note)
+})
+
 test('switches an effect off and on at its node, by pointer and by key, each one step', async ({ page }) => {
   await openSample(page)
   await openFlow(page)

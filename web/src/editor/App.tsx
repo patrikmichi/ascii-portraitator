@@ -31,7 +31,7 @@ import { chainSaved } from './document/branches'
 import { behind, chosenStyle } from './document/lens'
 import type { Uncut } from './canvas/context'
 import { namesOf } from './canvas/describe'
-import { drawnAt, missingIn, pictureOfDoc } from './document/picture'
+import { drawnAt, missingIn, pictureOfDoc, picturesBehind } from './document/picture'
 import { CanvasLoader } from './canvas/CanvasLoader'
 import type { Canvas } from './canvas/types'
 import { picturesOf } from './document/pictures'
@@ -644,6 +644,16 @@ export function App({ session }: { session: Session }) {
   /** What Studio draws: the merged picture where the selected branch goes into one. */
   const artwork = pictureOfDoc(present)
   const playable = moves(artwork)
+  /** Said where a picture of the user's that a look takes is not here, which is then drawn without it. */
+  const drawnWithout = (outputs: readonly (string | undefined)[]) => {
+    const graph = canvasShown(present).canvas.graph
+    const gone = outputs.some((output) => output !== undefined && picturesBehind(graph, output).some((name) => !Object.hasOwn(library, name) || unread.has(name)))
+    return gone ? 'A picture of yours is missing here, so this is drawn without it.' : undefined
+  }
+  const artworkNote = present.canvas && drawnWithout([present.canvas.graph.output])
+  const exportNote =
+    present.canvas &&
+    drawnWithout([exportOf ?? present.canvas.graph.output, ...(flowing ? present.canvas.graph.nodes.filter((node) => node.type === 'export').map((node) => node.id) : [])])
   // Nothing left to play: the picture is the still one again. Also on coming back from Flow, where
   // another node than the shown one may have been playing.
   useEffect(() => {
@@ -1205,6 +1215,7 @@ export function App({ session }: { session: Session }) {
                 recipe={present.recipe}
                 artwork={artwork}
                 lacking={lacking}
+                note={artworkNote}
                 clock={clock}
                 opening={opening}
                 problem={problem}
@@ -1351,6 +1362,7 @@ export function App({ session }: { session: Session }) {
         name={current?.name}
         recipe={exportOf === undefined ? artwork : (drawnAt(canvasShown(present).canvas.graph, exportOf).picture ?? artwork)}
         branches={flowing ? exportsOf(canvasShown(present).canvas.graph) : undefined}
+        note={exportNote}
         phaseOf={(recipe) => shownPhase(recipe, clock.time())}
         onClose={closeExport}
         announce={announce}
