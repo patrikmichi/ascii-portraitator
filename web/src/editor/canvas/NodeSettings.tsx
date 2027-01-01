@@ -40,6 +40,7 @@ import { Swatches } from '../inspector/Swatches'
 import { SwitchSetting } from '../inspector/SwitchSetting'
 import { percent } from '../inspector/units'
 import { retimed } from '../document/lens'
+import { switched } from './changes'
 import { blendOptions } from '../layers/blends'
 import { MotionSettings } from '../motion/MotionSettings'
 import { rateParam, secondsOf, withMotion } from '../motion/recipe'
@@ -272,6 +273,7 @@ function EffectNodeSettings(props: Of<'effect'>) {
   })
   return (
     <Group>
+      <SwitchSetting label="On" checked={!node.off} disabled={disabled} onChange={() => change(switched(latest(), id))} />
       <Field
         label="Effect"
         disabled={disabled}

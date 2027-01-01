@@ -163,3 +163,13 @@ export function pasted(canvas: Canvas, { nodes, places }: Clip): Added | string 
 export const loose = (graph: Graph, id: string) => !wiresInto(graph).some(({ from, to }) => from === id || to === id) && portsOf(graph.nodes.find((node) => node.id === id)!).length > 0
 
 export type Pictures = Readonly<Record<string, Bitmap>>
+
+/** With an effect node switched off where it is on, and on where it is off. */
+export const switched = (graph: Graph, id: string): Graph => ({
+  ...graph,
+  nodes: graph.nodes.map((node) => {
+    if (node.id !== id || node.type !== 'effect') return node
+    const { off, ...on } = node
+    return off ? on : { ...node, off: true }
+  }),
+})

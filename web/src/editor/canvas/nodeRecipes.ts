@@ -28,4 +28,4 @@ export const textRecipe = ({ text }: NodeOf<'text'>): Recipe => ({ ...blank(), t
 
 /** Whether a node itself sets what it draws moving. Asked of the node alone, also where its graph draws nothing yet. */
 export const bringsMotion = (node: GraphNode): boolean =>
-  node.type === 'style' ? (node.motion?.length ?? 0) > 0 || moves(styleRecipe(node)) : node.type === 'effect' && moves(effectRecipe(node))
+  node.type === 'style' ? (node.motion?.length ?? 0) > 0 || moves(styleRecipe(node)) : node.type === 'effect' && !node.off && moves(effectRecipe(node))

@@ -6,7 +6,7 @@
  * name, unless `ids` names another. A position is kept under the node of its card, and under the
  * card's own name where no node stands for it.
  */
-import { parseRecipe } from '../../effects'
+import { parseRecipe, registry } from '../../effects'
 import { loopSeconds, secondsIn, type Graph, type GraphNode, type MergeInput, type PostStep, type Recipe } from '../../engine'
 import { freeId } from '../canvas/edit'
 import { placesOf } from '../canvas/layout'
@@ -19,7 +19,6 @@ import { outputs, shownOutput, single, treeOf, type Branches } from './old'
 export interface Mark {
   source?: Source | undefined
   strength?: { value: number; full: Readonly<Record<string, number>> } | undefined
-  bypassed?: readonly PostStep[] | undefined
 }
 
 export type Marks = Readonly<Record<string, Mark>>
@@ -40,6 +39,18 @@ interface Shape {
   adjust: boolean
   /** The outputs, by their numbers, that have an export node. */
   exports: ReadonlySet<number>
+}
+
+/** The effects that are on and off, each where it is drawn. */
+function withOff(post: readonly PostStep[], off: readonly PostStep[]): (PostStep & { off?: true })[] {
+  const added = off.filter(({ id }) => !post.some((step) => step.id === id))
+  const place = (of: string) => registry.post.findIndex((each) => each.id === of)
+  const all: (PostStep & { off?: true })[] = [...post]
+  for (const step of added) {
+    const at = all.findIndex((each) => place(each.id) > place(step.id))
+    all.splice(at < 0 ? all.length : at, 0, { ...step, off: true })
+  }
+  return all
 }
 
 export function graphFor(branches: Branches, { ids, adjust: kept, exports }: Shape): { graph: Graph; ids: Ids } {
@@ -68,12 +79,12 @@ export function graphFor(branches: Branches, { ids, adjust: kept, exports }: Sha
 
   /** The node that each branch or merge ends in. */
   const ends = new Map<number, string>()
-  const affected = (number: number, from: string, post: readonly PostStep[]) =>
-    post.reduce(
-      (input, { id, scope, params }) => add({ id: node(`${number}:effect:${id}`), type: 'effect', input, effect: id, scope, params }),
+  const affected = (number: number, from: string, post: readonly PostStep[], bypassed: readonly PostStep[] = []) =>
+    withOff(post, bypassed).reduce(
+      (input, { id, scope, params, off }) => add({ id: node(`${number}:effect:${id}`), type: 'effect', input, effect: id, scope, params, ...(off && { off }) }),
       from,
     )
-  for (const { id, recipe } of list) {
+  for (const { id, recipe, bypassed } of list) {
     const { version: _, adjust: __, faceDetail: ___, post, texts = [], motion, ...settings } = recipe
     const seconds = secondsIn(recipe)
     const style = add({
@@ -85,20 +96,20 @@ export function graphFor(branches: Branches, { ids, adjust: kept, exports }: Sha
       ...(seconds !== loopSeconds.default && { seconds }),
     })
     const lettered = texts.reduce((input, text, i) => add({ id: node(`${id}:text:${i}`), type: 'text', input, text }), style)
-    ends.set(id, affected(id, lettered, post))
+    ends.set(id, affected(id, lettered, post, bypassed))
   }
   const merges = new Set(outputs(branches).flatMap((id) => treeOf(branches, id)))
   for (const id of merges) {
     const merge = branches.merges?.find((each) => each.id === id)
     if (!merge) continue
-    const { inputs, blend, opacity, mask, post, seed } = merge
+    const { inputs, blend, opacity, mask, post, seed, bypassed } = merge
     const reads = mask?.source === 'light' || mask?.source === 'dark'
     const masked = mask && add({ id: node(`${id}:mask`), type: 'mask', ...(reads && { input: developed }), ...mask })
     const wired: MergeInput[] = [
       { from: ends.get(inputs[0])!, blend: 'normal', opacity: 1 },
       { from: ends.get(inputs[1])!, blend, opacity, ...(masked !== undefined && { mask: masked }) },
     ]
-    ends.set(id, affected(id, add({ id: node(`${id}:merge`), type: 'merge', inputs: wired, seed }), post))
+    ends.set(id, affected(id, add({ id: node(`${id}:merge`), type: 'merge', inputs: wired, seed }), post, bypassed))
   }
   const shown = branches.merges ? shownOutput(branches) : branches.selected
   for (const id of outputs(branches)) {
@@ -123,10 +134,7 @@ export function canvasOf(branches: Branches, positions: Positions = {}, names: I
     adjust: positions.adjust !== undefined,
     exports: new Set(tops.filter((id) => tops.length > 1 || positions[`${id}:output`])),
   })
-  const marks = Object.fromEntries([
-    ...branches.list.map(({ id, source, strength, bypassed }) => [ids[`${id}:style:0`]!, { source, strength, bypassed }]),
-    ...(branches.merges ?? []).map(({ id, bypassed }) => [ids[`${id}:merge`]!, { bypassed }]),
-  ])
+  const marks = Object.fromEntries(branches.list.map(({ id, source, strength }) => [ids[`${id}:style:0`]!, { source, strength }]))
   return { canvas: { graph, positions: placed(positions, ids), chosen: ids[`${branches.selected}:style:0`]! }, marks, ids }
 }
 
@@ -178,7 +186,7 @@ export function chainSaved(canvas: Canvas): Chained | undefined {
   for (const each of chain.tail) cards[each.type === 'text' ? `1:text:${texts++}` : `1:effect:${each.effect}`] = each.id
   const ids = Object.fromEntries(Object.entries(cards).filter(([card, id]) => nodeFor(card, {}) !== id))
   // Only the recipe is compared: where the look is from is no part of the graph.
-  const branches = single({ recipe: chain.recipe, source: { kind: 'look', id: '' } })
+  const branches = single({ recipe: chain.recipe, source: { kind: 'look', id: '' }, bypassed: chain.off })
   const made = graphFor(branches, { ids, adjust: chain.adjust !== undefined, exports: new Set(ends.length ? [1] : []) }).graph
   if (canonical(made) !== canonical(graph)) return
 

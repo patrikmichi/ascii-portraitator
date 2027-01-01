@@ -83,7 +83,7 @@ test('moves of a drag and the last one that is not transient are one step', () =
 test('what was known of a node does not pass to another of its name', () => {
   const graph = graphed([style('a', 'photo'), style('b', 'photo', 'dither')], 'a')
   const known = canvas(on(graph, 'a'), (now) => now)
-  const marked: Doc = { ...known, marks: { b: { source, bypassed: [{ id: 'grain', params: {} } as never] } } }
+  const marked: Doc = { ...known, marks: { b: { source } } }
   const gone = canvas(marked, (now) => ({ ...now, graph: graphed([style('a', 'photo')], 'a') }))
   const back = canvas(gone, (now) => ({ ...now, graph }))
   expect(marksOf(back).b).toBeUndefined()

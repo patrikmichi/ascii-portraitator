@@ -35,7 +35,7 @@ import { maxZoom, minZoom } from '../view'
 import { AddList, entryType } from './AddList'
 import { CanvasNode, type CardData, type CardNode } from './CanvasNode'
 import { entriesFor, fitting, type CanvasLook, type Entry, type Fitting } from './catalog'
-import { addEntry, copied, joinMerge, loose, pasted, restyle, settled, withGraph, type Added, type Clip, type Target } from './changes'
+import { addEntry, copied, joinMerge, loose, pasted, restyle, settled, switched, withGraph, type Added, type Clip, type Target } from './changes'
 import { CardContext, type CardActions, type Cards } from './context'
 import './canvas.css'
 import { paper, type Example } from './starters'
@@ -259,6 +259,7 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, disa
     remove: (id) => removeAll([id]),
     show: (id) => apply({ ...latest.current, graph: { ...latest.current.graph, output: id } }),
     edit: (id) => apply({ ...latest.current, chosen: id }),
+    toggle: (id) => apply(withGraph(latest.current, switched(latest.current.graph, id))),
   }
   const current = useRef(actions)
   useLayoutEffect(() => {
@@ -274,6 +275,7 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, disa
       remove: (id) => current.current.remove(id),
       show: (id) => current.current.show(id),
       edit: (id) => current.current.edit(id),
+      toggle: (id) => current.current.toggle(id),
     }),
   )
 

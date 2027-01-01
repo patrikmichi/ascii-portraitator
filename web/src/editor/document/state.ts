@@ -15,9 +15,9 @@ import { behind, chainOf, chosenStyle, inStep, nodeOf, resultOf, rewritten } fro
 const unknown = (recipe: Recipe): Doc['source'] => ({ kind: 'opened', id: '', opened: { name: 'Canvas', recipe } })
 
 /** What is known of every node, the chosen style's included. */
-export function marksOf({ canvas, marks, source, strength, bypassed }: Doc): Marks {
+export function marksOf({ canvas, marks, source, strength }: Doc): Marks {
   const chosen = canvas && chosenStyle(canvas.graph, canvas.chosen)
-  return chosen === undefined ? (marks ?? {}) : { ...marks, [chosen]: { source, strength, bypassed } }
+  return chosen === undefined ? (marks ?? {}) : { ...marks, [chosen]: { source, strength } }
 }
 
 /** The document with the chosen style's settings taken from its nodes and from what is known of them. */
@@ -26,7 +26,8 @@ export function withCanvas(doc: Doc, canvas: Canvas, marks: Marks): Doc {
   const chain = chainOf(canvas.graph, id)
   if (!chain) return { ...doc, canvas, marks }
   const { [id!]: mark = {} as Mark, ...rest } = marks
-  const { source = unknown(chain.recipe), strength, bypassed } = mark
+  const { source = unknown(chain.recipe), strength } = mark
+  const bypassed = chain.off.length ? chain.off : undefined
   return { ...doc, recipe: chain.recipe, source, strength, bypassed, canvas: { ...canvas, chosen: id! }, marks: rest }
 }
 
@@ -86,9 +87,9 @@ export function showing(doc: Doc, branches: Branches, positions: Positions = {})
 
 /** The canvas saying the document's settings: what Studio changed is written into the nodes of the chosen style. */
 export function written(doc: Doc): Doc {
-  const { canvas, recipe } = doc
+  const { canvas, recipe, bypassed = [] } = doc
   if (!canvas) return doc
-  const graph = rewritten(canvas.graph, chosenStyle(canvas.graph, canvas.chosen), recipe)
+  const graph = rewritten(canvas.graph, chosenStyle(canvas.graph, canvas.chosen), recipe, bypassed)
   return graph === canvas.graph ? doc : { ...doc, canvas: { ...canvas, graph } }
 }
 

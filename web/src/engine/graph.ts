@@ -52,7 +52,8 @@ export type GraphNode = { id: string } & (
   | (Wired & { type: 'text'; text: Text })
   | (Wired & { type: 'adjust'; adjust: Params; faceDetail: number })
   | (Wired & { type: 'style' } & StyleFields)
-  | (Wired & { type: 'effect'; effect: string; scope: Scope; params: Params })
+  /** One that is switched off passes its picture on, and keeps its settings. */
+  | (Wired & { type: 'effect'; effect: string; scope: Scope; params: Params; off?: true })
   | { type: 'merge'; inputs: readonly MergeInput[]; seed: number }
   /** `input` is the picture whose light and dark areas are taken, the photo without one. */
   | (Wired & { type: 'mask' } & MergeMask)
@@ -213,7 +214,8 @@ function parseNode(node: Fields, field: string, registry: Registry, read: (input
       return { id, type, ...wired(input, field), ...settings, ...(moved?.effects.length && { motion: moved.effects }), ...loop }
     }
     case 'effect': {
-      const given = only('input', 'effect', 'scope', 'params')
+      const given = only('input', 'effect', 'scope', 'params', 'off')
+      if (given.off !== undefined && typeof given.off !== 'boolean') throw new RecipeError(`${field}.off`, 'must be true or false')
       const step = { id: given.effect, ...(given.scope !== undefined && { scope: given.scope }), ...(given.params !== undefined && { params: given.params }) }
       let parsed
       try {
@@ -224,7 +226,7 @@ function parseNode(node: Fields, field: string, registry: Registry, read: (input
         const name = error.field.replace(/^post\[0\]\./, '').replace(/^id$/, 'effect')
         throw new RecipeError(`${field}.${name}`, error.message.slice(error.field.length + 2))
       }
-      return { id, type, ...wired(input, field), effect: parsed.id, scope: parsed.scope, params: parsed.params }
+      return { id, type, ...wired(input, field), effect: parsed.id, scope: parsed.scope, params: parsed.params, ...(given.off === true && { off: true }) }
     }
     case 'merge': {
       const given = only('inputs', 'seed')

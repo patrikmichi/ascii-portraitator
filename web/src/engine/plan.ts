@@ -150,7 +150,8 @@ export function compile(graph: Graph, registry: Registry, read: Read, has: (pict
     if (!found) {
       const node = nodeOf(id)
       const sole = uses.get(id)! < 2
-      const through = node.type === 'switch' || node.type === 'preview' || node.type === 'export' || node.type === 'merge'
+      const through =
+        node.type === 'switch' || node.type === 'preview' || node.type === 'export' || node.type === 'merge' || (node.type === 'effect' && node.off)
       const value = valueOf(node)
       found = { value: value?.value, sole: sole && (!through || value?.sole !== false) }
       made.set(id, found)
@@ -191,6 +192,7 @@ export function compile(graph: Graph, registry: Registry, read: Read, has: (pict
         if (node.type === 'adjust') return { value: adjusted(node, given.value) }
         if (node.type === 'style') return { value: styled(node, given.value) }
         if (node.type === 'text') return { value: lettered(node, given.value, given.sole) }
+        if (node.off) return given
         return { value: affected(node, given.value, given.sole) }
       }
       default:

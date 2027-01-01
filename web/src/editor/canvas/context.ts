@@ -10,6 +10,8 @@ export interface CardActions {
   remove(id: string): void
   show(id: string): void
   edit(id: string): void
+  /** Switches an effect off, or on again. */
+  toggle(id: string): void
 }
 
 export interface Cards {

@@ -3,7 +3,7 @@
  * texts and effects behind it, read as the recipe that they are. A change to that recipe is
  * written back into those nodes, and every other node stays as it is.
  */
-import { parseRecipe, recipeOf } from '../../effects'
+import { parseRecipe, recipeOf, registry } from '../../effects'
 import { isMerged, loopOf, loopSeconds, secondsIn, type Graph, type GraphNode, type NodeOf, type PostStep, type Recipe } from '../../engine'
 import { connect, freeId, idsOf, portsOf, wiresInto } from '../canvas/edit'
 
@@ -16,6 +16,8 @@ export interface Chain {
   /** The texts and effects behind the style that are part of its drawing, in the order of the wires. */
   tail: readonly Tail[]
   recipe: Recipe
+  /** The effects of the tail that are switched off, which the recipe does not hold. */
+  off: readonly PostStep[]
 }
 
 const held = new Map<string, unknown>()
@@ -180,7 +182,17 @@ export function chainOf(graph: Graph, id: string | undefined): Chain | undefined
     tail.push(next)
     recipe = longer
   }
-  return { style, adjust, tail, recipe }
+  return { style, adjust, tail, recipe, off: offOf(tail, recipe) }
+}
+
+/** An effect both on and off counts as on. */
+function offOf(tail: readonly Tail[], { post }: Recipe): readonly PostStep[] {
+  const held = new Set(post.map(({ id }) => id))
+  return tail.flatMap((node) => {
+    if (node.type !== 'effect' || !node.off || held.has(node.effect)) return []
+    held.add(node.effect)
+    return [{ id: node.effect, scope: node.scope, params: node.params }]
+  })
 }
 
 /**
@@ -227,7 +239,7 @@ function developed(graph: Graph, style: NodeOf<'style'>, { adjust, faceDetail }:
 }
 
 /** The texts and effects of the recipe as nodes, those there were keeping their names. */
-function tailFor(graph: Graph, { style, tail }: Chain, { texts = [], post }: Recipe): Tail[] {
+function tailFor(graph: Graph, { style, tail }: Chain, { texts = [], post }: Recipe, off: readonly PostStep[]): Tail[] {
   const taken = idsOf(graph)
   const named = (name: string) => {
     const id = freeId(taken, name)
@@ -241,13 +253,20 @@ function tailFor(graph: Graph, { style, tail }: Chain, { texts = [], post }: Rec
     const at = free.findIndex((node) => same(node.text, text))
     return at < 0 ? undefined : free.splice(at, 1)[0]!.id
   })
-  return [
-    ...texts.map((text, i): Tail => ({ id: found[i] ?? free.shift()?.id ?? named(`${style.id}:text:${i}`), type: 'text', text })),
-    ...post.map(({ id: effect, scope, params }): Tail => {
-      const old = tail.find((node) => node.type === 'effect' && node.effect === effect)
-      return { id: old?.id ?? named(`${style.id}:effect:${effect}`), type: 'effect', effect, scope, params }
-    }),
-  ]
+  const effectOf = ({ id: effect, scope, params }: PostStep, switched: boolean): Tail => {
+    const nodes = tail.filter((node) => node.type === 'effect' && node.effect === effect)
+    // The node that was switched as it is now, where there are several of one effect.
+    const old = nodes.find((node) => node.type === 'effect' && !node.off === !switched) ?? nodes[0]
+    return { id: old?.id ?? named(`${style.id}:effect:${effect}`), type: 'effect', effect, scope, params, ...(switched && { off: true as const }) }
+  }
+  const effects = post.map((step) => effectOf(step, false))
+  // One that is off stands where it would be drawn, were it on.
+  const place = (effect: string) => registry.post.findIndex((each) => each.id === effect)
+  for (const step of off.filter(({ id }) => !post.some((on) => on.id === id))) {
+    const at = effects.findIndex((node) => node.type === 'effect' && place(node.effect) > place(step.id))
+    effects.splice(at < 0 ? effects.length : at, 0, effectOf(step, true))
+  }
+  return [...texts.map((text, i): Tail => ({ id: found[i] ?? free.shift()?.id ?? named(`${style.id}:text:${i}`), type: 'text', text })), ...effects]
 }
 
 /** With the tail in place of the one the chain had. What took the old end's picture takes the new one's. */
@@ -265,13 +284,18 @@ function retailed(graph: Graph, { style, tail }: Chain, next: readonly Tail[]): 
   return takers.reduce((now, { to, port }) => connect(now, { from: last, to, port }), made)
 }
 
-/** The graph with the chain of a style saying `recipe`; itself where the chain says it already. */
-export function rewritten(graph: Graph, id: string | undefined, recipe: Recipe): Graph {
+/**
+ * The graph with the chain of a style saying `recipe`, and `off` of its effects switched off;
+ * itself where the chain says it already.
+ */
+export function rewritten(graph: Graph, id: string | undefined, recipe: Recipe, off?: readonly PostStep[]): Graph {
   const chain = chainOf(graph, id)
   if (!chain) return graph
   const old = chain.recipe
   const next = parseRecipe(recipe)
-  if (same(old, next)) return graph
+  const switched = off ?? chain.off
+  const toggled = !same(chain.off, switched)
+  if (same(old, next) && !toggled) return graph
   const { style, adjust } = chain
   let made: Graph = {
     ...graph,
@@ -283,7 +307,7 @@ export function rewritten(graph: Graph, id: string | undefined, recipe: Recipe):
       made = { ...made, nodes: made.nodes.map((node) => (node.id === adjust.id ? { ...adjust, adjust: next.adjust, faceDetail: next.faceDetail } : node)) }
     }
   }
-  if (!same([old.texts ?? [], old.post], [next.texts ?? [], next.post])) made = retailed(made, chain, tailFor(made, chain, next))
+  if (toggled || !same([old.texts ?? [], old.post], [next.texts ?? [], next.post])) made = retailed(made, chain, tailFor(made, chain, next, switched))
   if (secondsIn(old) !== secondsIn(next)) made = retimed(made, style.id, secondsIn(next))
   return made
 }

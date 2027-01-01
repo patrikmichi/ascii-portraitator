@@ -37,7 +37,8 @@ test('a project with merges is of a version that editors before them refuse, and
   expect(JSON.parse(await written.text()).version).toBe(5)
   const opened = await readProject(written, decode)
   expect(opened.canvas).toEqual(doc.canvas)
-  expect(opened.marks?.['3']?.bypassed).toEqual(saved().merges[0]!.bypassed)
+  const off = opened.canvas!.graph.nodes.flatMap((node) => (node.type === 'effect' && node.off ? [node.effect] : []))
+  expect(off).toEqual(saved().merges[0]!.bypassed.map(({ id }) => id))
 })
 
 const address = { origin: 'https://example.test', hostname: 'example.test', pathname: '/' }

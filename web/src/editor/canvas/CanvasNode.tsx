@@ -2,6 +2,7 @@ import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } f
 import { DownloadIcon, EllipsisIcon } from 'lucide-react'
 import { memo, useContext, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { outputOf, type GraphNode, type PortType } from '../../engine'
 import { CardContext } from './context'
@@ -49,7 +50,8 @@ function Card({ data: { node, name, output, chosen } }: NodeProps<CardNode>) {
         </h3>
         {output && <span className="shrink-0 rounded-sm bg-muted px-1 text-xs">Shown</span>}
         {chosen && <span className="shrink-0 rounded-sm bg-muted px-1 text-xs">In Studio</span>}
-        <div className="nodrag nopan nokey ml-auto">
+        <div className="nodrag nopan nokey ml-auto flex items-center gap-2">
+          {node.type === 'effect' && <Switch size="sm" aria-label={`${name} on`} checked={!node.off} disabled={disabled} onCheckedChange={() => actions.toggle(node.id)} />}
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label={`${name} menu`} className="pointer-coarse:size-10" />}>
               <EllipsisIcon />

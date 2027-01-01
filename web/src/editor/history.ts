@@ -140,14 +140,13 @@ export const start = (doc: Doc): History => ({ past: [], present: doc, future: [
 /** The settings without a change that is still being made. */
 export const committed = (history: History): Doc => history.before ?? history.present
 
-const compared = ({ recipe, frame, turn, bypassed, canvas, marks }: Doc) => [
+const compared = ({ recipe, frame, turn, bypassed, canvas }: Doc) => [
   recipe,
   frame,
   turn,
   bypassed,
   canvas?.graph,
   canvas?.positions,
-  Object.entries(marks ?? {}).map(([id, mark]) => [id, mark.bypassed]),
 ]
 
 const same = (one: Doc, other: Doc) =>

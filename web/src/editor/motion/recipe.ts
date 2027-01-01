@@ -45,7 +45,7 @@ const lookMoves = (recipe: Recipe): boolean =>
 
 /** The effects over pictures already drawn. */
 const finishing = (picture: Picturable): readonly PostStep[] => {
-  if (isGraph(picture)) return picture.nodes.flatMap((node) => (node.type === 'effect' ? [{ id: node.effect, scope: node.scope, params: node.params }] : []))
+  if (isGraph(picture)) return picture.nodes.flatMap((node) => (node.type === 'effect' && !node.off ? [{ id: node.effect, scope: node.scope, params: node.params }] : []))
   return isMerged(picture) ? picture.nodes.flatMap((node) => (node.type === 'merge' ? node.post : [])) : []
 }
 
