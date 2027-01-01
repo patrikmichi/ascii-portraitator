@@ -3,7 +3,12 @@ import type { Graph, GraphNode } from '../../engine'
 import { portsOf } from './edit'
 
 /** By node, what it needs; a node that is not listed can be drawn. */
-export function needsOf(graph: Graph, names: ReadonlyMap<string, string>, has: (picture: string) => boolean): Map<string, string> {
+export function needsOf(
+  graph: Graph,
+  names: ReadonlyMap<string, string>,
+  has: (picture: string) => boolean,
+  unopened?: ReadonlySet<string>,
+): Map<string, string> {
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
   const found = new Map<string, string | undefined>()
 
@@ -27,6 +32,7 @@ export function needsOf(graph: Graph, names: ReadonlyMap<string, string>, has: (
         return
       case 'image':
         if (node.picture === undefined) return 'Needs a picture: choose one.'
+        if (unopened?.has(node.picture)) return 'Its picture could not be opened: choose it again.'
         return has(node.picture) ? undefined : 'Its picture is not here: choose it again.'
       case 'switch':
         return from(node.inputs[node.on], node.on === 0 ? 'First' : 'Second')

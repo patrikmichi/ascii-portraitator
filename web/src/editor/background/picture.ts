@@ -15,8 +15,11 @@ export interface Picture {
 
 const sources = new WeakMap<object, Picture>()
 
-/** The picture that pixels were decoded from. */
-export const pictureOf = (pixels: object): Picture | undefined => sources.get(pixels)
+/** The picture that pixels were decoded from, or the picture itself where its file could not be opened. */
+export const pictureOf = (held: object): Picture | undefined => sources.get(held) ?? ('file' in held ? (held as Picture) : undefined)
+
+/** A file that could not be opened, held as it is so that it is never lost. */
+export const unopened = (file: Blob): Picture => ({ file, tone: undefined, shape: 1 })
 
 type Decoded = { width: number; height: number; data: ArrayBuffer; tone: number | undefined } | { error: string }
 

@@ -8,8 +8,8 @@ export interface Session {
   /** Absent where the store cannot be read, which then is not written either. */
   db?: IDBDatabase | undefined
   read: Read | { kind: 'refused' }
-  /** The kept work's pictures for its image nodes, decoded. */
-  pictures?: Record<string, ImageData> | undefined
+  /** The kept work's pictures for its image nodes, decoded where they can be. */
+  pictures?: Record<string, ImageData | Picture> | undefined
   owner: boolean
   /**
    * The photo that the store holds as this tab last saw it, `null` for none. Nothing is written
@@ -30,13 +30,13 @@ const lose = (session: Session) => () => {
   session.lost?.()
 }
 
-/** One that cannot be opened is left out, and its node then says what it lacks. */
+/** One that cannot be opened stays as its file, and its node then says so. */
 async function decoded(pictures: Record<string, Picture> = {}) {
   const pixels = await Promise.all(
     Object.entries(pictures).map(([name, picture]) =>
       decodePicture(picture.file, picture).then(
         (each) => [[name, each] as const],
-        (error: unknown) => (console.warn('A kept picture cannot be opened', error), []),
+        (error: unknown) => (console.warn('A kept picture cannot be opened', error), [[name, picture] as const]),
       ),
     ),
   )

@@ -9,7 +9,7 @@ import { readCanvas, readMarks } from '../document/saved'
 import type { Positions } from '../document/branches'
 import { readBranches, readPositions, type SavedBranches } from '../document/old'
 import { aspects, bounded, masked, type Frame, type FrameAspect } from '../frame/crop'
-import { decodePicture } from '../background/picture'
+import { decodePicture, unopened, type Picture } from '../background/picture'
 import { changing, turnedSize } from '../frame/turn'
 
 export const projectExtension = '.portraitator'
@@ -27,8 +27,8 @@ export interface Project {
   turn?: Turn | undefined
   /** The user's own background picture. */
   picture?: Bitmap | undefined
-  /** The pictures that image nodes name, by those names. */
-  pictures?: Readonly<Record<string, Bitmap>> | undefined
+  /** The pictures that image nodes name, by those names; as its file one that cannot be opened. */
+  pictures?: Readonly<Record<string, Bitmap | Picture>> | undefined
   /** The chosen style's, where there are several. */
   recipe: Recipe
   /** The looks tried side by side, which projects held before they held a canvas. */
@@ -88,7 +88,7 @@ export async function writeProject(image: Bitmap, project: Project): Promise<Blo
           ...(pictures &&
             Object.keys(pictures).length > 0 && {
               pictures: Object.fromEntries(
-                await Promise.all(Object.entries(pictures).map(async ([each, pixels]) => [each, await dataUrl(await encode(pixels))])),
+                await Promise.all(Object.entries(pictures).map(async ([each, held]) => [each, await dataUrl('file' in held ? held.file : await encode(held))])),
               ),
             }),
         }),
@@ -313,9 +313,12 @@ async function picturesOfFile(value: unknown, decode: Decode) {
   if (typeof value !== 'object' || value === null) throw invalid()
   const pictures = Object.entries(value)
   if (pictures.length > mostNodes || pictures.some(([name]) => name.length > 40)) throw invalid()
-  const decoded: [string, Bitmap][] = []
+  const decoded: [string, Bitmap | Picture][] = []
   // One after another: each takes a worker and the pixels of a photo.
-  for (const [name, url] of pictures) decoded.push([name, await decode(await withinLimit(await blobOf(url, ['image/png', 'image/jpeg'])))])
+  for (const [name, url] of pictures) {
+    const file = await withinLimit(await blobOf(url, ['image/png', 'image/jpeg', 'image/webp']))
+    decoded.push([name, await decode(file).catch((error: unknown) => (console.warn('A picture of the project cannot be opened', error), unopened(file)))])
+  }
   return Object.fromEntries(decoded)
 }
 

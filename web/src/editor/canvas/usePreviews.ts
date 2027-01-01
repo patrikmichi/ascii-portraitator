@@ -28,6 +28,7 @@ export function usePreviews(
   names: ReadonlyMap<string, string>,
   photo: EditorPhoto | undefined,
   pictures: Readonly<Record<string, Bitmap>>,
+  unopened: ReadonlySet<string> | undefined,
   rank: (id: string) => number,
 ) {
   const [store] = useState(createPreviewStore)
@@ -68,7 +69,7 @@ export function usePreviews(
 
   useEffect(() => {
     if (!queue || !photo) return
-    const needs = needsOf(graph, names, (name) => Object.hasOwn(pictures, name))
+    const needs = needsOf(graph, names, (name) => Object.hasOwn(pictures, name), unopened)
     const keys = keysOf(graph)
     const shared = parts(photo, pictures)
     const nodes = graph.nodes.map(({ id }) => id)
@@ -96,7 +97,7 @@ export function usePreviews(
       queue.forget(id)
       store.delete(id)
     }
-  }, [queue, store, graph, names, photo, pictures, attempt])
+  }, [queue, store, graph, names, photo, pictures, unopened, attempt])
 
   return { store, retry }
 }

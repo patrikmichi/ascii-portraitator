@@ -290,6 +290,55 @@ test('keeps a texture over the portrait in the project and after a reload, and a
   await other.close()
 })
 
+/** The file kept for the picture of an image node, as text; `given` takes its place. */
+const keptPicture = (page: Page, given?: string) =>
+  page.evaluate(async (given) => {
+    const asked = <T>(request: IDBRequest<T>) => new Promise<T>((resolve) => (request.onsuccess = () => resolve(request.result)))
+    const store = (await asked(indexedDB.open('portraitator-work'))).transaction('work', 'readwrite').objectStore('work')
+    const held = await asked<Record<string, { file: Blob }> | undefined>(store.get('pictures'))
+    const [name, picture] = Object.entries(held ?? {})[0] ?? []
+    if (!picture) return
+    if (given !== undefined) store.put({ [name!]: { ...picture, file: new Blob([given], { type: 'image/png' }) } }, 'pictures')
+    return given ?? picture.file.text()
+  }, given)
+
+test('keeps a picture that cannot be opened as its file, in kept work and in projects', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await add(page, 'pictures image')
+  const image = () => nodes(page).filter({ hasText: 'Image' })
+  await button(page, 'Fit').click()
+  await image().getByRole('heading').click()
+  const chooser = page.waitForEvent('filechooser')
+  await button(settings(page), 'Add a picture').click()
+  await (await chooser).setFiles('public/icons/icon-192.png')
+  await expect.poll(() => keptPicture(page)).toBeDefined()
+
+  await keptPicture(page, 'not a picture')
+  await page.reload()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await openFlow(page)
+  await expect(image()).toContainText('Its picture could not be opened')
+
+  // A change writes the work again.
+  await add(page, 'combine merge')
+  await page.waitForTimeout(1000)
+  expect(await keptPicture(page)).toBe('not a picture')
+  const project = String(await saveProject(page))
+  const url = `data:image/png;base64,${Buffer.from('not a picture').toString('base64')}`
+  expect(Object.values(JSON.parse(project).pictures)).toEqual([url])
+
+  await page.getByLabel('Project file').setInputFiles({ name: 'me.portraitator', mimeType: 'application/json', buffer: Buffer.from(project) })
+  await expect(image()).toContainText('Its picture could not be opened')
+  expect(Object.values(JSON.parse(String(await saveProject(page))).pictures)).toEqual([url])
+
+  // The screen after a failure of the editor saves the kept work without it.
+  await page.addInitScript(() => localStorage.setItem('portraitator-restore', '2'))
+  await page.reload()
+  const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Save it as a file').click()])
+  expect(Object.values(JSON.parse(await readFile(await file.path(), 'utf8')).pictures)).toEqual([url])
+})
+
 test('starts from each of three examples, each one step', async ({ page }) => {
   await openSample(page)
   await openFlow(page)

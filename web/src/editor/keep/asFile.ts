@@ -9,7 +9,7 @@ import { projectExtension, writeProject } from '../project/file'
 import { openStore, readEntries, type Entries } from './db'
 import { readKept, type PhotoEntry, type Work } from './record'
 
-async function projectOf({ name, photo, mask, cutout, doc }: Work) {
+async function projectOf({ name, photo, mask, cutout, doc, pictures }: Work) {
   const { photo: decoded } = await decodePhoto(photo, name)
   const picture = doc.picture && (await decodePicture(doc.picture.file, doc.picture))
   const { recipe, frame, turn, strokes } = doc
@@ -22,6 +22,7 @@ async function projectOf({ name, photo, mask, cutout, doc }: Work) {
     picture,
     recipe,
     ...savedNodes(doc),
+    pictures,
   })
 }
 

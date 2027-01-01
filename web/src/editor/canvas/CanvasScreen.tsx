@@ -50,6 +50,8 @@ export interface CanvasScreenProps {
   photo: EditorPhoto | undefined
   /** The user's pictures by the names that image nodes give them. */
   pictures: Readonly<Record<string, Bitmap>>
+  /** The names of those whose files could not be opened. */
+  unopened?: ReadonlySet<string> | undefined
   theme: 'light' | 'dark'
   /** Saved looks, listed and dragged beside the built-in ones. Their ids are told apart by `kind`. */
   presets?: readonly CanvasLook[] | undefined
@@ -105,7 +107,7 @@ const edgeAt = (x: number, y: number) =>
 
 const typing = 'input, textarea, select, [contenteditable], [data-own-keys], [role="combobox"], [role="menu"], [role="dialog"], [role="listbox"], [role="slider"]'
 
-function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onChange, onAddPicture, backdrop, onExport }: CanvasScreenProps) {
+function Screen({ canvas, photo, pictures, unopened, theme, presets, disabled = false, onChange, onAddPicture, backdrop, onExport }: CanvasScreenProps) {
   const reactFlow = useReactFlow()
   const { optionsStore } = useReactFlowStoreApi()
   const stacked = useMedia(stackedScreen)
@@ -269,7 +271,7 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     const [left, top] = [place.x * zoom + x, place.y * zoom + y]
     return left < box.width && top < box.height && left + cardWidth * zoom > 0 && top + 300 * zoom > 0 ? 1 : 2
   }
-  const { store: previews, retry } = usePreviews(graph, names, photo, pictures, rank)
+  const { store: previews, retry } = usePreviews(graph, names, photo, pictures, unopened, rank)
 
   const frame = photo ? exportSize('original', photo) : { width: 1, height: 1 }
   const height = Math.round(Math.min(170, (222 * frame.height) / frame.width))

@@ -33,7 +33,7 @@ import { namesOf } from './canvas/describe'
 import { drawnAt, missingIn, pictureOfDoc } from './document/picture'
 import { CanvasLoader } from './canvas/CanvasLoader'
 import type { Canvas } from './canvas/types'
-import { picturesOf } from './document/pictures'
+import { drawable, picturesOf } from './document/pictures'
 import { savedNodes } from './document/saved'
 import { canvasShown, showing, withCanvas } from './document/state'
 import { showInPanel } from './inspector/showInPanel'
@@ -74,7 +74,7 @@ import { TopBar } from './TopBar'
 import { usePhotos } from './usePhotos'
 import { fitted, stepped } from './view'
 import { meanLuminance } from './background/contrast'
-import { decodePicture, pictureOf } from './background/picture'
+import { decodePicture, pictureOf, type Picture } from './background/picture'
 import { useDecoded } from './background/useDecoded'
 import { turnedSize, upright, type Turned } from './frame/turn'
 import { useRestedTurn } from './frame/useRestedTurn'
@@ -256,7 +256,9 @@ export function App({ session }: { session: Session }) {
   // The looks that draw behind the person are offered as soon as a cutout is to be expected.
   const looks = looksFor(cutout.on || cutout.transparent)
   /** The user's pictures by the names that image nodes give them. */
-  const [pictures, setPictures] = useState<Readonly<Record<string, ImageData>>>(() => session.pictures ?? {})
+  const [library, setPictures] = useState<Readonly<Record<string, ImageData | Picture>>>(() => session.pictures ?? {})
+  // One whose file cannot be opened is kept and saved with the others, and only not drawn.
+  const [pictures, unread] = useMemo(() => drawable<ImageData>(library), [library])
   const addPicture = useCallback(async (file: File) => {
     const pixels = await decodePicture(file)
     const name = newId()
@@ -296,7 +298,7 @@ export function App({ session }: { session: Session }) {
   const restore = useCallback(
     ({ recipe, frame, turn, picture, cutout, branches, positions, canvas, marks, pictures }: Project, image: ImageData) => {
       // `readProject` decodes them as the background picture.
-      if (pictures) setPictures((now) => ({ ...now, ...(pictures as Record<string, ImageData>) }))
+      if (pictures) setPictures((now) => ({ ...now, ...(pictures as Record<string, ImageData | Picture>) }))
       const doc = openedDoc('Saved project', recipe, frame, turn, picture && pictureOf(picture))
       const source = (recipe: Recipe): Source => ({ kind: 'opened', id: '', opened: { name: 'Saved project', recipe } })
       const chosen = canvas?.chosen ?? ''
@@ -355,12 +357,12 @@ export function App({ session }: { session: Session }) {
   }, [history])
   // The sample as it came is no work to keep.
   const untouched = introducing && actedOn !== image && !history.past.length
-  const keptPictures = useMemo(() => picturesOf([settled], pictures), [settled, pictures])
+  const keptPictures = useMemo(() => picturesOf([settled], library), [settled, library])
   const state: State | undefined =
     current && settledOn === image && !untouched
       ? { name: current.name, photo: current.file, mask: foundMask(cutout.kept), cutout: cutout.on, doc: settled, pictures: keptPictures }
       : undefined
-  const keeping = useKeeping(session, state, () => state && { ...state, doc: present, pictures: picturesOf([present], pictures) }, restoring, unopened)
+  const keeping = useKeeping(session, state, () => state && { ...state, doc: present, pictures: picturesOf([present], library) }, restoring, unopened)
   const [clearing, setClearing] = useState(false)
   const askToClear = useCallback(() => setClearing(true), [])
   /** Zooms about the middle of the stage; without a level the picture fits it again. */
@@ -709,7 +711,7 @@ export function App({ session }: { session: Session }) {
     // A picture that has just come back may still be decoding.
     const own = held && (decoding ? await decodePicture(held.file, held) : picture)
     const brushed = strokes && cutout.kept ? await paintOver(cutout.kept, strokes) : undefined
-    const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own, { ...savedNodes(settled), pictures: picturesOf([settled], pictures) })
+    const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own, { ...savedNodes(settled), pictures: picturesOf([settled], library) })
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
 
@@ -1148,6 +1150,7 @@ export function App({ session }: { session: Session }) {
                 canvas={canvasShown(present).canvas}
                 photo={photo}
                 pictures={pictures}
+                unopened={unread}
                 theme={theme}
                 presets={canvasPresets}
                 disabled={!current}
