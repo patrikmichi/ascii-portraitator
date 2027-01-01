@@ -195,3 +195,28 @@ test('sets the motion of a style node, and a loop length of its own for each res
   await button(page, 'Undo').click()
   expect((await project()).canvas.graph.nodes.find((each: { type: string }) => each.type === 'style').motion).toBeUndefined()
 })
+
+test('adds looks, saved ones too, from the one panel by click, drag and keyboard', async ({ page }) => {
+  await openSample(page)
+  await button(page, 'Save look').click()
+  await page.getByRole('dialog').getByRole('textbox').fill('My own')
+  await page.keyboard.press('Enter')
+  await openFlow(page)
+  const panel = page.getByRole('navigation', { name: 'Nodes to add' })
+  const search = panel.getByRole('combobox')
+  const count = () => nodes(page).count()
+  let held = await count()
+  const grew = async () => {
+    await expect.poll(count).toBeGreaterThan(held)
+    held = await count()
+  }
+  await search.fill('my own')
+  await search.press('Enter')
+  await grew()
+  await panel.getByRole('option', { name: 'My own' }).click()
+  await grew()
+  await search.fill('styles halftone')
+  const box = (await region(page).boundingBox())!
+  await panel.getByRole('option').first().dragTo(region(page), { targetPosition: { x: box.width - 60, y: box.height - 60 } })
+  await grew()
+})
