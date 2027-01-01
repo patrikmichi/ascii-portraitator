@@ -392,6 +392,11 @@ test('shows a picture beside each style and look in the Add panel, drawn when it
   await panel.getByRole('combobox').fill('')
   await panel.getByRole('listbox').evaluate((list) => (list.scrollTop = 0))
   await panel.getByRole('group', { name: 'Favorites' }).scrollIntoViewIfNeeded()
+  await panel.getByRole('group', { name: 'Styles, Characters' }).scrollIntoViewIfNeeded()
+  await expect(panel.getByRole('option', { name: 'ASCII', exact: true }).locator('canvas')).toBeVisible()
+  await expect(panel.getByRole('option', { name: 'Edge ASCII', exact: true }).locator('canvas')).toBeVisible()
+  await panel.getByRole('listbox').evaluate((list) => (list.scrollTop = list.querySelector('[aria-label="Favorites"]')!.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop))
+  await page.waitForTimeout(1500)
   await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/add-panel.png` })
 })
 
