@@ -22,7 +22,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useMedia } from '@/lib/media'
 import type { Bitmap, Graph, PortType } from '../../engine'
 import { outputOf } from '../../engine'
-import { exportSize } from '../../export'
+import { encodePng, exportSize } from '../../export'
 import { looks as builtIn } from '../../looks'
 import { ActionBar } from '../ActionBar'
 import { IconButton } from '../IconButton'
@@ -35,6 +35,8 @@ import { entriesFor, fitting, type CanvasLook, type Entry, type Fitting } from '
 import { addEntry, copied, joinMerge, loose, pasted, restyle, settled, withGraph, type Added, type Clip, type Target } from './changes'
 import { CardContext, type CardActions, type Cards } from './context'
 import './canvas.css'
+import { paper, type Example } from './starters'
+import { Examples } from './Examples'
 import { namesOf, portName } from './describe'
 import { connect, disconnect, freePort, insert, portsOf, refusal, remove, wiresInto, type Wire } from './edit'
 import { cardWidth, leftToRight, placesOf } from './layout'
@@ -521,6 +523,22 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     if (graph.nodes.length) fit()
   }, [graph, sizes])
 
+  /** Puts an example in the place of what is on the canvas, as one step. */
+  const startFrom = async (example: Example) => {
+    setMenu(undefined)
+    try {
+      const added = example.needsPaper ? await onAddPicture(new File([await encodePng(paper())], 'paper.png', { type: 'image/png' })) : undefined
+      const graph = example.graph(added)
+      // Fitted once its nodes have been measured.
+      fitted.current = false
+      apply({ graph, positions: placesOf({ graph, positions: {} }) })
+      select([])
+    } catch (error) {
+      console.warn('The example could not be opened', error)
+      toast.error('This example could not be opened.')
+    }
+  }
+
   const one = chosen.length === 1 ? chosen[0] : undefined
   const shutSheet = () => {
     setSheetShut(true)
@@ -568,7 +586,10 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
             </Button>
           </>
         ) : (
-          <p className="text-xs text-muted-foreground">Select a node to change its settings.</p>
+          <>
+            <p className="text-xs text-muted-foreground">Select a node to change its settings.</p>
+            <Examples disabled={disabled} onChoose={startFrom} />
+          </>
         )}
       </div>
     )
@@ -657,6 +678,7 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
                     Add a node
                   </Button>
                 </div>
+                <Examples disabled={disabled} onChoose={startFrom} />
               </div>
             </div>
           )}
@@ -719,6 +741,11 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
         <DialogContent showCloseButton={false} finalFocus={giveBack} className="flex h-[min(28rem,80dvh)] flex-col gap-0 p-0">
           <DialogTitle className="border-b px-3 py-2">{menu?.fitting ? 'Add a node that fits' : 'Add a node'}</DialogTitle>
           {menu && <AddList autoFocus label="Search what to add" entries={menu.fitting ? fitting(entries, menu.fitting) : entries} onChoose={(entry) => choose(entry, menu)} />}
+          {stacked && menu && !menu.fitting && (
+            <div className="border-t p-3">
+              <Examples disabled={disabled} onChoose={startFrom} />
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </CardContext>

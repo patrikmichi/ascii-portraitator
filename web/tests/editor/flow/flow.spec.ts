@@ -277,3 +277,23 @@ test('keeps a texture over the portrait in the project and after a reload, and a
   await button(page, 'Share').click()
   await expect(page.getByRole('dialog')).toContainText('Your pictures on the canvas are not in it.')
 })
+
+test('starts from each of three examples, each one step', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  const held = await names(page)
+  const group = page.getByRole('group', { name: 'Examples' })
+  for (const [name, node] of [
+    ['Two styles, split at the person', 'Merge'],
+    ['Paper texture over a portrait', 'Image'],
+    ['A style on a style', 'Style ASCII'],
+  ] as const) {
+    await group.getByRole('button', { name }).click()
+    await expect(nodes(page).filter({ hasText: node })).not.toHaveCount(0)
+    await drawn(page)
+    await page.waitForTimeout(800)
+    await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/example-${name.split(' ')[0]!.toLowerCase()}.png` })
+    await button(page, 'Undo').click()
+    await expect.poll(() => names(page)).toEqual(held)
+  }
+})
