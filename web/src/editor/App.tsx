@@ -895,17 +895,14 @@ export function App({ session }: { session: Session }) {
     [act],
   )
   const { status } = cutout.run
-  const uncut = useMemo((): Uncut | undefined => {
-    if (!current || transparent) return
-    if (cutout.on && (status === 'running' || (status === 'idle' && !result))) return { running: true }
-    if (cutout.on && status === 'idle') return { running: false }
-    const start = () => {
-      act()
-      if (cutout.on) cutout.retry()
-      else setOn(true)
-    }
-    return { running: false, start }
-  }, [current, transparent, cutout.on, cutout.retry, setOn, status, result, act])
+  const startCutout = () => {
+    act()
+    if (cutout.on) cutout.retry()
+    else setOn(true)
+  }
+  const cutoutDue = cutout.on && (status === 'running' || (status === 'idle' && !result))
+  const uncut: Uncut | undefined =
+    !current || transparent || mask ? undefined : cutoutDue ? { running: true } : cutout.on && status === 'idle' ? { running: false } : { running: false, start: startCutout }
   const canvasPresets = useMemo(() => presets.map((preset) => ({ kind: 'preset' as const, ...preset })), [presets])
   /** Shows a style in Studio. */
   const selectStyle = useCallback((id: string) => {
@@ -1169,7 +1166,7 @@ export function App({ session }: { session: Session }) {
                 presets={canvasPresets}
                 favorites={favorites}
                 sampled={small}
-                uncut={photo?.mask ? undefined : uncut}
+                uncut={uncut}
                 disabled={!current}
                 onChange={changeCanvas}
                 onAddPicture={addPicture}

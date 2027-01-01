@@ -577,7 +577,9 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favo
   const startFrom = async (example: Example) => {
     setMenu(undefined)
     try {
-      const added = example.needsPaper ? await onAddPicture(new File([await encodePng(paper())], 'paper.png', { type: 'image/png' })) : undefined
+      let added: string | undefined
+      // A branch and not a conditional expression, which the compiler cannot take inside a `try`.
+      if (example.needsPaper) added = await onAddPicture(new File([await encodePng(paper())], 'paper.png', { type: 'image/png' }))
       const graph = example.graph(added)
       // Fitted once its nodes have been measured.
       fitted.current = false
