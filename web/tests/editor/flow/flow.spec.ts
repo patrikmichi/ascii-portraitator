@@ -395,6 +395,22 @@ test('shows a picture beside each style and look in the Add panel, drawn when it
   await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/add-panel.png` })
 })
 
+test('says on a Mask node that the photo is not cut out, and cuts it out from there', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await button(page, 'Two styles, split at the person').click()
+  const mask = nodes(page).filter({ hasText: 'Mask' }).filter({ hasText: 'this mask' })
+  await expect(mask.getByRole('status')).toContainText('The photo is not cut out')
+  await page.waitForTimeout(800)
+  await drawn(page)
+  await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/example-split-uncut.png` })
+  await mask.getByRole('button', { name: 'Cut out the person' }).click()
+  await expect(page.getByRole('button', { name: 'Cut out the person' })).toHaveCount(0)
+  await expect(page.getByText(/this mask covers|Cutting out the person/)).toHaveCount(0, { timeout: 60_000 })
+  await drawn(page)
+  await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/example-split-cut.png` })
+})
+
 test('starts from each of three examples, each one step', async ({ page }) => {
   await openSample(page)
   await openFlow(page)

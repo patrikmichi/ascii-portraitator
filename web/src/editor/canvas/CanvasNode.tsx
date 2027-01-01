@@ -4,7 +4,8 @@ import { memo, useContext, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { outputOf, type GraphNode, type PortType } from '../../engine'
+import { outputOf, type GraphNode, type NodeOf, type PortType } from '../../engine'
+import { uncutNotice } from '../../export'
 import { CardContext } from './context'
 import { portName } from './describe'
 import { portsOf } from './edit'
@@ -33,6 +34,25 @@ function Body({ node, name }: { node: GraphNode; name: string }) {
   const { need } = usePreview(node.id)
   if (node.type === 'compare') return <CompareBox left={node.inputs[0]} right={node.inputs[1]} at={node.at} need={need} name={name} />
   return <PreviewBox id={node.id} name={name} />
+}
+
+/** On a mask of the person or the background while the photo has no cutout: what that does, and the cutout. */
+function Uncut({ node }: { node: NodeOf<'mask'> }) {
+  const { uncut, disabled } = useContext(CardContext)!
+  const notice = uncut && uncutNotice(node, 'this mask')
+  if (!notice) return null
+  return (
+    <>
+      <p role="status" className="text-xs text-muted-foreground">
+        {uncut.running ? 'Cutting out the person…' : uncut.start ? notice : `No person was found. ${notice}`}
+      </p>
+      {uncut.start && (
+        <Button variant="outline" className="nodrag nopan nokey" disabled={disabled} onClick={uncut.start}>
+          Cut out the person
+        </Button>
+      )}
+    </>
+  )
 }
 
 function Card({ data: { node, name, output, chosen } }: NodeProps<CardNode>) {
@@ -95,6 +115,7 @@ function Card({ data: { node, name, output, chosen } }: NodeProps<CardNode>) {
       )}
       <div className="flex flex-col gap-2 p-2">
         <Body node={node} name={name} />
+        {node.type === 'mask' && <Uncut node={node} />}
         {takesPhoto(node) && (
           <Button variant="outline" className="nodrag nopan" disabled={disabled} onClick={() => actions.wirePhoto(node.id)}>
             Use the photo

@@ -36,7 +36,7 @@ import { AddList, entryType } from './AddList'
 import { CanvasNode, type CardData, type CardNode } from './CanvasNode'
 import { entriesFor, fitting, type CanvasLook, type Entry, type Fitting } from './catalog'
 import { addEntry, copied, joinMerge, loose, pasted, restyle, settled, switched, withGraph, type Added, type Clip, type Seen, type Target } from './changes'
-import { CardContext, type CardActions, type Cards } from './context'
+import { CardContext, type CardActions, type Cards, type Uncut } from './context'
 import './canvas.css'
 import { paper, type Example } from './starters'
 import { Examples } from './Examples'
@@ -72,6 +72,8 @@ export interface CanvasScreenProps {
    * not ends the undo step, and may hold the same canvas as the last.
    */
   onChange(canvas: Canvas, transient: boolean): void
+  /** What can be done about a photo without a cutout. */
+  uncut?: Uncut | undefined
   /** Keeps a picture of the user's, and gives the name it is kept under, of at most 40 characters. */
   onAddPicture(file: File): Promise<string>
   /** Chooses and removes the background picture of your own, which `photo.picture` holds. */
@@ -121,7 +123,7 @@ const edgeAt = (x: number, y: number) =>
 
 const typing = 'input, textarea, select, [contenteditable], [data-own-keys], [role="combobox"], [role="menu"], [role="dialog"], [role="listbox"], [role="slider"]'
 
-function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favorites, sampled, disabled = false, onChange, onAddPicture, backdrop, onExport }: CanvasScreenProps) {
+function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favorites, sampled, uncut, disabled = false, onChange, onAddPicture, backdrop, onExport }: CanvasScreenProps) {
   const reactFlow = useReactFlow()
   const { optionsStore } = useReactFlowStoreApi()
   const stacked = useMedia(stackedScreen)
@@ -311,7 +313,7 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favo
   const frame = photo ? exportSize('original', photo) : { width: 1, height: 1 }
   const height = Math.round(Math.min(170, (222 * frame.height) / frame.width))
   const width = Math.round(Math.min(222, (height * frame.width) / frame.height))
-  const cards = useMemo((): Cards => ({ previews, retry, box: { width, height }, actions: stable, disabled }), [previews, retry, width, height, stable, disabled])
+  const cards = useMemo((): Cards => ({ previews, retry, box: { width, height }, actions: stable, disabled, uncut }), [previews, retry, width, height, stable, disabled, uncut])
 
   /** Kept by node, so that the library draws again only the cards of which something changed. */
   const [built] = useState(() => new Map<string, { of: readonly unknown[]; node: CardNode }>())
