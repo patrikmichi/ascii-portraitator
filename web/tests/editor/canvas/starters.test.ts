@@ -7,6 +7,11 @@ test.each(examples)('$name draws with nothing missing', (example) => {
   expect(() => recipeOf(graph, () => true)).not.toThrow()
 })
 
+test('the style behind the person takes the whole photo', () => {
+  const behind = examples[0]!.graph(undefined).nodes.find(({ id }) => id === 'behind')
+  expect(behind).toMatchObject({ type: 'style', area: 'all' })
+})
+
 test('the paper is the same at every call, and opaque', () => {
   const { data } = paper(64)
   expect(data).toEqual(paper(64).data)

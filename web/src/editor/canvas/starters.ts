@@ -18,7 +18,8 @@ export const examples: readonly Example[] = [
     name: 'Two styles, split at the person',
     graph: () =>
       graph('merge', [
-        style('behind', 'photo', 'halftone'),
+        // The whole photo, so that there is a picture behind the person also once they are cut out.
+        { ...style('behind', 'photo', 'halftone'), area: 'all' },
         style('person', 'photo', 'ascii'),
         { id: 'mask', type: 'mask', source: 'person', invert: false, softness: usualSoftness.person },
         { id: 'merge', type: 'merge', inputs: [{ from: 'behind' }, { from: 'person', mask: 'mask' }] },
