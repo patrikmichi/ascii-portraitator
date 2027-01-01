@@ -251,9 +251,11 @@ test('keeps a texture over the portrait in the project and after a reload, and a
   const wireFrom = async (port: string, source: string) => {
     const field = settings(page).getByRole('combobox', { name: `${port} from` })
     await field.press('Enter')
+    await expect(page.locator('[data-slot="select-content"]:visible').getByRole('option', { name: source, exact: true })).toBeVisible()
     await page.keyboard.type(source)
     await page.keyboard.press('Enter')
     await expect(field).toContainText(source)
+    await expect(page.locator('[data-slot="select-content"]:visible')).toHaveCount(0)
   }
   await wireFrom('Input 1', 'Effect Bloom')
   await wireFrom('Input 2', 'Image')
@@ -292,7 +294,7 @@ test('starts from each of three examples, each one step', async ({ page }) => {
     await expect(nodes(page).filter({ hasText: node })).not.toHaveCount(0)
     await drawn(page)
     await page.waitForTimeout(800)
-    await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/example-${name.split(' ')[0]!.toLowerCase()}.png` })
+    await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/example-${name.toLowerCase().replace(/[^a-z]+/g, '-')}.png` })
     await button(page, 'Undo').click()
     await expect.poll(() => names(page)).toEqual(held)
   }

@@ -26,7 +26,8 @@ const link = `/#look=${Buffer.from(JSON.stringify(graph)).toString('base64url')}
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const artwork = (page: Page) => page.getByTestId('artwork')
 const pixels = (page: Page) => artwork(page).evaluate((element) => (element as HTMLElement).querySelector('canvas')?.toDataURL() ?? (element as HTMLCanvasElement).toDataURL())
-const note = (page: Page) => page.getByRole('note')
+/** The styles of the shown picture, one of which Studio's settings belong to. */
+const side = (page: Page) => page.getByRole('group', { name: 'Several styles. Settings of' }).getByRole('button', { pressed: true })
 
 async function drawn(page: Page) {
   await expect(artwork(page)).toBeVisible()
@@ -40,7 +41,7 @@ test('draws a shared canvas, sets its chosen style, keeps it and saves it', asyn
   const before = await pixels(page)
 
   await page.goto(link)
-  await expect(note(page)).toContainText('belong to its Halftone dots style node')
+  await expect(side(page)).toHaveText('Halftone dots')
   await drawn(page)
   await expect.poll(() => pixels(page)).not.toBe(before)
 
@@ -57,11 +58,11 @@ test('draws a shared canvas, sets its chosen style, keeps it and saves it', asyn
   await expect(opacity).toHaveValue('40')
 
   await button(page, 'Flow').click()
-  await expect(note(page)).toContainText('nodes that Flow cannot show yet')
-  await button(page, 'Back to Studio').click()
+  await expect(page.locator('.react-flow__node').filter({ hasText: 'Style' })).toHaveCount(2)
+  await button(page, 'Studio').click()
 
   await page.reload()
-  await expect(note(page)).toContainText('belong to its Halftone dots style node')
+  await expect(side(page)).toHaveText('Halftone dots')
   await drawn(page)
 
   await button(page, 'Main menu').click()

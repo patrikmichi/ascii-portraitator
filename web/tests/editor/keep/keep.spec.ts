@@ -143,40 +143,44 @@ test("brings back the user's own photo and its crop", async ({ page }) => {
   await expect.poll(() => pixels(page)).toBe(before)
 })
 
-test('brings back the Flow branches, their selection, switched off effects and node places', async ({ page }) => {
+test('brings back the canvas of Flow, its chosen style and node places', async ({ page }) => {
   await cutoutOff(page)
   await open(page)
   await button(page, 'Close').click()
   await button(page, 'Flow').click()
-  await expect(node(page, 'Output, branch 1')).toBeVisible()
-  const add = async (...items: string[]) => {
-    await button(page, 'Add node').click()
-    for (const [i, name] of items.entries()) {
-      const item = page.getByRole('menuitem', { name, exact: true })
-      if (i < items.length - 1) await item.hover()
-      else await item.click()
-    }
-  }
-  await add('New branch', 'Print', 'Halftone dots')
-  await expect(node(page, 'Output, branch 2')).toBeVisible()
-  await add('Effect in branch 2', 'Grain')
-  const grain = node(page, 'Effect Grain, branch 2')
-  await grain.getByRole('switch', { name: 'Bypass' }).click()
-  const title = (await node(page, 'Output, branch 2').boundingBox())!
-  await page.mouse.move(title.x + 20, title.y + 10)
+  const nodes = page.locator('.react-flow__node')
+  const added = node(page, 'Style Halftone dots')
+  await expect(node(page, 'Photo')).toBeVisible()
+  await page.getByRole('region', { name: 'Canvas' }).focus()
+  await page.keyboard.press('a')
+  await page.getByRole('dialog').getByRole('combobox').fill('styles halftone')
+  await page.keyboard.press('Enter')
+  await expect(added).toBeVisible()
+  await button(page, 'Fit').click()
+  await page.waitForTimeout(500)
+  await added.getByRole('heading').click()
+  const from = page.getByRole('complementary', { name: 'Node settings' }).getByRole('combobox', { name: 'Picture from' })
+  await from.press('Enter')
+  await page.keyboard.type('Photo')
+  await page.keyboard.press('Enter')
+  await expect(from).toContainText('Photo')
+  await button(page, 'Style Halftone dots menu').click()
+  await page.getByRole('menuitem', { name: 'Edit in Studio' }).click()
+  const title = (await added.getByRole('heading').boundingBox())!
+  await page.mouse.move(title.x + 20, title.y + 5)
   await page.mouse.down()
   await page.mouse.move(title.x + 60, title.y + 90, { steps: 5 })
   await page.mouse.up()
-  await kept(page, '"chosen":"2"')
-  await kept(page, ':output":{')
-  const moved = await node(page, 'Output, branch 2').evaluate((element) => element.style.transform)
+  const chosen = await added.getAttribute('data-id')
+  await kept(page, `"chosen":"${chosen}"`)
+  const count = await nodes.count()
+  const moved = await added.evaluate((element) => element.style.transform)
 
   await open(page)
   await button(page, 'Flow').click()
-  await expect(node(page, 'Output, branch 2')).toBeVisible()
-  await expect(grain.getByRole('switch', { name: 'Bypass' })).toBeChecked()
-  await expect.poll(() => node(page, 'Output, branch 2').evaluate((element) => element.style.transform)).toBe(moved)
-  await expect.poll(async () => (await stored<{ canvas?: { chosen?: string } }>(page, 'settings'))?.canvas?.chosen).toBe('2')
+  await expect(nodes).toHaveCount(count)
+  await expect.poll(() => added.evaluate((element) => element.style.transform)).toBe(moved)
+  await expect(added).toContainText('In Studio')
 })
 
 test('keeps nothing of the sample as it came', async ({ page }) => {

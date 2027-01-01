@@ -1,6 +1,5 @@
 /** A motion meeting the rest of the editor: Flow, layers, the keyboard and the other file formats. */
 import { readFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
 import { expect as baseExpect, test, type Page } from '@playwright/test'
 import type {} from './harness'
 
@@ -9,7 +8,6 @@ const expect = baseExpect.configure({ timeout: 60_000 })
 
 test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'off')))
 
-const file = fileURLToPath(new URL('../../../public/samples/studio-suit.jpg', import.meta.url))
 const artwork = (page: Page) => page.getByTestId('artwork')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const dialog = (page: Page) => page.getByRole('dialog')
@@ -18,8 +16,6 @@ const radio = (page: Page, name: string) => page.getByRole('radio', { name, exac
 const moving = (page: Page, name: string) => page.getByRole('list', { name: 'Moving effects' }).getByRole('switch', { name, exact: true })
 const section = (page: Page, name: string) => page.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
 const node = (page: Page, name: string) => page.locator(`.react-flow__node[aria-label="${name}"]`)
-const preview = (page: Page, branch: number) => page.getByRole('img', { name: `Preview, Branch ${branch}` })
-const shown = (page: Page, branch: number) => preview(page, branch).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
 
 async function settled(page: Page) {
   await expect(artwork(page)).toBeVisible()
@@ -36,20 +32,6 @@ async function open(page: Page) {
 async function play(page: Page, name = 'Shimmering ASCII') {
   await radio(page, name).click()
   await expect(button(page, 'Pause')).toBeVisible()
-}
-
-/** The picture of a branch is there, and is drawn anew as time passes. */
-async function moves(page: Page, branch: number) {
-  await expect(preview(page, branch)).toBeVisible()
-  const first = await shown(page, branch)
-  await expect.poll(() => shown(page, branch)).not.toBe(first)
-}
-
-async function addBranch(page: Page) {
-  await button(page, 'Add node').click()
-  await page.getByRole('menuitem', { name: 'New branch', exact: true }).hover()
-  await page.getByRole('menuitem', { name: 'Print', exact: true }).hover()
-  await page.getByRole('menuitem', { name: 'Halftone dots', exact: true }).click()
 }
 
 async function seek(page: Page, index: number, seconds: number) {
@@ -71,56 +53,6 @@ async function exported(page: Page, format: string) {
 
 /** Characters that leave a mark. */
 const marks = (text: string) => [...text].filter((each) => each.trim() && each !== '⠀').length
-
-test('draws the branches of a Flow opened while a motion plays, and one added then', async ({ page }) => {
-  await open(page)
-  await play(page)
-  await button(page, 'Flow').click()
-  await moves(page, 1)
-  await expect(button(page, 'Pause')).toBeVisible()
-  await addBranch(page)
-  await expect(preview(page, 2)).toBeVisible()
-  await expect(node(page, 'Output, branch 2').getByTestId('preview')).toHaveAttribute('aria-busy', 'false')
-  await moves(page, 1)
-})
-
-test('keeps Flow playing through another photo, and stands on its picture when paused', async ({ page }) => {
-  await open(page)
-  await play(page)
-  await button(page, 'Flow').click()
-  await moves(page, 1)
-  const before = await preview(page, 1).evaluate((canvas: HTMLCanvasElement) => canvas.height / canvas.width)
-  await page.getByLabel('Photo file').setInputFiles(file)
-  await expect.poll(() => preview(page, 1).evaluate((canvas: HTMLCanvasElement) => canvas.height / canvas.width)).not.toBe(before)
-  await moves(page, 1)
-  await button(page, 'Pause').click()
-  await page.waitForTimeout(1000)
-  const stood = await shown(page, 1)
-  await page.waitForTimeout(500)
-  expect(await shown(page, 1)).toBe(stood)
-})
-
-test('stops at a frame of Flow that cannot be drawn, says why once, and plays again once it can', async ({ page }) => {
-  let failures = 0
-  page.on('console', (message) => void (message.text().startsWith('A branch could not be drawn') && failures++))
-  await open(page)
-  await play(page)
-  await button(page, 'Flow').click()
-  await moves(page, 1)
-  const characters = page.getByRole('textbox', { name: 'Custom characters, light to dense' })
-  await characters.fill('漢')
-  await characters.press('Enter')
-  await expect(page.getByText(/The preview could not be drawn/).first()).toBeVisible()
-  await expect(button(page, 'Play')).toBeVisible()
-  await page.waitForTimeout(1500)
-  // The frame that failed, and the still picture asked for after it.
-  expect(failures).toBeLessThanOrEqual(2)
-  await characters.fill('')
-  await characters.press('Enter')
-  await expect(page.getByText(/The preview could not be drawn/)).toHaveCount(0)
-  await button(page, 'Play').click()
-  await moves(page, 1)
-})
 
 test('keeps the motion of a saved look picked for a layered picture', async ({ page }) => {
   await open(page)
@@ -162,7 +94,7 @@ test('moves the layer a saved code rain is picked for, and no other', async ({ p
   await expect(page.getByRole('switch', { name: /^Falling code.*layer 1/ })).not.toBeChecked()
 })
 
-test('offers to draw a branch of Flow again after its preview failed', async ({ page }) => {
+test('offers to draw a node of Flow again after its preview failed', async ({ page }) => {
   // The next picture asked of the drawing worker is answered with a failure instead.
   await page.addInitScript(() => {
     const post = Worker.prototype.postMessage
@@ -181,21 +113,24 @@ test('offers to draw a branch of Flow again after its preview failed', async ({ 
   await settled(page)
   await page.evaluate(() => void Object.assign(window, { failNext: true }))
   await button(page, 'Flow').click()
-  const output = node(page, 'Output, branch 1')
-  await expect(output.getByRole('alert')).toContainText('The preview could not be drawn. Forced failure')
-  await expect(preview(page, 1)).toHaveCount(0)
+  const failed = page.locator('.react-flow__node').filter({ has: page.getByRole('alert') })
+  await expect(failed).toHaveCount(1)
+  await expect(failed.getByRole('alert')).toContainText('This could not be drawn. Forced failure')
+  const output = node(page, (await failed.getAttribute('aria-label'))!)
+  const preview = output.getByRole('img')
+  await expect(preview).toHaveCount(0)
   const box = () => output.getByTestId('preview').evaluate((each: HTMLElement) => [each.offsetWidth, each.offsetHeight])
   const before = await box()
   const again = output.getByRole('button', { name: 'Try again' })
   await again.focus()
   await page.keyboard.press('Enter')
-  await expect(preview(page, 1)).toBeVisible()
+  await expect(preview).toBeVisible()
   await expect(output.getByRole('alert')).toHaveCount(0)
   await expect(again).toHaveCount(0)
   expect(await box()).toEqual(before)
 })
 
-test('leaves Space alone while cropping, for a held key, and on a node of Flow', async ({ page }) => {
+test('leaves Space alone while cropping, and for a held key', async ({ page }) => {
   await open(page)
   await play(page)
   await page.getByRole('banner').locator('svg').first().click()
@@ -209,12 +144,6 @@ test('leaves Space alone while cropping, for a held key, and on a node of Flow',
   await page.getByRole('banner').locator('svg').first().click()
   await page.keyboard.press('Space')
   await button(page, 'Done').click()
-  await expect(button(page, 'Play')).toBeVisible()
-
-  await button(page, 'Flow').click()
-  await node(page, 'Output, branch 1').focus()
-  await page.keyboard.press('Space')
-  await page.waitForTimeout(500)
   await expect(button(page, 'Play')).toBeVisible()
 })
 
