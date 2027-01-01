@@ -451,7 +451,8 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
     if (!under || together.length > 1 || !loose(latest.current.graph, node.id)) return settle()
     const next = insert(latest.current.graph, node.id, under)
     if (next === latest.current.graph) return settle()
-    changeGraph(next)
+    // The view stays under the hand that has just let go.
+    apply(rewired(latest.current, next))
     setSaid(`Put ${names.get(node.id)} between ${names.get(under.from)} and ${names.get(under.to)}.`)
   }
 
