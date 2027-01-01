@@ -3,15 +3,23 @@ import { brushing } from '../cutout/mask'
 import { savedNodes } from '../document/saved'
 import { download } from '../export/files'
 import { baseName } from '../export/formats'
-import { decodePicture } from '../background/picture'
+import { decodePicture, type Picture } from '../background/picture'
 import { decodePhoto } from '../photo'
 import { projectExtension, writeProject } from '../project/file'
 import { openStore, readEntries, type Entries } from './db'
 import { readKept, type PhotoEntry, type Work } from './record'
 
-async function projectOf({ name, photo, mask, cutout, doc, pictures }: Work) {
+/** The pixels of a picture, or nothing where its file cannot be opened. */
+const opened = (picture: Picture) =>
+  decodePicture(picture.file, picture).catch((error: unknown) => void console.warn('A picture of the kept work cannot be opened', error))
+
+async function projectOf({ name, photo, mask, cutout, doc, pictures = {} }: Work) {
   const { photo: decoded } = await decodePhoto(photo, name)
-  const picture = doc.picture && (await decodePicture(doc.picture.file, doc.picture))
+  const picture = doc.picture && (await opened(doc.picture))
+  // Decoded, and so written no larger than a project holds; one that cannot be stays the file it is.
+  const held: Record<string, ImageData | Picture> = {}
+  // One after another: each takes a worker and the pixels of a photo.
+  for (const [each, kept] of Object.entries(pictures)) held[each] = (await opened(kept)) ?? kept
   const { recipe, frame, turn, strokes } = doc
   return writeProject(decoded.image, {
     name,
@@ -22,7 +30,7 @@ async function projectOf({ name, photo, mask, cutout, doc, pictures }: Work) {
     picture,
     recipe,
     ...savedNodes(doc),
-    pictures,
+    pictures: held,
   })
 }
 

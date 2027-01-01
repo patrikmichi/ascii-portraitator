@@ -119,10 +119,25 @@ export const decodePixels: Decode = async (blob) => {
   return context.getImageData(0, 0, context.canvas.width, context.canvas.height)
 }
 
-/** A PNG's or JPEG's size as its header states it, read before any pixel is decoded. */
+/** The size a WebP states in the header of its first chunk, which each of its three kinds writes its own way. */
+function webpSize(bytes: DataView): { width: number; height: number } | undefined {
+  const kind = String.fromCharCode(bytes.getUint8(12), bytes.getUint8(13), bytes.getUint8(14), bytes.getUint8(15))
+  const short = (at: number) => bytes.getUint16(at, true)
+  const long = (at: number) => short(at) + (bytes.getUint8(at + 2) << 16)
+  if (kind === 'VP8X') return { width: 1 + long(24), height: 1 + long(27) }
+  if (kind === 'VP8 ') return { width: short(26) & 0x3fff, height: short(28) & 0x3fff }
+  if (kind === 'VP8L') {
+    const bits = bytes.getUint32(21, true)
+    return { width: 1 + (bits & 0x3fff), height: 1 + ((bits >>> 14) & 0x3fff) }
+  }
+}
+
+/** A PNG's, JPEG's or WebP's size as its header states it, read before any pixel is decoded. */
 export async function pictureSize(blob: Blob): Promise<{ width: number; height: number } | undefined> {
   const bytes = new DataView(await blob.arrayBuffer())
   const { byteLength } = bytes
+  // "RIFF" and "WEBP"
+  if (byteLength >= 30 && bytes.getUint32(0) === 0x52494646 && bytes.getUint32(8) === 0x57454250) return webpSize(bytes)
   if (byteLength >= 24 && bytes.getUint32(0) === 0x89504e47 && bytes.getUint32(12) === 0x49484452) {
     return { width: bytes.getUint32(16), height: bytes.getUint32(20) }
   }
@@ -292,7 +307,10 @@ export async function readProject(file: Blob, given?: Decode): Promise<Project &
   const turn = old ? undefined : checkedTurn(fields.turn)
   const picture =
     !old && fields.picture
-      ? await (given ?? decodePicture)(await withinLimit(await blobOf(fields.picture, ['image/png', 'image/jpeg'])))
+      ? await blobOf(fields.picture, ['image/png', 'image/jpeg'])
+          .then(withinLimit)
+          .then(given ?? decodePicture)
+          .catch((error: unknown) => void console.warn('The background picture is left out', error))
       : undefined
   const frame = framed && bounded(framed, turnedSize(pixels, turn))
   const read = { name, photo, mask, cutout, frame, turn, picture }
@@ -316,8 +334,15 @@ async function picturesOfFile(value: unknown, decode: Decode) {
   const decoded: [string, Bitmap | Picture][] = []
   // One after another: each takes a worker and the pixels of a photo.
   for (const [name, url] of pictures) {
-    const file = await withinLimit(await blobOf(url, ['image/png', 'image/jpeg', 'image/webp']))
-    decoded.push([name, await decode(file).catch((error: unknown) => (console.warn('A picture of the project cannot be opened', error), unopened(file)))])
+    let file: Blob | undefined
+    try {
+      file = await blobOf(url, ['image/png', 'image/jpeg', 'image/webp'])
+      // Refused before any of its pixels is decoded where it is too large to hold.
+      decoded.push([name, await decode(await withinLimit(file))])
+    } catch (error) {
+      console.warn('A picture of the project cannot be opened', error)
+      if (file) decoded.push([name, unopened(file)])
+    }
   }
   return Object.fromEntries(decoded)
 }

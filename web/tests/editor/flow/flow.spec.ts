@@ -339,6 +339,46 @@ test('keeps a picture that cannot be opened as its file, in kept work and in pro
   expect(Object.values(JSON.parse(await readFile(await file.path(), 'utf8')).pictures)).toEqual([url])
 })
 
+for (const [kind, type, width, height] of [['a WebP', 'image/webp', 64, 64], ['a picture over 8192 pixels wide', 'image/jpeg', 9000, 64]] as const) {
+  test(`saves kept work with ${kind} as a file that opens again with it`, async ({ page }) => {
+    await openSample(page)
+    await openFlow(page)
+    await add(page, 'pictures image')
+    await nodes(page).filter({ hasText: 'Image' }).getByRole('heading').click()
+    const url = await page.evaluate(
+      ([type, width, height]) => {
+        const canvas = Object.assign(document.createElement('canvas'), { width, height })
+        const context = canvas.getContext('2d')!
+        context.fillStyle = '#c33'
+        context.fillRect(0, 0, width, height)
+        return canvas.toDataURL(type)
+      },
+      [type, width, height] as const,
+    )
+    const chooser = page.waitForEvent('filechooser')
+    await button(settings(page), 'Add a picture').click()
+    await (await chooser).setFiles({ name: 'paper', mimeType: type, buffer: Buffer.from(url.split(',')[1]!, 'base64') })
+    await expect.poll(() => keptPicture(page)).toBeDefined()
+
+    await page.addInitScript(() => localStorage.setItem('portraitator-restore', '2'))
+    await page.reload()
+    const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Save it as a file').click()])
+    const saved = await readFile(await file.path())
+    // Opened where there is no work yet, so that all that is seen comes from the file.
+    const other = await (await page.context().browser()!.newContext({ viewport: page.viewportSize() })).newPage()
+    await other.addInitScript(() => localStorage.setItem('portraitator-cutout', 'off'))
+    await other.goto(new URL('/', page.url()).href)
+    await expect(artwork(other)).toHaveAttribute('aria-busy', 'false')
+    await button(other, 'Close').click()
+    await other.getByLabel('Project file').setInputFiles({ name: 'me.portraitator', mimeType: 'application/json', buffer: saved })
+    await button(other, 'Flow').click()
+    const image = nodes(other).filter({ hasText: 'Image' })
+    await expect(image.getByRole('img')).toBeVisible()
+    await expect(image).not.toContainText('picture')
+    await other.close()
+  })
+}
+
 test('switches an effect off and on at its node, by pointer and by key, each one step', async ({ page }) => {
   await openSample(page)
   await openFlow(page)

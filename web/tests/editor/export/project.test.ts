@@ -213,6 +213,20 @@ describe('the size of a picture', () => {
     return Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc2, 0, 11, 8, ...size, 1, 1, 0x11, 0])
   }
 
+  it('is read from the header of each kind of WebP', async () => {
+    const webp = (kind: string, write: (bytes: Buffer) => void) => {
+      const bytes = Buffer.alloc(30)
+      bytes.write('RIFF', 0, 'latin1')
+      bytes.write(`WEBP${kind}`, 8, 'latin1')
+      write(bytes)
+      return new Blob([bytes])
+    }
+    const size = { width: 9000, height: 64 }
+    expect(await pictureSize(webp('VP8 ', (bytes) => (bytes.writeUInt16LE(9000, 26), bytes.writeUInt16LE(64, 28))))).toEqual(size)
+    expect(await pictureSize(webp('VP8L', (bytes) => bytes.writeUInt32LE(8999 + 63 * 0x4000, 21)))).toEqual(size)
+    expect(await pictureSize(webp('VP8X', (bytes) => (bytes.writeUIntLE(8999, 24, 3), bytes.writeUIntLE(63, 27, 3))))).toEqual(size)
+  })
+
   it('is read from the header of a PNG and of a JPEG', async () => {
     expect(await pictureSize(new Blob([png(30_000, 20)]))).toEqual({ width: 30_000, height: 20 })
     expect(await pictureSize(new Blob([jpeg(640, 480)]))).toEqual({ width: 640, height: 480 })

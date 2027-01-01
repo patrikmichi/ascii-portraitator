@@ -30,8 +30,27 @@ test('a project holds the pictures that its image nodes name', async () => {
   const opened = await readProject(written, decode)
   expect(opened.pictures).toEqual({ paper: image })
   expect(opened.canvas).toEqual(doc.canvas)
-  const damaged = { ...JSON.parse(await written.text()), pictures: { paper: 'data:text/plain;base64,AA==' } }
-  await expect(readProject(new Blob([JSON.stringify(damaged)]), decode)).rejects.toThrow('damaged')
+})
+
+test('a picture that cannot be read costs the project only itself', async () => {
+  const project = { name: 'me', mask: undefined, cutout: false, frame: undefined, recipe: doc.recipe, ...savedNodes(doc), pictures: { paper: image } }
+  const written = JSON.parse(await (await writeProject(image, project)).text())
+  const holding = (paper: string) => readProject(new Blob([JSON.stringify({ ...written, pictures: { paper } })]), decode)
+
+  // Not a picture at all: left out, and its node says that it is not here.
+  const without = await holding('data:text/plain;base64,AA==')
+  expect([without.canvas, without.pictures]).toEqual([doc.canvas, {}])
+  // One that states no size, or too large a one, is kept as its file and none of it is decoded.
+  const wide = Buffer.alloc(33)
+  wide.write('\x89PNG\r\n\x1a\n', 'latin1')
+  wide.write('IHDR', 12, 'latin1')
+  wide.writeUInt32BE(30_000, 16)
+  wide.writeUInt32BE(20, 20)
+  for (const bytes of [Buffer.from('no picture'), wide]) {
+    const opened = await holding(`data:image/png;base64,${bytes.toString('base64')}`)
+    const paper = opened.pictures!.paper as { file: Blob }
+    expect(Buffer.from(await paper.file.arrayBuffer())).toEqual(bytes)
+  }
 })
 
 test('a link leaves the picture out, and what it opens draws the rest', () => {
