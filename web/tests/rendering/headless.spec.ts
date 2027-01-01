@@ -153,3 +153,97 @@ test('the page of the command line says of a grid too that its picture is missin
   })
   expect(notice).toBe('The look uses a background picture of its own, and none was given.')
 })
+
+test('a graph draws the same in the command line, in the editor’s export at every size, and in a moving export', async ({ page }) => {
+  const posted: Buffer[] = []
+  await page.route('**/job-result/**', (route) => {
+    posted.push(route.request().postDataBuffer()!)
+    return route.fulfill({ status: 200 })
+  })
+  const results = await page.evaluate(async () => {
+    const { effects, engine, output, portrait, compare, detectFaces } = window.studio
+    const { subjectCrop, decodeImage, importedProvider } = await window.studio.headless()
+    const graph = {
+      version: 3,
+      seconds: 2,
+      nodes: [
+        { id: 'photo', type: 'photo' },
+        { id: 'ascii', type: 'style', input: 'photo', style: { id: 'ascii', params: { columns: 80 } } },
+        { id: 'grain', type: 'effect', input: 'ascii', effect: 'grain', params: { rate: 12 } },
+        { id: 'mosaic', type: 'style', input: 'grain', style: { id: 'mosaic' } },
+        { id: 'both', type: 'merge', inputs: [{ from: 'photo' }, { from: 'mosaic', blend: 'screen', opacity: 0.8 }] },
+        { id: 'last', type: 'effect', input: 'both', effect: 'bloom' },
+      ],
+      output: 'last',
+    }
+    const file = async ({ width, height, data }: { width: number; height: number; data: Uint8ClampedArray | Uint8Array }) => {
+      const canvas = new OffscreenCanvas(width, height)
+      canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0)
+      return canvas.convertToBlob()
+    }
+    const { image, mask } = portrait()
+    const gray = new Uint8ClampedArray(mask!.data.length * 4).fill(255)
+    mask!.data.forEach((value, i) => gray.set([value, value, value], i * 4))
+    const [photo, cut] = [await file(image), await file({ ...image, data: gray })]
+    const signal = new AbortController().signal
+    const decoded = await decodeImage(photo)
+    const subject = await importedProvider(cut).mask(decoded, signal)
+    // Framed around the person, as the command line frames a photo that is cut out.
+    const alpha = new Uint8ClampedArray(decoded.data)
+    subject.data.forEach((value, i) => (alpha[i * 4 + 3] = (alpha[i * 4 + 3]! * value) / 255))
+    const crop = subjectCrop(new ImageData(alpha, decoded.width, decoded.height), 'original')
+    const given = { image: decoded, mask: subject, faces: await detectFaces(decoded, signal), crop }
+    const parsed = effects.parseGraph(graph)
+    const exporter = engine.createRenderer(effects.registry)
+    const sides = { owner: 'export', nodes: parsed.nodes.map(({ id }) => id) }
+    const sizes: number[] = []
+    const moving: number[] = []
+    const base64 = async (blob: Blob) => {
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      let binary = ''
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+      return btoa(binary)
+    }
+    const editor: string[] = []
+    for (const size of ['2k', '4k', 'original'] as const) {
+      const { blob } = await output.renderPng(engine.createRenderer(effects.registry), given, parsed, { size })
+      const longest = output.longestEdge(size, given)
+      const report = await window.portraitator.run({
+        photo: URL.createObjectURL(photo),
+        mask: URL.createObjectURL(cut),
+        recipe: graph,
+        size: longest,
+        aspect: 'original',
+        format: 'png',
+        result: `${location.origin}/job-result`,
+      })
+      if (report.refused) throw new Error(report.refused)
+      editor.push(await base64(blob))
+      sizes.push(longest)
+    }
+    for (const phase of [0, 0.25, 0.75]) {
+      const bitmap = await exporter.renderBitmap(given, parsed, { size: 400, phase, sides })
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+      const context = canvas.getContext('2d')!
+      context.drawImage(bitmap, 0, 0)
+      const frame = context.getImageData(0, 0, canvas.width, canvas.height)
+      const still = await engine.createRenderer(effects.registry).render(given, parsed, { size: 400, phase })
+      // A 2D canvas, which the frame is read through, rounds the color of a pixel that is partly clear.
+      moving.push(compare(still.image, frame).max)
+    }
+    return { editor, sizes, moving }
+  })
+  for (const most of results.moving) expect(most).toBeLessThanOrEqual(1)
+  for (const [i, editor] of results.editor.entries()) {
+    const compared = await page.evaluate(
+      async ([cli, made]) => {
+        const [a, b] = [await window.studio.load(cli), await window.studio.load(made)]
+        let different = a.data.length === b.data.length ? 0 : -1
+        for (let i = 0; different >= 0 && i < a.data.length; i++) if (a.data[i] !== b.data[i]) different++
+        return { longest: Math.max(a.width, a.height), different }
+      },
+      [posted[i]!.toString('base64'), editor] as const,
+    )
+    expect(compared).toEqual({ longest: results.sizes[i], different: 0 })
+  }
+})

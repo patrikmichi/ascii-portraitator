@@ -1,7 +1,7 @@
 import { createRenderer, isGraph, type AnyRecipe, type Picturable, type Photo, type Renderer } from '../../engine'
 import { registry } from '../../effects'
 import { backed, encodePicture, encodePng, longestEdge, renderGrid, renderPicture, toSvg, renderText, type PngSize } from '../../export'
-import { isPicture, type Format } from './formats'
+import { isPicture, writtenLook, type Format } from './formats'
 
 export interface Settings {
   format: Format
@@ -43,17 +43,18 @@ export async function produce(
       const image = await renderPicture(framed(renderer, phase), photo, recipe, { size, format, transparent })
       signal.throwIfAborted()
       blob = await encodePicture(image, copy ? 'png' : format)
-    } else if (isGraph(recipe)) {
-      throw new Error('A canvas of nodes is written as a picture or an animation.')
     } else if (format === 'grid') {
+      if (isGraph(recipe)) throw new Error('The style grid shows one look, not a canvas of nodes.')
       const image = await renderGrid(renderer, photo, recipe)
       signal.throwIfAborted()
       blob = await encodePng(image)
     } else if (format === 'svg') {
-      const { svg } = await toSvg(renderer, photo, backed(recipe, transparent) as AnyRecipe, { size: longestEdge(size, photo), phase })
+      const look = isGraph(recipe) ? writtenLook(format, recipe, photo)! : recipe
+      const { svg } = await toSvg(renderer, photo, backed(look, transparent) as AnyRecipe, { size: longestEdge(size, photo), phase })
       blob = new Blob([svg], { type: 'image/svg+xml' })
     } else {
-      blob = new Blob([await renderText(renderer, photo, recipe, layer, phase)], { type: 'text/plain' })
+      const look = isGraph(recipe) ? writtenLook('text', recipe, photo)! : recipe
+      blob = new Blob([await renderText(renderer, photo, look, layer, phase)], { type: 'text/plain' })
     }
     signal.throwIfAborted()
     return blob

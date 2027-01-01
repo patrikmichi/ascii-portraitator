@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Progress } from '@/components/ui/progress'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { isGraph, isMerged, layersOf, looksIn, type Picturable, type Photo } from '../../engine'
-import { exportSize, isTextStyle, mergedTextNotice, postNotice, textLayer, textSide, seeThrough, uncutNotices, writesType, type PngSize } from '../../export'
+import { exportSize, graphVectorNotice, isTextStyle, mergedTextNotice, postNotice, textLayer, textSide, seeThrough, uncutNotices, writesType, type PngSize } from '../../export'
 import { SelectSetting } from '../inspector/SelectSetting'
 import { SwitchSetting } from '../inspector/SwitchSetting'
 import { shortName, styleById } from '../catalog'
@@ -16,7 +16,7 @@ import { moves } from '../motion/recipe'
 import { checkSupport, type Format as AnimationFormat } from '../../motion/encode'
 import { animate, pixelsOf } from './animate'
 import { copiesPictures, copyBlob, download } from './files'
-import { animationOf, animations, fileName, formats, isPicture, unavailable, type Format } from './formats'
+import { animationOf, animations, fileName, formats, isPicture, unavailable, writtenLook, type Format } from './formats'
 import { produce, type Settings } from './produce'
 import { useSettled } from './useSettled'
 
@@ -146,7 +146,7 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
   const sides = stylesIn(recipe)
   const merged = isMerged(recipe)
   // The layers a text can be made of, one of which it holds.
-  const side = (merged && textSide(recipe, awaited)) || sides[0] || parseRecipe({ version: 1, style: { id: 'ascii' } })
+  const side = (merged && textSide(recipe, awaited)) || (isGraph(recipe) && writtenLook('text', recipe, awaited)) || sides[0] || parseRecipe({ version: 1, style: { id: 'ascii' } })
   const layers = layersOf(side, awaited)
   const textual = layers.filter(({ omitted, layer }) => !omitted && isTextStyle(layer.style.id, layer.style.params))
   const [picked, setLayer] = useState<number>()
@@ -358,6 +358,7 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
           </p>
         ))}
         {format === 'text' && chosenRecipes.some(isMerged) && <p className="text-xs text-muted-foreground">{mergedTextNotice}</p>}
+        {(format === 'svg' || format === 'text') && chosenRecipes.some(isGraph) && <p className="text-xs text-muted-foreground">{graphVectorNotice}</p>}
         {format === 'grid' && (
           <p className="text-xs text-muted-foreground">One PNG with this photo in six styles, in the colors of the look.</p>
         )}

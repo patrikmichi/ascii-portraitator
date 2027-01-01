@@ -1,4 +1,5 @@
-import { isGraph, isMerged, layersOf, looksIn, shows, type Picturable, type LayerStatus, type Recipe } from '../../engine'
+import { photoLooks } from '../../effects'
+import { isGraph, isMerged, layersOf, looksIn, shows, type Graph, type Picturable, type LayerStatus, type Recipe } from '../../engine'
 import { isTextStyle, type PictureFormat } from '../../export'
 import type { Format as AnimationFormat } from '../../motion/encode'
 import { stackOf, titles } from '../layers/stack'
@@ -30,8 +31,9 @@ export const isPicture = (format: Format): format is PictureFormat =>
 /** Why a picture cannot be written in a format, or undefined when it can. */
 export function unavailable(format: Format, recipe: Picturable, photo: { mask?: unknown }): string | undefined {
   if (isGraph(recipe)) {
-    const plain = format === 'svg' || format === 'text' || format === 'grid'
-    return plain ? 'A canvas of nodes is written as a picture or an animation.' : undefined
+    if (format === 'grid') return 'The style grid shows one look, not a canvas of nodes.'
+    if (format !== 'svg' && format !== 'text') return
+    return writtenLook(format, recipe, photo) ? undefined : `No style drawn from the photo on this canvas has ${format === 'svg' ? 'an SVG' : 'a text'} form.`
   }
   if (isMerged(recipe)) {
     if (format === 'grid') return 'The style grid shows one look, not a merged picture.'
@@ -41,6 +43,10 @@ export function unavailable(format: Format, recipe: Picturable, photo: { mask?: 
   }
   return lookUnavailable(format, recipe, photo)
 }
+
+/** What SVG or text of a canvas holds: the last style drawn from the photo that has that form. */
+export const writtenLook = (format: 'svg' | 'text', graph: Graph, photo: { mask?: unknown }): Recipe | undefined =>
+  photoLooks(graph).findLast((look) => lookUnavailable(format, look, photo) === undefined)
 
 function lookUnavailable(format: Format, recipe: Recipe, photo: { mask?: unknown }): string | undefined {
   if (format !== 'svg' && format !== 'text') return

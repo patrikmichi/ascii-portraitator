@@ -1,5 +1,5 @@
 /** The recipe of a job: a look or a recipe, with what the job sets on top of it. */
-import { parseGraph, parsePicture, parseRecipe, recipeOf, registry, styleAliases } from '../effects'
+import { parseGraph, parsePicture, parseRecipe, photoLooks, recipeOf, registry, styleAliases } from '../effects'
 import {
   compile,
   isGraph,
@@ -215,9 +215,7 @@ export const sidesOf = (picture: Picturable, choices: Choices): Recipe[] =>
 
 /** The styles that text and SVG can be made of: of a graph, those drawn from the photo itself. */
 export const writtenSides = (picture: Picturable, choices: Choices): Recipe[] =>
-  isGraph(picture)
-    ? stepsOf(planOf(picture, choices).out).flatMap((step) => (step.kind === 'look' && !step.from ? [step.recipe] : []))
-    : looksIn(picture)
+  isGraph(picture) ? photoLooks(picture, has(choices)) : looksIn(picture)
 
 /** What a job is told of the nodes of its graph that its picture is drawn without. */
 export function leftOut(choices: Choices): string[] {

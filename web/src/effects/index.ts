@@ -13,6 +13,7 @@ import {
   isGraph,
   looksIn,
   looksOf,
+  stepsOf,
   type Picturable,
 } from '../engine'
 import { adjustments } from './adjust'
@@ -68,6 +69,10 @@ export const parseGraph = (input: unknown): Graph => parseNodes(input, registry,
 export const graphOf = (recipe: AnyRecipe): Graph => open(recipe, registry, parseRecipe)
 
 /** The recipe of version 1 or 2 that draws a graph's output, when one does. */
+/** The styles of a graph's picture that are drawn from the photo itself, which text and SVG can be made of. */
+export const photoLooks = (graph: Graph, has?: (picture: string) => boolean): Recipe[] =>
+  stepsOf(compile(graph, registry, parseRecipe, has).out).flatMap((step) => (step.kind === 'look' && !step.from ? [step.recipe] : []))
+
 export const recipeOf = (graph: Graph, has?: (picture: string) => boolean): AnyRecipe | undefined =>
   said(graph, registry, parseRecipe, has)
 
