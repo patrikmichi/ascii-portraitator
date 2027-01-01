@@ -278,6 +278,16 @@ test('keeps a texture over the portrait in the project and after a reload, and a
 
   await button(page, 'Share').click()
   await expect(page.getByRole('dialog')).toContainText('Your pictures on the canvas are not in it.')
+  // On this computer the dialog gives the look itself, which a link carries after its hash.
+  const look = await page.getByRole('dialog').getByRole('textbox', { name: 'Look', exact: true }).inputValue()
+  const other = await page.context().browser()!.newPage()
+  const failures: string[] = []
+  other.on('pageerror', (error) => failures.push(error.message))
+  await other.goto(new URL(`/#look=${Buffer.from(look).toString('base64url')}`, page.url()).href)
+  await openFlow(other)
+  await expect(nodes(other).filter({ hasText: 'Image' })).toContainText('Its picture is not here: choose it again.')
+  expect(failures).toEqual([])
+  await other.close()
 })
 
 test('starts from each of three examples, each one step', async ({ page }) => {
