@@ -38,7 +38,7 @@ import './canvas.css'
 import { namesOf, portName } from './describe'
 import { connect, disconnect, freePort, insert, portsOf, refusal, remove, wiresInto, type Wire } from './edit'
 import { cardWidth, leftToRight, placesOf } from './layout'
-import { NodeSettings } from './NodeSettings'
+import { NodeSettings, type Backdrop } from './NodeSettings'
 import type { Canvas, Place } from './types'
 import { usePreviews } from './usePreviews'
 
@@ -59,6 +59,8 @@ export interface CanvasScreenProps {
   onChange(canvas: Canvas, transient: boolean): void
   /** Keeps a picture of the user's, and gives the name it is kept under, of at most 40 characters. */
   onAddPicture(file: File): Promise<string>
+  /** Chooses and removes the background picture of your own, which `photo.picture` holds. */
+  backdrop: Backdrop
   /** Exports the picture of an export node: the graph with that node as its output. */
   onExport(node: string): void
 }
@@ -101,7 +103,7 @@ const edgeAt = (x: number, y: number) =>
 
 const typing = 'input, textarea, select, [contenteditable], [data-own-keys], [role="combobox"], [role="menu"], [role="dialog"], [role="listbox"], [role="slider"]'
 
-function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onChange, onAddPicture, onExport }: CanvasScreenProps) {
+function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onChange, onAddPicture, backdrop, onExport }: CanvasScreenProps) {
   const reactFlow = useReactFlow()
   const { optionsStore } = useReactFlowStoreApi()
   const stacked = useMedia(stackedScreen)
@@ -538,6 +540,7 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
         change={changeGraph}
         commit={commit}
         onAddPicture={onAddPicture}
+        backdrop={backdrop}
         onExport={() => onExport(one)}
         onDuplicate={() => duplicate([one])}
         onDelete={() => removeAll([one])}

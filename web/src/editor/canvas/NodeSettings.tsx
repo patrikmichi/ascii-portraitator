@@ -52,6 +52,11 @@ import { MaskPainter } from './MaskPainter'
 import { adjustRecipe, effectRecipe, styleFields, styleOf, styleRecipe, textRecipe } from './nodeRecipes'
 import { usePreview } from './PreviewBox'
 
+export interface Backdrop {
+  choose(): void
+  remove(): void
+}
+
 export interface SettingsProps {
   graph: Graph
   id: string
@@ -64,6 +69,8 @@ export interface SettingsProps {
   change(graph: Graph, transient?: boolean): void
   commit(): void
   onAddPicture(file: File): Promise<string>
+  /** The background picture of your own, which every node that shows one shares. */
+  backdrop: Backdrop
   onExport(): void
   onDuplicate(): void
   onDelete(): void
@@ -236,8 +243,8 @@ function StyleSettings(props: Of<'style'>) {
               problem={undefined}
               picture={{
                 chosen: photo.picture !== undefined,
-                onChoose: () => void toast('For your own background picture, choose Edit in Studio on this node first, then pick the picture there.', { id: 'picture' }),
-                onRemove: () => change((now) => ({ ...now, backdrop: 'palette' })),
+                onChoose: props.backdrop.choose,
+                onRemove: props.backdrop.remove,
               }}
             />
           </Group>

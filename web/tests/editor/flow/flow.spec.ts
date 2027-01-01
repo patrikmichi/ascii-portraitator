@@ -220,3 +220,21 @@ test('adds looks, saved ones too, from the one panel by click, drag and keyboard
   await panel.getByRole('option').first().dragTo(region(page), { targetPosition: { x: box.width - 60, y: box.height - 60 } })
   await grew()
 })
+
+test('chooses the background picture of your own on the style node', async ({ page }) => {
+  // A background is set behind the cut out person only.
+  await page.addInitScript(() => localStorage.removeItem('portraitator-cutout'))
+  await openSample(page)
+  await openFlow(page)
+  await nodes(page).filter({ hasText: 'Style' }).getByRole('heading').click()
+  await settings(page).getByRole('tab', { name: 'Background' }).click()
+  await settings(page).getByRole('combobox', { name: 'Mode', exact: true }).click()
+  await page.getByRole('option', { name: 'Your picture' }).click()
+  await expect(page.getByText('This look uses a background picture of your own.')).toHaveCount(0)
+  const chooser = page.waitForEvent('filechooser')
+  await button(settings(page), 'Choose picture').click()
+  await (await chooser).setFiles('public/icons/icon-192.png')
+  await expect(button(settings(page), 'Change picture')).toBeVisible()
+  await button(page, 'Undo').click()
+  await expect(button(settings(page), 'Choose picture')).toBeVisible()
+})

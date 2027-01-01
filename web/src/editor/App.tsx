@@ -772,6 +772,7 @@ export function App({ session }: { session: Session }) {
     picked.current++
     dispatch({ type: 'picture', picture: undefined })
   }, [])
+  const backdrop = useMemo(() => ({ choose: choosePicture, remove: removePicture }), [choosePicture, removePicture])
   const takePicture = async (file: File) => {
     const mine = ++picked.current
     try {
@@ -786,8 +787,8 @@ export function App({ session }: { session: Session }) {
       toast.error('This picture could not be opened. Choose a PNG, JPEG or WebP.')
     }
   }
-  // A look that was opened or chosen may want a picture, which it cannot bring.
-  const missing = current !== undefined && stylesIn(artwork).some((look) => look.backdrop === 'picture') && !held
+  // A look that was opened or chosen may want a picture, which it cannot bring. In Flow its node asks.
+  const missing = !flowing && current !== undefined && stylesIn(artwork).some((look) => look.backdrop === 'picture') && !held
   useEffect(() => {
     if (!missing) return
     const asked = toast('This look uses a background picture of your own.', {
@@ -1142,6 +1143,7 @@ export function App({ session }: { session: Session }) {
                 disabled={!current}
                 onChange={changeCanvas}
                 onAddPicture={addPicture}
+                backdrop={backdrop}
                 onExport={exportNode}
               />
             ) : (

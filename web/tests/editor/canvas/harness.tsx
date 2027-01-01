@@ -76,6 +76,7 @@ function Harness() {
           return { canvas, past: same ? now.past : [...now.past, from], future: same ? now.future : [] }
         })
       }
+      backdrop={{ choose: () => {}, remove: () => {} }}
       onAddPicture={async (file) => {
         const bitmap = await createImageBitmap(file)
         const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!
