@@ -1154,6 +1154,8 @@ export function App({ session }: { session: Session }) {
                 clock={clock}
                 theme={theme}
                 presets={canvasPresets}
+                favorites={favorites}
+                sampled={small}
                 disabled={!current}
                 onChange={changeCanvas}
                 onAddPicture={addPicture}

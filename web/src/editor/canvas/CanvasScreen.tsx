@@ -62,6 +62,10 @@ export interface CanvasScreenProps {
   theme: 'light' | 'dark'
   /** Saved looks, listed and dragged beside the built-in ones. Their ids are told apart by `kind`. */
   presets?: readonly CanvasLook[] | undefined
+  /** The ids of the looks marked as favorites. */
+  favorites?: readonly string[] | undefined
+  /** The small copy of the photo that Studio draws its looks on, whose thumbnails are shared. */
+  sampled?: EditorPhoto | undefined
   disabled?: boolean | undefined
   /**
    * `transient` changes replace one another, as of a slider being dragged: the next change that is
@@ -114,14 +118,14 @@ const edgeAt = (x: number, y: number) =>
 
 const typing = 'input, textarea, select, [contenteditable], [data-own-keys], [role="combobox"], [role="menu"], [role="dialog"], [role="listbox"], [role="slider"]'
 
-function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, disabled = false, onChange, onAddPicture, backdrop, onExport }: CanvasScreenProps) {
+function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favorites, sampled, disabled = false, onChange, onAddPicture, backdrop, onExport }: CanvasScreenProps) {
   const reactFlow = useReactFlow()
   const { optionsStore } = useReactFlowStoreApi()
   const stacked = useMedia(stackedScreen)
   const { graph, positions } = canvas
   const names = useMemo(() => (graph.nodes.length ? namesOf(graph) : noPictures), [graph])
   const places = useMemo(() => placesOf({ graph, positions }), [graph, positions])
-  const entries = useMemo(() => entriesFor([...(presets ?? []), ...builtInLooks]), [presets])
+  const entries = useMemo(() => entriesFor([...(presets ?? []), ...builtInLooks], favorites), [presets, favorites])
 
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [wire, setWire] = useState<string>()
@@ -638,7 +642,7 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, disa
         {!stacked && (
           <nav aria-label="Nodes to add" className="flex w-56 shrink-0 flex-col border-r medium:w-48">
             <h2 className="px-3 pt-3 text-[0.9375rem] font-semibold">Add</h2>
-            <AddList label="Search nodes" entries={entries} onChoose={(entry) => choose(entry, { target: { at: centre() } })} />
+            <AddList label="Search nodes" entries={entries} photo={sampled} onChoose={(entry) => choose(entry, { target: { at: centre() } })} />
           </nav>
         )}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -767,7 +771,7 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, disa
       <Dialog open={menu !== undefined} onOpenChange={(open) => !open && setMenu(undefined)}>
         <DialogContent showCloseButton={false} finalFocus={giveBack} className="flex h-[min(28rem,80dvh)] flex-col gap-0 p-0">
           <DialogTitle className="border-b px-3 py-2">{menu?.fitting ? 'Add a node that fits' : 'Add a node'}</DialogTitle>
-          {menu && <AddList autoFocus label="Search what to add" entries={menu.fitting ? fitting(entries, menu.fitting) : entries} onChoose={(entry) => choose(entry, menu)} />}
+          {menu && <AddList autoFocus label="Search what to add" entries={menu.fitting ? fitting(entries, menu.fitting) : entries} photo={sampled} onChoose={(entry) => choose(entry, menu)} />}
           {stacked && menu && !menu.fitting && (
             <div className="border-t p-3">
               <Examples disabled={disabled} onChoose={startFrom} />

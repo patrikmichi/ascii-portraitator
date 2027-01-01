@@ -373,6 +373,28 @@ test('switches an effect off and on at its node, by pointer and by key, each one
   await expect.poll(shown).toBe(lit)
 })
 
+test('shows a picture beside each style and look in the Add panel, drawn when it is scrolled to, with favorites and saved looks', async ({ page }) => {
+  await openSample(page)
+  await page.getByRole('button', { name: 'Save look' }).click()
+  await page.getByRole('textbox', { name: 'Name' }).fill('Mine')
+  await button(page, 'Save').click()
+  await page.getByRole('button', { name: /^Favorite / }).first().click()
+  await openFlow(page)
+  const panel = page.getByRole('navigation', { name: 'Nodes to add' })
+  const drawnOnes = panel.locator('canvas[data-thumbnail]')
+  await expect(panel.getByRole('group', { name: 'Favorites' }).getByRole('option')).toHaveCount(1)
+  await expect(panel.getByRole('group', { name: 'Favorites' }).locator('canvas[data-thumbnail]')).toHaveCount(1)
+  await expect(panel.getByRole('group', { name: 'Saved looks' }).getByRole('option', { name: 'Mine' }).locator('canvas')).toBeVisible()
+  expect(await drawnOnes.count()).toBeLessThan(20)
+  await panel.getByRole('combobox').fill('halftone dots')
+  await expect(panel.getByRole('option', { name: 'Halftone dots', exact: true }).locator('canvas')).toBeVisible()
+  await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/add-panel-search.png` })
+  await panel.getByRole('combobox').fill('')
+  await panel.getByRole('listbox').evaluate((list) => (list.scrollTop = 0))
+  await panel.getByRole('group', { name: 'Favorites' }).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/add-panel.png` })
+})
+
 test('starts from each of three examples, each one step', async ({ page }) => {
   await openSample(page)
   await openFlow(page)

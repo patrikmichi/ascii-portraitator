@@ -1,5 +1,5 @@
 /** All that can be put on the canvas, by group, as the panel and the Add menu list it. */
-import { registry, styleGroups } from '../../effects'
+import { parseRecipe, registry, styleGroups } from '../../effects'
 import { outputOf, type Picturable, type NodeType, type PortType } from '../../engine'
 import { typeNames } from './describe'
 import { takers, type NodeChoice } from './edit'
@@ -12,21 +12,37 @@ export interface CanvasLook {
   recipe: Picturable
 }
 
-export type Entry = { key: string; label: string; group: string } & ({ type: NodeType; choice?: NodeChoice } | { look: CanvasLook })
+/** What is shown beside an entry: a recipe drawn on the photo, under the name its thumbnail is kept by. */
+export interface Sample {
+  slot: string
+  recipe: Picturable
+  /** The shorter edge it is drawn for, where that is not the usual one. */
+  edge?: number
+}
+
+export type Entry = { key: string; label: string; group: string; sample?: Sample } & ({ type: NodeType; choice?: NodeChoice } | { look: CanvasLook })
 
 const plain = (group: string, type: NodeType): Entry => ({ key: type, label: typeNames[type], group, type })
 
-export function entriesFor(looks: readonly CanvasLook[]): Entry[] {
+const styleSamples = new Map(registry.styles.map(({ id }) => [id, parseRecipe({ version: 1, style: { id } })]))
+
+export function entriesFor(looks: readonly CanvasLook[], favorites: readonly string[] = []): Entry[] {
+  const favorite = (look: CanvasLook) => look.kind === 'look' && favorites.includes(look.id)
+  const listed = (group: string, of: readonly CanvasLook[]): Entry[] =>
+    // A look shares its thumbnail with the card it has in Studio.
+    of.map((look): Entry => ({ key: `${look.kind}:${look.id}`, label: look.name, group, look, sample: { slot: `${look.kind}:${look.id}`, recipe: look.recipe } }))
   return [
     ...(['photo', 'image', 'text'] as const).map((type) => plain('Pictures', type)),
     ...(['merge', 'mask', 'switch'] as const).map((type) => plain('Combine', type)),
     plain('Change', 'adjust'),
     ...(['preview', 'compare', 'export'] as const).map((type) => plain('Results', type)),
+    ...listed('Favorites', looks.filter(favorite)),
+    ...listed('Saved looks', looks.filter((look) => look.kind === 'preset')),
     ...styleGroups.flatMap((group) =>
-      group.styles.map((id): Entry => ({ key: `style:${id}`, label: registry.styles.find((each) => each.id === id)!.label, group: `Styles, ${group.label}`, type: 'style', choice: { style: id } })),
+      group.styles.map((id): Entry => ({ key: `style:${id}`, label: registry.styles.find((each) => each.id === id)!.label, group: `Styles, ${group.label}`, type: 'style', choice: { style: id }, sample: { slot: `style:${id}`, recipe: styleSamples.get(id)!, edge: 40 } })),
     ),
     ...registry.post.map(({ id, label }): Entry => ({ key: `effect:${id}`, label, group: 'Effects', type: 'effect', choice: { effect: id } })),
-    ...looks.map((look): Entry => ({ key: `${look.kind}:${look.id}`, label: look.name, group: 'Looks', look })),
+    ...listed('Looks', looks.filter((look) => look.kind === 'look' && !favorite(look))),
   ]
 }
 

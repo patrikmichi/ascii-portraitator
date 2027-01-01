@@ -1,20 +1,44 @@
 /** A search over everything that can be added, with the arrows to move in what it finds. */
 import { SearchIcon } from 'lucide-react'
-import { useId, useState, type KeyboardEvent, type Ref } from 'react'
-import { found, type Entry } from './catalog'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type Ref } from 'react'
+import { LookPicture } from '../LookPicture'
+import type { EditorPhoto } from '../photo'
+import { found, type Entry, type Sample } from './catalog'
 
 /** What is dragged from a list onto the canvas: the key of an entry. */
 export const entryType = 'application/x-portraitator-node'
+
+/** Drawn once it has been scrolled to, so that a long list costs only what is looked at. */
+function Picture({ photo, sample: { slot, recipe, edge } }: { photo: EditorPhoto | undefined; sample: Sample }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const [seen, setSeen] = useState(false)
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry!.isIntersecting) return
+      setSeen(true)
+      observer.disconnect()
+    })
+    observer.observe(box.current!)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <span ref={box} className="block size-10 shrink-0 overflow-hidden rounded-sm bg-muted">
+      {seen && <LookPicture photo={photo} slot={slot} recipe={recipe} {...(edge && { edge })} />}
+    </span>
+  )
+}
 
 interface Props {
   ref?: Ref<HTMLInputElement>
   label: string
   entries: readonly Entry[]
+  /** The photo that the samples of styles and looks are drawn on. */
+  photo?: EditorPhoto | undefined
   autoFocus?: boolean
   onChoose(entry: Entry): void
 }
 
-export function AddList({ ref, label, entries, autoFocus, onChoose }: Props) {
+export function AddList({ ref, label, entries, photo, autoFocus, onChoose }: Props) {
   const id = useId()
   const [query, setQuery] = useState('')
   const [at, setAt] = useState(0)
@@ -74,8 +98,9 @@ export function AddList({ ref, label, entries, autoFocus, onChoose }: Props) {
                   draggable
                   onDragStart={(event) => event.dataTransfer.setData(entryType, entry.key)}
                   onClick={() => onChoose(entry)}
-                  className="cursor-pointer rounded-md px-2 py-1.5 text-sm hover:bg-accent group-focus-within/add:aria-selected:bg-accent pointer-coarse:py-2.5"
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent group-focus-within/add:aria-selected:bg-accent pointer-coarse:py-2.5"
                 >
+                  {entry.sample && <Picture photo={photo} sample={entry.sample} />}
                   {entry.label}
                 </div>
               ))}
