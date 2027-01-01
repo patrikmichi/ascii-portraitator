@@ -12,7 +12,7 @@ function fieldsOf({ version: _, adjust: __, faceDetail: ___, post: ____, texts: 
   return fields
 }
 
-export const styleRecipe = ({ id: _, type: __, input: ___, motion: ____, ...fields }: NodeOf<'style'>): Recipe => ({ ...blank(), ...fields })
+export const styleRecipe = ({ id: _, type: __, input: ___, motion: ____, seconds: _____, ...fields }: NodeOf<'style'>): Recipe => ({ ...blank(), ...fields })
 
 export const styleOf = (recipe: Recipe) => fieldsOf(recipe)
 

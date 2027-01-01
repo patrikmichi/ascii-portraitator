@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { parseRecipe, registry } from '../../effects'
 import {
+  loopSeconds,
   maskSources,
   mostInputs,
   outputOf,
@@ -21,7 +22,7 @@ import {
 } from '../../engine'
 import { exportSize, uncutNotice } from '../../export'
 import { BackgroundSettings, backgrounds } from '../background/BackgroundSettings'
-import { withStyle } from '../catalog'
+import { stepOf, withStyle } from '../catalog'
 import { AdjustSection } from '../inspector/AdjustSection'
 import { ColorSection } from '../inspector/ColorSection'
 import { LookColors } from '../inspector/ColorSetting'
@@ -38,7 +39,10 @@ import { StyleSection } from '../inspector/StyleSection'
 import { Swatches } from '../inspector/Swatches'
 import { SwitchSetting } from '../inspector/SwitchSetting'
 import { percent } from '../inspector/units'
+import { retimed } from '../document/lens'
 import { blendOptions } from '../layers/blends'
+import { MotionSettings } from '../motion/MotionSettings'
+import { rateParam, secondsOf, withMotion } from '../motion/recipe'
 import type { EditorPhoto } from '../photo'
 import { TextSettings } from '../text/TextSettings'
 import { CardContext } from './context'
@@ -179,6 +183,13 @@ function StyleSettings(props: Of<'style'>) {
   const section = sections(props, node, styleRecipe, (graph, next) => update<'style'>(graph, id, styleOf(next)))
   const { recipe, change, disabled } = section
   const own: Recipe = { ...recipe, ...styleFields(recipe.style.id, recipe.color) }
+  const moving = sections(props, node, movingRecipe(props.graph), (graph, next) => {
+    const { motion: _, ...still } = nodeIn<'style'>(graph, id)!
+    const effects = next.motion?.effects
+    const set = { ...graph, nodes: graph.nodes.map((each) => (each.id === id ? ({ ...still, ...styleOf(next), ...(effects?.length && { motion: effects }) } as GraphNode) : each)) }
+    const seconds = secondsOf(next)
+    return seconds === secondsOf(movingRecipe(graph)(nodeIn<'style'>(graph, id)!)) ? set : retimed(set, id, seconds)
+  })
   const { problem } = usePreview(id)
   const { background, ink, accent } = recipe.color
   return (
@@ -195,6 +206,7 @@ function StyleSettings(props: Of<'style'>) {
           <TabsTrigger value="settings">Settings</TabsTrigger>
           <TabsTrigger value="colors">Colors</TabsTrigger>
           <TabsTrigger value="background">Background</TabsTrigger>
+          <TabsTrigger value="motion">Motion</TabsTrigger>
         </TabsList>
         <TabsContent value="settings">
           <StyleSection
@@ -212,6 +224,9 @@ function StyleSettings(props: Of<'style'>) {
           <Group>
             <ColorSection {...section} />
           </Group>
+        </TabsContent>
+        <TabsContent value="motion">
+          <MotionSettings {...moving} styleOnly onStarted={() => {}} />
         </TabsContent>
         <TabsContent value="background">
           <Group>
@@ -232,9 +247,16 @@ function StyleSettings(props: Of<'style'>) {
   )
 }
 
+/** A style node as the recipe that the settings of its motion read, with the loop it moves in. */
+const movingRecipe =
+  (graph: Graph) =>
+  (node: NodeOf<'style'>): Recipe =>
+    withMotion(styleRecipe(node), node.seconds ?? graph.seconds ?? loopSeconds.default, node.motion ?? [])
+
 function EffectNodeSettings(props: Of<'effect'>) {
   const { node, id, latest, change, disabled } = props
   const effect = registry.post.find((each) => each.id === node.effect)!
+  const rate = rateParam(effect.params)
   const section = sections(props, node, effectRecipe, (graph, next) => {
     const step = next.post.find((each) => each.id === effect.id)
     return step ? update<'effect'>(graph, id, { scope: step.scope, params: step.params }) : graph
@@ -259,6 +281,23 @@ function EffectNodeSettings(props: Of<'effect'>) {
         }
       />
       <EffectSettings {...section} effect={effect} step={section.recipe.post[0]!} />
+      {rate && (
+        <NumberSetting
+          label="Speed"
+          unit={{ suffix: '/s', scale: 1 }}
+          value={node.params[rate.id] as number}
+          initial={rate.default}
+          min={0}
+          max={rate.max}
+          step={stepOf(rate)}
+          disabled={disabled}
+          onChange={(value, transient) => {
+            const now = nodeIn<'effect'>(latest(), id)!
+            change(update<'effect'>(latest(), id, { params: { ...now.params, [rate.id]: value } }), transient)
+          }}
+          onCommit={props.commit}
+        />
+      )}
     </Group>
   )
 }
