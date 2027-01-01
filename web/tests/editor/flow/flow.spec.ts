@@ -1,0 +1,176 @@
+/** The canvas of nodes in the editor: one document with Studio, its history and its saved forms. */
+import { readFile } from 'node:fs/promises'
+import AxeBuilder from '@axe-core/playwright'
+import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
+
+// Software WebGL draws slowly.
+const expect = baseExpect.configure({ timeout: 60_000 })
+
+test.beforeEach(({ page }) =>
+  page.addInitScript(() => {
+    if (!localStorage.getItem('portraitator-cutout')) localStorage.setItem('portraitator-cutout', 'off')
+  }),
+)
+
+const button = (page: Page | Locator, name: string) => page.getByRole('button', { name, exact: true })
+const region = (page: Page) => page.getByRole('region', { name: 'Canvas' })
+const node = (page: Page, name: string | RegExp) => page.getByRole('group', { name, exact: true })
+const nodes = (page: Page) => page.locator('.react-flow__node')
+const names = (page: Page) => nodes(page).evaluateAll((all) => all.map((each) => each.getAttribute('aria-label')))
+const settings = (page: Page) => page.getByRole('complementary', { name: 'Node settings' })
+const drawn = (page: Page) => expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0)
+const artwork = (page: Page) => page.getByTestId('artwork')
+const pixels = (page: Page) => artwork(page).evaluate((element: HTMLCanvasElement) => element.toDataURL())
+
+async function openSample(page: Page) {
+  await page.goto('/')
+  await expect(artwork(page)).toBeVisible()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await button(page, 'Close').click()
+}
+
+async function openFlow(page: Page) {
+  await button(page, 'Flow').click()
+  await expect(page.getByRole('img', { name: 'Preview of Photo' })).toBeVisible()
+  await drawn(page)
+}
+
+/** Chooses from the Add menu, opened by its key. */
+async function add(page: Page, search: string) {
+  await region(page).focus()
+  await page.keyboard.press('a')
+  const field = page.getByRole('dialog').getByRole('combobox')
+  await field.fill(search)
+  await field.press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
+
+async function saveProject(page: Page) {
+  await button(page, 'Main menu').click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save project' }).click()])
+  return readFile(await file.path())
+}
+
+async function seriousProblems(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).analyze()
+  return violations
+    .filter(({ impact }) => impact === 'serious' || impact === 'critical')
+    .map(({ id, nodes }) => `${id}: ${nodes.map((each) => each.target.join(' ')).join(', ')}`)
+}
+
+test('loads the graph library only once Flow is opened', async ({ page }) => {
+  const asked: string[] = []
+  page.on('request', (request) => asked.push(request.url()))
+  await openSample(page)
+  expect(asked.filter((url) => /xyflow|CanvasScreen/.test(url))).toEqual([])
+  await openFlow(page)
+  expect(asked.filter((url) => /CanvasScreen/.test(url))).not.toEqual([])
+})
+
+test('keeps the work when the canvas cannot be fetched, and offers another try', async ({ page }) => {
+  await openSample(page)
+  await page.route('**/canvas/CanvasScreen.tsx*', (route) => route.abort())
+  await button(page, 'Flow').click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Flow could not be shown.' })).toBeVisible()
+  await button(page, 'Back to Studio').click()
+  await expect(artwork(page)).toBeVisible()
+})
+
+test('opens the present picture as connected nodes, without a step', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  expect(await names(page)).toContain('Photo')
+  await expect(nodes(page).filter({ hasText: 'Style' })).toHaveCount(1)
+  await expect(button(page, 'Undo')).toBeDisabled()
+  // One panel to add from: the looks of the canvas, and none of Studio's beside it.
+  await expect(page.getByRole('navigation', { name: 'Looks' })).toBeHidden()
+  await expect(page.getByRole('navigation', { name: 'Nodes to add' }).getByRole('group', { name: 'Looks' })).toBeVisible()
+})
+
+test('shows a change of one mode in the other, and undoes across both', async ({ page }) => {
+  await openSample(page)
+  const before = await pixels(page)
+  await openFlow(page)
+  const count = await nodes(page).count()
+  await add(page, 'effect vignette')
+  await expect(nodes(page)).toHaveCount(count + 1)
+  // The effect takes what the style gives, and gives the shown picture.
+  await page.keyboard.press('Control+z')
+  await expect(nodes(page)).toHaveCount(count)
+  await page.keyboard.press('Control+Shift+z')
+  await expect(nodes(page)).toHaveCount(count + 1)
+  await button(page, 'Studio').click()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await button(page, 'Undo').click()
+  await openFlow(page)
+  await expect(nodes(page)).toHaveCount(count)
+  await button(page, 'Studio').click()
+  await expect.poll(() => pixels(page)).toBe(before)
+})
+
+test('writes a node setting as one step, which Studio shows', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await nodes(page).filter({ hasText: 'Style' }).getByRole('heading').click()
+  const opacity = settings(page).getByRole('textbox', { name: 'Style opacity value' })
+  await opacity.fill('40')
+  await opacity.press('Enter')
+  await button(page, 'Studio').click()
+  await expect(page.getByRole('textbox', { name: 'Style opacity value' })).toHaveValue('40')
+  await button(page, 'Undo').click()
+  await expect(page.getByRole('textbox', { name: 'Style opacity value' })).toHaveValue('100')
+})
+
+test('keeps a canvas through a reload and a project, places and all', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await add(page, 'styles halftone')
+  await add(page, 'combine merge')
+  const held = await names(page)
+  const project = JSON.parse(String(await saveProject(page)))
+  expect(project.version).toBe(5)
+  await page.reload()
+  await expect(artwork(page)).toBeVisible()
+  await openFlow(page)
+  expect(await names(page)).toEqual(held)
+})
+
+test('exports an export node as Studio exports the same picture', async ({ page }) => {
+  await openSample(page)
+  const download = async () => {
+    const [file] = await Promise.all([page.waitForEvent('download'), button(page.getByRole('dialog'), 'Download').click()])
+    return readFile(await file.path())
+  }
+  await openFlow(page)
+  await add(page, 'results export')
+  const out = nodes(page).filter({ hasText: 'Export' }).last()
+  await button(page, 'Fit').click()
+  await page.waitForTimeout(500)
+  // Wired from the last effect, which gives the picture that Studio shows.
+  const from = (await node(page, 'Effect Bloom').locator('.react-flow__handle[data-handleid="out"]').boundingBox())!
+  const to = (await out.locator('.react-flow__handle[data-handleid="input"]').boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 })
+  await page.mouse.up()
+  await out.getByRole('button', { name: 'Export', exact: true }).click()
+  const own = await download()
+  await page.keyboard.press('Escape')
+  await button(page, 'Studio').click()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await button(page, 'Export').click()
+  const studio = await download()
+  expect(own.equals(studio)).toBe(true)
+})
+
+test('has no serious accessibility problem in either theme', async ({ page }) => {
+  // Colors that are still changing with the theme would be judged half-drawn.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openSample(page)
+  await openFlow(page)
+  await nodes(page).filter({ hasText: 'Style' }).getByRole('heading').click()
+  expect(await seriousProblems(page)).toEqual([])
+  await page.getByRole('button', { name: /theme/i }).click()
+  await drawn(page)
+  expect(await seriousProblems(page)).toEqual([])
+})
