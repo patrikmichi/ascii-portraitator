@@ -82,7 +82,7 @@ test.each([
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown
 
-test.each(['single', 'branches', 'merged', 'several', 'moving'])('a project and kept work of before show what they showed: %s', async (name) => {
+test.each(['single', 'branches', 'merged', 'several', 'moving', 'rewired'])('a project and kept work of before show what they showed: %s', async (name) => {
   const expected = JSON.parse(fixture('expected.json'))[name]
   const project = await readProject(new Blob([fixture(`${name}.portraitator`)]), decode)
   const branches = readBranches(project.branches!, () => source)

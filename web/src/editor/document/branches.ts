@@ -205,7 +205,20 @@ export function branchesOf({ graph, positions, chosen }: Canvas, marks: Marks, s
     )
   }
   const joined: Merge[] = []
-  for (const node of merges) {
+  // A merge may take one listed after it: each is read after what it takes in.
+  const ready: NodeOf<'merge'>[] = []
+  const waiting = new Set<string>()
+  const byId = new Map(graph.nodes.map((node) => [node.id, node]))
+  const visit = (id: string | undefined) => {
+    const node = byId.get(id ?? '')
+    if (node?.type === 'effect') return visit(node.input)
+    if (node?.type !== 'merge' || waiting.has(node.id)) return
+    waiting.add(node.id)
+    node.inputs.forEach(({ from }) => visit(from))
+    ready.push(node)
+  }
+  merges.forEach(({ id }) => visit(id))
+  for (const node of ready) {
     const number = numbers.get(node.id)!
     const [first, second] = node.inputs
     const inputs = [ends.get(first?.from ?? ''), ends.get(second?.from ?? '')]
@@ -238,6 +251,8 @@ export function branchesOf({ graph, positions, chosen }: Canvas, marks: Marks, s
       ...(off?.length && { bypassed: off }),
     }))
   }
+  // The list stands as the graph has the merges.
+  const listed = merges.map(({ id }) => joined.find((merge) => merge.id === numbers.get(id))!)
   const exports = new Set<number>()
   for (const node of graph.nodes) {
     if (node.type !== 'export') continue
@@ -250,7 +265,7 @@ export function branchesOf({ graph, positions, chosen }: Canvas, marks: Marks, s
   const branches: Branches = {
     list,
     selected: numbers.get(selected)!,
-    ...(joined.length && { merges: joined, output: ends.get(graph.output ?? '') }),
+    ...(listed.length && { merges: listed, output: ends.get(graph.output ?? '') }),
   }
   const tops = outputs(branches)
   if ([...exports].some((id) => !tops.includes(id))) return

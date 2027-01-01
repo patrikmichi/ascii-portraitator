@@ -5,7 +5,7 @@ import type { Recipe } from '../../../src/engine'
 import { pictureOfDoc } from '../../../src/editor/document/picture'
 import { viewOf } from '../../../src/editor/document/state'
 import { added, single, type Branches } from '../../../src/editor/flow/branches'
-import { inStep, merged, mergeEffect, outputs, pictureOf, refusedMerge, setMerge, showOutput, leavesOf } from '../../../src/editor/flow/merges'
+import { inStep, merged, mergeEffect, rewired, outputs, pictureOf, refusedMerge, setMerge, showOutput, leavesOf } from '../../../src/editor/flow/merges'
 import { reduce, start, type Doc } from '../../../src/editor/history'
 import { readKept, settingsEntry } from '../../../src/editor/keep/record'
 import { readProject, writeProject } from '../../../src/editor/project/file'
@@ -49,6 +49,8 @@ function made(seed: number): Branches {
     if (below(3) === 0) branches = mergeEffect(branches, id, pick(['grain', 'vignette']), 'on')
     if (below(4) === 0) branches = mergeEffect(mergeEffect(branches, id, 'bloom', 'on'), id, 'bloom', 'off')
     branches = inStep(branches, leavesOf(branches, id)[0]!)
+    // An earlier merge may come to take one listed after it.
+    if (below(2) === 0) branches = rewired(branches, pick(branches.merges!).id, pick([0, 1] as const), pick(branches.merges!).id)
   }
   return branches
 }

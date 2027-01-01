@@ -12,7 +12,7 @@ import { readPositions } from '../../../src/editor/flow/positions'
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'))
 const expected = fixture('expected.json')
 const source = () => ({ kind: 'look' as const, id: 'classic' })
-const names = ['single', 'branches', 'merged', 'several', 'moving']
+const names = ['single', 'branches', 'merged', 'several', 'moving', 'rewired']
 
 function opened(name: string) {
   const kept = fixture(`${name}.kept.json`)
