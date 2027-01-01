@@ -218,16 +218,26 @@ export function App({ session }: { session: Session }) {
   const latest = useRef(present)
   /** The offer in the toast, such as an Undo, and the step it was made at. */
   const offer = useRef<{ after?: Doc }>(undefined)
+  /** Says why a look cannot be taken: the canvas has no style node in its picture to take it. */
+  const refused = useCallback(() => {
+    const { canvas } = latest.current
+    if (!canvas || chosenStyle(canvas.graph, canvas.chosen) !== undefined) return false
+    toast.error(missingIn(latest.current) ?? 'The canvas has no style node to set here.')
+    return true
+  }, [])
   /** Applies a whole picture, and says what of the texts on the one before did not fit into it. */
   const apply = useCallback(
     (doc: Doc, keepsMotion?: boolean) => {
+      // A picture of several styles brings its own nodes.
+      if (!doc.canvas && refused()) return false
       const left = textsLeftOut(doc, latest.current)
       dispatch({ type: 'apply', doc, ...(keepsMotion && { keepsMotion }) })
-      if (!left) return
+      if (!left) return true
       offer.current = {}
       toast(`Left out ${left} ${left === 1 ? 'text' : 'texts'}`, { id: offerId, cancel: undefined, action: { label: 'Undo', onClick: () => travel('undo') } })
+      return true
     },
-    [travel],
+    [travel, refused],
   )
   const redo = useCallback(() => travel('redo'), [travel])
   const { result } = cutout
@@ -526,12 +536,13 @@ export function App({ session }: { session: Session }) {
 
   const select = useCallback(
     ({ kind, id }: Source) => {
-      ensurePhoto()
-      act()
       const doc =
         kind === 'look'
           ? lookDoc(looks.find((each) => each.id === id)!)
           : presetDoc(presets.find((each) => each.id === id)!)
+      if (!doc.canvas && refused()) return
+      ensurePhoto()
+      act()
       // A look that brings a motion plays it.
       if ((viewOf(doc)?.branches.list ?? [doc]).some(({ recipe }) => moves(recipe)) && !reducedMotion()) clock.restart()
       // A merged look takes the place of the branches, layers and all.
@@ -553,7 +564,7 @@ export function App({ session }: { session: Session }) {
         cancel: changes ? { label: 'Undo', onClick: () => travel('undo') } : undefined,
       })
     },
-    [ensurePhoto, act, apply, looks, presets, layered, edited, travel, clock],
+    [ensurePhoto, act, apply, refused, looks, presets, layered, edited, travel, clock],
   )
   /** The look the gallery marks: of layers, the one that the chosen layer is drawn as. */
   const marked = useMemo(() => {
@@ -565,6 +576,7 @@ export function App({ session }: { session: Session }) {
   /** The look each shuffled layer was made from, by what it draws, so that it is kept with the layer wherever it goes. */
   const shuffled = useRef(new Map<string, string>())
   const shuffleNow = useCallback(() => {
+    if (refused()) return
     ensurePhoto()
     act()
     const [seed, pick] = crypto.getRandomValues(new Uint32Array(2))
@@ -583,7 +595,7 @@ export function App({ session }: { session: Session }) {
       dispatch({ type: 'edit', update: (now) => withLook(now, edited, next) })
     } else dispatch({ type: 'apply', doc: { recipe: next, source: { kind: 'look', id: base.id } }, keepsMotion: true })
     announce(layered ? `Shuffled layer ${edited + 1}` : `Shuffled ${base.name}`)
-  }, [ensurePhoto, act, look, looks, hasCutout, layered, marked, edited])
+  }, [ensurePhoto, act, refused, look, looks, hasCutout, layered, marked, edited])
 
   const startMotion = useCallback(() => {
     if (!reducedMotion()) clock.play()
@@ -719,8 +731,7 @@ export function App({ session }: { session: Session }) {
       .then(() => navigator.clipboard.readText())
       .then(readLook, () => 'malformed' as const)
     if (read === 'malformed') return setImporting(true)
-    apply(openedDoc('Pasted settings', read))
-    toast.success('Settings pasted')
+    if (apply(openedDoc('Pasted settings', read))) toast.success('Settings pasted')
   }, [apply])
   const openShortcuts = useCallback(() => setListing(true), [])
 
@@ -885,8 +896,7 @@ export function App({ session }: { session: Session }) {
   )
 
   const bring = useCallback((recipe: Picturable) => {
-    apply(openedDoc('Shared look', recipe))
-    announce('Shared look opened')
+    if (apply(openedDoc('Shared look', recipe))) announce('Shared look opened')
   }, [apply])
 
   // A shared look is taken from the address once, which then holds it no longer.

@@ -100,3 +100,18 @@ test('a canvas whose output gives nothing says what is missing and refuses an ex
   await expect(empty).toContainText(reason)
   expect((await save()).canvas).toEqual(canvas)
 })
+
+test('a look picked on a canvas with no style to take it is refused with the reason', async ({ page }) => {
+  await page.goto(link)
+  await drawn(page)
+  await button(page, 'Main menu').click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save project' }).click()])
+  const project = JSON.parse(await readFile(await file.path(), 'utf8'))
+  project.canvas = { graph: { version: 3, nodes: [{ id: 'out', type: 'export' }], output: 'out' }, positions: {} }
+  await page.getByLabel('Project file').setInputFiles({ name: 'bare.portraitator', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) })
+  const reason = 'The export node needs a picture: wire one into it.'
+  await expect(page.getByRole('status').filter({ hasText: 'Nothing to draw yet' })).toContainText(reason)
+  await button(page, 'Shuffle').click()
+  await expect(page.locator('[data-sonner-toast][data-type=error]')).toContainText(reason)
+  await expect(button(page, 'Undo')).toBeDisabled()
+})
