@@ -379,6 +379,39 @@ for (const [kind, type, width, height] of [['a WebP', 'image/webp', 64, 64], ['a
   })
 }
 
+test('decodes only the pictures the canvas names, and decodes one again that undo brings back', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await add(page, 'pictures image')
+  const image = nodes(page).filter({ hasText: 'Image' })
+  await button(page, 'Fit').click()
+  await image.getByRole('heading').click()
+  const shown = () => image.getByRole('img').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  const choose = async (button: string, color: string) => {
+    const url = await page.evaluate((color) => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 64 })
+      const context = canvas.getContext('2d')!
+      context.fillStyle = color
+      context.fillRect(0, 0, 64, 64)
+      return canvas.toDataURL()
+    }, color)
+    const chooser = page.waitForEvent('filechooser')
+    await settings(page).getByRole('button', { name: button }).click()
+    await (await chooser).setFiles({ name: `${color}.png`, mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1]!, 'base64') })
+    await expect(image.getByRole('img')).toBeVisible()
+    await drawn(page)
+    await page.waitForTimeout(500)
+    return shown()
+  }
+  const red = await choose('Add a picture', '#c22')
+  await choose('Add a picture', '#22c')
+  await expect.poll(shown).not.toBe(red)
+  // Only the one in use is offered, and the other comes back with its step.
+  await expect(settings(page).getByRole('group', { name: 'Picture', exact: true }).getByRole('button')).toHaveCount(1)
+  await button(page, 'Undo').click()
+  await expect.poll(shown).toBe(red)
+})
+
 test('switches an effect off and on at its node, by pointer and by key, each one step', async ({ page }) => {
   await openSample(page)
   await openFlow(page)

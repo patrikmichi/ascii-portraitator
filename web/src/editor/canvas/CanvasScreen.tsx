@@ -56,6 +56,8 @@ export interface CanvasScreenProps {
   pictures: Readonly<Record<string, Bitmap>>
   /** The names of those whose files could not be opened. */
   unopened?: ReadonlySet<string> | undefined
+  /** The names of those still being decoded. */
+  opening?: ReadonlySet<string> | undefined
   /** The time of the motion, which plays or stands. */
   clock: Clock
   theme: 'light' | 'dark'
@@ -122,7 +124,7 @@ const edgeAt = (x: number, y: number) =>
 
 const typing = 'input, textarea, select, [contenteditable], [data-own-keys], [role="combobox"], [role="menu"], [role="dialog"], [role="listbox"], [role="slider"]'
 
-function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favorites, sampled, uncut, disabled = false, onChange, onAddPicture, backdrop, onExport }: CanvasScreenProps) {
+function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, presets, favorites, sampled, uncut, disabled = false, onChange, onAddPicture, backdrop, onExport }: CanvasScreenProps) {
   const reactFlow = useReactFlow()
   const { optionsStore } = useReactFlowStoreApi()
   const stacked = useMedia(stackedScreen)
@@ -305,7 +307,7 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favo
     const [left, top] = [place.x * zoom + x, place.y * zoom + y]
     return left < box.width && top < box.height && left + cardWidth * zoom > 0 && top + 300 * zoom > 0 ? 1 : 2
   }
-  const { store: previews, retry } = usePreviews(graph, names, photo, pictures, unopened, rank, clock)
+  const { store: previews, retry } = usePreviews(graph, names, photo, pictures, unopened, opening, rank, clock)
 
   const playing = usePlaying(clock)
   // Of any node, so that the row of the controls does not come and go with what is selected.

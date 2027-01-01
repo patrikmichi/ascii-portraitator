@@ -8,6 +8,7 @@ export function needsOf(
   names: ReadonlyMap<string, string>,
   has: (picture: string) => boolean,
   unopened?: ReadonlySet<string>,
+  opening?: ReadonlySet<string>,
 ): Map<string, string> {
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
   const found = new Map<string, string | undefined>()
@@ -32,6 +33,7 @@ export function needsOf(
         return
       case 'image':
         if (node.picture === undefined) return 'Needs a picture: choose one.'
+        if (opening?.has(node.picture)) return 'Opening its picture…'
         if (unopened?.has(node.picture)) return 'Its picture could not be opened: choose it again.'
         return has(node.picture) ? undefined : 'Its picture is not here: choose it again.'
       case 'switch':

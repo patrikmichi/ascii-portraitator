@@ -34,7 +34,8 @@ import { namesOf } from './canvas/describe'
 import { drawnAt, missingIn, pictureOfDoc } from './document/picture'
 import { CanvasLoader } from './canvas/CanvasLoader'
 import type { Canvas } from './canvas/types'
-import { drawable, picturesOf } from './document/pictures'
+import { picturesOf } from './document/pictures'
+import { decodedPictures, usePictures } from './document/usePictures'
 import { savedNodes } from './document/saved'
 import { canvasShown, showing, withCanvas } from './document/state'
 import { showInPanel } from './inspector/showInPanel'
@@ -256,21 +257,22 @@ export function App({ session }: { session: Session }) {
     (cutout.run.status === 'idle' || cutout.run.status === 'running')
   // The looks that draw behind the person are offered as soon as a cutout is to be expected.
   const looks = looksFor(cutout.on || cutout.transparent)
-  /** The user's pictures by the names that image nodes give them. */
-  const [library, setPictures] = useState<Readonly<Record<string, ImageData | Picture>>>(() => session.pictures ?? {})
   // One whose file cannot be opened is kept and saved with the others, and only not drawn.
-  const [pictures, unread] = useMemo(() => drawable<ImageData>(library), [library])
-  const addPicture = useCallback(async (file: File) => {
-    const pixels = await decodePicture(file)
-    const name = newId()
-    setPictures((now) => ({ ...now, [name]: pixels }))
-    return name
-  }, [])
+  const { library, drawn: pictures, unread, undecoded, take: takePictures, keep: keepPictures } = usePictures(session.pictures ?? {}, present)
+  const addPicture = useCallback(
+    async (file: File) => {
+      const pixels = await decodePicture(file)
+      const name = newId()
+      takePictures({ [name]: pixels })
+      return name
+    },
+    [takePictures],
+  )
   const photo = current && { ...current.photo, mask, crop: frame?.crop, turn: drawnTurn, picture, pictures }
   // What is still being made of the photo, which an export waits for.
   const cutting =
     current !== undefined && cutout.on && !cutout.transparent && (cutout.run.status === 'running' || (!result && cutout.run.status === 'idle'))
-  const pending = current !== undefined && (decoding || painting || current.seeking || looking || cutting)
+  const pending = current !== undefined && (decoding || painting || current.seeking || looking || cutting || undecoded.size > 0)
   // While the photo is still shown as it is, a file would not match what is on screen.
   /** Keeps the crop being set, if one is, before anything that takes the picture as it stands. */
   const finishCrop = useCallback(() => dispatch({ type: 'cropped' }), [])
@@ -299,7 +301,7 @@ export function App({ session }: { session: Session }) {
   const restore = useCallback(
     ({ recipe, frame, turn, picture, cutout, branches, positions, canvas, marks, pictures }: Project, image: ImageData) => {
       // `readProject` decodes them as the background picture.
-      if (pictures) setPictures((now) => ({ ...now, ...(pictures as Record<string, ImageData | Picture>) }))
+      if (pictures) takePictures(pictures as Record<string, ImageData | Picture>)
       const doc = openedDoc('Saved project', recipe, frame, turn, picture && pictureOf(picture))
       const source = (recipe: Recipe): Source => ({ kind: 'opened', id: '', opened: { name: 'Saved project', recipe } })
       const chosen = canvas?.chosen ?? ''
@@ -313,7 +315,7 @@ export function App({ session }: { session: Session }) {
       }
       setOn(cutout)
     },
-    [setOn],
+    [setOn, takePictures],
   )
   const [unopened, setUnopened] = useState(false)
   const bringKept = useCallback(() => {
@@ -354,7 +356,7 @@ export function App({ session }: { session: Session }) {
   useEffect(() => {
     if (restoring) return
     const { past, present, future, before } = history
-    setPictures((now) => picturesOf([...past, present, ...future, ...(before ? [before] : [])], now))
+    keepPictures([...past, present, ...future, ...(before ? [before] : [])])
   }, [history])
   // The sample as it came is no work to keep.
   const untouched = introducing && actedOn !== image && !history.past.length
@@ -713,7 +715,7 @@ export function App({ session }: { session: Session }) {
     // A picture that has just come back may still be decoding.
     const own = held && (decoding ? await decodePicture(held.file, held) : picture)
     const brushed = strokes && cutout.kept ? await paintOver(cutout.kept, strokes) : undefined
-    const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own, { ...savedNodes(settled), pictures: picturesOf([settled], library) })
+    const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own, { ...savedNodes(settled), pictures: await decodedPictures(picturesOf([settled], library)) })
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
 
@@ -1162,6 +1164,7 @@ export function App({ session }: { session: Session }) {
                 photo={photo}
                 pictures={pictures}
                 unopened={unread}
+                opening={undecoded}
                 clock={clock}
                 theme={theme}
                 presets={canvasPresets}
