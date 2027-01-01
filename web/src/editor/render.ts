@@ -2,7 +2,7 @@
  * Draws for the screen in a worker, so that the page stays free for the pointer. Where a worker
  * cannot have WebGL2, the page draws.
  */
-import { createRenderer, RecipeError, type Picturable, type Photo, type RenderOptions } from '../engine'
+import { createRenderer, RecipeError, type Photo, type Picturable, type RenderOptions } from '../engine'
 import { registry } from '../effects'
 import { shrink, type Picture } from './bitmaps'
 
@@ -20,6 +20,8 @@ export interface SentPhoto {
   mask?: number | undefined
   faces?: number | undefined
   picture?: number | undefined
+  /** The pictures that the image nodes of a graph name. */
+  pictures?: Record<string, number>
   crop?: Photo['crop']
   turn?: Photo['turn']
 }
@@ -158,6 +160,7 @@ function start() {
         picture: send(photo.picture, now),
         crop: photo.crop,
         turn: photo.turn,
+        ...(photo.pictures && { pictures: Object.fromEntries(Object.entries(photo.pictures).map(([name, each]) => [name, send(each, now)!])) }),
       }
       const before = held[channel]
       held[channel] = now

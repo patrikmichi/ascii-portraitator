@@ -1,0 +1,66 @@
+@import "@xyflow/react/dist/style.css";
+
+.react-flow {
+  --xy-background-color: var(--canvas);
+  --xy-background-pattern-color: var(--input);
+  --xy-edge-stroke: var(--input);
+  --xy-edge-stroke-width: 1.5px;
+  --xy-edge-stroke-selected: var(--foreground);
+  --xy-connectionline-stroke: var(--foreground);
+  --xy-handle-background-color: var(--card);
+  --xy-handle-border-color: var(--foreground);
+  --xy-attribution-background-color: var(--canvas);
+  --xy-minimap-background-color: var(--card);
+  --xy-minimap-node-background-color: var(--input);
+  --xy-minimap-mask-background-color: color-mix(in srgb, var(--canvas) 60%, transparent);
+}
+
+/* A picture's ports and wires are round and unbroken; a mask's are square on a corner and dashed. */
+.react-flow__handle {
+  width: 12px;
+  height: 12px;
+}
+
+.react-flow__handle.port-mask {
+  width: 10px;
+  height: 10px;
+  border-radius: 0;
+  rotate: 45deg;
+}
+
+/* A fingertip needs more than the dot to hit. */
+@media (pointer: coarse) {
+  .react-flow__handle {
+    width: 16px;
+    height: 16px;
+  }
+
+  .react-flow__handle::after {
+    content: '';
+    position: absolute;
+    inset: -12px;
+  }
+}
+
+.react-flow__edge.wire-mask .react-flow__edge-path {
+  stroke-dasharray: 5 4;
+}
+
+/* The line under the pointer says whether it can be joined there. */
+.react-flow__connection.invalid {
+  opacity: 0.35;
+}
+
+.react-flow__attribution a {
+  color: var(--muted-foreground);
+}
+
+.react-flow__node:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+  border-radius: var(--radius-xl);
+}
+
+.react-flow__node.selected > div {
+  box-shadow: 0 0 0 2px var(--foreground);
+}
