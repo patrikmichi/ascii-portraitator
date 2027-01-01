@@ -35,7 +35,7 @@ import { maxZoom, minZoom } from '../view'
 import { AddList, entryType } from './AddList'
 import { CanvasNode, type CardData, type CardNode } from './CanvasNode'
 import { entriesFor, fitting, type CanvasLook, type Entry, type Fitting } from './catalog'
-import { addEntry, copied, joinMerge, loose, pasted, restyle, settled, switched, withGraph, type Added, type Clip, type Target } from './changes'
+import { addEntry, copied, joinMerge, loose, pasted, restyle, settled, switched, withGraph, type Added, type Clip, type Seen, type Target } from './changes'
 import { CardContext, type CardActions, type Cards } from './context'
 import './canvas.css'
 import { paper, type Example } from './starters'
@@ -182,6 +182,14 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favo
     return { x: at.x - cardWidth / 2, y: at.y - 100 }
   }
 
+  /** What is in sight of the canvas, for what is added to be put in. */
+  const inSight = (): Seen => {
+    const { left, top, right, bottom } = room.current!.getBoundingClientRect()
+    const from = reactFlow.screenToFlowPosition({ x: left + 8, y: top + 8 })
+    const to = reactFlow.screenToFlowPosition({ x: right - 8, y: bottom - 8 })
+    return { view: { ...from, width: to.x - from.x, height: to.y - from.y }, sizes }
+  }
+
   const select = (ids: readonly string[]) => {
     setSelected(new Set(ids))
     setWire(undefined)
@@ -207,7 +215,7 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favo
 
   const choose = (entry: Entry, { target }: Menu) => {
     setMenu(undefined)
-    const added = addEntry(latest.current, entry, target)
+    const added = addEntry(latest.current, entry, target, inSight())
     took(added)
     // What brings a motion plays it.
     const brought = typeof added === 'string' ? [] : added.canvas.graph.nodes.filter(({ id }) => added.ids.includes(id))
@@ -229,7 +237,7 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favo
     setSaid(`Copied ${ids.map((id) => names.get(id)).join(', ')}.`)
   }
 
-  const paste = (of: Clip | undefined) => of && took(pasted(latest.current, of), 'Pasted')
+  const paste = (of: Clip | undefined) => of && took(pasted(latest.current, of, inSight()), 'Pasted')
   const duplicate = (ids: readonly string[]) => ids.length && paste(copied(latest.current, ids))
 
   const link = (to: Wire) => {
@@ -247,7 +255,7 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favo
       let photoId = found?.id
       if (!photoId) {
         const beside = placesOf(next)[id]!
-        const added = addEntry(next, entries.find((entry) => entry.key === 'photo')!, { at: { x: beside.x - cardWidth - 60, y: beside.y } })
+        const added = addEntry(next, entries.find((entry) => entry.key === 'photo')!, { at: { x: beside.x - cardWidth - 60, y: beside.y } }, inSight())
         if (typeof added === 'string') return void toast(added, { id: 'canvas' })
         ;[next, photoId] = [added.canvas, added.ids[0]!]
       }
@@ -701,7 +709,7 @@ function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, favo
                   Add your photo, then styles. Drag from the dot on the right of one card to a dot on the left of another. A Merge lays two pictures into one.
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
-                  <Button disabled={disabled} onClick={() => took(addEntry(latest.current, entries.find((entry) => entry.key === 'photo')!, { at: centre() }))}>
+                  <Button disabled={disabled} onClick={() => took(addEntry(latest.current, entries.find((entry) => entry.key === 'photo')!, { at: centre() }, inSight()))}>
                     Add the photo
                   </Button>
                   <Button variant="outline" disabled={disabled} onClick={() => openMenu()}>

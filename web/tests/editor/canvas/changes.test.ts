@@ -6,7 +6,7 @@ import { addEntry, copied, joinMerge, loose, pasted, restyle, settled, withGraph
 import { namesOf, portName } from '../../../src/editor/canvas/describe'
 import { addGroup, connect, swapInputs, wiresInto } from '../../../src/editor/canvas/edit'
 import { jobGraph, keysOf } from '../../../src/editor/canvas/jobs'
-import { heightOf, leftToRight, placesOf } from '../../../src/editor/canvas/layout'
+import { heightOf, leftToRight, placesOf, cardWidth, roomOf } from '../../../src/editor/canvas/layout'
 import { needsOf } from '../../../src/editor/canvas/needs'
 import { createPreviewQueue } from '../../../src/editor/canvas/previewQueue'
 import type { Canvas } from '../../../src/editor/canvas/types'
@@ -133,13 +133,42 @@ describe('a look let go on a wire that carries a mask', () => {
   })
 })
 
+/** The added cards that lie on another one. */
+function covering(of: Canvas, ids: readonly string[]) {
+  const places = placesOf(of)
+  const height = (id: string) => roomOf(of.graph.nodes.find((node) => node.id === id)!)
+  return ids.filter((id) =>
+    of.graph.nodes.some(({ id: other }) => {
+      const [a, b] = [places[id]!, places[other]!]
+      return other !== id && Math.abs(a.x - b.x) < cardWidth && a.y < b.y + height(other) && b.y < a.y + height(id)
+    }),
+  )
+}
+
+describe('where a node is put', () => {
+  test('never on another, added one after another at one spot, and in view while there is room', () => {
+    const view = { x: -400, y: -300, width: 1600, height: 900 }
+    let now = canvas(sample)
+    for (const key of ['merge', 'style:halftone', 'look:glow', 'image', 'mask', 'text']) {
+      const made = added(addEntry(now, entry(key), { at }, { view }))
+      expect(covering(made.canvas, made.ids)).toEqual([])
+      now = made.canvas
+    }
+    const first = added(addEntry(canvas(sample), entry('merge'), { at }, { view }))
+    const { x, y } = placesOf(first.canvas)[first.ids[0]!]!
+    expect([x >= view.x, y >= view.y, x + cardWidth <= view.x + view.width, y < view.y + view.height]).toEqual([true, true, true, true])
+  })
+})
+
 describe('copying', () => {
   test('keeps the wires among the copies and stands them aside', () => {
     const clip = copied(canvas(twenty), ['grain', 'bloom'])
     const { canvas: next, ids } = added(pasted(canvas(twenty), clip))
     expect(wires(next.graph)).toContain(`${ids[0]}>${ids[1]}.input`)
     const places = placesOf(next)
-    expect(places[ids[0]!]!.x).toBe(places.grain!.x + 40)
+    // How they stood to one another is kept, clear of every other card.
+    expect(places[ids[1]!]!.x - places[ids[0]!]!.x).toBe(places.bloom!.x - places.grain!.x)
+    expect(covering(next, ids)).toEqual([])
     holds(next.graph)
   })
 

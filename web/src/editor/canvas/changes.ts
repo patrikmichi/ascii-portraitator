@@ -4,7 +4,7 @@ import { isGraph, outputOf, wiresOf, type Bitmap, type Graph, type GraphNode, ty
 import type { Entry } from './catalog'
 import { add, addGroup, connect, copy, freePort, full, insert, paste, portsOf, update, wiresInto, type Wire } from './edit'
 import { styleFields } from './nodeRecipes'
-import { boxesOf, cardWidth, freePlace, heightOf, placesOf, type Box } from './layout'
+import { cardWidth, clearPlace, placesOf, roomOf, type Box, type View } from './layout'
 import type { Canvas, Place } from './types'
 
 const nodesOf = (look: Picturable) => (isGraph(look) ? look : graphOf(look))
@@ -70,22 +70,30 @@ export interface Target {
   into?: { to: string; port: string } | undefined
 }
 
-/** Where new nodes of a group stand beside one another. */
-function spread(graph: Graph, ids: readonly string[], { at, exact }: Target, taken: readonly Box[]): Record<string, Place> {
-  const places: Record<string, Place> = {}
-  ids.forEach((id, i) => {
-    if (i === 0 && exact) return void (places[id] = at)
-    const height = heightOf(graph.nodes.find((node) => node.id === id))
-    places[id] = freePlace({ x: at.x + i * (cardWidth + 60), y: at.y }, [...taken, ...boxesOf(graph, places)], height)
-  })
-  return places
+/** What is seen of the canvas, and how high the cards that stand on it are known to be. */
+export interface Seen {
+  view?: View | undefined
+  sizes?: Readonly<Record<string, { height: number }>> | undefined
+}
+
+const takenBy = (canvas: Canvas, { sizes = {} }: Seen): Box[] => {
+  const places = placesOf(canvas)
+  return canvas.graph.nodes.map((node) => ({ ...places[node.id]!, height: sizes[node.id]?.height ?? roomOf(node) }))
+}
+
+/** Where new nodes stand: together in a row, which covers no card that is there. */
+function spread(graph: Graph, ids: readonly string[], { at, exact }: Target, taken: readonly Box[], view: View | undefined): Record<string, Place> {
+  const added = ids.map((id) => graph.nodes.find((node) => node.id === id)!)
+  const size = { width: ids.length * (cardWidth + 60) - 60, height: Math.max(...added.map(roomOf)) }
+  const from = clearPlace(at, taken, size, view, exact)
+  return Object.fromEntries(ids.map((id, i) => [id, { x: from.x + i * (cardWidth + 60), y: from.y }]))
 }
 
 /** What an entry of the Add menu puts on the canvas, or why it cannot. */
-export function addEntry(canvas: Canvas, entry: Entry, target: Target): Added | string {
+export function addEntry(canvas: Canvas, entry: Entry, target: Target, seen: Seen = {}): Added | string {
   const { graph } = canvas
-  const taken = boxesOf(graph, placesOf(canvas))
-  const done = (next: Graph, ids: string[]): Added => ({ canvas: withGraph(canvas, next, spread(next, ids, target, taken)), ids })
+  const taken = takenBy(canvas, seen)
+  const done = (next: Graph, ids: string[]): Added => ({ canvas: withGraph(canvas, next, spread(next, ids, target, taken, seen.view)), ids })
 
   if ('look' in entry) {
     const { wire, from, into } = target
@@ -126,12 +134,12 @@ export function restyle(canvas: Canvas, id: string, entry: Entry): Canvas | unde
 }
 
 /** A look let go over a merge joins it as another input. */
-export function joinMerge(canvas: Canvas, id: string, entry: Entry, at: Place): Added | string {
+export function joinMerge(canvas: Canvas, id: string, entry: Entry, at: Place, seen: Seen = {}): Added | string {
   const port = freePort(canvas.graph, id, 'picture')
   if (!port) return 'This merge has all the inputs it can have.'
   // Beside the merge, which it would cover where it was let go.
   const merge = placesOf(canvas)[id]!
-  return addEntry(canvas, entry, { at: { x: merge.x - cardWidth - 60, y: at.y }, into: { to: id, port: port.id } })
+  return addEntry(canvas, entry, { at: { x: merge.x - cardWidth - 60, y: at.y }, into: { to: id, port: port.id } }, seen)
 }
 
 /** What was copied: the nodes with the wires among them, and where they stood. */
@@ -146,16 +154,17 @@ export function copied(canvas: Canvas, ids: readonly string[]): Clip {
   return { nodes, places: Object.fromEntries(nodes.map(({ id }) => [id, places[id]!])) }
 }
 
-export function pasted(canvas: Canvas, { nodes, places }: Clip): Added | string {
+export function pasted(canvas: Canvas, { nodes, places }: Clip, seen: Seen = {}): Added | string {
   const { graph, ids } = paste(canvas.graph, nodes)
   if (!ids.size) return full(canvas.graph, 'photo', nodes.length) ?? full(canvas.graph, 'style', nodes.filter((node) => node.type === 'style').length) ?? 'There is nothing to paste.'
-  // Copies stand a step aside from what they were copied from and from the copies made before, and
-  // keep how they stood to one another.
-  const stood = Object.values(placesOf(canvas))
-  const covers = (by: number) => Object.values(places).some(({ x, y }) => stood.some((at) => at.x === x + by && at.y === y + by))
-  let by = 40
-  while (covers(by)) by += 40
-  const given = Object.fromEntries([...ids].map(([old, id]) => [id, { x: places[old]!.x + by, y: places[old]!.y + by }]))
+  // Copies stand a step aside from what they were copied from, clear of every card, and keep how
+  // they stood to one another.
+  const stood = nodes.map((node) => ({ ...places[node.id]!, height: roomOf(node) }))
+  const x = Math.min(...stood.map((each) => each.x))
+  const y = Math.min(...stood.map((each) => each.y))
+  const size = { width: Math.max(...stood.map((each) => each.x)) + cardWidth - x, height: Math.max(...stood.map((each) => each.y + each.height)) - y }
+  const to = clearPlace({ x: x + 40, y: y + 40 }, takenBy(canvas, seen), size, seen.view)
+  const given = Object.fromEntries([...ids].map(([old, id]) => [id, { x: places[old]!.x - x + to.x, y: places[old]!.y - y + to.y }]))
   return { canvas: withGraph(canvas, graph, given), ids: [...ids.values()] }
 }
 

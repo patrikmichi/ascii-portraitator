@@ -114,6 +114,33 @@ async function above(page: Page, name: string) {
   return card.y >= canvas.y && card.y + card.height <= canvas.y + canvas.height
 }
 
+/** The pairs of cards of which one lies on the other. */
+const covering = (page: Page) =>
+  nodes(page).evaluateAll((cards) => {
+    const boxes = cards.map((card) => ({ name: card.getAttribute('aria-label'), box: card.getBoundingClientRect() }))
+    return boxes.flatMap((one, i) =>
+      boxes.slice(i + 1).flatMap((two) =>
+        one.box.left < two.box.right && two.box.left < one.box.right && one.box.top < two.box.bottom && two.box.top < one.box.bottom ? [`${one.name} / ${two.name}`] : [],
+      ),
+    )
+  })
+
+/** Added by the keys and by duplicating, each with nothing wired, which is the highest a card is. */
+async function addMany(page: Page) {
+  for (const search of ['merge', 'characters ascii', 'text', 'image', 'mask', 'effects grain']) {
+    await add(page, search)
+    await page.waitForTimeout(300)
+    expect(await covering(page)).toEqual([])
+  }
+  await region(page).focus()
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Control+v')
+  await page.keyboard.press('Control+c')
+  await page.keyboard.press('Control+v')
+  await page.waitForTimeout(500)
+  expect(await covering(page)).toEqual([])
+}
+
 test.describe('at 1440px', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
@@ -145,9 +172,19 @@ test.describe('at 1440px', () => {
     expect(problems).toEqual([])
   })
 
+  test('never puts a node added by click or key on another', async ({ page }) => {
+    await open(page)
+    const panel = page.getByRole('navigation', { name: 'Nodes to add' })
+    for (const name of ['Merge', 'Text', 'Adjust']) await panel.getByRole('option', { name, exact: true }).click()
+    await page.waitForTimeout(300)
+    expect(await covering(page)).toEqual([])
+    await addMany(page)
+  })
+
   test('opens the same menu at the pointer by a double click and by a key', async ({ page }) => {
     await open(page)
-    const empty = await spot(page, 0.1, 0.1)
+    // Under the cards, where one put at the very spot lies on none of them.
+    const empty = await spot(page, 0.1, 0.65)
     await page.mouse.dblclick(empty.x, empty.y)
     await page.getByRole('dialog').getByRole('combobox').fill('merge')
     await page.keyboard.press('Enter')
@@ -156,7 +193,7 @@ test.describe('at 1440px', () => {
     expect(Math.abs(card.x - empty.x)).toBeLessThan(40)
     expect(Math.abs(card.y - empty.y)).toBeLessThan(40)
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    const other = await spot(page, 0.1, 0.7)
+    const other = await spot(page, 0.6, 0.65)
     await page.mouse.move(other.x, other.y)
     await page.keyboard.press('a')
     await page.getByRole('dialog').getByRole('combobox').fill('mask')
@@ -262,7 +299,8 @@ test.describe('at 1440px', () => {
 
   test('gives the focus back when the menu opened on empty canvas is left', async ({ page }) => {
     await open(page)
-    const empty = await spot(page, 0.1, 0.1)
+    // Under the cards, where one put at the very spot lies on none of them.
+    const empty = await spot(page, 0.1, 0.65)
     await page.mouse.dblclick(empty.x, empty.y)
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.keyboard.press('Escape')
@@ -488,6 +526,11 @@ test.describe('at 1440px', () => {
 
 test.describe('at 390px by touch', () => {
   test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })
+
+  test('never puts a node added by key on another on a narrow screen', async ({ page }) => {
+    await open(page)
+    await addMany(page)
+  })
 
   test('adds, wires by two taps, and sets in a sheet at the bottom', async ({ page }) => {
     await open(page)

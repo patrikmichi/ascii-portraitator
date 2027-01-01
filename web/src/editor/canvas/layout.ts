@@ -23,6 +23,40 @@ export function freePlace(at: Place, taken: readonly Box[], height = heightOf())
   return { x: at.x, y }
 }
 
+/** The room that a new card may come to take, with its picture and a button under it. */
+export const roomOf = (node?: GraphNode) => 290 + (node ? portsOf(node).length * 24 : 24)
+
+/** A part of the canvas. */
+export interface View extends Place {
+  width: number
+  height: number
+}
+
+/**
+ * A place for cards of this size on which they cover no other: `at` where that is one and, unless
+ * the spot is `exact`, is in view; else the nearest in view; else below what is in the way.
+ */
+export function clearPlace(at: Place, taken: readonly Box[], { width = cardWidth, height }: { width?: number; height: number }, view?: View, exact = false): Place {
+  const over = ({ x, y }: Place) => taken.find((each) => x < each.x + cardWidth && each.x < x + width && y < each.y + each.height && each.y < y + height)
+  const inside = ({ x, y }: Place) => !view || (x >= view.x && y >= view.y && x + width <= view.x + view.width && y + height <= view.y + view.height)
+  if (!over(at) && (exact || inside(at))) return at
+  if (view) {
+    const step = Math.max(20, view.width / 60)
+    let best: Place | undefined
+    let nearest = Infinity
+    for (let x = view.x; x + width <= view.x + view.width; x += step) {
+      for (let y = view.y; y + height <= view.y + view.height; y += step) {
+        const far = Math.hypot(x - at.x, y - at.y)
+        if (far < nearest && !over({ x, y })) [best, nearest] = [{ x, y }, far]
+      }
+    }
+    if (best) return best
+  }
+  let { y } = at
+  for (let other; (other = over({ x: at.x, y })); ) y = other.y + other.height + gap.y
+  return { x: at.x, y }
+}
+
 /** The room that the placed nodes of a graph cover. */
 export const boxesOf = (graph: Graph, places: Readonly<Record<string, Place>>): Box[] =>
   graph.nodes.flatMap((node) => (places[node.id] ? [{ ...places[node.id]!, height: heightOf(node) }] : []))
