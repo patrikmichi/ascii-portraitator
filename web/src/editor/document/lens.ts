@@ -4,7 +4,7 @@
  * written back into those nodes, and every other node stays as it is.
  */
 import { parseRecipe, recipeOf } from '../../effects'
-import { isMerged, longestId, loopOf, loopSeconds, secondsIn, type Graph, type GraphNode, type NodeOf, type PostStep, type Recipe } from '../../engine'
+import { isMerged, loopOf, loopSeconds, secondsIn, type Graph, type GraphNode, type NodeOf, type PostStep, type Recipe } from '../../engine'
 import { connect, freeId, idsOf, portsOf, wiresInto } from '../canvas/edit'
 
 export type Tail = NodeOf<'text'> | NodeOf<'effect'>
@@ -59,9 +59,10 @@ function sources(node: GraphNode): string[] {
 
 /** A node and all that its picture is made of. */
 export function behind(graph: Graph, id: string): Set<string> {
+  const byId = new Map(graph.nodes.map((node) => [node.id, node]))
   const seen = new Set<string>()
   const visit = (each: string) => {
-    const node = nodeOf(graph, each)
+    const node = byId.get(each)
     if (!node || seen.has(each)) return
     seen.add(each)
     sources(node).forEach(visit)
@@ -70,36 +71,58 @@ export function behind(graph: Graph, id: string): Set<string> {
   return seen
 }
 
+/** Which styles each node's picture is made of, as a bit for each in the order of the nodes. */
+function stylesBehind(graph: Graph): (id: string) => number {
+  const byId = new Map(graph.nodes.map((node) => [node.id, node]))
+  const made = new Map<string, number>()
+  let styles = 0
+  for (const node of graph.nodes) if (node.type === 'style') made.set(node.id, 1 << styles++)
+  const seen = new Set<string>()
+  const visit = (id: string): number => {
+    const node = byId.get(id)
+    if (node && !seen.has(id)) {
+      seen.add(id)
+      made.set(id, sources(node).reduce((all, from) => all | visit(from), made.get(id) ?? 0))
+    }
+    return made.get(id) ?? 0
+  }
+  return visit
+}
+
+/** The styles, in groups of those whose pictures are brought together somewhere, through any others. */
+function groups(graph: Graph): NodeOf<'style'>[][] {
+  const made = stylesBehind(graph)
+  const styles = graph.nodes.filter((node) => node.type === 'style')
+  let found = styles.map((_, i) => 1 << i)
+  for (const node of graph.nodes) {
+    const bits = node.type === 'compare' ? 0 : made(node.id)
+    const met = found.filter((group) => group & bits)
+    if (met.length > 1) found = [...found.filter((group) => !(group & bits)), met.reduce((all, group) => all | group)]
+  }
+  return found.map((group) => styles.filter((_, i) => group & (1 << i)))
+}
+
 /**
  * The node whose picture is what a style comes out as: the last that it leads to, an export among
  * several.
  */
 export function resultOf(graph: Graph, id: string): string {
-  const reached = graph.nodes.filter((node) => node.type !== 'compare' && node.type !== 'mask' && behind(graph, node.id).has(id))
+  const made = stylesBehind(graph)
+  const bit = made(id)
+  const reached = graph.nodes.filter((node) => node.type !== 'compare' && node.type !== 'mask' && made(node.id) & bit)
   const taken = new Set(reached.flatMap(sources))
   const ends = reached.filter((node) => !taken.has(node.id))
   return (ends.find((node) => node.type === 'export') ?? ends[0])?.id ?? id
 }
 
-/** The styles whose pictures are brought together somewhere with that of `id`, itself included. */
-function together(graph: Graph, id: string): Set<string> {
-  const styles = graph.nodes.filter((node) => node.type === 'style').map((node) => node.id)
-  const group = new Set([id])
-  const reached = graph.nodes.filter((node) => node.type !== 'compare').map((node) => styles.filter((style) => behind(graph, node.id).has(style)))
-  for (let size = 0; size < group.size; ) {
-    size = group.size
-    for (const made of reached) if (made.some((style) => group.has(style))) for (const style of made) group.add(style)
-  }
-  return group
-}
-
-/** With one loop length for the picture that the style `id` is part of. */
-export function retimed(graph: Graph, id: string, seconds: number): Graph {
-  const group = together(graph, id)
+/** With a loop length for each style that `lengths` names. */
+function lasting(graph: Graph, lengths: ReadonlyMap<string, number>): Graph {
   const usual = graph.seconds ?? loopSeconds.default
   let changed = false
   const nodes = graph.nodes.map((node) => {
-    if (node.type !== 'style' || !group.has(node.id) || (node.seconds ?? usual) === seconds) return node
+    if (node.type !== 'style') return node
+    const seconds = lengths.get(node.id)
+    if (seconds === undefined || (node.seconds ?? usual) === seconds) return node
     changed = true
     const { seconds: _, ...rest } = node
     return { ...rest, ...(seconds !== usual && { seconds }) }
@@ -107,15 +130,32 @@ export function retimed(graph: Graph, id: string, seconds: number): Graph {
   return changed ? { ...graph, nodes } : graph
 }
 
-/** With each picture that brings styles together in one loop length: the shown one's, or else its first style's. */
+/** With one loop length for the picture that the style `id` is part of. */
+export function retimed(graph: Graph, id: string, seconds: number): Graph {
+  const group = groups(graph).find((each) => each.some((style) => style.id === id)) ?? []
+  return lasting(graph, new Map(group.map((style) => [style.id, seconds])))
+}
+
+/**
+ * With each picture that brings styles together in one loop length, which is the one it is drawn
+ * with: as the output where it holds that, or as its own result.
+ */
 export function inStep(graph: Graph): Graph {
-  const shown = graph.output === undefined ? new Set<string>() : behind(graph, graph.output)
+  const usual = graph.seconds ?? loopSeconds.default
+  const length = ({ seconds = usual }: NodeOf<'style'>) => seconds
   const styles = graph.nodes.filter((node) => node.type === 'style')
-  return [...styles].sort((a, b) => Number(shown.has(b.id)) - Number(shown.has(a.id))).reduce((now, { id }) => {
-    const group = together(now, id)
-    const first = group.has(id) && shown.has(id) ? loopOf(now) : ((nodeOf(now, id) as NodeOf<'style'>).seconds ?? now.seconds ?? loopSeconds.default)
-    return retimed(now, id, first)
-  }, graph)
+  if (styles.every((style) => length(style) === length(styles[0]!))) return graph
+  const shown = graph.output === undefined ? new Set<string>() : behind(graph, graph.output)
+  const lengths = new Map<string, number>()
+  for (const group of groups(graph)) {
+    const first = group[0]!
+    if (group.every((style) => length(style) === length(first))) continue
+    // Without an output, a picture is drawn from its first style on.
+    const output = group.some((style) => shown.has(style.id)) ? graph.output : graph.output === undefined ? undefined : resultOf(graph, first.id)
+    const seconds = output === undefined ? length(first) : loopOf({ ...graph, output })
+    for (const style of group) lengths.set(style.id, seconds)
+  }
+  return lasting(graph, lengths)
 }
 
 /** The one node that takes the picture of `id` as its only input, where it is a text or an effect. */
@@ -190,8 +230,7 @@ function developed(graph: Graph, style: NodeOf<'style'>, { adjust, faceDetail }:
 function tailFor(graph: Graph, { style, tail }: Chain, { texts = [], post }: Recipe): Tail[] {
   const taken = idsOf(graph)
   const named = (name: string) => {
-    // Cut short of the longest a name may be, with room for the number that tells two apart.
-    const id = freeId(taken, name.slice(0, longestId - 4))
+    const id = freeId(taken, name)
     taken.add(id)
     return id
   }

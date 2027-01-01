@@ -5,7 +5,7 @@ import type { Stroke } from './cutout/mask'
 import type { Canvas } from './canvas/types'
 import type { Marks, Positions } from './document/branches'
 import { branchChanged, developedAs, movedCards, onCanvas, showing, withCanvas, written } from './document/state'
-import { chainOf, chosenStyle } from './document/lens'
+import { chainOf, chosenStyle, inStep } from './document/lens'
 import { missingIn, pictureOfDoc } from './document/picture'
 import { canvasTexts, hasTexts, takenOver } from './document/texts'
 import { select, type Branches } from './flow/branches'
@@ -115,7 +115,7 @@ export function pictureDoc(picture: Picturable, source: (look: Recipe) => Source
 function graphDoc(graph: Graph, source: (look: Recipe) => Source): Doc {
   const chosen = chosenStyle(graph, undefined)
   const recipe = chainOf(graph, chosen)?.recipe ?? parseRecipe({ version: 1, style: { id: 'ascii' } })
-  const canvas = { graph, positions: {}, ...(chosen !== undefined && { chosen }) }
+  const canvas = { graph: inStep(graph), positions: {}, ...(chosen !== undefined && { chosen }) }
   return withCanvas({ recipe, source: source(recipe) }, canvas, chosen === undefined ? {} : { [chosen]: { source: source(recipe) } })
 }
 
@@ -290,6 +290,8 @@ export function reduce(history: History, action: Action): History {
         const doc = canvasTexts({ ...action.doc, strokes, frame, turn, picture }, takenTexts(action.doc, present).texts)
         return commit(change(commit(history), doc))
       }
+      // A canvas with no style in its picture has nothing that a recipe could be written into.
+      if (canvas && chosenStyle(canvas.graph, canvas.chosen) === undefined) return history
       const kept = keepingTexts(action.doc.recipe, now)
       const recipe = developedAs(action.keepsMotion ? keepingMotion(kept, now) : kept, present)
       const doc = { ...action.doc, recipe, strokes, frame, turn, picture, canvas, marks }

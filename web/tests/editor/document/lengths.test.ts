@@ -1,13 +1,14 @@
 /** How long each picture of a canvas loops, from the branches of before through every saved form. */
 import { expect, test } from 'vitest'
 import { parseGraph, parseRecipe, recipeOf } from '../../../src/effects'
-import { secondsIn } from '../../../src/engine'
+import { loopOf, secondsIn } from '../../../src/engine'
+import { secondsOf } from '../../../src/editor/motion/recipe'
 import { pictureOfDoc } from '../../../src/editor/document/picture'
-import { plainOf } from '../../../src/editor/document/saved'
+import { plainOf, readCanvas } from '../../../src/editor/document/saved'
 import { onCanvas, showing, viewOf } from '../../../src/editor/document/state'
 import { added, single, type Branches } from '../../../src/editor/flow/branches'
 import { merged, mergeById, outputs, setMerge } from '../../../src/editor/flow/merges'
-import { committed, reduce, start, type Doc } from '../../../src/editor/history'
+import { committed, openedDoc, presetDoc, reduce, start, type Doc } from '../../../src/editor/history'
 import { readKept, settingsEntry } from '../../../src/editor/keep/record'
 import { savedBranches } from '../flow/saved'
 
@@ -96,4 +97,51 @@ test('a style keeps the length of its own in a graph, and the graph draws it', (
   expect(secondsIn(recipeOf(graph)!)).toBe(7)
   expect(secondsIn(recipeOf({ ...graph, output: 'b' })!)).toBe(4)
   expect(() => parseGraph({ ...graph, nodes: [graph.nodes[0], { ...graph.nodes[1], seconds: 11 }] })).toThrow('nodes[1].seconds')
+})
+
+const style = (id: string, name: string, seconds: number) => ({ id, type: 'style', input: 'photo', style: { id: name }, seconds })
+/** Two lengths in one picture, as only a graph from outside has them. */
+const graphs = {
+  'a style over another': {
+    nodes: [{ id: 'photo', type: 'photo' }, style('under', 'halftone', 8), { ...style('over', 'ascii', 2), input: 'under' }],
+    output: 'over',
+    drawn: 2,
+  },
+  'two styles merged': {
+    nodes: [{ id: 'photo', type: 'photo' }, style('a', 'halftone', 8), style('b', 'ascii', 2), { id: 'both', type: 'merge', inputs: [{ from: 'a' }, { from: 'b' }] }],
+    output: 'both',
+    drawn: 8,
+  },
+  'two styles merged beside the output': {
+    nodes: [
+      { id: 'photo', type: 'photo' },
+      style('a', 'halftone', 8),
+      style('b', 'ascii', 2),
+      style('c', 'dither', 5),
+      { id: 'both', type: 'merge', inputs: [{ from: 'b' }, { from: 'a' }] },
+    ],
+    output: 'c',
+    drawn: 5,
+  },
+}
+
+test.each(Object.entries(graphs))('a graph from outside shows the length it draws: %s', (_, { drawn, ...given }) => {
+  const graph = parseGraph({ version: 3, ...given })
+  const opened = [
+    openedDoc('Shared look', graph),
+    presetDoc({ id: 'p', name: 'p', recipe: graph }),
+    read({ version: 3, photo: 'p', cutout: false, picture: false, canvas: { graph, positions: {} }, marks: {} }),
+  ]
+  for (const doc of [...opened, { ...opened[0]!, canvas: readCanvas({ graph, positions: {} }) }]) {
+    const { canvas } = doc
+    expect(loopOf(canvas!.graph)).toBe(drawn)
+    // Every style shows what the picture it is part of plays.
+    for (const node of canvas!.graph.nodes) {
+      if (node.type !== 'style') continue
+      const chosen = reduce(start(doc), { type: 'canvas', update: (now) => ({ ...now, chosen: node.id }) }).present
+      expect(chosen.recipe.motion?.seconds ?? 3).toBe(secondsOf(pictureOfDoc(chosen)))
+    }
+  }
+  const beside = graph.nodes.at(-1)!.id
+  expect(loopOf({ ...opened[0]!.canvas!.graph, output: beside })).toBe(loopOf({ ...graph, output: beside }))
 })

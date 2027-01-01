@@ -4,7 +4,7 @@
  * with nothing wired to it.
  */
 import { parseGraph } from '../../effects'
-import { mostInputs, mostNodes, mostStyles, outputOf, type Graph, type GraphNode, type MergeInput, type NodeOf, type NodeType, type PortType } from '../../engine'
+import { longestId, mostInputs, mostNodes, mostStyles, outputOf, type Graph, type GraphNode, type MergeInput, type NodeOf, type NodeType, type PortType } from '../../engine'
 
 /** A place of a node that a wire can go into. */
 export interface Port {
@@ -100,10 +100,10 @@ export function connect(graph: Graph, wire: Wire): Graph {
 export const disconnect = (graph: Graph, { to, port }: Pick<Wire, 'to' | 'port'>): Graph =>
   withNodes(graph, graph.nodes.map((node) => (node.id === to ? wired(node, port, undefined) : node)))
 
-/** A name that no node has. */
+/** A name that no node has, as long as a name may be at most. */
 export function freeId(taken: ReadonlySet<string>, name: string): string {
-  let id = name
-  for (let i = 2; taken.has(id); i++) id = `${name.slice(0, 40)}-${i}`
+  let id = name.slice(0, longestId)
+  for (let i = 2; taken.has(id); i++) id = `${name.slice(0, longestId - `-${i}`.length)}-${i}`
   return id
 }
 
