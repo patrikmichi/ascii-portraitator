@@ -14,7 +14,7 @@ export function EffectSettings({ effect, step, recipe, cutout, disabled, change,
       return current ? withStep(now, { ...current, ...part(current) }) : now
     }, transient)
   const set = (id: string, value: ParamValue, transient?: boolean) =>
-    update((now) => ({ params: withSetting(effect, now.params, id, value) }), transient)
+    update((now) => ({ params: withSetting(effect, now.params, id, value, transient) }), transient)
   // A rate does nothing on a still picture.
   const params = effect.params.filter((param) => !param.motion)
   const values = allParams(effect.params, step.params)

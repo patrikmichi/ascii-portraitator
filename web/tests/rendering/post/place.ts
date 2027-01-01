@@ -26,18 +26,18 @@ const photos = (): Photo[] => {
   return [photo, { ...photo, turn: { rotate: 90, straighten: 7 }, crop: { x: 90, y: 40, width: 420, height: 500 } }]
 }
 
-/** Pixels that differ from what was drawn before, of every effect with these settings and every look that uses one. */
+/** How many pixels differ from what was drawn before, and by how much at most, of every effect with these settings and every look that uses one. */
 export async function againstBefore(id: string) {
   const { engine, looks, recipe, compare } = window.studio
   const { now, then } = renderers()
-  const differing: Record<string, number> = {}
+  const differences: Record<string, { differing: number; max: number }> = {}
   for (const [at, params] of older[id]!.entries()) {
     for (const [turned, photo] of photos().entries()) {
       for (const backdrop of ['palette', 'transparent']) {
         const look = recipe('full-block', { color: { mode: 'photo' }, backdrop, post: [{ id, params }] })
         const options = { size: 700, tileSize: turned ? 256 : undefined }
         const was = (await then.render(photo, look, options)).image
-        differing[`${at} ${turned} ${backdrop}`] = compare(was, (await now.render(photo, look, options)).image).differing
+        differences[`${at} ${turned} ${backdrop}`] = compare(was, (await now.render(photo, look, options)).image)
       }
       // The same effect over layers, and on the node that merges two looks.
       const post = [{ id, params }]
@@ -45,7 +45,7 @@ export async function againstBefore(id: string) {
       for (const [name, picture] of Object.entries({ layers: recipe('full-block', { color: { mode: 'photo' }, post, layers }), merge: merged([], post) })) {
         const options = { size: 500, tileSize: turned ? 256 : undefined }
         const was = (await then.render(photo, picture, options)).image
-        differing[`${at} ${turned} ${name}`] = compare(was, (await now.render(photo, picture, options)).image).differing
+        differences[`${at} ${turned} ${name}`] = compare(was, (await now.render(photo, picture, options)).image)
       }
     }
   }
@@ -56,9 +56,9 @@ export async function againstBefore(id: string) {
   for (const look of used) {
     const options = { size: 500, ...(look.recipe.version === 1 && look.recipe.motion && { phase: 0.3 }) }
     const was = (await then.render(photo!, look.recipe, options)).image
-    differing[look.id] = compare(was, (await now.render(photo!, look.recipe, options)).image).differing
+    differences[look.id] = compare(was, (await now.render(photo!, look.recipe, options)).image)
   }
-  return differing
+  return differences
 }
 
 /** A value of each setting an effect with a place was given. */

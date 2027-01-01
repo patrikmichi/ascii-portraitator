@@ -39,7 +39,7 @@ import { savedNodes } from './document/saved'
 import { showing, viewOf, withCanvas } from './document/state'
 import { showInPanel } from './inspector/showInPanel'
 import { GuideContext, type GuideControl } from './guides/context'
-import { hasGuides } from './guides/guides'
+import { hasGuides } from './guides/guidesOf'
 import { withStep } from './inspector/steps'
 import { contentField } from './text/TextSettings'
 import { addedText, changedText, newText, removedText, textsOf, withTexts } from './text/texts'
@@ -496,7 +496,7 @@ export function App({ session }: { session: Session }) {
         const step = now.post.find((each) => each.id === id)
         const effect = registry.post.find((each) => each.id === id)!
         if (!step) return now
-        const params = Object.entries(part).reduce((all, [key, value]) => withSetting(effect, all, key, value), step.params)
+        const params = Object.entries(part).reduce((all, [key, value]) => withSetting(effect, all, key, value, transient), step.params)
         return withStep(now, { ...step, params })
       }, transient),
     [change],
