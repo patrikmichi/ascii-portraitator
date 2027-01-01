@@ -1,4 +1,5 @@
 /** What this tab found on the device when it was opened, and what it knows of the store since. */
+import { decodePicture, type Picture } from '../background/picture'
 import { openStore, readEntries, type Entries } from './db'
 import { own } from './owner'
 import { readKept, type Read } from './record'
@@ -7,6 +8,8 @@ export interface Session {
   /** Absent where the store cannot be read, which then is not written either. */
   db?: IDBDatabase | undefined
   read: Read | { kind: 'refused' }
+  /** The kept work's pictures for its image nodes, decoded. */
+  pictures?: Record<string, ImageData> | undefined
   owner: boolean
   /**
    * The photo that the store holds as this tab last saw it, `null` for none. Nothing is written
@@ -27,6 +30,19 @@ const lose = (session: Session) => () => {
   session.lost?.()
 }
 
+/** One that cannot be opened is left out, and its node then says what it lacks. */
+async function decoded(pictures: Record<string, Picture> = {}) {
+  const pixels = await Promise.all(
+    Object.entries(pictures).map(([name, picture]) =>
+      decodePicture(picture.file, picture).then(
+        (each) => [[name, each] as const],
+        (error: unknown) => (console.warn('A kept picture cannot be opened', error), []),
+      ),
+    ),
+  )
+  return Object.fromEntries(pixels.flat())
+}
+
 export async function openSession(): Promise<Session> {
   const session: Session = { read: { kind: 'refused' }, owner: true, holds: undefined }
   // Before the read, so that no other tab writes between it and what is made of it.
@@ -35,7 +51,8 @@ export async function openSession(): Promise<Session> {
     const db = await openStore()
     const entries = await readEntries(db)
     const read = readKept(entries)
-    Object.assign(session, { db, read, seen: stamp(entries) })
+    const pictures = read.kind === 'work' ? await decoded(read.work.pictures) : undefined
+    Object.assign(session, { db, read, pictures, seen: stamp(entries) })
     if (read.kind === 'work' || read.kind === 'none') session.holds = read.kind === 'work' ? read.id : null
   } catch (error) {
     console.warn('The kept work cannot be opened', error)

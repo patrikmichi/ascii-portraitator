@@ -1,6 +1,6 @@
 /** Project files: a photo with its cutout, crop and look, to go on with later. */
 import { parseRecipe } from '../../effects'
-import { framing, maxSize, orientation, type Bitmap, type PostStep, type Recipe, type Rect, type Turn } from '../../engine'
+import { framing, maxSize, mostNodes, orientation, type Bitmap, type PostStep, type Recipe, type Rect, type Turn } from '../../engine'
 import { encodePicture, encodePng } from '../../export'
 import type { Mask } from '../../masking/types'
 import type { Canvas } from '../canvas/types'
@@ -27,6 +27,8 @@ export interface Project {
   turn?: Turn | undefined
   /** The user's own background picture. */
   picture?: Bitmap | undefined
+  /** The pictures that image nodes name, by those names. */
+  pictures?: Readonly<Record<string, Bitmap>> | undefined
   /** The chosen style's, where there are several. */
   recipe: Recipe
   /** The looks tried side by side, which projects held before they held a canvas. */
@@ -62,7 +64,7 @@ const grey = ({ width, height, data }: Mask): Bitmap => {
 }
 
 export async function writeProject(image: Bitmap, project: Project): Promise<Blob> {
-  const { name, mask, cutout, frame, turn, picture, recipe, positions, bypassed, canvas, marks } = project
+  const { name, mask, cutout, frame, turn, picture, pictures, recipe, positions, bypassed, canvas, marks } = project
   // A version from before the canvas refuses what it would otherwise open as one recipe of it.
   const version = canvas ? 5 : 2
   const nodes = canvas
@@ -83,6 +85,12 @@ export async function writeProject(image: Bitmap, project: Project): Promise<Blo
           picture: picture ? await dataUrl(await encode(picture)) : null,
           recipe,
           ...nodes,
+          ...(pictures &&
+            Object.keys(pictures).length > 0 && {
+              pictures: Object.fromEntries(
+                await Promise.all(Object.entries(pictures).map(async ([each, pixels]) => [each, await dataUrl(await encode(pixels))])),
+              ),
+            }),
         }),
       ],
       { type: 'application/json' },
@@ -288,13 +296,27 @@ export async function readProject(file: Blob, given?: Decode): Promise<Project &
       : undefined
   const frame = framed && bounded(framed, turnedSize(pixels, turn))
   const read = { name, photo, mask, cutout, frame, turn, picture }
-  if (fields.version === 5) return { ...read, recipe: recipeOf(fields.recipe), ...canvasOfFile(fields) }
+  if (fields.version === 5) {
+    const pictures = await picturesOfFile(fields.pictures, given ?? decodePicture)
+    return { ...read, ...(pictures && { pictures }), recipe: recipeOf(fields.recipe), ...canvasOfFile(fields) }
+  }
   if (fields.version === 3 || fields.version === 4) return { ...read, ...branchesOf(fields) }
   if (!old && (fields.bypassed || fields.positions)) {
     const bypassed = fields.bypassed ? [fields.bypassed] : []
     return { ...read, ...branchesOf({ branches: [fields.recipe], selected: 0, bypassed, positions: fields.positions ?? {} }) }
   }
   return { ...read, recipe: recipeOf(old ? oldRecipe(fields) : fields.recipe) }
+}
+
+async function picturesOfFile(value: unknown, decode: Decode) {
+  if (value === undefined) return
+  if (typeof value !== 'object' || value === null) throw invalid()
+  const pictures = Object.entries(value)
+  if (pictures.length > mostNodes || pictures.some(([name]) => name.length > 40)) throw invalid()
+  const decoded: [string, Bitmap][] = []
+  // One after another: each takes a worker and the pixels of a photo.
+  for (const [name, url] of pictures) decoded.push([name, await decode(await withinLimit(await blobOf(url, ['image/png', 'image/jpeg'])))])
+  return Object.fromEntries(decoded)
 }
 
 function canvasOfFile({ canvas, marks }: Fields): Pick<Project, 'canvas' | 'marks'> {

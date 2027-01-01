@@ -33,6 +33,7 @@ import { namesOf } from './canvas/describe'
 import { drawnAt, missingIn, pictureOfDoc } from './document/picture'
 import { CanvasLoader } from './canvas/CanvasLoader'
 import type { Canvas } from './canvas/types'
+import { picturesOf } from './document/pictures'
 import { savedNodes } from './document/saved'
 import { canvasShown, showing, withCanvas } from './document/state'
 import { showInPanel } from './inspector/showInPanel'
@@ -64,7 +65,7 @@ import { projectExtension, writeProject, type Project } from './project/file'
 import { snapshot } from './project/snapshot'
 import { loadFavorites, loadPresets, storeFavorites, storePresets, type Preset } from './presets'
 import { ImportDialog, ShareDialog } from './project/ShareDialog'
-import { readLink, readLook } from './project/share'
+import { holdsPictures, readLink, readLook } from './project/share'
 import { SavePreset } from './SavePreset'
 import { samples } from './samples'
 import { ShortcutsDialog } from './ShortcutsDialog'
@@ -256,7 +257,7 @@ export function App({ session }: { session: Session }) {
   // The looks that draw behind the person are offered as soon as a cutout is to be expected.
   const looks = looksFor(cutout.on || cutout.transparent)
   /** The user's pictures by the names that image nodes give them. */
-  const [pictures, setPictures] = useState<Readonly<Record<string, ImageData>>>({})
+  const [pictures, setPictures] = useState<Readonly<Record<string, ImageData>>>(() => session.pictures ?? {})
   const addPicture = useCallback(async (file: File) => {
     const pixels = await decodePicture(file)
     const name = newId()
@@ -294,7 +295,9 @@ export function App({ session }: { session: Session }) {
   const arriving = useRef<Arrival>(undefined)
   const { setOn } = cutout
   const restore = useCallback(
-    ({ recipe, frame, turn, picture, cutout, branches, positions, canvas, marks }: Project, image: ImageData) => {
+    ({ recipe, frame, turn, picture, cutout, branches, positions, canvas, marks, pictures }: Project, image: ImageData) => {
+      // `readProject` decodes them as the background picture.
+      if (pictures) setPictures((now) => ({ ...now, ...(pictures as Record<string, ImageData>) }))
       const doc = openedDoc('Saved project', recipe, frame, turn, picture && pictureOf(picture))
       const source = (recipe: Recipe): Source => ({ kind: 'opened', id: '', opened: { name: 'Saved project', recipe } })
       const chosen = canvas?.chosen ?? ''
@@ -345,13 +348,20 @@ export function App({ session }: { session: Session }) {
   }, [image])
   /** Whether the work of the visit before is still on its way. */
   const restoring = kept !== undefined && !current && !unopened
+  // A picture that nothing in the history draws any more is let go; undo finds all that it may need.
+  useEffect(() => {
+    if (restoring) return
+    const { past, present, future, before } = history
+    setPictures((now) => picturesOf([...past, present, ...future, ...(before ? [before] : [])], now))
+  }, [history])
   // The sample as it came is no work to keep.
   const untouched = introducing && actedOn !== image && !history.past.length
+  const keptPictures = useMemo(() => picturesOf([settled], pictures), [settled, pictures])
   const state: State | undefined =
     current && settledOn === image && !untouched
-      ? { name: current.name, photo: current.file, mask: foundMask(cutout.kept), cutout: cutout.on, doc: settled }
+      ? { name: current.name, photo: current.file, mask: foundMask(cutout.kept), cutout: cutout.on, doc: settled, pictures: keptPictures }
       : undefined
-  const keeping = useKeeping(session, state, () => state && { ...state, doc: present }, restoring, unopened)
+  const keeping = useKeeping(session, state, () => state && { ...state, doc: present, pictures: picturesOf([present], pictures) }, restoring, unopened)
   const [clearing, setClearing] = useState(false)
   const askToClear = useCallback(() => setClearing(true), [])
   /** Zooms about the middle of the stage; without a level the picture fits it again. */
@@ -672,7 +682,8 @@ export function App({ session }: { session: Session }) {
     if (naming === 'new') {
       apply(presetDoc(saved))
       const pictured = stylesIn(saved.recipe).some((each) => each.backdrop === 'picture')
-      toast.success('Look saved', pictured ? { description: 'Your background picture is not part of it.' } : undefined)
+      const left = holdsPictures(saved.recipe) ? 'Your pictures are not part of it.' : pictured ? 'Your background picture is not part of it.' : undefined
+      toast.success('Look saved', left ? { description: left } : undefined)
     }
     setNaming(undefined)
     return true
@@ -699,7 +710,7 @@ export function App({ session }: { session: Session }) {
     // A picture that has just come back may still be decoding.
     const own = held && (decoding ? await decodePicture(held.file, held) : picture)
     const brushed = strokes && cutout.kept ? await paintOver(cutout.kept, strokes) : undefined
-    const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own, savedNodes(settled))
+    const project = snapshot(current.name, cutout, brushed, frame, settled.recipe, turn, own, { ...savedNodes(settled), pictures: picturesOf([settled], pictures) })
     download(await writeProject(image, project), `${baseName(current.name)}${projectExtension}`)
   }
 

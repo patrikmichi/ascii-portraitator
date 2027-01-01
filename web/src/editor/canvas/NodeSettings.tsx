@@ -356,7 +356,7 @@ function ImageSettings({ node, id, pictures, disabled, latest, change, commit, o
         <SelectSetting
           label="Picture"
           value={node.picture ?? ''}
-          options={names.map((name) => ({ value: name, label: name }))}
+          options={names.map((name, i) => ({ value: name, label: `Picture ${i + 1}` }))}
           disabled={disabled}
           onChange={(picture) => set({ picture })}
         />

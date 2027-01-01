@@ -2,7 +2,7 @@
 const database = 'portraitator-work'
 const store = 'work'
 
-export type Entries = Partial<Record<'settings' | 'photo' | 'mask' | 'picture', unknown>>
+export type Entries = Partial<Record<'settings' | 'photo' | 'mask' | 'picture' | 'pictures', unknown>>
 
 const result = <T>(request: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {

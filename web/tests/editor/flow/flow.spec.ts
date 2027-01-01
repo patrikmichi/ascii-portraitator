@@ -238,3 +238,42 @@ test('chooses the background picture of your own on the style node', async ({ pa
   await button(page, 'Undo').click()
   await expect(button(settings(page), 'Choose picture')).toBeVisible()
 })
+
+test('keeps a texture over the portrait in the project and after a reload, and a link says it is left out', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await add(page, 'combine merge')
+  await add(page, 'pictures image')
+  await button(page, 'Fit').click()
+  await page.waitForTimeout(500)
+  await nodes(page).filter({ hasText: 'Merge' }).getByRole('heading').click()
+  // Chosen with the keys, as the list of the field before stays in the page while it closes.
+  const wireFrom = async (port: string, source: string) => {
+    const field = settings(page).getByRole('combobox', { name: `${port} from` })
+    await field.press('Enter')
+    await page.keyboard.type(source)
+    await page.keyboard.press('Enter')
+    await expect(field).toContainText(source)
+  }
+  await wireFrom('Input 1', 'Effect Bloom')
+  await wireFrom('Input 2', 'Image')
+  // The merge that takes what was shown is shown in its place.
+  await expect(nodes(page).filter({ hasText: 'Merge' })).toContainText('Shown')
+  await nodes(page).filter({ hasText: 'Image' }).getByRole('heading').click()
+  const chooser = page.waitForEvent('filechooser')
+  await button(settings(page), 'Add a picture').click()
+  await (await chooser).setFiles('public/icons/icon-192.png')
+  await button(page, 'Studio').click()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  const drawnWith = await pixels(page)
+
+  const project = JSON.parse(String(await saveProject(page)))
+  expect(Object.values(project.pictures)).toHaveLength(1)
+
+  await page.reload()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await expect.poll(() => pixels(page)).toBe(drawnWith)
+
+  await button(page, 'Share').click()
+  await expect(page.getByRole('dialog')).toContainText('Your pictures on the canvas are not in it.')
+})

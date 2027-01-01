@@ -26,6 +26,8 @@ export interface Work {
   mask: Mask | undefined
   cutout: boolean
   doc: Doc
+  /** The pictures that image nodes name, by those names. */
+  pictures?: Record<string, Picture> | undefined
 }
 
 export type Read = { kind: 'none' } | { kind: 'work'; work: Work; id: string } | { kind: 'newer' | 'damaged' }
@@ -152,7 +154,8 @@ function readWork(entries: Entries, settings: Fields): { work: Work; id: string 
     check(finite(width) && finite(height) && data instanceof Uint8Array && data.length === width * height)
     mask = { width, height, data }
   }
-  return { work: { name, photo: blob, mask, cutout: settings.cutout === true, doc }, id }
+  const pictures = entries.pictures ? Object.fromEntries(Object.entries(entries.pictures as Fields).map(([each, held]) => [each, readPicture(held)])) : undefined
+  return { work: { name, photo: blob, mask, cutout: settings.cutout === true, doc, ...(pictures && { pictures }) }, id }
 }
 
 export function readKept(entries: Entries): Read {
