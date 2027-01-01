@@ -108,7 +108,7 @@ function groups(graph: Graph): NodeOf<'style'>[][] {
  */
 export function resultOf(graph: Graph, id: string): string {
   const made = stylesBehind(graph)
-  const bit = made(id)
+  const bit = 1 << graph.nodes.filter((node) => node.type === 'style').findIndex((style) => style.id === id)
   const reached = graph.nodes.filter((node) => node.type !== 'compare' && node.type !== 'mask' && made(node.id) & bit)
   const taken = new Set(reached.flatMap(sources))
   const ends = reached.filter((node) => !taken.has(node.id))

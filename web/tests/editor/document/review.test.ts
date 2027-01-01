@@ -162,6 +162,23 @@ test('choosing alone is no step, though a result apart becomes the output with i
   expect(chosen.past).toHaveLength(0)
 })
 
+test('choosing a style drawn over another shows its own result, not that of the style under it', () => {
+  const graph = graphed(
+    [
+      style('under', 'photo'),
+      { id: 'under:out', type: 'export', input: 'under' },
+      style('over', 'under', 'dither'),
+      { id: 'over:out', type: 'export', input: 'over' },
+      style('other', 'photo'),
+      { id: 'other:out', type: 'export', input: 'other' },
+    ],
+    'other:out',
+  )
+  const choose = (chosen: string) => shown(reduce(start(on(graph, 'other')), { type: 'canvas', update: (now) => ({ ...now, chosen }) }))
+  expect(choose('over')).toEqual(['over:out', 'over'])
+  expect(choose('under')).toEqual(['under:out', 'under'])
+})
+
 test('a look picked on a canvas with no style to take it changes nothing', () => {
   const doc = canvas(on(whole), (now) => ({ ...now, graph: graphed([{ id: 'out', type: 'export' }], 'out') }))
   const picked = reduce(start(doc), { type: 'apply', doc: { recipe: parseRecipe({ version: 1, style: { id: 'dither' } }), source } })
