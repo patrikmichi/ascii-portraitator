@@ -1,5 +1,6 @@
 /** A motion meeting the rest of the editor: Flow, layers, the keyboard and the other file formats. */
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { expect as baseExpect, test, type Page } from '@playwright/test'
 import type {} from './harness'
 
@@ -15,7 +16,26 @@ const track = (page: Page) => page.getByRole('slider', { name: 'Time' })
 const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 const moving = (page: Page, name: string) => page.getByRole('list', { name: 'Moving effects' }).getByRole('switch', { name, exact: true })
 const section = (page: Page, name: string) => page.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
+
+const file = fileURLToPath(new URL('../../../public/samples/studio-suit.jpg', import.meta.url))
 const node = (page: Page, name: string) => page.locator(`.react-flow__node[aria-label="${name}"]`)
+/** The picture on the card of the node that Studio shows. */
+const preview = (page: Page) => page.locator('.react-flow__node').filter({ hasText: 'Shown' }).getByRole('img')
+const shown = (page: Page) => preview(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+
+/** The picture is there, and is drawn anew as time passes. */
+async function moves(page: Page) {
+  await expect(preview(page)).toBeVisible()
+  const first = await shown(page)
+  await expect.poll(() => shown(page)).not.toBe(first)
+}
+
+async function stands(page: Page) {
+  await page.waitForTimeout(1000)
+  const stood = await shown(page)
+  await page.waitForTimeout(500)
+  expect(await shown(page)).toBe(stood)
+}
 
 async function settled(page: Page) {
   await expect(artwork(page)).toBeVisible()
@@ -53,6 +73,101 @@ async function exported(page: Page, format: string) {
 
 /** Characters that leave a mark. */
 const marks = (text: string) => [...text].filter((each) => each.trim() && each !== '⠀').length
+
+test('plays a motion in Flow opened while it plays, also on a node added then', async ({ page }) => {
+  await open(page)
+  await play(page)
+  await button(page, 'Flow').click()
+  await moves(page)
+  await expect(button(page, 'Pause')).toBeVisible()
+  await button(page, 'Style ASCII menu').click()
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click()
+  await node(page, 'Style ASCII 2').getByRole('button', { name: 'Use the photo' }).click()
+  await button(page, 'Fit').click()
+  const copy = node(page, 'Style ASCII 2').getByRole('img')
+  await expect(copy).toBeVisible()
+  const first = await copy.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  await expect.poll(() => copy.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())).not.toBe(first)
+  // Frames follow one another without a spinner over them.
+  await expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0)
+  const busy = await page.evaluate(async () => {
+    let busy = 0
+    for (let i = 0; i < 20; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      busy += document.querySelectorAll('[data-testid="preview"][aria-busy="true"]').length
+    }
+    return busy
+  })
+  expect(busy).toBe(0)
+})
+
+test('keeps Flow playing through another photo, and stands on its picture when paused', async ({ page }) => {
+  await open(page)
+  await play(page)
+  await button(page, 'Flow').click()
+  await moves(page)
+  const before = await preview(page).evaluate((canvas: HTMLCanvasElement) => canvas.height / canvas.width)
+  await page.getByLabel('Photo file').setInputFiles(file)
+  await expect.poll(() => preview(page).evaluate((canvas: HTMLCanvasElement) => canvas.height / canvas.width)).not.toBe(before)
+  await moves(page)
+  await button(page, 'Pause').click()
+  await stands(page)
+})
+
+test('draws no frame of Flow while the tab is hidden', async ({ page }) => {
+  await open(page)
+  await play(page)
+  await button(page, 'Flow').click()
+  await moves(page)
+  const hidden = (value: boolean) => page.evaluate((value) => void Object.defineProperty(document, 'hidden', { configurable: true, get: () => value }), value)
+  await hidden(true)
+  await stands(page)
+  await hidden(false)
+  await moves(page)
+})
+
+test('plays in Flow under reduced motion only when asked to', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await open(page)
+  await radio(page, 'Shimmering ASCII').click()
+  await button(page, 'Flow').click()
+  await expect(button(page, 'Play')).toBeVisible()
+  await stands(page)
+  await button(page, 'Play').click()
+  await moves(page)
+})
+
+test('stops at a frame of Flow that cannot be drawn, says why, and plays again once it can', async ({ page }) => {
+  await open(page)
+  await play(page)
+  await button(page, 'Flow').click()
+  await moves(page)
+  await node(page, 'Style ASCII').getByRole('heading').click()
+  const characters = page.getByRole('textbox', { name: 'Custom characters, light to dense' })
+  await characters.fill('漢')
+  await characters.press('Enter')
+  await expect(node(page, 'Style ASCII').getByRole('alert')).toContainText('This could not be drawn.')
+  await expect(button(page, 'Play')).toBeVisible()
+  await characters.fill('')
+  await characters.press('Enter')
+  await expect(page.getByText(/This could not be drawn/)).toHaveCount(0)
+  await button(page, 'Play').click()
+  await moves(page)
+})
+
+test('toggles Flow with Space on the canvas, and leaves the key to a focused node', async ({ page }) => {
+  await open(page)
+  await play(page)
+  await button(page, 'Flow').click()
+  await moves(page)
+  await page.getByRole('region', { name: 'Canvas' }).focus()
+  await page.keyboard.press('Space')
+  await expect(button(page, 'Play')).toBeVisible()
+  await node(page, 'Photo').focus()
+  await page.keyboard.press('Space')
+  await page.waitForTimeout(500)
+  await expect(button(page, 'Play')).toBeVisible()
+})
 
 test('keeps the motion of a saved look picked for a layered picture', async ({ page }) => {
   await open(page)

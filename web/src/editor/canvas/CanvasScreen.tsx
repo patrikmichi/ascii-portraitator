@@ -21,12 +21,15 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useMedia } from '@/lib/media'
 import type { Bitmap, Graph, PortType } from '../../engine'
-import { outputOf } from '../../engine'
+import { loopOf, outputOf } from '../../engine'
 import { encodePng, exportSize } from '../../export'
 import { looks as builtIn } from '../../looks'
 import { ActionBar } from '../ActionBar'
 import { IconButton } from '../IconButton'
 import { stackedScreen } from '../layout'
+import { reducedMotion, type Clock } from '../motion/clock'
+import { PlayBar } from '../motion/PlayBar'
+import { usePlaying } from '../motion/useClock'
 import type { EditorPhoto } from '../photo'
 import { maxZoom, minZoom } from '../view'
 import { AddList, entryType } from './AddList'
@@ -38,8 +41,10 @@ import './canvas.css'
 import { paper, type Example } from './starters'
 import { Examples } from './Examples'
 import { namesOf, portName } from './describe'
+import { jobGraph } from './jobs'
 import { connect, disconnect, freePort, insert, portsOf, refusal, remove, wiresInto, type Wire } from './edit'
 import { cardWidth, leftToRight, placesOf } from './layout'
+import { bringsMotion } from './nodeRecipes'
 import { NodeSettings, type Backdrop } from './NodeSettings'
 import type { Canvas, Place } from './types'
 import { usePreviews } from './usePreviews'
@@ -52,6 +57,8 @@ export interface CanvasScreenProps {
   pictures: Readonly<Record<string, Bitmap>>
   /** The names of those whose files could not be opened. */
   unopened?: ReadonlySet<string> | undefined
+  /** The time of the motion, which plays or stands. */
+  clock: Clock
   theme: 'light' | 'dark'
   /** Saved looks, listed and dragged beside the built-in ones. Their ids are told apart by `kind`. */
   presets?: readonly CanvasLook[] | undefined
@@ -107,7 +114,7 @@ const edgeAt = (x: number, y: number) =>
 
 const typing = 'input, textarea, select, [contenteditable], [data-own-keys], [role="combobox"], [role="menu"], [role="dialog"], [role="listbox"], [role="slider"]'
 
-function Screen({ canvas, photo, pictures, unopened, theme, presets, disabled = false, onChange, onAddPicture, backdrop, onExport }: CanvasScreenProps) {
+function Screen({ canvas, photo, pictures, unopened, clock, theme, presets, disabled = false, onChange, onAddPicture, backdrop, onExport }: CanvasScreenProps) {
   const reactFlow = useReactFlow()
   const { optionsStore } = useReactFlowStoreApi()
   const stacked = useMedia(stackedScreen)
@@ -189,9 +196,18 @@ function Screen({ canvas, photo, pictures, unopened, theme, presets, disabled = 
     setSaid(`${verb} ${result.ids.map((id) => added.get(id)).join(', ')}.`)
   }
 
+  /** Something was set moving by hand. */
+  const startMotion = useCallback(() => {
+    if (!reducedMotion()) clock.play()
+  }, [clock])
+
   const choose = (entry: Entry, { target }: Menu) => {
     setMenu(undefined)
-    took(addEntry(latest.current, entry, target))
+    const added = addEntry(latest.current, entry, target)
+    took(added)
+    // What brings a motion plays it.
+    const brought = typeof added === 'string' ? [] : added.canvas.graph.nodes.filter(({ id }) => added.ids.includes(id))
+    if (brought.some(bringsMotion) && !reducedMotion()) clock.restart()
   }
 
   const removeAll = (ids: readonly string[]) => {
@@ -271,8 +287,10 @@ function Screen({ canvas, photo, pictures, unopened, theme, presets, disabled = 
     const [left, top] = [place.x * zoom + x, place.y * zoom + y]
     return left < box.width && top < box.height && left + cardWidth * zoom > 0 && top + 300 * zoom > 0 ? 1 : 2
   }
-  const { store: previews, retry } = usePreviews(graph, names, photo, pictures, unopened, rank)
+  const { store: previews, retry } = usePreviews(graph, names, photo, pictures, unopened, rank, clock)
 
+  const playing = usePlaying(clock)
+  const shownMoves = useMemo(() => graph.output !== undefined && jobGraph(graph, graph.output).nodes.some(bringsMotion), [graph])
   const frame = photo ? exportSize('original', photo) : { width: 1, height: 1 }
   const height = Math.round(Math.min(170, (222 * frame.height) / frame.width))
   const width = Math.round(Math.min(222, (height * frame.width) / frame.height))
@@ -564,6 +582,7 @@ function Screen({ canvas, photo, pictures, unopened, theme, presets, disabled = 
         commit={commit}
         onAddPicture={onAddPicture}
         backdrop={backdrop}
+        onStarted={startMotion}
         onExport={() => onExport(one)}
         onDuplicate={() => duplicate([one])}
         onDelete={() => removeAll([one])}
@@ -687,7 +706,8 @@ function Screen({ canvas, photo, pictures, unopened, theme, presets, disabled = 
               </div>
             </div>
           )}
-          <div className="flex shrink-0 justify-center border-t p-2">
+          <div className="flex shrink-0 flex-col items-center gap-2 border-t p-2">
+            {(shownMoves || playing) && <PlayBar clock={clock} seconds={loopOf(graph)} />}
             <ActionBar className="justify-center border-0 p-0 shadow-none narrow:gap-0">
               <Button disabled={disabled} onClick={() => openMenu()}>
                 <PlusIcon />

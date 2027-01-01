@@ -3,7 +3,8 @@
  * is read back into the node.
  */
 import { parseRecipe } from '../../effects'
-import type { NodeOf, Recipe } from '../../engine'
+import type { GraphNode, NodeOf, Recipe } from '../../engine'
+import { moves } from '../motion/recipe'
 
 const blank = () => parseRecipe({ version: 1, style: { id: 'ascii' }, adjust: { auto: false } })
 
@@ -24,3 +25,7 @@ export const adjustRecipe = ({ adjust, faceDetail }: NodeOf<'adjust'>): Recipe =
 export const effectRecipe = ({ effect, scope, params }: NodeOf<'effect'>): Recipe => ({ ...blank(), post: [{ id: effect, scope, params }] })
 
 export const textRecipe = ({ text }: NodeOf<'text'>): Recipe => ({ ...blank(), texts: [text] })
+
+/** Whether a node itself sets what it draws moving. Asked of the node alone, also where its graph draws nothing yet. */
+export const bringsMotion = (node: GraphNode): boolean =>
+  node.type === 'style' ? (node.motion?.length ?? 0) > 0 || moves(styleRecipe(node)) : node.type === 'effect' && moves(effectRecipe(node))

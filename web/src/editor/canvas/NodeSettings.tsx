@@ -71,6 +71,8 @@ export interface SettingsProps {
   onAddPicture(file: File): Promise<string>
   /** The background picture of your own, which every node that shows one shares. */
   backdrop: Backdrop
+  /** Something was set moving by hand. */
+  onStarted(): void
   onExport(): void
   onDuplicate(): void
   onDelete(): void
@@ -233,7 +235,7 @@ function StyleSettings(props: Of<'style'>) {
           </Group>
         </TabsContent>
         <TabsContent value="motion">
-          <MotionSettings {...moving} styleOnly onStarted={() => {}} />
+          <MotionSettings {...moving} styleOnly onStarted={props.onStarted} />
         </TabsContent>
         <TabsContent value="background">
           <Group>

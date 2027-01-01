@@ -3,7 +3,7 @@
  * equals the one drawn longest ago, so that a drag of one node does not hold back the picture it
  * leads to. A newer request for a node takes the place of the one still waiting.
  */
-export function createPreviewQueue<Job>(draw: (id: string, job: Job) => Promise<void>, rank: (id: string) => number) {
+export function createPreviewQueue<Job>(draw: (id: string, job: Job) => Promise<void>, rank: (id: string, job: Job) => number) {
   const waiting = new Map<string, Job>()
   const served = new Map<string, number>()
   let turn = 0
@@ -15,7 +15,7 @@ export function createPreviewQueue<Job>(draw: (id: string, job: Job) => Promise<
     let id = ''
     let best = [Infinity, Infinity] as const as readonly [number, number]
     for (const each of waiting.keys()) {
-      const at = [rank(each), served.get(each) ?? 0] as const
+      const at = [rank(each, waiting.get(each)!), served.get(each) ?? 0] as const
       if (at[0] < best[0] || (at[0] === best[0] && at[1] < best[1])) [id, best] = [each, at]
     }
     const job = waiting.get(id)!

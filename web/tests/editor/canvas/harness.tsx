@@ -8,6 +8,7 @@ import { Toaster } from '../../../src/components/ui/sonner'
 import { TooltipProvider } from '../../../src/components/ui/tooltip'
 import { CanvasScreen } from '../../../src/editor/canvas/CanvasScreen'
 import type { Canvas } from '../../../src/editor/canvas/types'
+import { createClock } from '../../../src/editor/motion/clock'
 import { decodePhoto, type EditorPhoto } from '../../../src/editor/photo'
 import type { Bitmap } from '../../../src/engine'
 import '../../../src/index.css'
@@ -49,6 +50,7 @@ declare global {
 }
 
 const exported: string[] = []
+const clock = createClock()
 
 function Harness() {
   const [history, setHistory] = useState<History>({ canvas: { graph: starts[(asked.get('start') ?? 'sample') as keyof typeof starts], positions: {} }, past: [], future: [] })
@@ -67,6 +69,7 @@ function Harness() {
       canvas={history.canvas}
       photo={photo}
       pictures={pictures}
+      clock={clock}
       theme={theme}
       onChange={(canvas, transient) =>
         setHistory((now) => {

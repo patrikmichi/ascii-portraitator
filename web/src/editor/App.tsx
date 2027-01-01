@@ -640,7 +640,7 @@ export function App({ session }: { session: Session }) {
   )
   /** What Studio draws: the merged picture where the selected branch goes into one. */
   const artwork = pictureOfDoc(present)
-  const playable = !flowing && moves(artwork)
+  const playable = moves(artwork)
   // Nothing left to play: the picture is the still one again.
   useEffect(() => {
     if (!playable) clock.stop()
@@ -1151,6 +1151,7 @@ export function App({ session }: { session: Session }) {
                 photo={photo}
                 pictures={pictures}
                 unopened={unread}
+                clock={clock}
                 theme={theme}
                 presets={canvasPresets}
                 disabled={!current}
