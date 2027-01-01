@@ -203,7 +203,25 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
     moving.current = false
     commit()
   }
-  const changeGraph = useCallback((next: Graph, transient?: boolean) => apply(rewired(latest.current, next), transient), [apply])
+  /** The canvas with another graph; what that moved out of sight is brought back into it. */
+  const rewire = useCallback(
+    (before: Canvas, graph: Graph) => {
+      const after = rewired(before, graph)
+      const stood = placesOf(before)
+      const moved = Object.entries(after.positions).find(([id, { x }]) => stood[id] && stood[id].x !== x)
+      if (moved) {
+        const [id, { x, y }] = moved
+        const { left, right, top, bottom } = room.current!.getBoundingClientRect()
+        const from = reactFlow.screenToFlowPosition({ x: left, y: top })
+        const to = reactFlow.screenToFlowPosition({ x: right, y: bottom })
+        const height = reactFlow.getNode(id)?.measured?.height ?? 0
+        if (x < from.x || x + cardWidth > to.x || y < from.y || y > to.y) void reactFlow.setCenter(x + cardWidth / 2, y + height / 2, { zoom: reactFlow.getZoom() })
+      }
+      return after
+    },
+    [reactFlow],
+  )
+  const changeGraph = useCallback((next: Graph, transient?: boolean) => apply(rewire(latest.current, next), transient), [apply, rewire])
 
   const nodeElement = (id: string | undefined) => (id ? room.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`) : null)
   const focus = (id?: string) => (nodeElement(id) ?? room.current)?.focus({ preventScroll: true })
@@ -276,7 +294,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
   const link = (to: Wire) => {
     const why = refusal(latest.current.graph, to)
     if (why) return void toast(why, { id: 'wire' })
-    apply(rewired(latest.current, connect(latest.current.graph, to), inSight()))
+    apply(rewire(latest.current, connect(latest.current.graph, to)))
     const node = latest.current.graph.nodes.find((each) => each.id === to.to)!
     setSaid(`Wired ${names.get(to.from)} into ${portName(node, to.port).toLowerCase()} of ${names.get(to.to)}.`)
   }
@@ -294,7 +312,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
       }
       const port = freePort(next.graph, id, 'picture')
       if (!port) return
-      apply(rewired(next, connect(next.graph, { from: photoId, to: id, port: port.id }), inSight()))
+      apply(rewire(next, connect(next.graph, { from: photoId, to: id, port: port.id })))
       // The button goes with the need for it.
       setWanted(id)
     },

@@ -74,6 +74,10 @@ test('puts what is added and what takes a picture to the right of its sources, a
   await expect(settings(page).getByRole('combobox', { name: 'Mask 1 from' })).toBeVisible()
   await wire(page, 'Input 1 from', 'Style Halftone dots')
   await wire(page, 'Input 2 from', 'Style ASCII')
+  // What was moved to stand after its sources is still in sight.
+  const [canvas, moved] = [await box(region(page)), await box(node(page, 'Merge'))]
+  expect(moved.x).toBeGreaterThanOrEqual(canvas.x)
+  expect(moved.x + moved.width).toBeLessThanOrEqual(canvas.x + canvas.width)
   const wired = await places(page)
   for (const [name, x] of Object.entries(wired)) if (name !== 'Merge') expect(wired['Merge'], name).toBeGreaterThanOrEqual(x + 240)
   // Half of the second, so that both show; a mask says where it shows, and takes that back.

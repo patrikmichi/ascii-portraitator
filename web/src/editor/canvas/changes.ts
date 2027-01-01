@@ -58,7 +58,7 @@ export function withGraph(canvas: Canvas, graph: Graph, given: Readonly<Record<s
  * The canvas with another graph, in which what has a new picture or mask wired into it stands to
  * the right of what it takes, and so does all that follows it.
  */
-export function rewired(before: Canvas, graph: Graph, seen: Seen = {}): Canvas {
+export function rewired(before: Canvas, graph: Graph): Canvas {
   const canvas = withGraph(before, graph)
   const had = new Set(wiresInto(before.graph).map(({ from, to, port }) => `${from}>${to}>${port}`))
   const wires = wiresInto(canvas.graph)
@@ -66,9 +66,9 @@ export function rewired(before: Canvas, graph: Graph, seen: Seen = {}): Canvas {
   const move = (id: string) => {
     const last = wires.filter(({ to }) => to === id).map(({ from }) => places[from]!).toSorted((a, b) => b.x - a.x)[0]
     if (!last || places[id]!.x >= last.x + cardWidth) return
-    const others = takenBy({ ...canvas, positions: places }, seen).filter((_, i) => canvas.graph.nodes[i]!.id !== id)
+    const others = takenBy({ ...canvas, positions: places }, {}).filter((_, i) => canvas.graph.nodes[i]!.id !== id)
     const node = canvas.graph.nodes.find((each) => each.id === id)!
-    places[id] = clearPlace({ x: last.x + cardWidth + 60, y: last.y }, others, { height: seen.sizes?.[id]?.height ?? roomOf(node) })
+    places[id] = clearPlace({ x: last.x + cardWidth + 60, y: last.y }, others, { height: roomOf(node) })
     for (const wire of wires) if (wire.from === id) move(wire.to)
   }
   for (const { from, to, port } of wires) if (!had.has(`${from}>${to}>${port}`)) move(to)

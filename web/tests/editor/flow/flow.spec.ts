@@ -261,7 +261,9 @@ test('keeps a texture over the portrait in the project and after a reload, and a
   await wireFrom('Input 2', 'Image')
   // The merge that takes what was shown is shown in its place.
   await expect(nodes(page).filter({ hasText: 'Merge' })).toContainText('Shown')
-  await nodes(page).filter({ hasText: 'Image' }).getByRole('heading').click()
+  // Chosen with the keys, as a wire of the merge passes over the card.
+  await nodes(page).filter({ hasText: 'Image' }).focus()
+  await page.keyboard.press('Enter')
   const chooser = page.waitForEvent('filechooser')
   await button(settings(page), 'Add a picture').click()
   await (await chooser).setFiles('public/icons/icon-192.png')
