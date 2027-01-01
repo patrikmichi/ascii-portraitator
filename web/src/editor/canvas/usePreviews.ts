@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Bitmap, Graph } from '../../engine'
 import type { EditorPhoto } from '../photo'
 import { createDrawer } from '../render'
@@ -34,6 +34,12 @@ export function usePreviews(
   const ranked = useRef(rank)
   const [queue, setQueue] = useState<ReturnType<typeof createPreviewQueue<Job>>>()
   const asked = useRef(new Map<string, { key: string; life: object }>())
+  const [attempt, setAttempt] = useState(0)
+  /** Asks again for the picture of a node that could not be drawn. */
+  const retry = useCallback((id: string) => {
+    asked.current.delete(id)
+    setAttempt((last) => last + 1)
+  }, [])
 
   useEffect(() => {
     ranked.current = rank
@@ -90,7 +96,7 @@ export function usePreviews(
       queue.forget(id)
       store.delete(id)
     }
-  }, [queue, store, graph, names, photo, pictures])
+  }, [queue, store, graph, names, photo, pictures, attempt])
 
-  return store
+  return { store, retry }
 }

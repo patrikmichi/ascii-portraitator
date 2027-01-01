@@ -1,5 +1,6 @@
 import { LoaderCircleIcon } from 'lucide-react'
 import { useCallback, useContext, useEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react'
+import { Button } from '@/components/ui/button'
 import { paint, type Picture } from '../bitmaps'
 import { CardContext } from './context'
 import type { Preview } from './previewStore'
@@ -38,14 +39,21 @@ function Said({ children }: { children: string }) {
 }
 
 export function PreviewBox({ id, name }: { id: string; name: string }) {
-  const { box } = useContext(CardContext)!
+  const { box, retry } = useContext(CardContext)!
   const { picture, need, problem, busy } = usePreview(id)
   return (
     <div data-testid="preview" aria-busy={busy} className="relative mx-auto overflow-hidden rounded-md bg-muted" style={box}>
       {picture && <Painted picture={picture} label={`Preview of ${name}`} className={fill} />}
       <Busy busy={busy} />
       {need && <Said>{need}</Said>}
-      {problem && <Said>{`This could not be drawn. ${problem}`}</Said>}
+      {problem && (
+        <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-card/85 p-2 text-center text-xs">
+          <p>{`This could not be drawn. ${problem}`}</p>
+          <Button variant="outline" className="nodrag nopan nokey" onClick={() => retry(id)}>
+            Try again
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

@@ -269,12 +269,12 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     const [left, top] = [place.x * zoom + x, place.y * zoom + y]
     return left < box.width && top < box.height && left + cardWidth * zoom > 0 && top + 300 * zoom > 0 ? 1 : 2
   }
-  const previews = usePreviews(graph, names, photo, pictures, rank)
+  const { store: previews, retry } = usePreviews(graph, names, photo, pictures, rank)
 
   const frame = photo ? exportSize('original', photo) : { width: 1, height: 1 }
   const height = Math.round(Math.min(170, (222 * frame.height) / frame.width))
   const width = Math.round(Math.min(222, (height * frame.width) / frame.height))
-  const cards = useMemo((): Cards => ({ previews, box: { width, height }, actions: stable, disabled }), [previews, width, height, stable, disabled])
+  const cards = useMemo((): Cards => ({ previews, retry, box: { width, height }, actions: stable, disabled }), [previews, retry, width, height, stable, disabled])
 
   /** Kept by node, so that the library draws again only the cards of which something changed. */
   const [built] = useState(() => new Map<string, { of: readonly unknown[]; node: CardNode }>())
@@ -285,7 +285,10 @@ function Screen({ canvas, photo, pictures, theme, presets, disabled = false, onC
     const of = [node, name, position.x, position.y, selected.has(id), sizes[id], graph.output === id, canvas.chosen === id]
     const last = built.get(id)
     if (last && of.every((each, i) => each === last.of[i])) return last.node
-    const data: CardData = { node, name, output: graph.output === id, chosen: canvas.chosen === id }
+    // A card that only moved or was selected keeps its data, and so is not drawn again.
+    const [output, chosen] = [graph.output === id, canvas.chosen === id]
+    const held = last?.node.data
+    const data: CardData = held && held.node === node && held.name === name && held.output === output && held.chosen === chosen ? held : { node, name, output, chosen }
     const made: CardNode = {
       id,
       type: 'card',

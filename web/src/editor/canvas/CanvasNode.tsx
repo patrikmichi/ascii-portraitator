@@ -34,7 +34,7 @@ function Body({ node, name }: { node: GraphNode; name: string }) {
   return <PreviewBox id={node.id} name={name} />
 }
 
-export const CanvasNode = memo(function CanvasNode({ data: { node, name, output, chosen } }: NodeProps<CardNode>) {
+function Card({ data: { node, name, output, chosen } }: NodeProps<CardNode>) {
   const { actions, disabled } = useContext(CardContext)!
   const ports = portsOf(node)
   const gives = outputOf(node.type)
@@ -105,4 +105,7 @@ export const CanvasNode = memo(function CanvasNode({ data: { node, name, output,
       </div>
     </div>
   )
-})
+}
+
+/** The library tells a card of every move of its own, which shows nothing of where it stands. */
+export const CanvasNode = memo(Card, (one, other) => one.data === other.data)

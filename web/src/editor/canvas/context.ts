@@ -14,6 +14,7 @@ export interface CardActions {
 
 export interface Cards {
   previews: PreviewStore
+  retry(id: string): void
   /** The box that previews are shown in, which keeps its size while they are drawn. */
   box: { width: number; height: number }
   actions: CardActions
