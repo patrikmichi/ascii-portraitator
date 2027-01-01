@@ -120,8 +120,6 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
   const several = branches !== undefined && branches.length > 1
   const [all, setAll] = useState(false)
   const chosenRecipes = all && several ? branches : [recipe]
-  /** With merges, what comes out of the graph is no longer one for each branch. */
-  const noun = [recipe, ...(branches ?? [])].some(isMerged) ? 'Output' : 'Branch'
   const supportOf = useSupport(moving, photo)
   const edgeOf = (format: AnimationFormat) => {
     const { edges } = animationOf(format)!
@@ -131,7 +129,7 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
   const refused = (format: Format) => {
     const animated = animationOf(format)
     if (!animated) return chosenRecipes.map((each) => unavailable(format, each, awaited)).find((reason) => reason !== undefined)
-    if (still >= 0) return all && several ? `${noun} ${still + 1} does not move.` : 'This picture does not move.'
+    if (still >= 0) return all && several ? `Output ${still + 1} does not move.` : 'This picture does not move.'
     return supportOf(animated.value, edgeOf(animated.value)) ?? undefined
   }
   // A format that is refused gives way to the next one of its kind.
@@ -169,7 +167,7 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
   const styleOf = (each: Picturable) => (isMerged(each) ? 'merged' : isGraph(each) ? 'canvas' : each.style.id)
   const file = fileName(name, format === 'text' && written ? written.layer.style.id : styleOf(recipe), format)
   /** Where a note is about one of several outputs, it names which. */
-  const of = (index: number) => (whole ? `${noun} ${index + 1}: ` : '')
+  const of = (index: number) => (whole ? `Output ${index + 1}: ` : '')
   /** What the merged pictures lose in this format: the sides an SVG leaves out, and masks without a cutout. */
   const lost = chosenRecipes.flatMap((each, index) => {
     if (!isMerged(each)) return []
@@ -206,7 +204,7 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
       } else if (whole) {
         const latest = await settled(signal)
         for (const [index, each] of chosenRecipes.entries()) {
-          // Each branch has layers of its own, of which a text holds the topmost.
+          // Each output has layers of its own, of which a text holds the topmost.
           const blob = await make(latest, each, { ...settings, transparent: clearable && transparentOf(each), layer: undefined })
           download(blob, fileName(name, styleOf(each), format, index + 1))
         }
@@ -246,13 +244,13 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
       <DialogHeader>
         <DialogTitle>Export</DialogTitle>
         <DialogDescription className="truncate" title={whole ? undefined : file}>
-          {whole ? `${chosenRecipes.length} files, one for each ${noun.toLowerCase()}` : shortName(file, 44)}
+          {whole ? `${chosenRecipes.length} files, one for each output` : shortName(file, 44)}
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-4">
         {several && (
           <ToggleGroup
-            aria-label={noun === 'Output' ? 'Outputs' : 'Branches'}
+            aria-label="Outputs"
             className="grid w-full grid-cols-2"
             spacing={1.5}
             variant="outline"
@@ -261,8 +259,8 @@ function Form({ photo, pending, cutting, name, recipe, branches, phaseOf, announ
             onValueChange={(next) => next[0] && setAll(next[0] === 'all')}
           >
             {[
-              { value: 'this', label: `This ${noun.toLowerCase()}` },
-              { value: 'all', label: noun === 'Output' ? 'All outputs' : 'All branches' },
+              { value: 'this', label: 'This output' },
+              { value: 'all', label: 'All outputs' },
             ].map(({ value, label }) => (
               <ToggleGroupItem key={value} value={value} className="text-muted-foreground aria-pressed:border-foreground">
                 {label}

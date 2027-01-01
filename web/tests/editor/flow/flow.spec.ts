@@ -412,6 +412,72 @@ test('decodes only the pictures the canvas names, and decodes one again that und
   await expect.poll(shown).toBe(red)
 })
 
+/** Two merged pictures, each at an export node; the background of `first` is see-through. */
+const twoOutputs = {
+  version: 3,
+  nodes: [
+    { id: 'photo', type: 'photo' },
+    { id: 'a', type: 'style', input: 'photo', style: { id: 'ascii' }, backdrop: 'transparent' },
+    { id: 'h', type: 'style', input: 'photo', style: { id: 'halftone' }, backdrop: 'transparent' },
+    { id: 'm', type: 'merge', inputs: [{ from: 'a' }, { from: 'h', opacity: 0.5 }] },
+    { id: 'first', type: 'export', input: 'm' },
+    { id: 'second', type: 'export', input: 'a' },
+  ],
+  output: 'm',
+}
+
+async function openGraph(page: Page, graph: object) {
+  await openSample(page)
+  await openFlow(page)
+  await page.evaluate((hash) => void (location.hash = hash), `look=${Buffer.from(JSON.stringify(graph)).toString('base64url')}`)
+  await expect(nodes(page)).toHaveCount((graph as typeof twoOutputs).nodes.length)
+  await drawn(page)
+  await button(page, 'Fit').click()
+}
+
+test('exports every export node at once, each as it exports alone, and says how many downloads started', async ({ page }) => {
+  await openGraph(page, twoOutputs)
+  const dialog = page.getByRole('dialog')
+  const files: { name: string; data: Buffer }[] = []
+  page.on('download', async (file) => files.push({ name: file.suggestedFilename(), data: await readFile(await file.path()) }))
+  const exportAt = (index: number) => nodes(page).filter({ hasText: 'Export' }).nth(index).getByRole('button', { name: 'Export', exact: true }).click()
+  for (const index of [0, 1]) {
+    await exportAt(index)
+    await button(dialog, 'Download').click()
+    await expect.poll(() => files.length).toBe(index + 1)
+    await page.keyboard.press('Escape')
+  }
+  expect(files[0]!.data.equals(files[1]!.data)).toBe(false)
+  await exportAt(0)
+  await button(dialog, 'All outputs').click()
+  await button(dialog, 'Download').click()
+  await expect.poll(() => files.length).toBe(4)
+  const [first, second, ...all] = files
+  expect(new Set(all.map(({ name }) => name)).size).toBe(2)
+  expect(all.map(({ data }) => data.toString('base64')).sort()).toEqual([first!, second!].map(({ data }) => data.toString('base64')).sort())
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Started 2 downloads. Allow several downloads if your browser asks.' })).toBeVisible()
+})
+
+test('tells what each output loses in SVG, and what color fills a see-through picture in JPG', async ({ page }) => {
+  await openGraph(page, twoOutputs)
+  const dialog = page.getByRole('dialog')
+  // The export node of the merge, which stands furthest to the right.
+  await nodes(page).filter({ hasText: 'Export' }).last().getByRole('button', { name: 'Export', exact: true }).click()
+  await dialog.getByRole('button', { name: 'JPG', exact: true }).click()
+  await expect(dialog).toContainText("JPG has no transparency, so the transparent background is filled with the first side's background color.")
+  await button(dialog, 'All outputs').click()
+  await expect(dialog).not.toContainText(/branch/i)
+  await dialog.getByRole('button', { name: 'SVG', exact: true }).click()
+  await expect(dialog).toContainText(/Output 1: Side \d \(Halftone[^)]*\) has no SVG form and is left out\./)
+  await expect(dialog).not.toContainText(/Output 2: Side/)
+})
+
+test('says that a reset of one style among several resets the adjustments of all', async ({ page }) => {
+  await openGraph(page, twoOutputs)
+  await button(page, 'Main menu').click()
+  await expect(page.getByRole('menuitem', { name: /^Reset Style .+, and the adjustments of all$/ })).toBeVisible()
+})
+
 test('switches an effect off and on at its node, by pointer and by key, each one step', async ({ page }) => {
   await openSample(page)
   await openFlow(page)
