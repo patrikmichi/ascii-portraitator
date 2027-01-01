@@ -1,6 +1,6 @@
 /** A search over everything that can be added, with the arrows to move in what it finds. */
 import { SearchIcon } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type Ref } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { LookPicture } from '../LookPicture'
 import type { EditorPhoto } from '../photo'
 import { found, type Entry, type Sample } from './catalog'
@@ -35,10 +35,12 @@ interface Props {
   /** The photo that the samples of styles and looks are drawn on. */
   photo?: EditorPhoto | undefined
   autoFocus?: boolean
+  /** What follows the last entry. */
+  after?: ReactNode
   onChoose(entry: Entry): void
 }
 
-export function AddList({ ref, label, entries, photo, autoFocus, onChoose }: Props) {
+export function AddList({ ref, label, entries, photo, autoFocus, after, onChoose }: Props) {
   const id = useId()
   const [query, setQuery] = useState('')
   const [at, setAt] = useState(0)
@@ -81,7 +83,8 @@ export function AddList({ ref, label, entries, photo, autoFocus, onChoose }: Pro
         />
       </div>
       {!listed.length && <p className="px-3 py-2 text-sm text-muted-foreground">Nothing found.</p>}
-      <div id={`${id}-list`} role="listbox" aria-label={label} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-1">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div id={`${id}-list`} role="listbox" aria-label={label} tabIndex={-1} className="p-1">
         {groups.map((group) => (
           <div key={group} role="group" aria-label={group}>
             <p aria-hidden="true" className="px-2 pt-2 pb-1 text-xs text-muted-foreground">
@@ -106,6 +109,8 @@ export function AddList({ ref, label, entries, photo, autoFocus, onChoose }: Pro
               ))}
           </div>
         ))}
+      </div>
+      {after}
       </div>
     </div>
   )

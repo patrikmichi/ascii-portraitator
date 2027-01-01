@@ -68,6 +68,9 @@ export function refusal(graph: Graph, { from, to, port }: Wire): string | undefi
 const withNodes = (graph: Graph, nodes: readonly GraphNode[]): Graph => ({ ...graph, nodes })
 
 /** The node with a port wired to `from`, or with nothing wired to it. */
+/** What the second picture of an added merge starts with, so that both of its pictures show. */
+export const halfOpacity = 0.5
+
 function wired(node: GraphNode, port: string, from: string | undefined): GraphNode {
   if (node.type === 'photo' || node.type === 'image') return node
   if (node.type === 'switch' || node.type === 'compare') {
@@ -81,6 +84,8 @@ function wired(node: GraphNode, port: string, from: string | undefined): GraphNo
     const key = kind === 'mask' ? 'mask' : 'from'
     const { [key]: _, ...rest } = inputs[at]!
     inputs[at] = from === undefined ? rest : { ...rest, [key]: from }
+    // A mask says where the second picture shows, so it no longer has to be half to be seen.
+    if (kind === 'mask' && at === 1 && from !== undefined && inputs[at]!.opacity === halfOpacity) inputs[at] = { ...inputs[at]!, opacity: 1 }
     // Inputs at the end that hold nothing and say nothing are left out.
     while (inputs.length && isBlank(inputs.at(-1)!)) inputs.pop()
     return { ...node, inputs }

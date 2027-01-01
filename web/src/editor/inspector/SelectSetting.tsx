@@ -14,6 +14,8 @@ interface Option {
 }
 
 interface Props {
+  /** Always a list to choose from, however few the options are. */
+  list?: boolean
   label: string
   value: string
   initial?: string | undefined
@@ -23,10 +25,10 @@ interface Props {
 }
 
 /** Options that fit side by side are shown so, others in a list, with a search when it is long. */
-export function SelectSetting({ label, value, initial, options, disabled, onChange }: Props) {
+export function SelectSetting({ label, value, initial, options, disabled, list, onChange }: Props) {
   // The parts are equally wide, so the longest name decides; its padding is as wide as three characters.
   const longest = Math.max(...options.map((option) => option.label.length))
-  const segmented = options.length <= 4 && options.length * (longest + 3) <= 38
+  const segmented = !list && options.length <= 4 && options.length * (longest + 3) <= 38
   const chosen = options.find((option) => option.value === value)
   const onReset = initial === undefined || value === initial ? undefined : () => onChange(initial)
 
@@ -48,7 +50,7 @@ export function SelectSetting({ label, value, initial, options, disabled, onChan
                 key={option.value}
                 value={option.value}
                 disabled={option.disabled ?? false}
-                className="h-7 flex-1 rounded-md! text-xs text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground pointer-coarse:h-10"
+                className="h-7 flex-1 rounded-md! text-xs text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground pointer-coarse:h-11"
               >
                 {option.label}
               </ToggleGroupItem>
@@ -68,7 +70,7 @@ export function SelectSetting({ label, value, initial, options, disabled, onChan
           <SearchSelect label={label} value={value} groups={[{ label: '', items: options }]} disabled={disabled} className="max-w-40 text-xs" onChange={onChange} />
         ) : (
         <Select value={value} disabled={disabled} onValueChange={(next) => next !== null && onChange(next)}>
-          <SelectTrigger aria-label={label} size="sm" className="max-w-40 text-xs">
+          <SelectTrigger aria-label={label} size="sm" className="max-w-40 text-xs pointer-coarse:h-11!">
             <SelectValue>
               {() => (
                 <>

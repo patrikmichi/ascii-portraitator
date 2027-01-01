@@ -62,5 +62,5 @@
 }
 
 .react-flow__node.selected > div {
-  box-shadow: 0 0 0 2px var(--foreground);
+  box-shadow: 0 0 0 2px var(--ring);
 }

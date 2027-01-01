@@ -89,6 +89,9 @@ function Harness() {
         setPictures((now) => ({ ...now, [name]: picture }))
         return name
       }}
+      onOpenPhoto={() => {}}
+      onUndo={() => {}}
+      onZoom={() => {}}
       onExport={(id) => exported.push(id)}
     />
   )

@@ -79,8 +79,6 @@ export const TopBar = memo(function TopBar(props: Props) {
   const { canUndo, canRedo, theme, comparing, onCompare, onUndo, onRedo, onTheme, onShare, zoom, onZoom } = props
   const flowing = props.mode === 'flow'
   const other = modes.find(({ value }) => value !== props.mode)!
-  // Studio's tools have no use on the canvas, whose own bar is at the bottom.
-  const studioOnly = flowing ? 'narrow:hidden' : ''
   // Too narrow for every button at the size a finger needs: the theme and sharing move into the menu,
   // and the two modes take turns in one button.
   const compact = useMedia('(width < 400px)')
@@ -155,23 +153,28 @@ export const TopBar = memo(function TopBar(props: Props) {
           </IconButton>
           <Separator orientation="vertical" className="mx-1.5 h-5 data-vertical:self-center" />
         </div>
-        <IconButton className={studioOnly} label="Crop" aria-pressed={props.cropping === true} disabled={props.cropping === undefined} onClick={props.onCrop}>
-          <CropIcon />
-        </IconButton>
-        <IconButton className="narrow:hidden" label="Add text" hint="Add text (T)" aria-keyshortcuts="T" disabled={!props.onText} onClick={props.onText}>
-          <TypeIcon />
-        </IconButton>
-        <IconButton
-          className={studioOnly}
-          label="Compare"
-          hint="Compare with the photo"
-          aria-pressed={comparing === true}
-          disabled={comparing === undefined}
-          onClick={() => onCompare(!comparing)}
-        >
-          <SquareSplitHorizontalIcon />
-        </IconButton>
-        <Separator orientation="vertical" className={`mx-1.5 h-5 data-vertical:self-center narrow:mx-0.5 ${studioOnly}`} />
+        {/* Studio's tools have no use on the canvas, whose own bar is at the bottom. */}
+        {!flowing && (
+          <>
+            <IconButton label="Crop" aria-pressed={props.cropping === true} disabled={props.cropping === undefined} onClick={props.onCrop}>
+              <CropIcon />
+            </IconButton>
+            <IconButton className="narrow:hidden" label="Add text" hint="Add text (T)" aria-keyshortcuts="T" disabled={!props.onText} onClick={props.onText}>
+              <TypeIcon />
+            </IconButton>
+            <IconButton
+         
+              label="Compare"
+              hint="Compare with the photo"
+              aria-pressed={comparing === true}
+              disabled={comparing === undefined}
+              onClick={() => onCompare(!comparing)}
+            >
+              <SquareSplitHorizontalIcon />
+            </IconButton>
+            <Separator orientation="vertical" className="mx-1.5 h-5 data-vertical:self-center narrow:mx-0.5" />
+          </>
+        )}
         <IconButton label="Undo" hint={`Undo (${keys('Z')})`} disabled={!canUndo} onClick={onUndo}>
           <Undo2Icon />
         </IconButton>

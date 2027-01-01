@@ -20,7 +20,7 @@ import {
   type NodeOf,
   type Recipe,
 } from '../../engine'
-import { exportSize, uncutNotice } from '../../export'
+import { exportSize } from '../../export'
 import { BackgroundSettings, backgrounds } from '../background/BackgroundSettings'
 import { stepOf, withStyle } from '../catalog'
 import { AdjustSection } from '../inspector/AdjustSection'
@@ -29,7 +29,7 @@ import { LookColors } from '../inspector/ColorSetting'
 import type { SectionProps } from '../inspector/context'
 import { EffectSettings } from '../inspector/EffectSettings'
 import { Field } from '../inspector/Field'
-import { Group } from '../inspector/Group'
+import { Group, GroupHeading } from '../inspector/Group'
 import { NumberSetting } from '../inspector/NumberSetting'
 import { PadPhoto, PointSetting } from '../inspector/PointSetting'
 import { SearchSelect } from '../inspector/SearchSelect'
@@ -46,6 +46,7 @@ import { MotionSettings } from '../motion/MotionSettings'
 import { rateParam, secondsOf, withMotion } from '../motion/recipe'
 import type { EditorPhoto } from '../photo'
 import { TextSettings } from '../text/TextSettings'
+import { Uncut } from './CanvasNode'
 import { CardContext } from './context'
 import { effectName, portName } from './describe'
 import { connect, disconnect, portsOf, refusal, swapInputs, update } from './edit'
@@ -111,6 +112,7 @@ function From({ graph, id, names, port, label, disabled, change }: SettingsProps
   const refused = (from: string) => refusal(graph, { from, to: id, port: port.id })
   return (
     <SelectSetting
+      list
       label={label}
       value={port.from ?? ''}
       options={[
@@ -212,7 +214,7 @@ function StyleSettings(props: Of<'style'>) {
         />
       </Group>
       <Tabs value={tab} onValueChange={(next) => setTab(next as string)}>
-        <TabsList variant="line" aria-label="Style settings" className="px-4">
+        <TabsList variant="line" aria-label="Style settings" className="justify-between gap-1 px-3 *:text-xs">
           <TabsTrigger value="settings">Settings</TabsTrigger>
           <TabsTrigger value="colors">Colors</TabsTrigger>
           <TabsTrigger value="background">Background</TabsTrigger>
@@ -410,7 +412,6 @@ function MaskSettings({ node, id, graph, names, photo, disabled, latest, change,
     const fresh: NodeOf<'mask'> = { id, type: 'mask', ...(input && { input }), source, invert: node.invert, softness: usualSoftness[source] }
     change({ ...latest(), nodes: latest().nodes.map((each) => (each.id === id ? fresh : each)) })
   }
-  const without = !photo.mask && uncutNotice(node, 'this mask')
   // The shape is painted over the picture it is part of: the first merge that takes it, or the photo.
   const under = graph.nodes.find((each) => each.type === 'merge' && each.inputs.some((input) => input.mask === id)) ?? graph.nodes.find((each) => each.type === 'photo')
   const { picture } = usePreview(under?.id ?? id)
@@ -424,11 +425,7 @@ function MaskSettings({ node, id, graph, names, photo, disabled, latest, change,
         disabled={disabled}
         onChange={(source) => source !== node.source && ofSource(source as MaskSource)}
       />
-      {without && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {without}
-        </p>
-      )}
+      <Uncut node={node} />
       {reads && <p className="text-xs text-muted-foreground">Reads the picture wired into it, or the photo without one.</p>}
       <SwitchSetting label="Invert" checked={node.invert} disabled={disabled} onChange={(invert) => set({ invert })} />
       <NumberSetting
@@ -563,6 +560,7 @@ export function NodeSettings(props: SettingsProps) {
   const node = graph.nodes.find((each) => each.id === id)!
   const ports = node.type === 'merge' ? [] : portsOf(node)
   return (
+    <GroupHeading value="h3">
     <PadPhoto value={photo}>
       <div className="flex shrink-0 items-center gap-1 border-b py-2 pr-3 pl-4">
         <h2 className="truncate text-[0.9375rem] font-semibold">{names.get(id)}</h2>
@@ -589,5 +587,6 @@ export function NodeSettings(props: SettingsProps) {
         <Own {...props} node={node} />
       </div>
     </PadPhoto>
+    </GroupHeading>
   )
 }

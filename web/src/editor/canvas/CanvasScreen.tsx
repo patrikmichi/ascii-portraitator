@@ -9,13 +9,14 @@ import {
   useConnection,
   useReactFlow,
   useReactFlowStoreApi,
+  useViewportStore,
   type Edge,
   type NodeChangeset,
   type OnConnectEnd,
   type OnNodeDrag,
 } from '@xyflow/react'
-import { ClipboardPasteIcon, CopyIcon, CopyPlusIcon, LayoutGridIcon, MaximizeIcon, PlusIcon, SquareDashedMousePointerIcon, Trash2Icon, UnplugIcon, XIcon } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { ClipboardPasteIcon, CopyIcon, CopyPlusIcon, DownloadIcon, LayoutGridIcon, MaximizeIcon, PlusIcon, SquareDashedMousePointerIcon, Trash2Icon, UnplugIcon, XIcon } from 'lucide-react'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type Ref } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -35,7 +36,7 @@ import { maxZoom, minZoom } from '../view'
 import { AddList, entryType } from './AddList'
 import { CanvasNode, type CardData, type CardNode } from './CanvasNode'
 import { entriesFor, fitting, type CanvasLook, type Entry, type Fitting } from './catalog'
-import { addEntry, copied, joinMerge, loose, pasted, restyle, settled, switched, withGraph, type Added, type Clip, type Seen, type Target } from './changes'
+import { addEntry, copied, joinMerge, loose, pasted, restyle, rewired, settled, switched, withGraph, type Added, type Clip, type Seen, type Target } from './changes'
 import { CardContext, type CardActions, type Cards, type Uncut } from './context'
 import './canvas.css'
 import { paper, type Example } from './starters'
@@ -81,6 +82,20 @@ export interface CanvasScreenProps {
   backdrop: Backdrop
   /** Exports the picture of an export node: the graph with that node as its output. */
   onExport(node: string): void
+  /** Exports the shown picture; absent while there is none. */
+  onExportShown?: (() => void) | undefined
+  /** Asks for a photo to open. */
+  onOpenPhoto(): void
+  onUndo(): void
+  /** Screen pixels for each canvas pixel. */
+  onZoom(zoom: number): void
+  /** Lets the top bar zoom the canvas. */
+  controls?: Ref<CanvasControls> | undefined
+}
+
+export interface CanvasControls {
+  /** Without a level the whole canvas is shown. */
+  zoom(level: number | undefined): void
 }
 
 const builtInLooks: readonly CanvasLook[] = builtIn.map(({ id, name, recipe }) => ({ kind: 'look', id, name, recipe }))
@@ -96,6 +111,13 @@ interface Menu {
 
 /** The smallest zoom at which the words on a card are read. */
 const legibleZoom = 0.8
+
+/** Tells how far the canvas is zoomed in. */
+function Zoomed({ onZoom }: { onZoom(zoom: number): void }) {
+  const zoom = useViewportStore((state) => state.transform[2])
+  useEffect(() => onZoom(zoom), [zoom, onZoom])
+  return null
+}
 
 /** Why the wire being dragged cannot be, at the top of the canvas while the pointer is on a port. */
 function Refusal({ graph }: { graph: Graph }) {
@@ -124,7 +146,7 @@ const edgeAt = (x: number, y: number) =>
 
 const typing = 'input, textarea, select, [contenteditable], [data-own-keys], [role="combobox"], [role="menu"], [role="dialog"], [role="listbox"], [role="slider"]'
 
-function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, presets, favorites, sampled, uncut, disabled = false, onChange, onAddPicture, backdrop, onExport }: CanvasScreenProps) {
+function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, presets, favorites, sampled, uncut, disabled = false, onChange, onAddPicture, backdrop, onExport, onExportShown, onOpenPhoto, onUndo, onZoom, controls }: CanvasScreenProps) {
   const reactFlow = useReactFlow()
   const { optionsStore } = useReactFlowStoreApi()
   const stacked = useMedia(stackedScreen)
@@ -151,6 +173,10 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
   /** What had the focus when the menu was opened, which gets it back. */
   const opener = useRef<HTMLElement>(null)
   const pointer = useRef<Place>(undefined)
+  /** The node just added, which is to be shown large enough to read. */
+  const arrived = useRef<string>(undefined)
+  /** The graph that an example made in the place of another, while that can be taken back. */
+  const replacing = useRef<Graph>(undefined)
 
   /** The canvas as last given or passed on, which a change builds on. */
   const latest = useRef(canvas)
@@ -177,7 +203,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
     moving.current = false
     commit()
   }
-  const changeGraph = useCallback((next: Graph, transient?: boolean) => apply(withGraph(latest.current, next), transient), [apply])
+  const changeGraph = useCallback((next: Graph, transient?: boolean) => apply(rewired(latest.current, next), transient), [apply])
 
   const nodeElement = (id: string | undefined) => (id ? room.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`) : null)
   const focus = (id?: string) => (nodeElement(id) ?? room.current)?.focus({ preventScroll: true })
@@ -210,6 +236,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
     // Until what was added takes the focus, keys are for it and not for the node left behind.
     focus()
     setWanted(result.ids.at(-1))
+    arrived.current = result.ids.at(-1)
     const added = namesOf(result.canvas.graph)
     setSaid(`${verb} ${result.ids.map((id) => added.get(id)).join(', ')}.`)
   }
@@ -249,7 +276,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
   const link = (to: Wire) => {
     const why = refusal(latest.current.graph, to)
     if (why) return void toast(why, { id: 'wire' })
-    changeGraph(connect(latest.current.graph, to))
+    apply(rewired(latest.current, connect(latest.current.graph, to), inSight()))
     const node = latest.current.graph.nodes.find((each) => each.id === to.to)!
     setSaid(`Wired ${names.get(to.from)} into ${portName(node, to.port).toLowerCase()} of ${names.get(to.to)}.`)
   }
@@ -267,7 +294,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
       }
       const port = freePort(next.graph, id, 'picture')
       if (!port) return
-      apply(withGraph(next, connect(next.graph, { from: photoId, to: id, port: port.id })))
+      apply(rewired(next, connect(next.graph, { from: photoId, to: id, port: port.id }), inSight()))
       // The button goes with the need for it.
       setWanted(id)
     },
@@ -278,6 +305,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
     show: (id) => apply({ ...latest.current, graph: { ...latest.current.graph, output: id } }),
     edit: (id) => apply({ ...latest.current, chosen: id }),
     toggle: (id) => apply(withGraph(latest.current, switched(latest.current.graph, id))),
+    openPhoto: onOpenPhoto,
   }
   const current = useRef(actions)
   useLayoutEffect(() => {
@@ -294,6 +322,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
       show: (id) => current.current.show(id),
       edit: (id) => current.current.edit(id),
       toggle: (id) => current.current.toggle(id),
+      openPhoto: () => current.current.openPhoto(),
     }),
   )
 
@@ -446,7 +475,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
 
   const openMenu = (point?: Place) => {
     if (disabled) return
-    showMenu({ target: point ? { at: reactFlow.screenToFlowPosition(point), exact: true } : { at: centre() } })
+    showMenu({ target: point ? { at: reactFlow.screenToFlowPosition(point), exact: true } : { at: centre(), onward: true } })
   }
 
   const entryOf = (event: DragEvent) => {
@@ -521,6 +550,12 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
     const frame = requestAnimationFrame(() => {
       focus(wanted)
       setWanted(undefined)
+      // Beside the sheet it is brought into sight with it.
+      const node = nodeElement(wanted)?.getBoundingClientRect()
+      const seen = room.current!.getBoundingClientRect()
+      if (stacked || !node || (node.left >= seen.left && node.right <= seen.right && node.top >= seen.top && node.top < seen.bottom - 40)) return
+      const { width, height } = sizes[wanted]!
+      void reactFlow.setCenter(places[wanted]!.x + width / 2, places[wanted]!.y + height / 2, { zoom: reactFlow.getZoom() })
     })
     return () => cancelAnimationFrame(frame)
   }, [wanted, sizes])
@@ -534,7 +569,13 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
     const centre = () => {
       const at = places[sheetFor]!
       const size = sizes[sheetFor]
-      if (size) void reactFlow.setCenter(at.x + size.width / 2, at.y + size.height / 2, { zoom: reactFlow.getZoom() })
+      if (!size) return
+      const added = arrived.current === sheetFor
+      const zoom = added ? Math.max(reactFlow.getZoom(), legibleZoom) : reactFlow.getZoom()
+      // One too high for what the sheet leaves keeps its ports, which are at its top, in sight.
+      const below = added ? Math.min(size.height / 2, (room.current!.clientHeight / 2 - 12) / zoom) : size.height / 2
+      arrived.current = undefined
+      void reactFlow.setCenter(at.x + size.width / 2, at.y + below, { zoom })
     }
     // A frame later again, when the library has measured the canvas the sheet made smaller.
     let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(centre)))
@@ -583,15 +624,34 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
       // A branch and not a conditional expression, which the compiler cannot take inside a `try`.
       if (example.needsPaper) added = await onAddPicture(new File([await encodePng(paper())], 'paper.png', { type: 'image/png' }))
       const graph = example.graph(added)
+      const replaced = latest.current.graph.nodes.length > 0
       // Fitted once its nodes have been measured.
       fitted.current = false
       apply({ graph, positions: placesOf({ graph, positions: {} }) })
       select([])
+      if (!replaced) return
+      replacing.current = latest.current.graph
+      toast('Replaced the canvas with the example.', { id: 'example', action: { label: 'Undo', onClick: onUndo } })
     } catch (error) {
       console.warn('The example could not be opened', error)
       toast.error('This example could not be opened.')
     }
   }
+
+  // A later change would be what the toast's Undo takes back.
+  useEffect(() => {
+    if (!replacing.current || replacing.current === graph) return
+    replacing.current = undefined
+    toast.dismiss('example')
+  }, [graph])
+
+  useImperativeHandle(
+    controls,
+    (): CanvasControls => ({
+      zoom: (level) => void (level === undefined ? reactFlow.fitView({ padding: '32px', maxZoom: 1, minZoom }) : reactFlow.zoomTo(level)),
+    }),
+    [reactFlow],
+  )
 
   const one = chosen.length === 1 ? chosen[0] : undefined
   const shutSheet = () => {
@@ -643,7 +703,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
         ) : (
           <>
             <p className="text-xs text-muted-foreground">Select a node to change its settings.</p>
-            <Examples disabled={disabled} onChoose={startFrom} />
+            {graph.nodes.length > 0 && <Examples disabled={disabled} onChoose={startFrom} />}
           </>
         )}
       </div>
@@ -665,9 +725,9 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
         }}
       >
         {!stacked && (
-          <nav aria-label="Nodes to add" className="flex w-56 shrink-0 flex-col border-r medium:w-48">
+          <nav aria-label="Nodes to add" className="flex w-56 shrink-0 flex-col border-r bg-background medium:w-48">
             <h2 className="px-3 pt-3 text-[0.9375rem] font-semibold">Add</h2>
-            <AddList label="Search nodes" entries={entries} photo={sampled} onChoose={(entry) => choose(entry, { target: { at: centre() } })} />
+            <AddList label="Search nodes" entries={entries} photo={sampled} onChoose={(entry) => choose(entry, { target: { at: centre(), onward: true } })} />
           </nav>
         )}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -715,6 +775,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
             >
               <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
               <Refusal graph={graph} />
+              <Zoomed onZoom={onZoom} />
               {!stacked && graph.nodes.length > 0 && <MiniMap pannable zoomable ariaLabel="Map of the canvas" />}
             </ReactFlow>
           </div>
@@ -747,10 +808,11 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
               <IconButton label="Select several" aria-pressed={several} variant={several ? 'outline' : 'ghost'} onClick={() => setSeveral(!several)}>
                 <SquareDashedMousePointerIcon />
               </IconButton>
-              <IconButton label="Copy" disabled={!chosen.length} onClick={() => copyAll(chosen)}>
+              {/* A narrow bar has no room for all: duplicating does there what copying and pasting do. */}
+              <IconButton label="Copy" className="narrow:hidden" disabled={!chosen.length} onClick={() => copyAll(chosen)}>
                 <CopyIcon />
               </IconButton>
-              <IconButton label="Paste" disabled={!clip || disabled} onClick={() => paste(clip)}>
+              <IconButton label="Paste" className="narrow:hidden" disabled={!clip || disabled} onClick={() => paste(clip)}>
                 <ClipboardPasteIcon />
               </IconButton>
               <IconButton label="Duplicate" disabled={!chosen.length || disabled} onClick={() => duplicate(chosen)}>
@@ -776,6 +838,9 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
               <IconButton label="Fit" onClick={() => void fit()}>
                 <MaximizeIcon />
               </IconButton>
+              <IconButton label="Export" disabled={!onExportShown} onClick={onExportShown}>
+                <DownloadIcon />
+              </IconButton>
             </ActionBar>
           </div>
           <p role="status" className="sr-only">
@@ -783,7 +848,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
           </p>
         </div>
         {!stacked && (
-          <aside aria-label="Node settings" className="flex w-(--inspector) shrink-0 flex-col overflow-y-auto border-l medium:w-62">
+          <aside aria-label="Node settings" className="flex w-(--inspector) shrink-0 flex-col overflow-y-auto border-l bg-background medium:w-62">
             {settings}
           </aside>
         )}
@@ -796,11 +861,21 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
       <Dialog open={menu !== undefined} onOpenChange={(open) => !open && setMenu(undefined)}>
         <DialogContent showCloseButton={false} finalFocus={giveBack} className="flex h-[min(28rem,80dvh)] flex-col gap-0 p-0">
           <DialogTitle className="border-b px-3 py-2">{menu?.fitting ? 'Add a node that fits' : 'Add a node'}</DialogTitle>
-          {menu && <AddList autoFocus label="Search what to add" entries={menu.fitting ? fitting(entries, menu.fitting) : entries} photo={sampled} onChoose={(entry) => choose(entry, menu)} />}
-          {stacked && menu && !menu.fitting && (
-            <div className="border-t p-3">
-              <Examples disabled={disabled} onChoose={startFrom} />
-            </div>
+          {menu && (
+            <AddList
+              autoFocus
+              label="Search what to add"
+              entries={menu.fitting ? fitting(entries, menu.fitting) : entries}
+              photo={sampled}
+              after={
+                stacked && !menu.fitting && graph.nodes.length > 0 ? (
+                  <div className="border-t p-3">
+                    <Examples disabled={disabled} onChoose={startFrom} />
+                  </div>
+                ) : undefined
+              }
+              onChoose={(entry) => choose(entry, menu)}
+            />
           )}
         </DialogContent>
       </Dialog>

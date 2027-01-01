@@ -12,6 +12,7 @@ export interface CardActions {
   edit(id: string): void
   /** Switches an effect off, or on again. */
   toggle(id: string): void
+  openPhoto(): void
 }
 
 /** A photo that has no cutout of its person, and can have one. */

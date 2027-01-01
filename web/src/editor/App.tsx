@@ -33,6 +33,7 @@ import type { Uncut } from './canvas/context'
 import { namesOf } from './canvas/describe'
 import { drawnAt, missingIn, pictureOfDoc, picturesBehind } from './document/picture'
 import { CanvasLoader } from './canvas/CanvasLoader'
+import type { CanvasControls } from './canvas/CanvasScreen'
 import type { Canvas } from './canvas/types'
 import { picturesOf } from './document/pictures'
 import { decodedPictures, usePictures } from './document/usePictures'
@@ -71,7 +72,7 @@ import { holdsPictures, readLink, readLook } from './project/share'
 import { SavePreset } from './SavePreset'
 import { samples } from './samples'
 import { ShortcutsDialog } from './ShortcutsDialog'
-import { Stage, type StyleError } from './Stage'
+import { DropOverlay, Stage, type StyleError } from './Stage'
 import { TopBar } from './TopBar'
 import { usePhotos } from './usePhotos'
 import { fitted, stepped } from './view'
@@ -369,8 +370,14 @@ export function App({ session }: { session: Session }) {
   const [clearing, setClearing] = useState(false)
   const askToClear = useCallback(() => setClearing(true), [])
   /** Zooms about the middle of the stage; without a level the picture fits it again. */
-  const zoomTo = useCallback((level: number | undefined) => setView((now) => (level === undefined ? fitted : { ...now, zoom: level })), [])
-  const shownZoom = flowing ? undefined : zoom
+  const canvasControls = useRef<CanvasControls>(null)
+  const [canvasZoom, setCanvasZoom] = useState<number>()
+  /** Of the canvas where it is shown, else of the picture on the stage. */
+  const zoomTo = useCallback((level: number | undefined) => {
+    if (canvasControls.current) return canvasControls.current.zoom(level)
+    setView((now) => (level === undefined ? fitted : { ...now, zoom: level }))
+  }, [])
+  const shownZoom = flowing ? canvasZoom : zoom
   // What was brushed belongs to the mask it was brushed on, however the next one comes.
   const landed = useRef<CutResult>(undefined)
   useEffect(() => {
@@ -1073,6 +1080,18 @@ export function App({ session }: { session: Session }) {
   // The looks are shown on the photo as it is turned.
   const small = cut && upright(cut, current ? drawnTurn : undefined)
 
+  const cutoutStatus = (
+    <CutoutStatus
+      run={cutout.run}
+      empty={result?.empty === true && !strokes}
+      onCancel={cutout.cancel}
+      onRetry={() => {
+        act()
+        cutout.retry()
+      }}
+    />
+  )
+
   return (
     <TooltipProvider delay={500}>
       <div className="flex h-dvh flex-col overflow-hidden" {...drag}>
@@ -1166,8 +1185,9 @@ export function App({ session }: { session: Session }) {
               onDelete={remove}
             />
           </nav>
-          <main id="flow" tabIndex={-1} className="min-h-0 min-w-0 bg-canvas [grid-area:stage]" style={flowing ? { gridArea: '1 / 1 / -1 / -1' } : undefined}>
+          <main id="flow" tabIndex={-1} className="relative min-h-0 min-w-0 bg-canvas [grid-area:stage]" style={flowing ? { gridArea: '1 / 1 / -1 / -1' } : undefined}>
             {flowing ? (
+              <>
               <CanvasLoader
                 onLeave={() => changeMode('studio')}
                 canvas={canvasShown(present).canvas}
@@ -1186,7 +1206,15 @@ export function App({ session }: { session: Session }) {
                 onAddPicture={addPicture}
                 backdrop={backdrop}
                 onExport={exportNode}
+                onExportShown={openExport}
+                onOpenPhoto={browse}
+                onUndo={undo}
+                onZoom={setCanvasZoom}
+                controls={canvasControls}
               />
+              {photo && cutoutStatus}
+              {photo && dragging && <DropOverlay />}
+              </>
             ) : (
               <Stage
                 photo={photo}
@@ -1201,17 +1229,7 @@ export function App({ session }: { session: Session }) {
                 view={view}
                 onView={setView}
                 onZoom={setZoom}
-                status={
-                  <CutoutStatus
-                    run={cutout.run}
-                    empty={result?.empty === true && !strokes}
-                    onCancel={cutout.cancel}
-                    onRetry={() => {
-                      act()
-                      cutout.retry()
-                    }}
-                  />
-                }
+                status={cutoutStatus}
                 recipe={present.recipe}
                 artwork={artwork}
                 lacking={lacking}

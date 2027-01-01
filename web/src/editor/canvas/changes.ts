@@ -2,7 +2,7 @@
 import { graphOf } from '../../effects'
 import { isGraph, outputOf, wiresOf, type Bitmap, type Graph, type GraphNode, type NodeOf, type Picturable } from '../../engine'
 import type { Entry } from './catalog'
-import { add, addGroup, connect, copy, freePort, full, insert, paste, portsOf, update, wiresInto, type Wire } from './edit'
+import { add, addGroup, connect, copy, freePort, full, halfOpacity, insert, paste, portsOf, update, wiresInto, type Wire } from './edit'
 import { styleFields } from './nodeRecipes'
 import { cardWidth, clearPlace, placesOf, roomOf, type Box, type View } from './layout'
 import type { Canvas, Place } from './types'
@@ -54,6 +54,27 @@ export function withGraph(canvas: Canvas, graph: Graph, given: Readonly<Record<s
   return { ...canvas, graph, positions: placesOf({ graph, positions: kept }) }
 }
 
+/**
+ * The canvas with another graph, in which what has a new picture or mask wired into it stands to
+ * the right of what it takes, and so does all that follows it.
+ */
+export function rewired(before: Canvas, graph: Graph, seen: Seen = {}): Canvas {
+  const canvas = withGraph(before, graph)
+  const had = new Set(wiresInto(before.graph).map(({ from, to, port }) => `${from}>${to}>${port}`))
+  const wires = wiresInto(canvas.graph)
+  const places = { ...canvas.positions }
+  const move = (id: string) => {
+    const last = wires.filter(({ to }) => to === id).map(({ from }) => places[from]!).toSorted((a, b) => b.x - a.x)[0]
+    if (!last || places[id]!.x >= last.x + cardWidth) return
+    const others = takenBy({ ...canvas, positions: places }, seen).filter((_, i) => canvas.graph.nodes[i]!.id !== id)
+    const node = canvas.graph.nodes.find((each) => each.id === id)!
+    places[id] = clearPlace({ x: last.x + cardWidth + 60, y: last.y }, others, { height: seen.sizes?.[id]?.height ?? roomOf(node) })
+    for (const wire of wires) if (wire.from === id) move(wire.to)
+  }
+  for (const { from, to, port } of wires) if (!had.has(`${from}>${to}>${port}`)) move(to)
+  return { ...canvas, positions: places }
+}
+
 export interface Added {
   canvas: Canvas
   /** The new nodes. */
@@ -63,6 +84,8 @@ export interface Added {
 /** Where an added node goes: on a wire, or wired to one end that was let go. */
 export interface Target {
   at: Place
+  /** No place was pointed at, so what takes a picture goes after all that is there. */
+  onward?: boolean
   /** The place was pointed at, so the first node stands there also over another. */
   exact?: boolean
   wire?: Wire | undefined
@@ -82,10 +105,11 @@ const takenBy = (canvas: Canvas, { sizes = {} }: Seen): Box[] => {
 }
 
 /** Where new nodes stand: together in a row, which covers no card that is there. */
-function spread(graph: Graph, ids: readonly string[], { at, exact }: Target, taken: readonly Box[], view: View | undefined): Record<string, Place> {
+function spread(graph: Graph, ids: readonly string[], { at, exact, onward }: Target, taken: readonly Box[], view: View | undefined): Record<string, Place> {
   const added = ids.map((id) => graph.nodes.find((node) => node.id === id)!)
   const size = { width: ids.length * (cardWidth + 60) - 60, height: Math.max(...added.map(roomOf)) }
-  const from = clearPlace(at, taken, size, view, exact)
+  const last = onward && added.some((node) => portsOf(node).length) ? taken.toSorted((a, b) => b.x - a.x)[0] : undefined
+  const from = last ? clearPlace({ x: last.x + cardWidth + 60, y: last.y }, taken, size) : clearPlace(at, taken, size, view, exact)
   return Object.fromEntries(ids.map((id, i) => [id, { x: from.x + i * (cardWidth + 60), y: from.y }]))
 }
 
@@ -110,6 +134,9 @@ export function addEntry(canvas: Canvas, entry: Entry, target: Target, seen: See
   if (!made.id) return refused!
   const { id } = made
   let next = made.graph
+  if (entry.type === 'merge') {
+    next = update<'merge'>(next, id, { inputs: [{ blend: 'normal', opacity: 1 }, { blend: 'normal', opacity: halfOpacity }] })
+  }
   const { wire, from, into } = target
   if (wire) next = insert(next, id, wire)
   else if (from !== undefined) {

@@ -158,6 +158,15 @@ interface Props extends DropProps, DockProps, TextActions, GuideActions {
   onCropCancel(): void
 }
 
+/** Said over what a file is dragged to. */
+export function DropOverlay() {
+  return (
+    <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-xl border-2 border-ring bg-background/85 text-base font-medium">
+      Drop to open
+    </div>
+  )
+}
+
 export const Stage = memo(function Stage(props: Props) {
   const { photo, name, recipe, artwork, lacking, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling, clock, guided, onGuide, onCancel } = props
   const [viewport, box] = useBox()
@@ -617,11 +626,7 @@ export const Stage = memo(function Stage(props: Props) {
           {opening ? 'Opening photo…' : 'Rendering…'}
         </p>
       )}
-      {photo && dragging && (
-        <div className="pointer-events-none absolute inset-3 flex items-center justify-center rounded-xl border-2 border-foreground bg-background/85 text-base font-medium">
-          Drop to open
-        </div>
-      )}
+      {photo && dragging && <DropOverlay />}
       {photo && problem === 'refused' && !shown && !opening && (
         <Alert variant="destructive" className="absolute inset-x-3 bottom-20 mx-auto w-auto max-w-md shadow-lg">
           <AlertTitle>The preview could not be drawn.</AlertTitle>

@@ -588,7 +588,8 @@ test('starts from each of three examples, each one step', async ({ page }) => {
     await drawn(page)
     await page.waitForTimeout(800)
     await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/example-${name.toLowerCase().replace(/[^a-z]+/g, '-')}.png` })
-    await button(page, 'Undo').click()
+    // The toast that says so has an Undo of its own.
+    await button(page.getByRole('toolbar', { name: 'Tools' }), 'Undo').click()
     await expect.poll(() => names(page)).toEqual(held)
   }
 })
