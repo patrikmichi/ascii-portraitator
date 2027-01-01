@@ -50,8 +50,7 @@ function Card({ data: { node, name, output, chosen } }: NodeProps<CardNode>) {
         </h3>
         {output && <span className="shrink-0 rounded-sm bg-muted px-1 text-xs">Shown</span>}
         {chosen && <span className="shrink-0 rounded-sm bg-muted px-1 text-xs">In Studio</span>}
-        <div className="nodrag nopan nokey ml-auto flex items-center gap-2">
-          {node.type === 'effect' && <Switch size="sm" aria-label={`${name} on`} checked={!node.off} disabled={disabled} onCheckedChange={() => actions.toggle(node.id)} />}
+        <div className="nodrag nopan nokey ml-auto">
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label={`${name} menu`} className="pointer-coarse:size-10" />}>
               <EllipsisIcon />
@@ -87,6 +86,9 @@ function Card({ data: { node, name, output, chosen } }: NodeProps<CardNode>) {
               <Handle type="target" id={id} position={Position.Left} className={`port-${type}`} title={`${portName(node, id)}, takes a ${portLabels[type]}`} />
               <span className="text-muted-foreground">{portName(node, id)}</span>
               <span className="truncate">{summary(node, id)}</span>
+              {node.type === 'effect' && (
+                <Switch size="sm" className="nodrag nopan nokey" aria-label={`${name} on`} checked={!node.off} disabled={disabled} onCheckedChange={() => actions.toggle(node.id)} />
+              )}
             </li>
           ))}
         </ul>
