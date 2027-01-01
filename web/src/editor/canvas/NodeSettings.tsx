@@ -167,11 +167,11 @@ function MergeSettings(props: Of<'merge'>) {
             <From {...props} graph={graph} port={mask} label={`Mask ${at + 1} from`} />
             {(input.from || input.mask) && (
               <div className="flex gap-2">
-                <Button variant="outline" className="flex-1" disabled={disabled || at === 0} onClick={() => move(at, at - 1)} aria-label={`Move input ${at + 1} down the stack`}>
+                <Button variant="outline" className="flex-1" disabled={disabled || at === 0} onClick={() => move(at, at - 1)} aria-label={`Lower input ${at + 1}`}>
                   <ArrowDownIcon />
                   Lower
                 </Button>
-                <Button variant="outline" className="flex-1" disabled={disabled || at + 1 >= mostInputs || !node.inputs[at + 1]?.from} onClick={() => move(at, at + 1)} aria-label={`Move input ${at + 1} up the stack`}>
+                <Button variant="outline" className="flex-1" disabled={disabled || at + 1 >= mostInputs || !node.inputs[at + 1]?.from} onClick={() => move(at, at + 1)} aria-label={`Raise input ${at + 1}`}>
                   <ArrowUpIcon />
                   Raise
                 </Button>

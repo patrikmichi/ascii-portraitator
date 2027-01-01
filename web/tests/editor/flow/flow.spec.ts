@@ -297,3 +297,55 @@ test('starts from each of three examples, each one step', async ({ page }) => {
     await expect.poll(() => names(page)).toEqual(held)
   }
 })
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  test('builds two styles into a merge by touch, with settings in a sheet', async ({ page }) => {
+    await openSample(page)
+    await openFlow(page)
+    const count = await nodes(page).count()
+    const addByTouch = async (search: string) => {
+      await button(page, 'Add node').tap()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('combobox').fill(search)
+      await dialog.getByRole('option').first().tap()
+      await expect(dialog).toHaveCount(0)
+    }
+    await addByTouch('styles halftone')
+    await addByTouch('combine merge')
+    await expect(nodes(page)).toHaveCount(count + 2)
+    await expect(settings(page)).toBeVisible()
+    await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/flow-390-sheet.png` })
+    await settings(page).getByRole('combobox', { name: 'Input 1 from' }).tap()
+    await page.locator('[data-slot="select-item"]').filter({ hasText: 'Halftone' }).tap()
+    await expect(settings(page).getByRole('combobox', { name: 'Input 1 from' })).toContainText('Halftone')
+    // The list is hidden once it has faded out.
+    await expect(page.locator('[data-slot="select-content"]')).toBeHidden()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    expect(await seriousProblems(page)).toEqual([])
+    await button(page, 'Close settings').tap()
+    await expect(settings(page)).toHaveCount(0)
+    await button(page, 'Studio').tap()
+    await expect(artwork(page)).toBeVisible()
+  })
+})
+
+test('takes screenshots of Flow at three widths in both themes', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openSample(page)
+  await openFlow(page)
+  for (const theme of ['dark', 'light']) {
+    for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
+      await page.setViewportSize({ width, height })
+      await drawn(page)
+      await button(page, 'Fit').click()
+      await page.waitForTimeout(800)
+      await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/flow-${width}-${theme}.png` })
+    }
+    if (theme === 'dark') {
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.getByRole('button', { name: 'Switch to light theme' }).click()
+    }
+  }
+})

@@ -346,7 +346,7 @@ test.describe('at 1440px', () => {
     await opacity.fill('40')
     await opacity.press('Enter')
     await expect(merge).toContainText('40%')
-    await button(settings(page), 'Move input 2 down the stack').click()
+    await button(settings(page), 'Lower input 2').click()
     await expect.poll(async () => (await wired(page)).filter((each) => each.endsWith('>merge'))).toEqual(['ascii>merge', 'photo>merge'])
     await expect(merge.getByRole('img', { name: 'Preview of Merge' })).toBeVisible()
   })

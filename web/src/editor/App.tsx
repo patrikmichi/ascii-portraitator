@@ -153,8 +153,7 @@ export function App({ session }: { session: Session }) {
   const settled = committed(history)
   const [mode, setMode] = useState<'studio' | 'flow'>('studio')
   // There is no room for a graph on a phone.
-  const narrow = useMedia('(width <= 760px)')
-  const flowing = mode === 'flow' && !narrow
+  const flowing = mode === 'flow'
   /** The canvas holds more than one look: more than Studio's settings say. */
   const free = present.canvas !== undefined && !chainSaved(present.canvas)
   const styled = !free || chosenStyle(present.canvas!.graph, present.canvas!.chosen) !== undefined
@@ -1060,7 +1059,7 @@ export function App({ session }: { session: Session }) {
           canRedo={history.future.length > 0}
           theme={theme}
           zoom={current && !cropping ? shownZoom : undefined}
-          mode={narrow ? undefined : mode}
+          mode={mode}
           onMode={changeMode}
           onZoom={zoomTo}
           onUndo={undo}
@@ -1142,7 +1141,7 @@ export function App({ session }: { session: Session }) {
               onDelete={remove}
             />
           </nav>
-          <main id="flow" tabIndex={-1} className="min-h-0 min-w-0 bg-canvas [grid-area:stage]" style={flowing ? { gridColumn: '1 / -1' } : undefined}>
+          <main id="flow" tabIndex={-1} className="min-h-0 min-w-0 bg-canvas [grid-area:stage]" style={flowing ? { gridArea: '1 / 1 / -1 / -1' } : undefined}>
             {flowing ? (
               <CanvasLoader
                 onLeave={() => changeMode('studio')}
