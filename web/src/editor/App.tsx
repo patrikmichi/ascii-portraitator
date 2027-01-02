@@ -1193,6 +1193,7 @@ export function App({ session }: { session: Session }) {
               <CanvasLoader
                 onLeave={() => changeMode('studio')}
                 canvas={canvasShown(present).canvas}
+                revision={present}
                 photo={photo}
                 pictures={pictures}
                 unopened={unread}

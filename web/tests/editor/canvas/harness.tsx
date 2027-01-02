@@ -67,6 +67,7 @@ function Harness() {
   return (
     <CanvasScreen
       canvas={history.canvas}
+      revision={history.canvas}
       photo={photo}
       pictures={pictures}
       clock={clock}

@@ -282,3 +282,27 @@ test.describe('on a phone', () => {
     for (const field of await settings(page).getByRole('combobox').all()) expect(await high(field)).toBeGreaterThanOrEqual(43.5)
   })
 })
+
+test('takes the example toast away at any change of the canvas, and on leaving Flow', async ({ page }) => {
+  await openFlow(page)
+  const toast = page.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: 'Replaced the canvas with the example.' })
+  const take = async () => {
+    await region(page).press('Escape')
+    await button(settings(page), 'A style on a style').click()
+    await expect(toast).toBeVisible()
+  }
+  // Gone at once, well before it would go by itself.
+  const gone = () => expect(toast).toHaveCount(0, { timeout: 1500 })
+  await take()
+  await nodes(page).first().focus()
+  await page.keyboard.press('Enter')
+  await expect(toast).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await gone()
+  await take()
+  await button(page, 'Tidy up').click()
+  await gone()
+  await take()
+  await button(page, 'Studio').click()
+  await gone()
+})

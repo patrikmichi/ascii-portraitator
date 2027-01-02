@@ -51,6 +51,8 @@ import { usePreviews } from './usePreviews'
 
 export interface CanvasScreenProps {
   canvas: Canvas
+  /** Another with every change of what an Undo takes back, of the canvas or beside it. */
+  revision: unknown
   /** The photo as it is drawn: with its cutout in `mask`, its crop, turn and faces. */
   photo: EditorPhoto | undefined
   /** The user's pictures by the names that image nodes give them. */
@@ -146,7 +148,7 @@ const edgeAt = (x: number, y: number) =>
 
 const typing = 'input, textarea, select, [contenteditable], [data-own-keys], [role="combobox"], [role="menu"], [role="dialog"], [role="listbox"], [role="slider"]'
 
-function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, presets, favorites, sampled, uncut, disabled = false, onChange, onAddPicture, backdrop, onExport, onExportShown, onOpenPhoto, onUndo, onZoom, controls }: CanvasScreenProps) {
+function Screen({ canvas, revision, photo, pictures, unopened, opening, clock, theme, presets, favorites, sampled, uncut, disabled = false, onChange, onAddPicture, backdrop, onExport, onExportShown, onOpenPhoto, onUndo, onZoom, controls }: CanvasScreenProps) {
   const reactFlow = useReactFlow()
   const { optionsStore } = useReactFlowStoreApi()
   const stacked = useMedia(stackedScreen)
@@ -175,8 +177,8 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
   const pointer = useRef<Place>(undefined)
   /** The node just added, which is to be shown large enough to read. */
   const arrived = useRef<string>(undefined)
-  /** The graph that an example made in the place of another, and the toast that offers to take it back. */
-  const replacing = useRef<{ graph: Graph; toast: number | string }>(undefined)
+  /** The toast that offers to take an example back, and the work as the example left it, once drawn. */
+  const replacing = useRef<{ toast: number | string; revision?: unknown }>(undefined)
 
   /** The canvas as last given or passed on, which a change builds on. */
   const latest = useRef(canvas)
@@ -657,17 +659,21 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
       if (!replaced) return
       withdraw()
       // A toast of its own, since one still leaving would take a new one of the same name with it.
-      replacing.current = { graph: latest.current.graph, toast: toast('Replaced the canvas with the example.', { action: { label: 'Undo', onClick: onUndo } }) }
+      replacing.current = { toast: toast('Replaced the canvas with the example.', { action: { label: 'Undo', onClick: onUndo } }) }
     } catch (error) {
       console.warn('The example could not be opened', error)
       toast.error('This example could not be opened.')
     }
   }
 
-  // A later change would be what the toast's Undo takes back.
+  // A later change would be what the toast's Undo takes back, and Studio has an Undo of its own.
   useEffect(() => {
-    if (replacing.current && replacing.current.graph !== graph) withdraw()
-  }, [graph])
+    const held = replacing.current
+    if (!held) return
+    if (held.revision === undefined) held.revision = revision
+    else if (held.revision !== revision) withdraw()
+  }, [revision])
+  useEffect(() => () => withdraw(), [])
 
   useImperativeHandle(
     controls,
