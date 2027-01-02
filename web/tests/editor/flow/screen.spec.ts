@@ -194,7 +194,8 @@ test('says that an example took the place of the canvas, and takes it back', asy
   await openFlow(page)
   const names = () => nodes(page).evaluateAll((all) => all.map((each) => each.getAttribute('aria-label')))
   const held = await names()
-  const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Replaced the canvas with the example.' })
+  // One that is leaving is still in the page for a moment.
+  const toast = page.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: 'Replaced the canvas with the example.' })
   await button(settings(page), 'A style on a style').click()
   await expect(toast).toBeVisible()
   await expect(page.getByRole('region', { name: /^Notifications/ })).toHaveAttribute('aria-live', 'polite')

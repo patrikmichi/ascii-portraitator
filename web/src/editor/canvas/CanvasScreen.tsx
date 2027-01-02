@@ -175,8 +175,8 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
   const pointer = useRef<Place>(undefined)
   /** The node just added, which is to be shown large enough to read. */
   const arrived = useRef<string>(undefined)
-  /** The graph that an example made in the place of another, while that can be taken back. */
-  const replacing = useRef<Graph>(undefined)
+  /** The graph that an example made in the place of another, and the toast that offers to take it back. */
+  const replacing = useRef<{ graph: Graph; toast: number | string }>(undefined)
 
   /** The canvas as last given or passed on, which a change builds on. */
   const latest = useRef(canvas)
@@ -635,6 +635,12 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
     if (graph.nodes.length) void firstView()
   }, [graph, sizes])
 
+  const withdraw = () => {
+    if (!replacing.current) return
+    toast.dismiss(replacing.current.toast)
+    replacing.current = undefined
+  }
+
   /** Puts an example in the place of what is on the canvas, as one step. */
   const startFrom = async (example: Example) => {
     setMenu(undefined)
@@ -649,8 +655,9 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
       apply({ graph, positions: placesOf({ graph, positions: {} }) })
       select([])
       if (!replaced) return
-      replacing.current = latest.current.graph
-      toast('Replaced the canvas with the example.', { id: 'example', action: { label: 'Undo', onClick: onUndo } })
+      withdraw()
+      // A toast of its own, since one still leaving would take a new one of the same name with it.
+      replacing.current = { graph: latest.current.graph, toast: toast('Replaced the canvas with the example.', { action: { label: 'Undo', onClick: onUndo } }) }
     } catch (error) {
       console.warn('The example could not be opened', error)
       toast.error('This example could not be opened.')
@@ -659,9 +666,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
 
   // A later change would be what the toast's Undo takes back.
   useEffect(() => {
-    if (!replacing.current || replacing.current === graph) return
-    replacing.current = undefined
-    toast.dismiss('example')
+    if (replacing.current && replacing.current.graph !== graph) withdraw()
   }, [graph])
 
   useImperativeHandle(
