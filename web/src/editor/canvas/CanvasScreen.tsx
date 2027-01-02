@@ -780,6 +780,8 @@ function Screen({ canvas, revision, photo, pictures, unopened, opening, clock, t
               forceColorMode={theme}
               minZoom={minZoom}
               maxZoom={maxZoom}
+              // A wire stays under the cards also while it or its node is chosen.
+              elevateEdgesOnSelect={false}
               zoomOnDoubleClick={false}
               deleteKeyCode={null}
               nodesConnectable={!disabled}

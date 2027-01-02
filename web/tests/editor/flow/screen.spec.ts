@@ -92,8 +92,7 @@ test('puts what is added and what takes a picture to the right of its sources, a
   await expect(node(page, 'Merge')).toContainText('normal, 50%')
   for (const style of ['Style Halftone dots', 'Style ASCII']) {
     await button(page, 'Fit').click()
-    await node(page, style).focus()
-    await page.keyboard.press('Enter')
+    await node(page, style).getByRole('heading').click()
     await wire(page, 'Picture from', 'Photo')
   }
   await node(page, 'Merge').click()
@@ -305,4 +304,54 @@ test('takes the example toast away at any change of the canvas, and on leaving F
   await take()
   await button(page, 'Studio').click()
   await gone()
+})
+
+test('keeps every wire under the cards, and a chosen wire can be picked between them', async ({ page }) => {
+  await openFlow(page)
+  // The photo's wire to the merge passes the styles that stand between them.
+  const graph = {
+    version: 3,
+    nodes: [
+      { id: 'photo', type: 'photo' },
+      { id: 'a', type: 'style', input: 'photo', style: { id: 'ascii' } },
+      { id: 'b', type: 'style', input: 'a', style: { id: 'halftone' } },
+      { id: 'm', type: 'merge', inputs: [{ from: 'photo' }, { from: 'b', opacity: 0.5 }] },
+    ],
+    output: 'm',
+  }
+  await page.evaluate((hash) => void (location.hash = hash), `look=${Buffer.from(JSON.stringify(graph)).toString('base64url')}`)
+  await expect(nodes(page)).toHaveCount(4)
+  await button(page, 'Fit').click()
+  await page.waitForTimeout(500)
+  /** The titles of cards that a wire lies over somewhere along them. */
+  const covered = () =>
+    nodes(page).locator('h3').evaluateAll((titles) =>
+      titles.flatMap((title) => {
+        const { x, y, width, height } = title.getBoundingClientRect()
+        for (let i = 0; i <= 20; i++) {
+          for (let j = 1; j < 6; j++) {
+            if (document.elementFromPoint(x + (width * i) / 20, y + (height * j) / 6)?.closest('.react-flow__edge')) return [title.textContent]
+          }
+        }
+        return []
+      }),
+    )
+  for (const node of await nodes(page).all()) {
+    await node.focus()
+    await page.keyboard.press('Enter')
+    expect(await covered()).toEqual([])
+    await page.keyboard.press('Escape')
+  }
+  const wire = page.locator('.react-flow__edge').first()
+  const middle = await wire.locator('.react-flow__edge-path').evaluate((path: SVGPathElement) => {
+    const at = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!)
+    return { x: at.x, y: at.y }
+  })
+  const line = () => wire.locator('.react-flow__edge-path').evaluate((path) => ({ width: parseFloat(getComputedStyle(path).strokeWidth), color: getComputedStyle(path).stroke }))
+  const plain = await line()
+  await page.mouse.click(middle.x, middle.y)
+  await expect(button(page, 'Remove wire')).toBeEnabled()
+  const chosen = await line()
+  expect(chosen.width).toBeGreaterThan(plain.width)
+  expect(chosen.color).not.toBe(plain.color)
 })
