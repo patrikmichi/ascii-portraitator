@@ -205,7 +205,6 @@ function Screen({ canvas, revision, photo, pictures, unopened, opening, clock, t
     moving.current = false
     commit()
   }
-  /** The canvas with another graph; what that moved out of sight is brought back into it. */
   /**
    * Brings a node and its ports into sight, and all the others with it where they fit at this zoom.
    * The view moves no further than that takes.
@@ -242,6 +241,7 @@ function Screen({ canvas, revision, photo, pictures, unopened, opening, clock, t
     },
     [reactFlow],
   )
+  /** The canvas with another graph; what that moved out of sight is brought back into it. */
   const rewire = useCallback(
     (before: Canvas, graph: Graph) => {
       const after = rewired(before, graph)
