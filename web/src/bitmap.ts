@@ -22,7 +22,42 @@ function webpSize(bytes: DataView): { width: number; height: number } | undefine
   }
 }
 
-/** A PNG's, JPEG's or WebP's size as its header states it, read before any pixel is decoded. */
+/** A GIF's screen, or its first frame where that reaches further, for which a decoder makes room. */
+function gifSize(bytes: DataView): { width: number; height: number } | undefined {
+  const { byteLength } = bytes
+  const short = (at: number) => bytes.getUint16(at, true)
+  const flags = bytes.getUint8(10)
+  let at = 13 + (flags & 0x80 ? 3 << ((flags & 7) + 1) : 0)
+  // Past the extensions, each a run of counted blocks.
+  while (at < byteLength && bytes.getUint8(at) === 0x21) {
+    for (at += 2; at < byteLength && bytes.getUint8(at); ) at += bytes.getUint8(at) + 1
+    at += 1
+  }
+  if (at + 9 > byteLength || bytes.getUint8(at) !== 0x2c) return
+  return { width: Math.max(short(6), short(at + 1) + short(at + 5)), height: Math.max(short(8), short(at + 3) + short(at + 7)) }
+}
+
+/** A BMP's, whose oldest header is shorter, and whose height is negative where its rows run downwards. */
+function bmpSize(bytes: DataView): { width: number; height: number } {
+  if (bytes.getUint32(14, true) === 12) return { width: bytes.getUint16(18, true), height: bytes.getUint16(20, true) }
+  return { width: Math.abs(bytes.getInt32(18, true)), height: Math.abs(bytes.getInt32(22, true)) }
+}
+
+/** An AVIF states a size for each picture in it, in an `ispe` box of 20 bytes: the largest counts. */
+function avifSize(bytes: DataView): { width: number; height: number } | undefined {
+  let largest: { width: number; height: number } | undefined
+  for (let at = 8; at + 20 <= bytes.byteLength; at++) {
+    if (bytes.getUint32(at + 4) !== 0x69737065 || bytes.getUint32(at) !== 20) continue
+    const size = { width: bytes.getUint32(at + 12), height: bytes.getUint32(at + 16) }
+    if (!largest || size.width * size.height > largest.width * largest.height) largest = size
+  }
+  return largest
+}
+
+/**
+ * A picture's size as its header states it, read before any pixel is decoded. A decoder goes by
+ * what a file holds and not by its name, so the kinds it takes under another name are read too.
+ */
 export async function pictureSize(blob: Blob): Promise<{ width: number; height: number } | undefined> {
   const bytes = new DataView(await blob.arrayBuffer())
   const { byteLength } = bytes
@@ -31,6 +66,10 @@ export async function pictureSize(blob: Blob): Promise<{ width: number; height: 
   if (byteLength >= 24 && bytes.getUint32(0) === 0x89504e47 && bytes.getUint32(12) === 0x49484452) {
     return { width: bytes.getUint32(16), height: bytes.getUint32(20) }
   }
+  // "GIF8", "BM" and "ftyp"
+  if (byteLength >= 13 && bytes.getUint32(0) === 0x47494638) return gifSize(bytes)
+  if (byteLength >= 26 && bytes.getUint16(0) === 0x424d) return bmpSize(bytes)
+  if (byteLength >= 12 && bytes.getUint32(4) === 0x66747970) return avifSize(bytes)
   if (byteLength < 4 || bytes.getUint16(0) !== 0xffd8) return
   // The segments of a JPEG, up to the frame header, which holds the size. Stray bytes between
   // them are passed over, as a decoder does.

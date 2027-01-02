@@ -448,6 +448,39 @@ test('lets go the earlier pixels of a picture when its project is opened again',
   await expect.poll(held).toBeLessThanOrEqual(3)
 })
 
+test('decodes kept pictures one at a time, and comes to the recovery screen where that ends a start twice', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  for (const name of ['Image', 'Image 2']) {
+    await add(page, 'pictures image')
+    await button(page, 'Fit').click()
+    await node(page, name).getByRole('heading').click()
+    const chooser = page.waitForEvent('filechooser')
+    await button(settings(page), 'Add a picture').click()
+    await (await chooser).setFiles('public/icons/icon-192.png')
+    await expect(node(page, name).getByRole('img')).toBeVisible()
+  }
+  await page.waitForTimeout(2000)
+  // A decode that does not come back, as in a tab that dies at it.
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, message: unknown) {
+      if (!(message instanceof Blob)) return post.call(this, message)
+      Object.assign(window, { asked: ((window as unknown as { asked?: number }).asked ?? 0) + 1 })
+    }
+  })
+  const asked = () => page.evaluate(() => (window as unknown as { asked?: number }).asked)
+  for (let start = 0; start < 2; start++) {
+    await page.reload()
+    await expect.poll(asked).toBe(1)
+    await page.waitForTimeout(1000)
+    expect(await asked()).toBe(1)
+  }
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'The editor failed twice with your work' })).toBeVisible()
+  expect(await asked()).toBeUndefined()
+})
+
 /** Two merged pictures, each at an export node; the background of `first` is see-through. */
 const twoOutputs = {
   version: 3,

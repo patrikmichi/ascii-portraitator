@@ -205,7 +205,6 @@ function Screen({ canvas, revision, photo, pictures, unopened, opening, clock, t
     moving.current = false
     commit()
   }
-  /** The canvas with another graph; what that moved out of sight is brought back into it. */
   /**
    * Brings a node and its ports into sight, and all the others with it where they fit at this zoom.
    * The view moves no further than that takes.
@@ -242,6 +241,7 @@ function Screen({ canvas, revision, photo, pictures, unopened, opening, clock, t
     },
     [reactFlow],
   )
+  /** The canvas with another graph; what that moved out of sight is brought back into it. */
   const rewire = useCallback(
     (before: Canvas, graph: Graph) => {
       const after = rewired(before, graph)
@@ -677,6 +677,7 @@ function Screen({ canvas, revision, photo, pictures, unopened, opening, clock, t
       if (example.needsPaper) added = await onAddPicture(new File([await encodePng(paper())], 'paper.png', { type: 'image/png' }))
       const graph = example.graph(added)
       const replaced = latest.current.graph.nodes.length > 0
+      const view = reactFlow.getViewport()
       // Fitted once its nodes have been measured.
       fitted.current = false
       apply({ graph, positions: placesOf({ graph, positions: {} }) })
@@ -684,7 +685,11 @@ function Screen({ canvas, revision, photo, pictures, unopened, opening, clock, t
       if (!replaced) return
       withdraw()
       // A toast of its own, since one still leaving would take a new one of the same name with it.
-      replacing.current = { toast: toast('Replaced the canvas with the example.', { action: { label: 'Undo', onClick: onUndo } }) }
+      const takeBack = () => {
+        onUndo()
+        void reactFlow.setViewport(view)
+      }
+      replacing.current = { toast: toast('Replaced the canvas with the example.', { action: { label: 'Undo', onClick: takeBack } }) }
     } catch (error) {
       console.warn('The example could not be opened', error)
       toast.error('This example could not be opened.')
