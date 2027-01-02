@@ -1,5 +1,5 @@
-import { palettes, type Param, type Recipe, looksIn, type AnyRecipe } from '../engine'
-import { parseRecipe, registry, styleGroups } from '../effects'
+import { palettes, type Param, type Recipe, type Picturable } from '../engine'
+import { parseRecipe, registry, styleGroups, stylesIn } from '../effects'
 import { looks, type Look } from '../looks'
 import type { Doc } from './history'
 
@@ -146,7 +146,7 @@ export interface Listed {
   kind: 'look' | 'preset'
   id: string
   name: string
-  recipe: AnyRecipe
+  recipe: Picturable
   category: Category
   tag: Tag
 }
@@ -156,18 +156,20 @@ interface Listing {
   category: Category
   query: string
   looks: readonly Look[]
-  saved: readonly { id: string; name: string; recipe: AnyRecipe }[]
+  saved: readonly { id: string; name: string; recipe: Picturable }[]
   favorites: readonly string[]
 }
+
+/** A saved picture of several styles is listed by its first. */
+const firstStyle = (picture: Picturable): Recipe => stylesIn(picture)[0] ?? parseRecipe({ version: 1, style: { id: 'ascii' } })
 
 const listed = (kind: Listed['kind'], { id, name, recipe }: Listing['saved'][number]): Listed => ({
   kind,
   id,
   name,
   recipe,
-  // A saved merged picture is listed by its first look.
-  category: categoryOf({ id, recipe: looksIn(recipe)[0]! }),
-  tag: tagOf(looksIn(recipe)[0]!),
+  category: categoryOf({ id, recipe: firstStyle(recipe) }),
+  tag: tagOf(firstStyle(recipe)),
 })
 
 /**
@@ -183,7 +185,7 @@ export function listing({ tab, category, query, looks, saved, favorites }: Listi
   const items = all.filter(
     (item) =>
       (category === 'All' || item.category === category) &&
-      [item.name, ...looksIn(item.recipe).map((look) => styleById(look.style.id).label), item.category, item.tag].some((text) => text.toLowerCase().includes(words)),
+      [item.name, ...stylesIn(item.recipe).map((look) => styleById(look.style.id).label), item.category, item.tag].some((text) => text.toLowerCase().includes(words)),
   )
   if (tab !== 'Explore' || category !== 'All') return items.length ? [{ items }] : []
   return categories.flatMap((title) => {

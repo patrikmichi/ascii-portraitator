@@ -4,6 +4,7 @@ import { openedDoc } from '../../../src/editor/history'
 import type { Entries } from '../../../src/editor/keep/db'
 import { createKeeper, type State } from '../../../src/editor/keep/keeper'
 import { readKept } from '../../../src/editor/keep/record'
+import { onCanvas, written } from '../../../src/editor/document/state'
 
 const recipe = (columns: number) => parseRecipe({ version: 1, style: { id: 'ascii', params: { columns } } })
 const state = (columns: number, photo = new Blob(['one'])): State => ({
@@ -11,8 +12,10 @@ const state = (columns: number, photo = new Blob(['one'])): State => ({
   photo,
   mask: { width: 2, height: 1, data: new Uint8Array([0, 255]) },
   cutout: true,
-  doc: { ...openedDoc('Saved', recipe(columns)), strokes: [{ erase: true, radius: 2, points: [1, 1] }] },
-  positions: { photo: { x: 1, y: 2 } },
+  doc: {
+    ...onCanvas(openedDoc('Saved', recipe(columns)), (canvas) => ({ ...canvas, positions: { photo: { x: 1, y: 2 } } })),
+    strokes: [{ erase: true, radius: 2, points: [1, 1] }],
+  },
 })
 
 /** A store that finishes each write when told to. */
@@ -34,8 +37,8 @@ test('writes each part only when it is another', async () => {
   writes[0]!.done()
   await tick()
   keeper.save(first)
-  keeper.save({ ...first, doc: { ...first.doc, recipe: recipe(100) } })
-  expect(writes.map(({ entries }) => keys(entries))).toEqual([['mask', 'photo', 'picture', 'settings'], ['settings']])
+  keeper.save({ ...first, doc: written({ ...first.doc, recipe: recipe(100) }) })
+  expect(writes.map(({ entries }) => keys(entries))).toEqual([['mask', 'photo', 'picture', 'pictures', 'settings'], ['settings']])
 })
 
 test('removes the stored background picture once there is none', async () => {
@@ -56,10 +59,10 @@ test('holds the settings of a photo back until it has arrived, and writes it in 
   const keeper = createKeeper(write, () => {})
   const first = state(90)
   keeper.save(first)
-  keeper.save({ ...first, doc: { ...first.doc, recipe: recipe(100) } })
+  keeper.save({ ...first, doc: written({ ...first.doc, recipe: recipe(100) }) })
   expect(writes).toHaveLength(1)
-  keeper.save({ ...first, doc: { ...first.doc, recipe: recipe(110) } }, true)
-  expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'picture', 'settings'])
+  keeper.save({ ...first, doc: written({ ...first.doc, recipe: recipe(110) }) }, true)
+  expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'picture', 'pictures', 'settings'])
 })
 
 test('holds the settings back while a mask is on its way too', async () => {
@@ -71,11 +74,18 @@ test('holds the settings back while a mask is on its way too', async () => {
   await tick()
   const next = { ...first, mask: { width: 2, height: 1, data: new Uint8Array([9, 9]) } }
   keeper.save(next)
-  keeper.save({ ...next, doc: { ...next.doc, recipe: recipe(100) } })
+  keeper.save({ ...next, doc: written({ ...next.doc, recipe: recipe(100) }) })
   expect(writes).toHaveLength(2)
   writes[1]!.done()
   await tick()
   expect(keys(writes[2]!.entries)).toEqual(['settings'])
+})
+
+test('leaves no picture of the work before in the store, also when it does not know what that held', () => {
+  const { writes, write } = store()
+  createKeeper(write, () => {}).save(state(90))
+  expect('pictures' in writes[0]!.entries).toBe(true)
+  expect(writes[0]!.entries.pictures).toBeUndefined()
 })
 
 test('removes the stored mask once there is none', async () => {
@@ -99,7 +109,7 @@ test('writes everything again after a failure, and says when it is kept once mor
   writes[0]!.fail()
   await tick()
   keeper.save(first)
-  expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'picture', 'settings'])
+  expect(keys(writes[1]!.entries)).toEqual(['mask', 'photo', 'picture', 'pictures', 'settings'])
   writes[1]!.done()
   await tick()
   expect(told).toEqual([true, false])
@@ -124,11 +134,11 @@ test('reads back what it wrote', () => {
   createKeeper(write, () => {}).save(written)
   const read = readKept(writes[0]!.entries)
   if (read.kind !== 'work') throw new Error(read.kind)
-  const { doc, mask, positions, cutout } = read.work
+  const { doc, mask, cutout } = read.work
   expect(doc.recipe).toEqual(written.doc.recipe)
   expect(doc.strokes).toEqual(written.doc.strokes)
   expect(doc.source).toEqual(written.doc.source)
-  expect([mask?.data, positions, cutout]).toEqual([written.mask!.data, written.positions, true])
+  expect([mask?.data, doc.canvas?.positions, cutout]).toEqual([written.mask!.data, written.doc.canvas?.positions, true])
 })
 
 test.each([

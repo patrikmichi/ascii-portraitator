@@ -1,4 +1,5 @@
-import { groundOf, isMerged, looksIn, nodeById, rgb, type AnyRecipe, type Bitmap, type Photo, type Renderer, type Rgb } from '../engine'
+import { stylesIn } from '../effects'
+import { groundOf, isGraph, isMerged, nodeById, rgb, type Picturable, type Bitmap, type Photo, type Renderer, type Rgb } from '../engine'
 import { encodePng, longestEdge, type PngOptions } from './png'
 
 export type PictureFormat = 'png' | 'jpg' | 'webp'
@@ -20,13 +21,19 @@ export function flatten(data: Uint8ClampedArray, [r, g, b]: Rgb): void {
 }
 
 /** The color that stands in a file for what is transparent: of a merged picture, its first look's. */
-export const fillOf = (renderer: Renderer, recipe: AnyRecipe): string => groundOf(renderer.parse(looksIn(recipe)[0]!))
+export const fillOf = (renderer: Renderer, recipe: Picturable): string => {
+  const [first] = stylesIn(recipe)
+  // A picture with no style has no background of its own.
+  return first ? groundOf(renderer.parse(first)) : '#000000'
+}
 
 /**
  * Whether a file without transparency has anything to fill. A merged picture is opaque wherever
  * its first input is, and where the second covers it whole.
  */
-export function seeThrough(picture: AnyRecipe): boolean {
+export function seeThrough(picture: Picturable): boolean {
+  // What a canvas of nodes leaves transparent is not told before it is drawn.
+  if (isGraph(picture)) return true
   if (!isMerged(picture)) return picture.backdrop === 'transparent'
   const through = (id: string): boolean => {
     const node = nodeById(picture, id)
@@ -41,8 +48,8 @@ export function seeThrough(picture: AnyRecipe): boolean {
  * The look as a file holds it: without a backdrop when asked, and over its background color
  * otherwise. The sides of a merged picture keep the backdrops they were merged with.
  */
-export function backed(recipe: AnyRecipe, transparent: boolean): AnyRecipe {
-  if (isMerged(recipe)) return recipe
+export function backed(recipe: Picturable, transparent: boolean): Picturable {
+  if (isMerged(recipe) || isGraph(recipe)) return recipe
   if (transparent) return { ...recipe, backdrop: 'transparent' }
   return recipe.backdrop === 'transparent' ? { ...recipe, backdrop: 'palette' } : recipe
 }
@@ -51,7 +58,7 @@ export function backed(recipe: AnyRecipe, transparent: boolean): AnyRecipe {
 export async function renderPicture(
   renderer: Renderer,
   photo: Photo,
-  recipe: AnyRecipe,
+  recipe: Picturable,
   { size, format, transparent }: PngOptions & { format: PictureFormat },
 ): Promise<ImageData> {
   const look = format === 'jpg' ? recipe : backed(recipe, transparent === true)

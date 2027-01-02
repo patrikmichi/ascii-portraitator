@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { buildPicture, buildRecipe, type Choices } from '../../src/headless/recipe'
+import { buildPicture, buildRecipe, exportName, leftOut, type Choices } from '../../src/headless/recipe'
 
 const withCurve = (value: string) => buildRecipe({ sets: [{ effect: 'curves', param: 'rgb', value }] }, 'ascii', 400)
 
@@ -45,4 +45,30 @@ it('takes a background picture for a merged recipe only where a side would show 
   expect(() => buildPicture({ recipe: merged, picture: 'u' }, undefined, 400)).toThrow('No side of the merged recipe has a picture backdrop')
   const pictured = { ...merged, nodes: [{ ...merged.nodes[0], backdrop: 'picture' }, ...merged.nodes.slice(1)] }
   expect(buildPicture({ recipe: pictured, picture: 'u' }, undefined, 400)).toMatchObject({ version: 2 })
+})
+
+const graph = {
+  version: 3,
+  output: 'out',
+  nodes: [
+    { id: 'photo', type: 'photo' },
+    { id: 'a', type: 'style', input: 'photo', style: { id: 'ascii' } },
+    { id: 'sand', type: 'image', picture: 'sand' },
+    { id: 'm', type: 'merge', inputs: [{ from: 'a' }, { from: 'sand', blend: 'multiply' }] },
+    { id: 'out', type: 'export', input: 'm', name: 'Over sand!' },
+  ],
+}
+
+it('takes a graph as the recipe that says it, and as a graph where none does', () => {
+  expect(buildPicture({ recipe: graph }, undefined, 400)).toMatchObject({ version: 1, style: { id: 'ascii' } })
+  expect(buildPicture({ recipe: graph, images: { sand: 'u' } }, undefined, 400)).toMatchObject({ version: 3 })
+  expect(() => buildPicture({ recipe: graph, columns: 90 }, undefined, 400)).toThrow('A graph is drawn as it is')
+  expect(() => buildPicture({ recipe: { ...graph, output: 'sand' } }, undefined, 400)).toThrow('nodes[2].picture: needs the picture "sand"')
+})
+
+it('tells what a graph is drawn without, and the name its export gives the file', () => {
+  expect(leftOut({ recipe: graph })).toEqual(['nodes[2].picture needs the picture "sand", which was not given, so it is left out.'])
+  expect(leftOut({ recipe: graph, images: { sand: 'u' } })).toEqual([])
+  expect(exportName({ recipe: graph })).toBe('over-sand')
+  expect(exportName({ recipe: 'riso' })).toBeUndefined()
 })

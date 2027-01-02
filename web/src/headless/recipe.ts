@@ -1,6 +1,19 @@
 /** The recipe of a job: a look or a recipe, with what the job sets on top of it. */
-import { parsePicture, parseRecipe, registry, styleAliases } from '../effects'
-import { looksIn, normalizeColor, palettes, type AnyRecipe, type ColorMode, type Param, type Recipe } from '../engine'
+import { parseGraph, parsePicture, parseRecipe, photoLooks, recipeOf, registry, styleAliases } from '../effects'
+import {
+  compile,
+  isGraph,
+  looksIn,
+  looksOf,
+  normalizeColor,
+  palettes,
+  stepsOf,
+  type ColorMode,
+  type Param,
+  type Picturable,
+  type Plan,
+  type Recipe,
+} from '../engine'
 import { looks } from '../looks'
 
 export interface Setting {
@@ -37,6 +50,8 @@ export interface Choices {
   palettes?: PaletteFile
   /** URL of the user's own background picture. */
   picture?: string
+  /** URLs of the pictures that the image nodes of a graph name. */
+  images?: Readonly<Record<string, string>>
 }
 
 type Fields = Record<string, unknown>
@@ -166,24 +181,75 @@ function apply(draft: Draft, setting: Setting, name: string | undefined): void {
   }
 }
 
-/** What a job may set on top of a recipe, none of which says which side of a merge it means. */
+/** What a job may set on top of a recipe, none of which says which style of several it means. */
 const overrides = ['preset', 'background', 'ink', 'accent', 'colorMode', 'paletteSize', 'columns', 'sets', 'palettes'] as const
 
-const mergedGiven = (given: unknown) => (given as { version?: unknown } | null | undefined)?.version === 2
+/** Whether the recipe is one of several looks, which is drawn as it is. */
+const composedGiven = (given: unknown): 'merged recipe' | 'graph' | undefined => {
+  const version = (given as { version?: unknown } | null | undefined)?.version
+  return version === 2 ? 'merged recipe' : version === 3 ? 'graph' : undefined
+}
 
 /** The recipe a job starts from: a look's, or the one that was given. */
 const givenOf = ({ recipe }: Choices): unknown => (typeof recipe === 'string' ? findLook(recipe).recipe : recipe)
 
-/** A job's recipe, which is a merged picture as it is or one look with what the job sets. */
-export function buildPicture(choices: Choices, style: string | undefined, size: number): AnyRecipe {
+const has = ({ images }: Choices) => (name: string) => images !== undefined && Object.hasOwn(images, name)
+
+/** The steps of a graph with the pictures of a job. */
+export const planOf = (graph: Picturable & { version: 3 }, choices: Choices): Plan => compile(graph, registry, parseRecipe, has(choices))
+
+/** Whether anything in a picture brings out the faces. */
+export function wantsFaces(picture: Picturable, choices: Choices): boolean {
+  if (!isGraph(picture)) return looksIn(picture).some((look) => look.faceDetail > 0)
+  return stepsOf(planOf(picture, choices).out).some(
+    (step) =>
+      (step.kind === 'look' && step.recipe.faceDetail > 0) ||
+      (step.kind === 'adjust' && step.faceDetail > 0) ||
+      (step.kind === 'blend' && step.over.some(({ mask }) => mask !== undefined && mask.faceDetail > 0)),
+  )
+}
+
+/** The recipes of every style in a picture. */
+export const sidesOf = (picture: Picturable, choices: Choices): Recipe[] =>
+  isGraph(picture) ? looksOf(planOf(picture, choices).out) : looksIn(picture)
+
+/** The styles that text and SVG can be made of: of a graph, those drawn from the photo itself. */
+export const writtenSides = (picture: Picturable, choices: Choices): Recipe[] =>
+  isGraph(picture) ? photoLooks(picture, has(choices)) : looksIn(picture)
+
+/** What a job is told of the nodes of its graph that its picture is drawn without. */
+export function leftOut(choices: Choices): string[] {
   const given = givenOf(choices)
-  if (!mergedGiven(given)) return buildRecipe(choices, style, size)
+  if (!isGraph(given)) return []
+  return planOf(parseGraph(given), choices).left.map(({ field, problem }) => `${field} ${problem}, so it is left out.`)
+}
+
+/** The name of the export node a graph ends in, as a file name may hold it. */
+export function exportName(choices: Choices): string | undefined {
+  const given = givenOf(choices)
+  if (!isGraph(given)) return
+  const { nodes, output } = parseGraph(given)
+  const node = nodes.find(({ id }) => id === output)
+  if (node?.type !== 'export') return
+  const name = node.name?.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  return name || undefined
+}
+
+/**
+ * A job's picture: a graph or a merged recipe as it is, or one look with what the job sets. A
+ * graph that a recipe can say is that recipe.
+ */
+export function buildPicture(choices: Choices, style: string | undefined, size: number): Picturable {
+  const given = givenOf(choices)
+  const composed = composedGiven(given)
+  if (!composed) return buildRecipe(choices, style, size)
   if (style !== undefined || overrides.some((key) => choices[key] !== undefined && !(Array.isArray(choices[key]) && !choices[key].length))) {
-    throw new Error('A merged recipe is drawn as it is: change its sides in the recipe instead of with options.')
+    throw new Error(`A ${composed} is drawn as it is: change its ${composed === 'graph' ? 'styles' : 'sides'} in the recipe instead of with options.`)
   }
-  const picture = parsePicture(given)
-  if (choices.picture !== undefined && !looksIn(picture).some((look) => look.backdrop === 'picture')) {
-    throw new Error('No side of the merged recipe has a picture backdrop, so the background picture would not show: set "backdrop": "picture" on the side it belongs behind.')
+  const parsed = composed === 'graph' ? parseGraph(given) : parsePicture(given)
+  const picture = isGraph(parsed) ? (recipeOf(parsed, has(choices)) ?? parsed) : parsed
+  if (choices.picture !== undefined && !sidesOf(picture, choices).some((look) => look.backdrop === 'picture')) {
+    throw new Error(`No side of the ${composed} has a picture backdrop, so the background picture would not show: set "backdrop": "picture" on the side it belongs behind.`)
   }
   return picture
 }

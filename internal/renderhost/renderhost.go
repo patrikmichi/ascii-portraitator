@@ -136,7 +136,7 @@ func (h *Host) Render(ctx context.Context, job Job) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("listen on loopback: %w", err)
 	}
-	handler := newJobHandler(strings.TrimSuffix(h.api.URL(), "/"), job.Photo, job.Mask, job.Picture)
+	handler := newJobHandler(strings.TrimSuffix(h.api.URL(), "/"), job.Photo, job.Mask, job.Picture, job.Images)
 	jobServer := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = jobServer.Serve(listener) }() // always returns an error after Close
 	defer jobServer.Close()
@@ -144,16 +144,23 @@ func (h *Host) Render(ctx context.Context, job Job) (Result, error) {
 
 	request := struct {
 		Job
-		Photo   string `json:"photo"`
-		Mask    string `json:"mask,omitempty"`
-		Picture string `json:"picture,omitempty"`
-		Result  string `json:"result"`
+		Photo   string            `json:"photo"`
+		Mask    string            `json:"mask,omitempty"`
+		Picture string            `json:"picture,omitempty"`
+		Images  map[string]string `json:"images,omitempty"`
+		Result  string            `json:"result"`
 	}{Job: job, Photo: origin + handler.photoPath, Result: origin + handler.resultPath}
 	if job.Mask != nil {
 		request.Mask = origin + handler.maskPath
 	}
 	if job.Picture != nil {
 		request.Picture = origin + handler.picturePath
+	}
+	if len(job.Images) > 0 {
+		request.Images = map[string]string{}
+		for name, path := range handler.imagePaths {
+			request.Images[name] = origin + path
+		}
 	}
 	encoded, err := json.Marshal(request)
 	if err != nil {

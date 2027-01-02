@@ -1,4 +1,21 @@
-import { createRegistry, parseMerged, parseRecipe as parse, RecipeError, type AnyRecipe, type Recipe } from '../engine'
+import {
+  createRegistry,
+  graphOf as open,
+  parseGraph as parseNodes,
+  parseMerged,
+  parseRecipe as parse,
+  recipeOf as said,
+  RecipeError,
+  type AnyRecipe,
+  type Graph,
+  type Recipe,
+  compile,
+  isGraph,
+  looksIn,
+  looksOf,
+  stepsOf,
+  type Picturable,
+} from '../engine'
 import { adjustments } from './adjust'
 import { motion } from './motion'
 import { post } from './post'
@@ -44,3 +61,29 @@ export function parsePicture(input: unknown): AnyRecipe {
   if (version !== undefined && version !== 1) throw new RecipeError('version', 'must be 1, or 2 for a merged picture')
   return parseRecipe(input)
 }
+
+/** `parseGraph` for the shipped effects, whose style nodes also take the style aliases. */
+export const parseGraph = (input: unknown): Graph => parseNodes(input, registry, parseRecipe)
+
+/** A recipe of either version as a graph that draws the same pixels. */
+export const graphOf = (recipe: AnyRecipe): Graph => open(recipe, registry, parseRecipe)
+
+/** The recipe of version 1 or 2 that draws a graph's output, when one does. */
+/** The styles of a graph's picture that are drawn from the photo itself, which text and SVG can be made of. */
+export const photoLooks = (graph: Graph, has?: (picture: string) => boolean): Recipe[] =>
+  stepsOf(compile(graph, registry, parseRecipe, has).out).flatMap((step) => (step.kind === 'look' && !step.from ? [step.recipe] : []))
+
+export const recipeOf = (graph: Graph, has?: (picture: string) => boolean): AnyRecipe | undefined =>
+  said(graph, registry, parseRecipe, has)
+
+/** A recipe of either version, or a graph that draws one picture. Throws where the input is none. */
+export function parsePicturable(input: unknown): Picturable {
+  if (!isGraph(input)) return parsePicture(input)
+  const graph = parseGraph(input)
+  compile(graph, registry, parseRecipe)
+  return graph
+}
+
+/** The recipes of the styles in a picture. */
+export const stylesIn = (picture: Picturable): Recipe[] =>
+  isGraph(picture) ? looksOf(compile(picture, registry, parseRecipe).out) : looksIn(picture)

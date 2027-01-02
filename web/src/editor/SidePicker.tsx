@@ -1,29 +1,36 @@
-/** Which side of a merged picture the settings belong to. */
+/** Which style of a picture made of several the settings belong to. */
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { branchName, type Branches } from './flow/branches'
-import { leavesOf, shownOutput } from './flow/merges'
+import type { Graph } from '../engine'
+import { namesOf } from './canvas/describe'
 
-export function SidePicker({ branches, onSelect }: { branches: Branches; onSelect(branch: number): void }) {
-  const sides = leavesOf(branches, shownOutput(branches))
+interface Props {
+  graph: Graph
+  sides: readonly string[]
+  selected: string | undefined
+  onSelect(style: string): void
+}
+
+export function SidePicker({ graph, sides, selected, onSelect }: Props) {
+  const names = namesOf(graph)
   return (
     <div className="flex flex-col gap-1 border-b px-4 py-2">
       <p id="side-picker" className="text-xs text-muted-foreground">
-        Merged picture. Settings of
+        Several styles. Settings of
       </p>
       <ToggleGroup
         aria-labelledby="side-picker"
         spacing={0}
-        className="w-full rounded-lg bg-muted p-0.5"
-        value={[String(branches.selected)]}
-        onValueChange={(next) => next[0] && onSelect(Number(next[0]))}
+        className="w-full flex-wrap rounded-lg bg-muted p-0.5"
+        value={selected ? [selected] : []}
+        onValueChange={(next) => next[0] && onSelect(next[0])}
       >
         {sides.map((id) => (
           <ToggleGroupItem
             key={id}
-            value={String(id)}
+            value={id}
             className="h-7 flex-1 rounded-md! text-xs text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground pointer-coarse:h-10"
           >
-            {branchName(branches.list.findIndex((branch) => branch.id === id))}
+            {names.get(id)!.replace(/^Style /, '')}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>

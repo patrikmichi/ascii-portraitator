@@ -16,7 +16,7 @@ import { CropStage } from './frame/CropStage'
 import { Level } from './frame/Level'
 import { drawPhoto, turnedSize } from './frame/turn'
 import type { Stroke } from './cutout/mask'
-import { fitSize, maxSize, orientation, RecipeError, type AnyRecipe, type PostStep, type Recipe, type Rect, type Turn } from '../engine'
+import { fitSize, maxSize, orientation, RecipeError, type Picturable, type PostStep, type Recipe, type Rect, type Turn } from '../engine'
 import { Dock, type DockProps } from './Dock'
 import { DropArea, type DropProps } from './DropArea'
 import type { EditorPhoto } from './photo'
@@ -118,7 +118,11 @@ interface Props extends DropProps, DockProps, TextActions, GuideActions {
   /** The settings of the branch that is edited, which the texts on the stage are of. */
   recipe: Recipe
   /** What is drawn: those settings, or the merged picture they go into. */
-  artwork: AnyRecipe
+  artwork: Picturable
+  /** Why there is no picture to draw, if there is none. */
+  lacking?: string | undefined
+  /** What the picture is drawn without. */
+  note?: string | undefined
   /** The time of the motion, which plays or stands. */
   clock: Clock
   /** Why the style's settings cannot be drawn, or undefined once they can. */
@@ -154,8 +158,17 @@ interface Props extends DropProps, DockProps, TextActions, GuideActions {
   onCropCancel(): void
 }
 
+/** Said over what a file is dragged to. */
+export function DropOverlay() {
+  return (
+    <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-xl border-2 border-ring bg-background/85 text-base font-medium">
+      Drop to open
+    </div>
+  )
+}
+
 export const Stage = memo(function Stage(props: Props) {
-  const { photo, name, recipe, artwork, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling, clock, guided, onGuide, onCancel } = props
+  const { photo, name, recipe, artwork, lacking, onStyleError, opening, dragging, brush, onBrush, onStroke, chosenText, onSight, onPick, onPlace, onCommit, onDelete, onEdit, strokes, unpainted, view, onView, onZoom, waiting, comparing, holding, cropping, turn, angling, clock, guided, onGuide, onCancel } = props
   const [viewport, box] = useBox()
   const [busy, setBusy] = useState(false)
   const [slow, setSlow] = useState(false)
@@ -171,7 +184,7 @@ export const Stage = memo(function Stage(props: Props) {
   /** Compared with the photo or zoomed into, the artwork is looked at pixel by pixel. */
   const exact = useRef(false)
   exact.current = comparing || view.zoom !== undefined
-  const moving = moves(artwork)
+  const moving = lacking === undefined && moves(artwork)
   const seconds = secondsOf(artwork)
   const playing = usePlaying(clock) && moving
   const held = useHeldTime(clock)
@@ -256,7 +269,7 @@ export const Stage = memo(function Stage(props: Props) {
   const region = part && JSON.stringify(part)
 
   // The crop overlay hides the artwork, which is drawn once for the crop that is kept.
-  const covered = cropping !== undefined
+  const covered = cropping !== undefined || lacking !== undefined
   const request = useCallback(() => {
     if (!photo || !size || covered || playing) return
     // The settings are judged anew. A failure stays until a rendering succeeds.
@@ -463,6 +476,17 @@ export const Stage = memo(function Stage(props: Props) {
       <div className={photo ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         {photo && props.introducing && <SampleBar onOpen={props.onOpen} onClose={props.onDismissIntro} />}
         <div className="relative min-h-0 flex-1 px-7 pt-7 pb-3 narrow:p-3 short:p-2.5">
+          {lacking !== undefined && !cropping && (
+            <div role="status" className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 bg-canvas p-6 text-center">
+              <p className="text-sm font-medium">Nothing to draw yet</p>
+              <p className="max-w-sm text-sm text-muted-foreground">{lacking}</p>
+            </div>
+          )}
+          {props.note && !lacking && !cropping && (
+            <p role="status" className="absolute inset-x-3 bottom-3 z-10 mx-auto w-fit rounded-md border bg-background px-3 py-1.5 text-xs">
+              {props.note}
+            </p>
+          )}
           {compared && placed && seen && shown && !cropping && (
             <div className="pointer-events-none absolute inset-x-7 top-7 bottom-3 z-10 narrow:inset-3 short:inset-2.5">
               <CompareDivider
@@ -602,11 +626,7 @@ export const Stage = memo(function Stage(props: Props) {
           {opening ? 'Opening photo…' : 'Rendering…'}
         </p>
       )}
-      {photo && dragging && (
-        <div className="pointer-events-none absolute inset-3 flex items-center justify-center rounded-xl border-2 border-foreground bg-background/85 text-base font-medium">
-          Drop to open
-        </div>
-      )}
+      {photo && dragging && <DropOverlay />}
       {photo && problem === 'refused' && !shown && !opening && (
         <Alert variant="destructive" className="absolute inset-x-3 bottom-20 mx-auto w-auto max-w-md shadow-lg">
           <AlertTitle>The preview could not be drawn.</AlertTitle>

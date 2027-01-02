@@ -10,7 +10,7 @@ import (
 
 func TestJobURLs(t *testing.T) {
 	const page = "http://127.0.0.1:1234"
-	handler := newJobHandler(page, []byte("photo"), []byte("mask"), nil)
+	handler := newJobHandler(page, []byte("photo"), []byte("mask"), nil, map[string][]byte{"a b/c": []byte("sand"), "z": []byte("sea")})
 	server := httptest.NewServer(handler)
 	defer server.Close()
 
@@ -35,7 +35,7 @@ func TestJobURLs(t *testing.T) {
 		return res.StatusCode, string(got)
 	}
 
-	for _, input := range []struct{ path, want string }{{handler.photoPath, "photo"}, {handler.maskPath, "mask"}} {
+	for _, input := range []struct{ path, want string }{{handler.photoPath, "photo"}, {handler.maskPath, "mask"}, {handler.imagePaths["a b/c"], "sand"}, {handler.imagePaths["z"], "sea"}} {
 		if code, body := request("GET", input.path, ""); code != http.StatusOK || body != input.want {
 			t.Errorf("%s: %d %q", input.want, code, body)
 		}
@@ -62,7 +62,7 @@ func TestJobURLs(t *testing.T) {
 	if got, ok := handler.take("ascii.png"); !ok || string(got) != "image" {
 		t.Errorf("stored result: %q, %v", got, ok)
 	}
-	other := newJobHandler(page, nil, nil, nil)
+	other := newJobHandler(page, nil, nil, nil, nil)
 	if other.photoPath == handler.photoPath {
 		t.Error("two jobs share a URL")
 	}

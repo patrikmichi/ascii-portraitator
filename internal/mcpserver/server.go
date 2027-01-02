@@ -92,7 +92,9 @@ type options struct {
 	FlipY       bool     `json:"flip_y"`
 	Straighten  float64  `json:"straighten"`
 	Picture     string   `json:"picture"`
-	Preview     *bool    `json:"preview"`
+	// Images are paths of the pictures that the image nodes of a graph name.
+	Images  map[string]string `json:"images"`
+	Preview *bool             `json:"preview"`
 }
 
 type request struct {
@@ -157,6 +159,14 @@ func (s *Server) job(args request) (renderhost.Job, error) {
 	}
 	if o.Picture != "" {
 		if job.Picture, err = s.workspace.read(o.Picture); err != nil {
+			return job, err
+		}
+	}
+	for name, path := range o.Images {
+		if job.Images == nil {
+			job.Images = map[string][]byte{}
+		}
+		if job.Images[name], err = s.workspace.read(path); err != nil {
 			return job, err
 		}
 	}

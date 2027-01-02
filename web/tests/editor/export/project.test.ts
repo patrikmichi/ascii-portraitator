@@ -1,7 +1,8 @@
-import { renumbered } from '../../../src/editor/flow/positions'
+import { renumbered } from '../../../src/editor/document/old'
 import { inflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { pictureSize, readProject, writeProject, type Decode } from '../../../src/editor/project/file'
+import { pictureSize } from '../../../src/bitmap'
+import { readProject, writeProject, type Decode } from '../../../src/editor/project/file'
 import { parseRecipe } from '../../../src/effects'
 import { checkCrop, type Bitmap } from '../../../src/engine'
 import { encodePng } from '../../../src/export'
@@ -41,6 +42,17 @@ const png = async (image: Bitmap) => `data:image/png;base64,${Buffer.from(await 
 
 const file = (content: unknown) => new Blob([JSON.stringify(content)])
 
+/** A PNG that only claims a size, with no pixels behind it. */
+const claimed = (width: number, height: number) => {
+  const bytes = Buffer.alloc(33)
+  bytes.write('\x89PNG\r\n\x1a\n', 'latin1')
+  bytes.writeUInt32BE(13, 8)
+  bytes.write('IHDR', 12, 'latin1')
+  bytes.writeUInt32BE(width, 16)
+  bytes.writeUInt32BE(height, 20)
+  return bytes
+}
+
 describe('projects', () => {
   const image = picture(200, 100, (x, y) => [x, y, 7, 255])
   const mask = { width: 200, height: 100, data: Uint8Array.from({ length: 20_000 }, (_, i) => i % 256) }
@@ -76,6 +88,27 @@ describe('projects', () => {
     const saved = { name: 'me.jpg', mask: undefined, cutout: false, frame: undefined, picture: own, recipe }
     const opened = await readProject(await writeProject(image, saved), decode)
     expect(opened.picture!.data).toEqual(own.data)
+  })
+
+  it('say that a background picture that cannot be read is left out, and open without it', async () => {
+    const saved = JSON.parse(await (await writeProject(image, { name: 'me.jpg', mask: undefined, cutout: false, frame: undefined, recipe })).text())
+    const background = `data:image/png;base64,${claimed(30_000, 30_000).toString('base64')}`
+    const opened = await readProject(file({ ...saved, picture: background }), decode)
+    expect(opened.picture).toBeUndefined()
+    expect(opened.pictureLeftOut).toBe(true)
+    expect((await readProject(file(saved), decode)).pictureLeftOut).toBeUndefined()
+  })
+
+  it('decode pictures of any shape that is within what is held, as a reload does', async () => {
+    const saved = JSON.parse(await (await writeProject(image, { name: 'me.jpg', mask: undefined, cutout: false, frame: undefined, recipe })).text())
+    const strip = `data:image/png;base64,${claimed(9000, 64).toString('base64')}`
+    let decoded = 0
+    const counted: Decode = async (blob) => {
+      decoded++
+      return blob.size < 100 ? { width: 1, height: 1, data: new Uint8ClampedArray(4) } : decode(blob)
+    }
+    await readProject(file({ ...saved, picture: strip }), counted)
+    expect(decoded).toBe(2)
   })
 
   it('open with a crop too large to draw brought within what the renderer takes', async () => {
@@ -153,41 +186,17 @@ describe('projects', () => {
     expect(opened.frame!.crop).toEqual({ x: 50, y: 0, width: 100, height: 100 })
   })
 
-  it('open with every branch, its switched off effects and the places of the nodes', async () => {
-    const other = parseRecipe({ version: 1, style: { id: 'dither' } })
-    const bypassed = parseRecipe({ version: 1, style: { id: 'ascii' }, post: [{ id: 'grain' }] }).post
-    const saved = {
-      name: 'me.jpg',
-      mask: undefined,
-      cutout: false,
-      frame: undefined,
-      recipe: other,
-      branches: { branches: [recipe, other], selected: 1, bypassed: [[...bypassed], []] },
-      positions: { '2:output': { x: 40, y: -8 } },
-    }
-    const written = await writeProject(image, saved)
-    expect(JSON.parse(await written.text()).version).toBe(3)
-    const { photo: _, ...opened } = await readProject(written, decode)
-    expect(opened).toEqual(saved)
-  })
-
-  it('stay version 2 with one branch', async () => {
-    const saved = { name: 'me.jpg', mask: undefined, cutout: false, frame: undefined, recipe, branches: { branches: [recipe], selected: 0 } }
-    const written = JSON.parse(await (await writeProject(image, saved)).text())
-    expect(written.version).toBe(2)
-    expect(written.branches).toBeUndefined()
-  })
-
   const single = { name: 'me.jpg', mask: undefined, cutout: false, frame: undefined, recipe }
 
-  it('keep the switched off effects and the places of the nodes of one branch', async () => {
+  it('keep the switched off effects and the places of the nodes of one recipe', async () => {
     const bypassed = parseRecipe({ version: 1, style: { id: 'ascii' }, post: [{ id: 'grain' }] }).post
-    const saved = { ...single, branches: { branches: [recipe], selected: 0, bypassed: [bypassed] }, positions: { '1:output': { x: 40, y: -8 } } }
-    const written = await writeProject(image, saved)
+    const positions = { '1:output': { x: 40, y: -8 } }
+    const written = await writeProject(image, { ...single, bypassed, positions })
     // Still a version 2 file: who does not know these two fields draws the same picture.
-    expect(JSON.parse(await written.text())).toMatchObject({ version: 2, bypassed, positions: saved.positions })
-    const { photo: _, ...opened } = await readProject(written, decode)
-    expect(opened).toEqual(saved)
+    expect(JSON.parse(await written.text())).toMatchObject({ version: 2, bypassed, positions })
+    const opened = await readProject(written, decode)
+    expect(opened.branches).toMatchObject({ branches: [recipe], selected: 0, bypassed: [bypassed] })
+    expect(opened.positions).toEqual(positions)
   })
 
   it('of version 2 open with fields they do not know', async () => {
@@ -206,7 +215,8 @@ describe('projects', () => {
     for (const [content, reason] of [
       ['not json', 'damaged'],
       [{ ...good, format: 'other' }, 'damaged'],
-      [{ ...good, version: 5 }, 'newer version'],
+      [{ ...good, version: 6 }, 'newer version'],
+      [{ ...good, version: 5 }, 'cannot draw'],
       [{ ...good, version: 4 }, 'cannot draw'],
       [{ ...good, version: 3 }, 'cannot draw'],
       [{ ...good, version: 3, branches: [good.recipe, good.recipe], selected: 0, positions: { photo: { x: 'left' } } }, 'cannot draw'],
@@ -221,23 +231,28 @@ describe('projects', () => {
 })
 
 describe('the size of a picture', () => {
-  /** A PNG and a JPEG that only claim to be huge. */
-  const png = (width: number, height: number) => {
-    const bytes = Buffer.alloc(33)
-    bytes.write('\x89PNG\r\n\x1a\n', 'latin1')
-    bytes.writeUInt32BE(13, 8)
-    bytes.write('IHDR', 12, 'latin1')
-    bytes.writeUInt32BE(width, 16)
-    bytes.writeUInt32BE(height, 20)
-    return bytes
-  }
+  /** A JPEG that only claims a size, as `claimed` does a PNG. */
   const jpeg = (width: number, height: number) => {
     const size = [height >> 8, height & 255, width >> 8, width & 255]
     return Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc2, 0, 11, 8, ...size, 1, 1, 0x11, 0])
   }
 
+  it('is read from the header of each kind of WebP', async () => {
+    const webp = (kind: string, write: (bytes: Buffer) => void) => {
+      const bytes = Buffer.alloc(30)
+      bytes.write('RIFF', 0, 'latin1')
+      bytes.write(`WEBP${kind}`, 8, 'latin1')
+      write(bytes)
+      return new Blob([bytes])
+    }
+    const size = { width: 9000, height: 64 }
+    expect(await pictureSize(webp('VP8 ', (bytes) => (bytes.writeUInt16LE(9000, 26), bytes.writeUInt16LE(64, 28))))).toEqual(size)
+    expect(await pictureSize(webp('VP8L', (bytes) => bytes.writeUInt32LE(8999 + 63 * 0x4000, 21)))).toEqual(size)
+    expect(await pictureSize(webp('VP8X', (bytes) => (bytes.writeUIntLE(8999, 24, 3), bytes.writeUIntLE(63, 27, 3))))).toEqual(size)
+  })
+
   it('is read from the header of a PNG and of a JPEG', async () => {
-    expect(await pictureSize(new Blob([png(30_000, 20)]))).toEqual({ width: 30_000, height: 20 })
+    expect(await pictureSize(new Blob([claimed(30_000, 20)]))).toEqual({ width: 30_000, height: 20 })
     expect(await pictureSize(new Blob([jpeg(640, 480)]))).toEqual({ width: 640, height: 480 })
     expect(await pictureSize(new Blob(['GIF89a']))).toBeUndefined()
   })
@@ -248,7 +263,7 @@ describe('the size of a picture', () => {
       decoded++
       return { width: 1, height: 1, data: new Uint8ClampedArray(4) }
     }
-    for (const [type, bytes] of [['png', png(30_000, 30_000)], ['jpeg', jpeg(60_000, 4)]] as const) {
+    for (const [type, bytes] of [['png', claimed(30_000, 30_000)], ['jpeg', jpeg(60_000, 4)]] as const) {
       const project = file({
         format: 'ascii-portraitator',
         version: 2,

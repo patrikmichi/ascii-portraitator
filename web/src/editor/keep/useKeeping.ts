@@ -49,18 +49,18 @@ export function useKeeping(session: Session, state: State | undefined, latest: (
       {
         holds: session.holds,
         held: (id) => void (session.holds = id),
-        ...(work && { sent: { photo: { blob: work.work.photo, id: work.id }, picture: work.work.doc.picture?.file } }),
+        ...(work && { sent: { photo: { blob: work.work.photo, id: work.id }, picture: work.work.doc.picture?.file, pictures: work.work.pictures && Object.keys(work.work.pictures).join() } }),
       },
     )
     setKeepers((count) => count + 1)
     return () => void (keeper.current = undefined)
   }, [db, owner, blocked, read, session])
 
-  const { photo, name, mask, cutout, doc, positions } = state ?? {}
+  const { photo, name, mask, cutout, doc, pictures } = state ?? {}
   useEffect(() => {
     if (state) keeper.current?.save(state)
     // The object is new at every render; what it holds says whether there is anything to write.
-  }, [keepers, photo, name, mask, cutout, doc, positions])
+  }, [keepers, photo, name, mask, cutout, doc, pictures])
 
   const now = useRef(latest)
   useEffect(() => void (now.current = latest))

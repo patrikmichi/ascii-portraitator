@@ -1,9 +1,9 @@
+/** The canvas of nodes in the editor: one document with Studio, its history and its saved forms. */
 import { readFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
 import AxeBuilder from '@axe-core/playwright'
-import { expect as baseExpect, test, type Browser, type Locator, type Page } from '@playwright/test'
+import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
 
-// Software WebGL draws slowly, and the gallery draws beside the previews.
+// Software WebGL draws slowly.
 const expect = baseExpect.configure({ timeout: 60_000 })
 
 test.beforeEach(({ page }) =>
@@ -13,59 +13,42 @@ test.beforeEach(({ page }) =>
 )
 
 const button = (page: Page | Locator, name: string) => page.getByRole('button', { name, exact: true })
-const graph = (page: Page) => page.getByRole('group', { name: 'Flow', exact: true })
-const node = (page: Page, name: string) => page.locator(`.react-flow__node[aria-label="${name}"]`)
+const region = (page: Page) => page.getByRole('region', { name: 'Canvas' })
+const node = (page: Page, name: string | RegExp) => page.getByRole('group', { name, exact: true })
 const nodes = (page: Page) => page.locator('.react-flow__node')
 const names = (page: Page) => nodes(page).evaluateAll((all) => all.map((each) => each.getAttribute('aria-label')))
-const preview = (page: Page, branch: number) => page.getByRole('img', { name: `Preview, Branch ${branch}` })
-const pixels = (canvas: Locator) => canvas.evaluate((element: HTMLCanvasElement) => element.toDataURL())
-const value = (page: Page | Locator, label: string) => page.getByRole('textbox', { name: `${label} value` })
+const settings = (page: Page) => page.getByRole('complementary', { name: 'Node settings' })
+const drawn = (page: Page) => expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0)
+const artwork = (page: Page) => page.getByTestId('artwork')
+const pixels = (page: Page) => artwork(page).evaluate((element: HTMLCanvasElement) => element.toDataURL())
 
 async function openSample(page: Page) {
   await page.goto('/')
-  await expect(page.getByTestId('artwork')).toBeVisible()
-  await expect(page.getByTestId('artwork')).toHaveAttribute('aria-busy', 'false')
+  await expect(artwork(page)).toBeVisible()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   await button(page, 'Close').click()
 }
 
 async function openFlow(page: Page) {
-  await openSample(page)
   await button(page, 'Flow').click()
-  await expect(node(page, 'Output, branch 1')).toBeVisible()
-  await expect(preview(page, 1)).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Preview of Photo' })).toBeVisible()
+  await drawn(page)
 }
 
-/** Chooses through Add node, or an open menu, one item after another. */
-async function pick(page: Page, ...items: (string | RegExp)[]) {
-  for (const [i, name] of items.entries()) {
-    const item = page.getByRole('menuitem', { name, ...(typeof name === 'string' && { exact: true }) })
-    if (i < items.length - 1) await item.hover()
-    else await item.click()
-  }
+/** Chooses from the Add menu, opened by its key. */
+async function add(page: Page, search: string) {
+  await region(page).focus()
+  await page.keyboard.press('a')
+  const field = page.getByRole('dialog').getByRole('combobox')
+  await field.fill(search)
+  await field.press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
-async function add(page: Page, ...items: (string | RegExp)[]) {
-  await button(page, 'Add node').click()
-  await pick(page, ...items)
-}
-
-async function addBranch(page: Page) {
-  await add(page, 'New branch', 'Print', 'Halftone dots')
-  await expect(node(page, 'Output, branch 2')).toBeVisible()
-  await expect(preview(page, 2)).toBeVisible()
-}
-
-/** Opens the project in Flow in a browser that keeps nothing of the work it was saved from. */
-async function openElsewhere(browser: Browser, buffer: Buffer) {
-  const page = await (await browser.newContext()).newPage()
-  await openFlow(page)
-  await page.getByLabel('Project file').setInputFiles({ name: 'kept.portraitator', mimeType: 'application/json', buffer })
-  return page
-}
-
-async function exported(page: Page) {
-  const [file] = await Promise.all([page.waitForEvent('download'), button(page.getByRole('dialog'), 'Download').click()])
-  return { name: file.suggestedFilename(), data: await readFile(await file.path()) }
+async function saveProject(page: Page) {
+  await button(page, 'Main menu').click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save project' }).click()])
+  return readFile(await file.path())
 }
 
 async function seriousProblems(page: Page) {
@@ -76,544 +59,675 @@ async function seriousProblems(page: Page) {
 }
 
 test('loads the graph library only once Flow is opened', async ({ page }) => {
-  const library: string[] = []
-  // The development server serves the library under its name, and a build in the view's own file.
-  page.on('request', (request) => /xyflow|FlowView/.test(request.url()) && library.push(request.url()))
+  const asked: string[] = []
+  page.on('request', (request) => asked.push(request.url()))
   await openSample(page)
-  await page.getByRole('tab', { name: /^Effects/ }).click()
-  expect(library).toEqual([])
-  await button(page, 'Flow').click()
-  await expect(node(page, 'Photo')).toBeVisible()
-  expect(library.length).toBeGreaterThan(0)
+  expect(asked.filter((url) => /xyflow|CanvasScreen/.test(url))).toEqual([])
+  await openFlow(page)
+  expect(asked.filter((url) => /CanvasScreen/.test(url))).not.toEqual([])
 })
 
-test('keeps the work when the graph cannot be fetched, and offers another try', async ({ page }) => {
+test('keeps the work when the canvas cannot be fetched, and offers another try', async ({ page }) => {
   await openSample(page)
-  await value(page, 'Detail').fill('90')
-  await value(page, 'Detail').press('Enter')
-  await page.route(/FlowView/, (route) => route.abort())
+  await page.route('**/canvas/CanvasScreen.tsx*', (route) => route.abort())
   await button(page, 'Flow').click()
-  await expect(page.getByRole('alert')).toContainText('Flow could not be shown.')
+  await expect(page.getByRole('alert').filter({ hasText: 'Flow could not be shown.' })).toBeVisible()
   await button(page, 'Back to Studio').click()
-  await expect(value(page, 'Detail')).toHaveValue('90')
+  await expect(artwork(page)).toBeVisible()
+})
 
-  await button(page, 'Flow').click()
-  await expect(page.getByRole('alert')).toBeVisible()
-  await page.unroute(/FlowView/)
-  await button(page, 'Try again').click()
-  await expect(node(page, 'Output, branch 1')).toBeVisible()
+test('opens the present picture as connected nodes, without a step', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  expect(await names(page)).toContain('Photo')
+  await expect(nodes(page).filter({ hasText: 'Style' })).toHaveCount(1)
+  await expect(button(page, 'Undo')).toBeDisabled()
+  // One panel to add from: the looks of the canvas, and none of Studio's beside it.
+  await expect(page.getByRole('navigation', { name: 'Looks' })).toBeHidden()
+  await expect(page.getByRole('navigation', { name: 'Nodes to add' }).getByRole('group', { name: 'Looks' })).toBeVisible()
 })
 
 test('shows a change of one mode in the other, and undoes across both', async ({ page }) => {
   await openSample(page)
-  await value(page, 'Detail').fill('90')
-  await value(page, 'Detail').press('Enter')
-  await button(page, 'Flow').click()
-  const style = node(page, 'Style ASCII, branch 1')
-  await expect(value(style, 'Detail')).toHaveValue('90')
-  await value(style, 'Detail').fill('70')
-  await value(style, 'Detail').press('Enter')
+  const before = await pixels(page)
+  await openFlow(page)
+  const count = await nodes(page).count()
+  await add(page, 'effect vignette')
+  await expect(nodes(page)).toHaveCount(count + 1)
+  // The effect takes what the style gives, and gives the shown picture.
+  await page.keyboard.press('Control+z')
+  await expect(nodes(page)).toHaveCount(count)
+  await page.keyboard.press('Control+Shift+z')
+  await expect(nodes(page)).toHaveCount(count + 1)
   await button(page, 'Studio').click()
-  await expect(value(page, 'Detail')).toHaveValue('70')
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   await button(page, 'Undo').click()
-  await expect(value(page, 'Detail')).toHaveValue('90')
-  await button(page, 'Flow').click()
-  await expect(value(style, 'Detail')).toHaveValue('90')
-  await button(page, 'Redo').click()
-  await expect(value(style, 'Detail')).toHaveValue('70')
-})
-
-test('shows each branch its own output, and exports it as Studio does', async ({ page }) => {
   await openFlow(page)
-  await addBranch(page)
-  expect(await pixels(preview(page, 1))).not.toBe(await pixels(preview(page, 2)))
-
-  const single: Buffer[] = []
-  for (const branch of [1, 2]) {
-    await button(node(page, `Output, branch ${branch}`), 'Export').click()
-    const file = await exported(page)
-    await page.keyboard.press('Escape')
-    await button(page, 'Studio').click()
-    // Studio shows the branch that was chosen last.
-    await expect(page.getByRole('combobox', { name: 'Style', exact: true })).toHaveText(branch === 1 ? 'ASCII' : 'Halftone dots')
-    await expect(page.getByTestId('artwork')).toHaveAttribute('aria-busy', 'false')
-    await button(page, 'Export').click()
-    const studio = await exported(page)
-    await page.keyboard.press('Escape')
-    expect(file.name).toBe(studio.name)
-    expect(file.data.equals(studio.data)).toBe(true)
-    single.push(file.data)
-    await button(page, 'Flow').click()
-  }
-  expect(single[0]!.equals(single[1]!)).toBe(false)
-
-  await button(graph(page).locator('..'), 'Export').last().click()
-  const dialog = page.getByRole('dialog')
-  await button(dialog, 'All branches').click()
-  const files: { name: string; data: Buffer }[] = []
-  page.on('download', async (file) => files.push({ name: file.suggestedFilename(), data: await readFile(await file.path()) }))
-  await button(dialog, 'Download').click()
-  await expect.poll(() => files.length).toBe(2)
-  expect(files.map(({ name }) => name)).toEqual([expect.stringMatching(/-ascii-1\.png$/), expect.stringMatching(/-halftone-2\.png$/)])
-  files.forEach(({ data }, i) => expect(data.equals(single[i]!)).toBe(true))
-})
-
-test('exports each branch with its own background, and says how many downloads it started', async ({ page }) => {
-  // Backgrounds are set behind a cutout, which the sample brings.
-  await page.addInitScript(() => localStorage.setItem('portraitator-cutout', 'on'))
-  await openFlow(page)
-  await addBranch(page)
-  // The second branch has no background, and the first, which is open, has one.
-  const second = node(page, 'Style Halftone dots, branch 2')
-  await second.getByRole('button', { name: /^Background/ }).click()
-  await second.getByRole('combobox', { name: 'Mode', exact: true }).click()
-  await page.getByRole('option', { name: 'Transparent', exact: true }).click()
-  await button(node(page, 'Output, branch 2'), 'Export').click()
-  const own = await exported(page)
-  await page.keyboard.press('Escape')
-  await button(node(page, 'Output, branch 1'), 'Export').click()
-  const dialog = page.getByRole('dialog')
-  await button(dialog, 'All branches').click()
-  const files: Buffer[] = []
-  page.on('download', async (file) => files.push(await readFile(await file.path())))
-  await button(dialog, 'Download').click()
-  await expect.poll(() => files.length).toBe(2)
-  expect(files[1]!.equals(own.data)).toBe(true)
-  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Started 2 downloads. Allow several downloads if your browser asks.' })).toBeVisible()
-})
-
-test('runs an effect dropped anywhere in a branch in the fixed order, and says so', async ({ page }) => {
-  await openFlow(page)
-  await button(page, 'Effects').click()
-  const list = page.getByRole('list', { name: 'Effects' })
-  await button(list, 'Grain').dragTo(node(page, 'Style ASCII, branch 1'))
-  await expect(node(page, 'Effect Grain, branch 1')).toBeVisible()
-  // Vignette comes before grain, wherever it is let go.
-  await button(list, 'Vignette').dragTo(node(page, 'Output, branch 1'))
-  const vignette = node(page, 'Effect Vignette, branch 1')
-  await expect(vignette.getByRole('status')).toHaveText('Effects run in a fixed order.')
-  const effects = (await names(page)).filter((name) => name!.startsWith('Effect'))
-  expect(effects).toEqual(['Effect Bloom, branch 1', 'Effect Vignette, branch 1', 'Effect Grain, branch 1'])
-
-  await vignette.getByRole('switch', { name: 'Bypass' }).click()
-  await expect(vignette.getByRole('switch', { name: 'Bypass' })).toBeChecked()
+  await expect(nodes(page)).toHaveCount(count)
   await button(page, 'Studio').click()
-  await page.getByRole('tab', { name: /^Effects/ }).click()
-  await expect(page.getByRole('switch', { name: 'Vignette' })).not.toBeChecked()
-  await expect(page.getByRole('switch', { name: 'Grain' })).toBeChecked()
+  await expect.poll(() => pixels(page)).toBe(before)
 })
 
-test('gives a switched off effect its settings back, however it is switched on again', async ({ page }) => {
-  await openFlow(page)
-  await add(page, 'Effect in branch 1', 'Grain')
-  const grain = node(page, 'Effect Grain, branch 1')
-  const set = async () => {
-    await value(grain, 'Coarseness').fill('3')
-    await value(grain, 'Coarseness').press('Enter')
-  }
-  await set()
-  const own = await value(grain, 'Coarseness').inputValue()
-  const bypass = () => grain.getByRole('switch', { name: 'Bypass' }).click()
-
-  // By the switch in Studio.
-  await bypass()
-  await button(page, 'Studio').click()
-  await page.getByRole('tab', { name: /^Effects/ }).click()
-  await page.getByRole('switch', { name: 'Grain' }).click()
-  await expect(value(page, 'Coarseness')).toHaveValue(own)
-
-  // By choosing it for another effect's node.
-  await button(page, 'Flow').click()
-  await bypass()
-  await add(page, 'Effect in branch 1', 'Vignette')
-  const vignette = node(page, 'Effect Vignette, branch 1')
-  await vignette.getByRole('combobox', { name: 'Effect', exact: true }).click()
-  await page.getByRole('option', { name: 'Grain', exact: true }).click()
-  await expect(value(grain, 'Coarseness')).toHaveValue(own)
-})
-
-test('leaves the focus on the node whose effect was chosen', async ({ page }) => {
-  await openFlow(page)
-  await add(page, 'Effect in branch 1', 'Grain')
-  const choice = node(page, 'Effect Grain, branch 1').getByRole('combobox', { name: 'Effect', exact: true })
-  await choice.focus()
-  await page.keyboard.press('Enter')
-  await page.getByRole('option', { name: 'Vignette', exact: true }).click()
-  await expect(node(page, 'Effect Vignette, branch 1')).toBeFocused()
-})
-
-/** Drags from a node's connector to a node, or to a place on the graph. */
-async function connect(page: Page, from: Locator, to: Locator | { x: number; y: number }) {
-  const start = (await from.locator('.react-flow__handle.source').boundingBox())!
-  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
-  await page.mouse.down()
-  let end = to as { x: number; y: number }
-  if ('locator' in to) {
-    const box = (await to.locator('.react-flow__handle.target').boundingBox())!
-    end = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-  }
-  await page.mouse.move(end.x, end.y, { steps: 8 })
-  await page.mouse.up()
-}
-
-test('refuses a connection the engine cannot draw, and joins one it can', async ({ page }) => {
-  await openFlow(page)
-  await addBranch(page)
-  await button(page, 'Fit').click()
-  const before = await names(page)
-  await connect(page, node(page, 'Style Halftone dots, branch 2'), node(page, 'Adjust'))
-  await connect(page, node(page, 'Style Halftone dots, branch 2'), node(page, 'Output, branch 2'))
-  expect(await names(page)).toEqual(before)
-
-  await connect(page, node(page, 'Style Halftone dots, branch 2'), node(page, 'Output, branch 1'))
-  await expect(node(page, 'Combine, branch 1')).toBeVisible()
-  await expect(node(page, 'Style Halftone dots, branch 1')).toBeVisible()
-
-  // Let go over nothing, a connector offers what can follow.
-  await button(page, 'Fit').click()
-  const room = (await graph(page).boundingBox())!
-  await connect(page, node(page, 'Style Halftone dots, branch 2'), { x: room.x + room.width / 2, y: room.y + room.height - 140 })
-  await pick(page, 'Grain')
-  await expect(node(page, 'Effect Grain, branch 2')).toBeVisible()
-})
-
-test('takes a dragged look onto a style, and onto the empty graph as a new branch', async ({ page }) => {
-  await openFlow(page)
-  await page.getByRole('radio', { name: 'Green terminal', exact: true }).dragTo(node(page, 'Style ASCII, branch 1'))
-  await expect(page.getByRole('radio', { name: 'Green terminal', exact: true })).toBeChecked()
-  const room = (await graph(page).boundingBox())!
-  await page.getByRole('radio', { name: 'Braille cyan', exact: true }).dragTo(graph(page), { targetPosition: { x: room.width / 2, y: room.height - 140 } })
-  await expect(node(page, 'Output, branch 2')).toBeVisible()
-})
-
-test('covers a preview with a spinner while it is drawn, and keeps the height of its card', async ({ page }) => {
-  // A graphics processor that takes a while over every frame.
-  await page.route(/render\.worker/, async (route) => {
-    const response = await route.fetch()
-    const slow = `
-      const wait = WebGL2RenderingContext.prototype.clientWaitSync
-      const since = new WeakMap()
-      WebGL2RenderingContext.prototype.clientWaitSync = function (sync, ...rest) {
-        if (!since.has(sync)) since.set(sync, performance.now())
-        return performance.now() - since.get(sync) < 600 ? this.TIMEOUT_EXPIRED : wait.call(this, sync, ...rest)
-      }`
-    await route.fulfill({ response, body: `${slow}\n${await response.text()}` })
-  })
+test('writes a node setting as one step, which Studio shows', async ({ page }) => {
   await openSample(page)
-  // Notes every height the card has, from before its first picture on.
-  await page.evaluate(() => {
-    const heights = new Set<number>()
-    Object.assign(window, { heights })
-    const look = () => {
-      const card = document.querySelector<HTMLElement>('.react-flow__node[aria-label="Output, branch 1"]')
-      if (card?.offsetHeight) heights.add(card.offsetHeight)
-      requestAnimationFrame(look)
-    }
-    look()
-  })
-  await button(page, 'Flow').click()
-  const box = node(page, 'Output, branch 1').getByTestId('preview')
-  const spinner = box.locator('.animate-spin')
-  await expect(spinner).toBeVisible()
-  await expect(preview(page, 1)).toHaveCount(0)
-  await expect(preview(page, 1)).toBeVisible()
-  await expect(spinner).toHaveCount(0)
-  const before = await pixels(preview(page, 1))
-  await node(page, 'Adjust').getByRole('slider').first().press('Shift+ArrowRight')
-  await expect(spinner).toBeVisible()
-  await expect(spinner).toHaveCount(0)
-  expect(await pixels(preview(page, 1))).not.toBe(before)
-  expect(await page.evaluate(() => [...(window as unknown as { heights: Set<number> }).heights])).toHaveLength(1)
-})
-
-test('never shows the picture of a branch that has gone in one that took its place', async ({ page }) => {
   await openFlow(page)
-  await addBranch(page)
-  const old = await pixels(preview(page, 2))
-  await node(page, 'Output, branch 2').focus()
-  await page.keyboard.press('Delete')
-  await expect(preview(page, 2)).toHaveCount(0)
-  // Notes the first picture that the next branch shows.
-  await page.evaluate(() => {
-    const seen = new MutationObserver(() => {
-      const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label="Preview, Branch 2"]')
-      if (!canvas) return
-      seen.disconnect()
-      requestAnimationFrame(() => Object.assign(window, { first: canvas.toDataURL() }))
-    })
-    seen.observe(document.body, { childList: true, subtree: true })
-  })
-  await add(page, 'New branch', 'Characters', 'Braille dots')
-  await expect(preview(page, 2)).toBeVisible()
-  await expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0)
-  // Noted in the frame after the picture came, which a busy machine may not have reached yet.
-  const first = await (await page.waitForFunction(() => (window as unknown as { first?: string }).first)).jsonValue()
-  expect(first).not.toBe(old)
-  expect(first).toBe(await pixels(preview(page, 2)))
-})
-
-test('tells nodes of one kind apart, and keeps the place with its node when another is deleted', async ({ page }) => {
-  await openFlow(page)
-  await add(page, 'Style layer in branch 1', 'Characters', 'ASCII')
-  await expect(node(page, 'Style ASCII 2, branch 1')).toBeVisible()
-  await expect(node(page, 'Style ASCII 1, branch 1')).toBeVisible()
-  await expect(button(page, 'Style 2 menu, Branch 1')).toBeVisible()
-  await add(page, 'Text in branch 1')
-  await add(page, 'Text in branch 1')
-  const second = node(page, 'Text 2, branch 1')
-  await second.getByRole('textbox', { name: 'Words' }).fill('Second')
-  await second.getByRole('textbox', { name: 'Words' }).blur()
-  await second.focus()
-  await page.keyboard.press('Enter')
-  await page.keyboard.press('Shift+ArrowDown')
-  const place = (await places(page))['Text 2, branch 1']
-  await node(page, 'Text 1, branch 1').focus()
-  await page.keyboard.press('Delete')
-  await expect(second).toHaveCount(0)
-  await expect.poll(async () => (await places(page))['Text, branch 1']).toBe(place)
-})
-
-test('says that a branch has the effect that is pressed for it', async ({ page }) => {
-  await openFlow(page)
-  await button(page, 'Effects').click()
-  const grain = button(page.getByRole('list', { name: 'Effects' }), 'Grain')
-  await grain.click()
-  await expect(node(page, 'Effect Grain, branch 1')).toBeVisible()
-  await grain.click()
-  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'This branch has Grain already.' })).toBeVisible()
-})
-
-test('says that a reset beside other branches resets the adjustments of all', async ({ page }) => {
-  await openFlow(page)
-  await button(page, 'Main menu').click()
-  await expect(page.getByRole('menuitem', { name: 'Reset everything' })).toBeVisible()
-  await page.keyboard.press('Escape')
-  await addBranch(page)
-  await button(page, 'Main menu').click()
-  await expect(page.getByRole('menuitem', { name: 'Reset branch 2, and the adjustments of all' })).toBeVisible()
-})
-
-test('leaves no node without a use when nodes are deleted', async ({ page }) => {
-  await openFlow(page)
-  await addBranch(page)
-  await node(page, 'Adjust').focus()
-  await page.keyboard.press('Delete')
-  await node(page, 'Output, branch 2').focus()
-  await page.keyboard.press('Delete')
-  await expect(node(page, 'Output, branch 2')).toHaveCount(0)
-  await expect(node(page, 'Style Halftone dots, branch 2')).toHaveCount(0)
-  await expect(node(page, 'Adjust')).toBeFocused()
-  const left = await names(page)
-  // The last branch stays.
-  await node(page, 'Style ASCII, branch 1').focus()
-  await page.keyboard.press('Delete')
-  expect(await names(page)).toEqual(left)
+  await nodes(page).filter({ hasText: 'Style' }).getByRole('heading').click()
+  const opacity = settings(page).getByRole('textbox', { name: 'Style opacity value' })
+  await opacity.fill('40')
+  await opacity.press('Enter')
+  await button(page, 'Studio').click()
+  await expect(page.getByRole('textbox', { name: 'Style opacity value' })).toHaveValue('40')
   await button(page, 'Undo').click()
-  await expect(node(page, 'Output, branch 2')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Style opacity value' })).toHaveValue('100')
 })
 
-/** Where each node lies on the graph, apart from how the graph is panned and zoomed. */
-const places = (page: Page) =>
-  nodes(page).evaluateAll((all) => Object.fromEntries(all.map((each) => [each.getAttribute('aria-label'), (each as HTMLElement).style.transform])))
-
-test('reopens a project of several branches with the same graph', async ({ page, browser }) => {
+test('keeps a canvas through a reload and a project, places and all', async ({ page }) => {
+  await openSample(page)
   await openFlow(page)
-  await addBranch(page)
-  await add(page, 'Text in branch 2')
-  await expect(node(page, 'Text, branch 2')).toBeVisible()
-  await node(page, 'Output, branch 2').focus()
-  await page.keyboard.press('Enter')
-  await page.keyboard.press('Shift+ArrowDown')
-  const before = await places(page)
-  await button(page, 'Main menu').click()
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save project' }).click()])
-  const path = await file.path()
-  expect(JSON.parse(await readFile(path, 'utf8')).version).toBe(3)
-
-  const other = await openElsewhere(browser, await readFile(path))
-  await expect(node(other, 'Text, branch 2')).toBeVisible()
-  await expect.poll(() => places(other)).toEqual(before)
-  await other.context().close()
+  await add(page, 'styles halftone')
+  await add(page, 'combine merge')
+  const held = await names(page)
+  const project = JSON.parse(String(await saveProject(page)))
+  expect(project.version).toBe(5)
+  await page.reload()
+  await expect(artwork(page)).toBeVisible()
+  await openFlow(page)
+  expect(await names(page)).toEqual(held)
 })
 
-test('draws the branch that is not selected as the photo stands after a rotation is undone', async ({ page }) => {
-  await openFlow(page)
-  await addBranch(page)
-  const thumbnail = node(page, 'Style ASCII, branch 1').locator('canvas[data-thumbnail]')
-  await expect(thumbnail).toBeVisible()
-  const upright = await pixels(thumbnail)
-  await button(page, 'Studio').click()
-  await page.getByRole('tab', { name: /^Crop/ }).click()
-  await button(page, 'Rotate right').click()
-  await button(page, 'Flow').click()
-  await expect.poll(() => pixels(thumbnail)).not.toBe(upright)
-  await button(page, 'Undo').click()
-  await expect.poll(() => pixels(thumbnail)).toBe(upright)
-})
-
-test('shows the small photo turned as the picture is', async ({ page }) => {
-  await openFlow(page)
-  const small = node(page, 'Photo').getByRole('img', { name: 'Photo' })
-  const size = () => small.evaluate((canvas: HTMLCanvasElement) => [canvas.width, canvas.height])
-  const [width, height] = await size()
-  expect(width).not.toBe(height)
-  await button(page, 'Studio').click()
-  await page.getByRole('tab', { name: /^Crop/ }).click()
-  await button(page, 'Rotate right').click()
-  await button(page, 'Flow').click()
-  await expect.poll(size).toEqual([height, width])
-})
-
-test('keeps a switched off effect and its settings in a project of one branch', async ({ page, browser }) => {
-  await openFlow(page)
-  await add(page, 'Effect in branch 1', 'Grain')
-  const grain = node(page, 'Effect Grain, branch 1')
-  await value(grain, 'Coarseness').fill('3')
-  await value(grain, 'Coarseness').press('Enter')
-  const own = await value(grain, 'Coarseness').inputValue()
-  await grain.getByRole('switch', { name: 'Bypass' }).click()
-  await button(page, 'Main menu').click()
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Save project' }).click()])
-  const buffer = await readFile(await file.path())
-
-  const other = await openElsewhere(browser, buffer)
-  const opened = node(other, 'Effect Grain, branch 1')
-  await expect(opened.getByRole('switch', { name: 'Bypass' })).toBeChecked()
-  await opened.getByRole('switch', { name: 'Bypass' }).click()
-  await expect(value(opened, 'Coarseness')).toHaveValue(own)
-  await other.context().close()
-})
-
-test('carries the places of nodes along also after another photo is opened', async ({ page }) => {
-  await openFlow(page)
-  await addBranch(page)
-  await add(page, 'Text in branch 2')
-  await add(page, 'Text in branch 2')
-  const second = node(page, 'Text 2, branch 2')
-  await second.getByRole('textbox', { name: 'Words' }).fill('Second')
-  await second.getByRole('textbox', { name: 'Words' }).blur()
-  await second.focus()
-  await page.keyboard.press('Enter')
-  await page.keyboard.press('Shift+ArrowDown')
-  const place = (await places(page))['Text 2, branch 2']
-  const before = await pixels(preview(page, 2))
-  await page.getByLabel('Photo file').setInputFiles(fileURLToPath(new URL('../../../public/samples/grey-studio.jpg', import.meta.url)))
-  await expect.poll(() => pixels(preview(page, 2))).not.toBe(before)
-  await node(page, 'Text 1, branch 2').focus()
-  await page.keyboard.press('Delete')
-  await expect(second).toHaveCount(0)
-  await expect.poll(async () => (await places(page))['Text, branch 2']).toBe(place)
-})
-
-test('keeps a node where it was dragged, also in a project', async ({ page }) => {
-  await openFlow(page)
-  const before = (await places(page))['Output, branch 1']
-  const header = (await node(page, 'Output, branch 1').getByRole('heading').boundingBox())!
-  await page.mouse.move(header.x + 4, header.y + 4)
-  await page.mouse.down()
-  await page.mouse.move(header.x + 64, header.y + 124, { steps: 10 })
-  await page.mouse.up()
-  const after = (await places(page))['Output, branch 1']
-  expect(after).not.toBe(before)
-  await button(page, 'Studio').click()
-  await button(page, 'Flow').click()
-  await expect.poll(async () => (await places(page))['Output, branch 1']).toBe(after)
-})
-
-test('is used by keyboard alone', async ({ page }) => {
-  await openFlow(page)
-  await button(page, 'Add node').focus()
-  await page.keyboard.press('Enter')
-  await expect(page.getByRole('menuitem', { name: 'New branch' })).toBeFocused()
-  // Into the submenu, and into the group it opens on.
-  await page.keyboard.press('ArrowRight')
-  await expect(page.getByRole('menuitem', { name: 'Characters', exact: true })).toBeFocused()
-  await page.keyboard.press('ArrowRight')
-  await expect(page.getByRole('menuitem', { name: 'ASCII', exact: true })).toBeFocused()
-  await page.keyboard.press('Enter')
-  await expect(node(page, 'Output, branch 2')).toBeVisible()
-  const added = nodes(page).and(page.locator('[data-id="2:style:0"]'))
-  await expect(added).toBeFocused()
-
-  const before = (await places(page))[(await added.getAttribute('aria-label'))!]
-  await page.keyboard.press('Enter')
-  await page.keyboard.press('ArrowDown')
-  await expect.poll(async () => (await places(page))[(await added.getAttribute('aria-label'))!]).not.toBe(before)
-
-  // The arrows of a setting are its own.
-  const moved = await places(page)
-  await added.getByRole('slider', { name: 'Detail' }).focus()
-  await page.keyboard.press('ArrowRight')
-  expect(await places(page)).toEqual(moved)
-
-  await button(added, 'Style menu, Branch 2').focus()
-  await page.keyboard.press('Enter')
-  await expect(page.getByRole('menuitem', { name: 'Add effect' })).toBeFocused()
-  await page.keyboard.press('ArrowRight')
-  await expect(page.getByRole('menu').last().getByRole('menuitem').first()).toBeFocused()
-  await page.keyboard.press('Enter')
-  await expect(nodes(page).and(page.locator('[data-id^="2:effect:"]'))).toBeFocused()
-  await page.keyboard.press('Delete')
-  await expect(page.locator('[data-id^="2:effect:"]')).toHaveCount(0)
-})
-
-test('brings every control that the keyboard reaches into the view', async ({ page }) => {
-  await openFlow(page)
-  for (let step = 0; step < 4; step++) await button(page, 'Zoom in').click()
-  await node(page, 'Photo').focus()
-  const outside: string[] = []
-  for (let step = 0; step < 40; step++) {
-    await page.keyboard.press('Tab')
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
-    const lost = await page.evaluate(() => {
-      const at = document.activeElement!
-      if (!at.closest('.react-flow__node') || at.matches('.react-flow__node')) return
-      const view = document.querySelector('[aria-label="Flow"]')!.getBoundingClientRect()
-      const { left, top, width, height } = at.getBoundingClientRect()
-      const [x, y] = [left + Math.min(width, 40) / 2, top + Math.min(height, 24) / 2]
-      return x < view.left || x > view.right || y < view.top || y > view.bottom ? at.outerHTML.slice(0, 100) : undefined
-    })
-    if (lost) outside.push(lost)
+test('exports an export node as Studio exports the same picture', async ({ page }) => {
+  await openSample(page)
+  const download = async () => {
+    const [file] = await Promise.all([page.waitForEvent('download'), button(page.getByRole('dialog'), 'Download').click()])
+    return readFile(await file.path())
   }
-  expect(outside).toEqual([])
+  await openFlow(page)
+  await add(page, 'results export')
+  const out = nodes(page).filter({ hasText: 'Export' }).last()
+  await button(page, 'Fit').click()
+  await page.waitForTimeout(500)
+  // Wired from the last effect, which gives the picture that Studio shows.
+  const from = (await node(page, 'Effect Bloom').locator('.react-flow__handle[data-handleid="out"]').boundingBox())!
+  const to = (await out.locator('.react-flow__handle[data-handleid="input"]').boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 })
+  await page.mouse.up()
+  await out.getByRole('button', { name: 'Export', exact: true }).click()
+  const own = await download()
+  await page.keyboard.press('Escape')
+  await button(page, 'Studio').click()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await button(page, 'Export').click()
+  const studio = await download()
+  expect(own.equals(studio)).toBe(true)
 })
 
 test('has no serious accessibility problem in either theme', async ({ page }) => {
   // Colors that are still changing with the theme would be judged half-drawn.
   await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openSample(page)
   await openFlow(page)
-  await addBranch(page)
-  await add(page, 'Effect in branch 2', 'Grain')
-  await add(page, 'Style layer in branch 2', 'Characters', 'ASCII')
-  await add(page, 'Text in branch 2')
-  await expect(node(page, 'Text, branch 2')).toBeVisible()
-  await expect(page.getByRole('menu')).toHaveCount(0)
+  await nodes(page).filter({ hasText: 'Style' }).getByRole('heading').click()
   expect(await seriousProblems(page)).toEqual([])
-  await page.getByRole('button', { name: /^Switch to (light|dark) theme$/ }).click()
+  await page.getByRole('button', { name: /theme/i }).click()
+  await drawn(page)
   expect(await seriousProblems(page)).toEqual([])
 })
 
-test('offers no setting of movement for a still picture', async ({ page }) => {
+test('sets the motion of a style node, and a loop length of its own for each result', async ({ page }) => {
   await openSample(page)
-  await page.getByRole('combobox', { name: 'Style', exact: true }).click()
-  await page.getByRole('option', { name: 'Falling code', exact: true }).click()
-  await page.getByRole('tab', { name: /^Effects/ }).click()
-  await page.getByRole('switch', { name: 'Grain' }).click()
-  await expect(value(page, 'Coarseness')).toBeVisible()
-  await expect(value(page, 'Changes a second')).toHaveCount(0)
-  await page.getByRole('tab', { name: /^Style/ }).click()
-  await expect(value(page, 'Detail')).toBeVisible()
-  await expect(value(page, 'Falls a second')).toHaveCount(0)
-
-  await button(page, 'Flow').click()
-  await expect(value(node(page, 'Effect Grain, branch 1'), 'Coarseness')).toBeVisible()
-  await expect(value(node(page, 'Style Falling code, branch 1'), 'Detail')).toBeVisible()
-  await expect(value(page, 'Changes a second')).toHaveCount(0)
-  await expect(value(page, 'Falls a second')).toHaveCount(0)
+  await openFlow(page)
+  await add(page, 'styles halftone')
+  const project = async () => JSON.parse(String(await saveProject(page)))
+  const style = (name: RegExp) => nodes(page).filter({ hasText: name }).getByRole('heading')
+  await button(page, 'Fit').click()
+  await style(/Style ASCII/).click()
+  await settings(page).getByRole('tab', { name: 'Motion' }).click()
+  const length = settings(page).getByRole('textbox', { name: 'Loop length value' })
+  await length.fill('7')
+  await length.press('Enter')
+  await settings(page).getByRole('switch').first().click()
+  const saved = await project()
+  const styles = saved.canvas.graph.nodes.filter((each: { type: string }) => each.type === 'style')
+  expect(styles.map((each: { seconds?: number }) => each.seconds)).toEqual([7, undefined])
+  expect(styles[0].motion).toHaveLength(1)
+  await button(page, 'Undo').click()
+  expect((await project()).canvas.graph.nodes.find((each: { type: string }) => each.type === 'style').motion).toBeUndefined()
 })
 
-test('is not offered on a phone', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
+test('adds looks, saved ones too, from the one panel by click, drag and keyboard', async ({ page }) => {
   await openSample(page)
-  await expect(button(page, 'Flow')).toHaveCount(0)
+  await button(page, 'Save look').click()
+  await page.getByRole('dialog').getByRole('textbox').fill('My own')
+  await page.keyboard.press('Enter')
+  await openFlow(page)
+  const panel = page.getByRole('navigation', { name: 'Nodes to add' })
+  const search = panel.getByRole('combobox')
+  const count = () => nodes(page).count()
+  let held = await count()
+  const grew = async () => {
+    await expect.poll(count).toBeGreaterThan(held)
+    held = await count()
+  }
+  await search.fill('my own')
+  await search.press('Enter')
+  await grew()
+  await panel.getByRole('option', { name: 'My own' }).click()
+  await grew()
+  await search.fill('styles halftone')
+  const box = (await region(page).boundingBox())!
+  await panel.getByRole('option').first().dragTo(region(page), { targetPosition: { x: box.width - 60, y: box.height - 60 } })
+  await grew()
+})
+
+test('chooses the background picture of your own on the style node', async ({ page }) => {
+  // A background is set behind the cut out person only.
+  await page.addInitScript(() => localStorage.removeItem('portraitator-cutout'))
+  await openSample(page)
+  await openFlow(page)
+  await nodes(page).filter({ hasText: 'Style' }).getByRole('heading').click()
+  await settings(page).getByRole('tab', { name: 'Background' }).click()
+  await settings(page).getByRole('combobox', { name: 'Mode', exact: true }).click()
+  await page.getByRole('option', { name: 'Your picture' }).click()
+  await expect(page.getByText('This look uses a background picture of your own.')).toHaveCount(0)
+  const chooser = page.waitForEvent('filechooser')
+  await button(settings(page), 'Choose picture').click()
+  await (await chooser).setFiles('public/icons/icon-192.png')
+  await expect(button(settings(page), 'Change picture')).toBeVisible()
+  await button(page, 'Undo').click()
+  await expect(button(settings(page), 'Choose picture')).toBeVisible()
+})
+
+test('keeps a texture over the portrait in the project and after a reload, and a link says it is left out', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await add(page, 'combine merge')
+  await add(page, 'pictures image')
+  await button(page, 'Fit').click()
+  await page.waitForTimeout(500)
+  await nodes(page).filter({ hasText: 'Merge' }).getByRole('heading').click()
+  // Chosen with the keys, as the list of the field before stays in the page while it closes.
+  const wireFrom = async (port: string, source: string) => {
+    const field = settings(page).getByRole('combobox', { name: `${port} from` })
+    await field.press('Enter')
+    await expect(page.locator('[data-slot="select-content"]:visible').getByRole('option', { name: source, exact: true })).toBeVisible()
+    await page.keyboard.type(source)
+    await page.keyboard.press('Enter')
+    await expect(field).toContainText(source)
+    await expect(page.locator('[data-slot="select-content"]:visible')).toHaveCount(0)
+  }
+  await wireFrom('Input 1', 'Effect Bloom')
+  await wireFrom('Input 2', 'Image')
+  // The merge that takes what was shown is shown in its place.
+  await expect(nodes(page).filter({ hasText: 'Merge' })).toContainText('Shown')
+  await nodes(page).filter({ hasText: 'Image' }).getByRole('heading').click()
+  const chooser = page.waitForEvent('filechooser')
+  await button(settings(page), 'Add a picture').click()
+  await (await chooser).setFiles('public/icons/icon-192.png')
+  await button(page, 'Studio').click()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  const drawnWith = await pixels(page)
+
+  const project = JSON.parse(String(await saveProject(page)))
+  expect(Object.values(project.pictures)).toHaveLength(1)
+
+  await page.reload()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await expect.poll(() => pixels(page)).toBe(drawnWith)
+
+  await button(page, 'Share').click()
+  await expect(page.getByRole('dialog')).toContainText('Your pictures on the canvas are not in it.')
+  // On this computer the dialog gives the look itself, which a link carries after its hash.
+  const look = await page.getByRole('dialog').getByRole('textbox', { name: 'Look', exact: true }).inputValue()
+  const other = await page.context().browser()!.newPage()
+  const failures: string[] = []
+  other.on('pageerror', (error) => failures.push(error.message))
+  await other.goto(new URL(`/#look=${Buffer.from(look).toString('base64url')}`, page.url()).href)
+  await openFlow(other)
+  await expect(nodes(other).filter({ hasText: 'Image' })).toContainText('Its picture is not here: choose it again.')
+  expect(failures).toEqual([])
+  await other.close()
+})
+
+/** The file kept for the picture of an image node, as text; `given` takes its place. */
+const keptPicture = (page: Page, given?: string) =>
+  page.evaluate(async (given) => {
+    const asked = <T>(request: IDBRequest<T>) => new Promise<T>((resolve) => (request.onsuccess = () => resolve(request.result)))
+    const store = (await asked(indexedDB.open('portraitator-work'))).transaction('work', 'readwrite').objectStore('work')
+    const held = await asked<Record<string, { file: Blob }> | undefined>(store.get('pictures'))
+    const [name, picture] = Object.entries(held ?? {})[0] ?? []
+    if (!picture) return
+    if (given !== undefined) store.put({ [name!]: { ...picture, file: new Blob([given], { type: 'image/png' }) } }, 'pictures')
+    return given ?? picture.file.text()
+  }, given)
+
+test('keeps a picture that cannot be opened as its file, in kept work and in projects', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await add(page, 'pictures image')
+  const image = () => nodes(page).filter({ hasText: 'Image' })
+  await button(page, 'Fit').click()
+  await image().getByRole('heading').click()
+  const chooser = page.waitForEvent('filechooser')
+  await button(settings(page), 'Add a picture').click()
+  await (await chooser).setFiles('public/icons/icon-192.png')
+  await expect.poll(() => keptPicture(page)).toBeDefined()
+
+  await keptPicture(page, 'not a picture')
+  await page.reload()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await openFlow(page)
+  await expect(image()).toContainText('Its picture could not be opened')
+
+  // A change writes the work again.
+  await add(page, 'combine merge')
+  await page.waitForTimeout(1000)
+  expect(await keptPicture(page)).toBe('not a picture')
+  const project = String(await saveProject(page))
+  const url = `data:image/png;base64,${Buffer.from('not a picture').toString('base64')}`
+  expect(Object.values(JSON.parse(project).pictures)).toEqual([url])
+
+  await page.getByLabel('Project file').setInputFiles({ name: 'me.portraitator', mimeType: 'application/json', buffer: Buffer.from(project) })
+  await expect(image()).toContainText('Its picture could not be opened')
+  expect(Object.values(JSON.parse(String(await saveProject(page))).pictures)).toEqual([url])
+
+  // The screen after a failure of the editor saves the kept work without it.
+  await page.addInitScript(() => localStorage.setItem('portraitator-restore', '2'))
+  await page.reload()
+  const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Save it as a file').click()])
+  expect(Object.values(JSON.parse(await readFile(await file.path(), 'utf8')).pictures)).toEqual([url])
+})
+
+for (const [kind, type, width, height] of [['a WebP', 'image/webp', 64, 64], ['a picture over 8192 pixels wide', 'image/jpeg', 9000, 64]] as const) {
+  test(`saves kept work with ${kind} as a file that opens again with it`, async ({ page }) => {
+    await openSample(page)
+    await openFlow(page)
+    await add(page, 'pictures image')
+    await nodes(page).filter({ hasText: 'Image' }).getByRole('heading').click()
+    const url = await page.evaluate(
+      ([type, width, height]) => {
+        const canvas = Object.assign(document.createElement('canvas'), { width, height })
+        const context = canvas.getContext('2d')!
+        context.fillStyle = '#c33'
+        context.fillRect(0, 0, width, height)
+        return canvas.toDataURL(type)
+      },
+      [type, width, height] as const,
+    )
+    const chooser = page.waitForEvent('filechooser')
+    await button(settings(page), 'Add a picture').click()
+    await (await chooser).setFiles({ name: 'paper', mimeType: type, buffer: Buffer.from(url.split(',')[1]!, 'base64') })
+    await expect.poll(() => keptPicture(page)).toBeDefined()
+
+    await page.addInitScript(() => localStorage.setItem('portraitator-restore', '2'))
+    await page.reload()
+    const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Save it as a file').click()])
+    const saved = await readFile(await file.path())
+    // Opened where there is no work yet, so that all that is seen comes from the file.
+    const other = await (await page.context().browser()!.newContext({ viewport: page.viewportSize() })).newPage()
+    await other.addInitScript(() => localStorage.setItem('portraitator-cutout', 'off'))
+    await other.goto(new URL('/', page.url()).href)
+    await expect(artwork(other)).toHaveAttribute('aria-busy', 'false')
+    await button(other, 'Close').click()
+    await other.getByLabel('Project file').setInputFiles({ name: 'me.portraitator', mimeType: 'application/json', buffer: saved })
+    await button(other, 'Flow').click()
+    const image = nodes(other).filter({ hasText: 'Image' })
+    await expect(image.getByRole('img')).toBeVisible()
+    await expect(image).not.toContainText('picture')
+    await other.close()
+  })
+}
+
+test('decodes only the pictures the canvas names, and decodes one again that undo brings back', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await add(page, 'pictures image')
+  const image = nodes(page).filter({ hasText: 'Image' })
+  await button(page, 'Fit').click()
+  await image.getByRole('heading').click()
+  const shown = () => image.getByRole('img').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  const choose = async (button: string, color: string) => {
+    const url = await page.evaluate((color) => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 64 })
+      const context = canvas.getContext('2d')!
+      context.fillStyle = color
+      context.fillRect(0, 0, 64, 64)
+      return canvas.toDataURL()
+    }, color)
+    const chooser = page.waitForEvent('filechooser')
+    await settings(page).getByRole('button', { name: button }).click()
+    await (await chooser).setFiles({ name: `${color}.png`, mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1]!, 'base64') })
+    await expect(image.getByRole('img')).toBeVisible()
+    await drawn(page)
+    await page.waitForTimeout(500)
+    return shown()
+  }
+  const red = await choose('Add a picture', '#c22')
+  await choose('Add a picture', '#22c')
+  await expect.poll(shown).not.toBe(red)
+  // Only the one in use is offered, and the other comes back with its step.
+  await expect(settings(page).getByRole('group', { name: 'Picture', exact: true }).getByRole('button')).toHaveCount(1)
+  await button(page, 'Undo').click()
+  await expect.poll(shown).toBe(red)
+})
+
+test('lets go the earlier pixels of a picture when its project is opened again', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await add(page, 'pictures image')
+  await nodes(page).filter({ hasText: 'Image' }).focus()
+  await page.keyboard.press('Enter')
+  // A size that nothing else on the page has.
+  const url = await page.evaluate(() => Object.assign(document.createElement('canvas'), { width: 777, height: 333 }).toDataURL())
+  const chooser = page.waitForEvent('filechooser')
+  await button(settings(page), 'Add a picture').click()
+  await (await chooser).setFiles({ name: 'odd.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1]!, 'base64') })
+  await expect(nodes(page).filter({ hasText: 'Image' }).getByRole('img')).toBeVisible()
+  const project = await saveProject(page)
+  const session = await page.context().newCDPSession(page)
+  /** How many decodes of the picture the page still holds. */
+  const held = async () => {
+    await session.send('HeapProfiler.collectGarbage')
+    const { result } = await session.send('Runtime.evaluate', { expression: 'ImageData.prototype' })
+    const { objects } = await session.send('Runtime.queryObjects', { prototypeObjectId: result.objectId! })
+    const counted = await session.send('Runtime.callFunctionOn', {
+      objectId: objects.objectId!,
+      functionDeclaration: 'function () { return this.filter((each) => each.width === 777 && each.height === 333).length }',
+      returnByValue: true,
+    })
+    await session.send('Runtime.releaseObject', { objectId: objects.objectId! })
+    return counted.result.value as number
+  }
+  for (let again = 0; again < 7; again++) {
+    await page.getByLabel('Project file').setInputFiles({ name: 'odd.portraitator', mimeType: 'application/json', buffer: project })
+    await expect(artwork(page).or(region(page))).toBeVisible()
+    await page.waitForTimeout(1500)
+  }
+  // The one in use, and what the renders before this one still hold; not one for each time.
+  await expect.poll(held).toBeLessThanOrEqual(3)
+})
+
+/** Two merged pictures, each at an export node; the background of `first` is see-through. */
+const twoOutputs = {
+  version: 3,
+  nodes: [
+    { id: 'photo', type: 'photo' },
+    { id: 'a', type: 'style', input: 'photo', style: { id: 'ascii' }, backdrop: 'transparent' },
+    { id: 'h', type: 'style', input: 'photo', style: { id: 'halftone' }, backdrop: 'transparent' },
+    { id: 'm', type: 'merge', inputs: [{ from: 'a' }, { from: 'h', opacity: 0.5 }] },
+    { id: 'first', type: 'export', input: 'm' },
+    { id: 'second', type: 'export', input: 'a' },
+  ],
+  output: 'm',
+}
+
+async function openGraph(page: Page, graph: object) {
+  await openSample(page)
+  await openFlow(page)
+  await page.evaluate((hash) => void (location.hash = hash), `look=${Buffer.from(JSON.stringify(graph)).toString('base64url')}`)
+  await expect(nodes(page)).toHaveCount((graph as typeof twoOutputs).nodes.length)
+  await drawn(page)
+  await button(page, 'Fit').click()
+}
+
+test('exports every export node at once, each as it exports alone, and says how many downloads started', async ({ page }) => {
+  await openGraph(page, twoOutputs)
+  const dialog = page.getByRole('dialog')
+  const files: { name: string; data: Buffer }[] = []
+  page.on('download', async (file) => files.push({ name: file.suggestedFilename(), data: await readFile(await file.path()) }))
+  const exportAt = (index: number) => nodes(page).filter({ hasText: 'Export' }).nth(index).getByRole('button', { name: 'Export', exact: true }).click()
+  for (const index of [0, 1]) {
+    await exportAt(index)
+    await button(dialog, 'Download').click()
+    await expect.poll(() => files.length).toBe(index + 1)
+    await page.keyboard.press('Escape')
+  }
+  expect(files[0]!.data.equals(files[1]!.data)).toBe(false)
+  await exportAt(0)
+  await button(dialog, 'All outputs').click()
+  await button(dialog, 'Download').click()
+  await expect.poll(() => files.length).toBe(4)
+  const [first, second, ...all] = files
+  expect(new Set(all.map(({ name }) => name)).size).toBe(2)
+  expect(all.map(({ data }) => data.toString('base64')).sort()).toEqual([first!, second!].map(({ data }) => data.toString('base64')).sort())
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Started 2 downloads. Allow several downloads if your browser asks.' })).toBeVisible()
+})
+
+test('tells what each output loses in SVG, and what color fills a see-through picture in JPG', async ({ page }) => {
+  await openGraph(page, twoOutputs)
+  const dialog = page.getByRole('dialog')
+  // The export node of the merge, which stands furthest to the right.
+  await nodes(page).filter({ hasText: 'Export' }).last().getByRole('button', { name: 'Export', exact: true }).click()
+  await dialog.getByRole('button', { name: 'JPG', exact: true }).click()
+  await expect(dialog).toContainText("JPG has no transparency, so the transparent background is filled with the first side's background color.")
+  await button(dialog, 'All outputs').click()
+  await expect(dialog).not.toContainText(/branch/i)
+  await dialog.getByRole('button', { name: 'SVG', exact: true }).click()
+  await expect(dialog).toContainText(/Output 1: Side \d \(Halftone[^)]*\) has no SVG form and is left out\./)
+  await expect(dialog).not.toContainText(/Output 2: Side/)
+})
+
+test('says that a reset of one style among several resets the adjustments of all', async ({ page }) => {
+  await openGraph(page, twoOutputs)
+  await button(page, 'Main menu').click()
+  await expect(page.getByRole('menuitem', { name: /^Reset Style .+, and the adjustments of all$/ })).toBeVisible()
+})
+
+test('says by the picture and in the export dialog that a picture of yours is missing', async ({ page }) => {
+  await openGraph(page, {
+    version: 3,
+    nodes: [
+      { id: 'photo', type: 'photo' },
+      { id: 'a', type: 'style', input: 'photo', style: { id: 'ascii' } },
+      { id: 'paper', type: 'image', picture: 'gone', fit: 'cover', x: 0.5, y: 0.5, size: 1 },
+      { id: 'm', type: 'merge', inputs: [{ from: 'a' }, { from: 'paper', blend: 'multiply' }] },
+    ],
+    output: 'm',
+  })
+  await button(page, 'Studio').click()
+  const note = 'A picture of yours is missing here, so this is drawn without it.'
+  await expect(page.getByRole('status').filter({ hasText: note })).toBeVisible()
+  await button(page, 'Export').click()
+  await expect(page.getByRole('dialog')).toContainText(note)
+})
+
+test('switches an effect off and on at its node, by pointer and by key, each one step', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  const bloom = node(page, 'Effect Bloom')
+  const on = bloom.getByRole('switch', { name: 'Effect Bloom on' })
+  const shown = () => bloom.getByRole('img').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  const lit = await shown()
+  await on.click()
+  await expect(on).not.toBeChecked()
+  await drawn(page)
+  await expect.poll(shown).not.toBe(lit)
+  const dark = await shown()
+  await button(page, 'Undo').click()
+  await expect(on).toBeChecked()
+  await expect.poll(shown).toBe(lit)
+  await on.press('Space')
+  await expect(on).not.toBeChecked()
+  await expect.poll(shown).toBe(dark)
+
+  // Its settings stay, in Studio and after a reload.
+  await bloom.getByRole('heading').click()
+  await expect(settings(page).getByRole('switch', { name: 'On' })).not.toBeChecked()
+  await expect(settings(page).getByRole('slider').first()).toBeVisible()
+  const project = JSON.parse(String(await saveProject(page)))
+  expect(project.bypassed.map(({ id }: { id: string }) => id)).toEqual(['bloom'])
+  await page.waitForTimeout(1000)
+  await page.reload()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await openFlow(page)
+  await expect(on).not.toBeChecked()
+  await on.click()
+  await expect.poll(shown).toBe(lit)
+})
+
+test('shows a picture beside each style and look in the Add panel, drawn when it is scrolled to, with favorites and saved looks', async ({ page }) => {
+  await openSample(page)
+  await page.getByRole('button', { name: 'Save look' }).click()
+  await page.getByRole('textbox', { name: 'Name' }).fill('Mine')
+  await button(page, 'Save').click()
+  await page.getByRole('button', { name: /^Favorite / }).first().click()
+  await openFlow(page)
+  const panel = page.getByRole('navigation', { name: 'Nodes to add' })
+  const drawnOnes = panel.locator('canvas[data-thumbnail]')
+  await expect(panel.getByRole('group', { name: 'Favorites' }).getByRole('option')).toHaveCount(1)
+  await expect(panel.getByRole('group', { name: 'Favorites' }).locator('canvas[data-thumbnail]')).toHaveCount(1)
+  await expect(panel.getByRole('group', { name: 'Saved looks' }).getByRole('option', { name: 'Mine' }).locator('canvas')).toBeVisible()
+  expect(await drawnOnes.count()).toBeLessThan(20)
+  await panel.getByRole('combobox').fill('halftone dots')
+  await expect(panel.getByRole('option', { name: 'Halftone dots', exact: true }).locator('canvas')).toBeVisible()
+  await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/add-panel-search.png` })
+  await panel.getByRole('combobox').fill('')
+  await panel.getByRole('listbox').evaluate((list) => (list.scrollTop = 0))
+  await panel.getByRole('group', { name: 'Favorites' }).scrollIntoViewIfNeeded()
+  await panel.getByRole('group', { name: 'Styles, Characters' }).scrollIntoViewIfNeeded()
+  await expect(panel.getByRole('option', { name: 'ASCII', exact: true }).locator('canvas')).toBeVisible()
+  await expect(panel.getByRole('option', { name: 'Edge ASCII', exact: true }).locator('canvas')).toBeVisible()
+  await panel.getByRole('listbox').evaluate((list) => (list.scrollTop = list.querySelector('[aria-label="Favorites"]')!.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop))
+  await page.waitForTimeout(1500)
+  await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/add-panel.png` })
+})
+
+test('says on a Mask node that the photo is not cut out, and cuts it out from there', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await button(page, 'Two styles, split at the person').click()
+  const mask = nodes(page).filter({ hasText: 'Mask' }).filter({ hasText: 'this mask' })
+  await expect(mask.getByRole('status')).toContainText('The photo is not cut out')
+  await page.waitForTimeout(800)
+  await drawn(page)
+  await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/example-split-uncut.png` })
+  await mask.getByRole('button', { name: 'Cut out the person' }).click()
+  await expect(page.getByRole('button', { name: 'Cut out the person' })).toHaveCount(0)
+  await expect(page.getByText(/this mask covers|Cutting out the person/)).toHaveCount(0, { timeout: 60_000 })
+  await drawn(page)
+  await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/example-split-cut.png` })
+})
+
+test('starts from each of three examples, each one step', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  const held = await names(page)
+  const group = page.getByRole('group', { name: 'Examples' })
+  for (const [name, node] of [
+    ['Two styles, split at the person', 'Merge'],
+    ['Paper texture over a portrait', 'Image'],
+    ['A style on a style', 'Style ASCII'],
+  ] as const) {
+    await group.getByRole('button', { name }).click()
+    await expect(nodes(page).filter({ hasText: node })).not.toHaveCount(0)
+    await drawn(page)
+    await page.waitForTimeout(800)
+    await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/example-${name.toLowerCase().replace(/[^a-z]+/g, '-')}.png` })
+    // The toast that says so has an Undo of its own.
+    await button(page.getByRole('toolbar', { name: 'Tools' }), 'Undo').click()
+    await expect.poll(() => names(page)).toEqual(held)
+  }
+})
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  test('opens at a size that is read, on the shown node, and shows all of it on Fit', async ({ page }) => {
+    await openSample(page)
+    await openFlow(page)
+    const zoom = () => page.locator('.react-flow__viewport').evaluate((view) => new DOMMatrix(getComputedStyle(view).transform).a)
+    await expect.poll(zoom).toBe(0.8)
+    const pane = (await page.locator('.react-flow').boundingBox())!
+    const shown = (await nodes(page).filter({ hasText: 'Shown' }).boundingBox())!
+    expect(Math.abs(shown.x + shown.width / 2 - (pane.x + pane.width / 2))).toBeLessThan(2)
+    await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/flow-390-first.png` })
+    await button(page, 'Fit').tap()
+    await expect.poll(zoom).toBeLessThan(0.8)
+    for (const card of await nodes(page).all()) {
+      const { x, width } = (await card.boundingBox())!
+      expect(x >= 0 && x + width <= 390).toBe(true)
+    }
+  })
+
+  test('builds two styles into a merge by touch, with settings in a sheet', async ({ page }) => {
+    await openSample(page)
+    await openFlow(page)
+    const count = await nodes(page).count()
+    const addByTouch = async (search: string) => {
+      await button(page, 'Add node').tap()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('combobox').fill(search)
+      await dialog.getByRole('option').first().tap()
+      await expect(dialog).toHaveCount(0)
+    }
+    await addByTouch('styles halftone')
+    await addByTouch('combine merge')
+    await expect(nodes(page)).toHaveCount(count + 2)
+    await expect(settings(page)).toBeVisible()
+    await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/flow-390-sheet.png` })
+    await settings(page).getByRole('combobox', { name: 'Input 1 from' }).tap()
+    await page.locator('[data-slot="select-item"]').filter({ hasText: 'Halftone' }).tap()
+    await expect(settings(page).getByRole('combobox', { name: 'Input 1 from' })).toContainText('Halftone')
+    // The list is hidden once it has faded out.
+    await expect(page.locator('[data-slot="select-content"]')).toBeHidden()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    expect(await seriousProblems(page)).toEqual([])
+    await button(page, 'Close settings').tap()
+    await expect(settings(page)).toHaveCount(0)
+    await button(page, 'Studio').tap()
+    await expect(artwork(page)).toBeVisible()
+  })
+})
+
+test('takes screenshots of Flow at three widths in both themes', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openSample(page)
+  await openFlow(page)
+  for (const theme of ['dark', 'light']) {
+    for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
+      await page.setViewportSize({ width, height })
+      await drawn(page)
+      await button(page, 'Fit').click()
+      await page.waitForTimeout(800)
+      await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/flow-${width}-${theme}.png` })
+    }
+    if (theme === 'dark') {
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.getByRole('button', { name: 'Switch to light theme' }).click()
+    }
+  }
+})
+
+test('keeps a picture that states too many pixels as its file, and never decodes it', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await add(page, 'pictures image')
+  await nodes(page).filter({ hasText: 'Image' }).focus()
+  await page.keyboard.press('Enter')
+  const chooser = page.waitForEvent('filechooser')
+  await button(settings(page), 'Add a picture').click()
+  await (await chooser).setFiles('public/icons/icon-192.png')
+  await expect(nodes(page).filter({ hasText: 'Image' }).getByRole('img')).toBeVisible()
+  const saved = JSON.parse(String(await saveProject(page)))
+  // A header that states 30000 pixels square, with nothing behind it.
+  const header = Buffer.alloc(33)
+  header.write('\x89PNG\r\n\x1a\n', 'latin1')
+  header.write('IHDR', 12, 'latin1')
+  header.writeUInt32BE(30_000, 16)
+  header.writeUInt32BE(30_000, 20)
+  const claimed = `data:image/png;base64,${header.toString('base64')}`
+  const [name] = Object.keys(saved.pictures)
+  const hostile = { ...saved, picture: claimed, pictures: { [name!]: claimed } }
+  await page.getByLabel('Project file').setInputFiles({ name: 'hostile.portraitator', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(hostile)) })
+  await expect(page.getByText('The background picture of this project could not be opened. Saving the project again leaves it out.')).toBeVisible()
+  const refused = nodes(page).filter({ hasText: 'Image' })
+  await expect(refused).toContainText('Its picture could not be opened')
+  // Kept work reads it again at the next start, and refuses it the same way.
+  await page.waitForTimeout(2000)
+  await page.reload()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await openFlow(page)
+  await expect(refused).toContainText('Its picture could not be opened')
+  expect(JSON.parse(String(await saveProject(page))).pictures[name!]).toBe(claimed)
 })

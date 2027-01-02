@@ -514,7 +514,7 @@ test('gives Flow the pad in an effect, and no handles', async ({ page }) => {
   await open(page)
   await add(page, 'Bloom')
   await button(page, 'Flow').click()
-  await expect(page.getByRole('group', { name: 'Flow', exact: true })).toBeVisible()
+  await page.getByRole('group', { name: 'Effect Bloom', exact: true }).getByRole('heading').click()
   const pad = page.getByTestId('pad')
   await expect(pad).toBeAttached()
   await pad.focus()

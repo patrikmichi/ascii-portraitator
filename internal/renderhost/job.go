@@ -58,7 +58,9 @@ type Job struct {
 	Mask []byte `json:"-"`
 	// Picture is put behind the subject, whatever the recipe has there.
 	Picture []byte `json:"-"`
-	Turn    Turn   `json:"turn,omitzero"`
+	// Images are the pictures that the image nodes of a graph name.
+	Images map[string][]byte `json:"-"`
+	Turn   Turn              `json:"turn,omitzero"`
 
 	// Recipe is a JSON recipe, or the id of a look as a JSON string.
 	Recipe json.RawMessage `json:"recipe,omitempty"`

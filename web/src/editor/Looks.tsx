@@ -1,5 +1,5 @@
 import { ListFilterIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PencilIcon, SearchIcon, StarIcon, Trash2Icon, XIcon } from 'lucide-react'
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
@@ -11,7 +11,6 @@ import type { Look } from '../looks'
 import { categories, listing, shortName, tabs, type Category, type Listed, type Tab } from './catalog'
 import type { Source } from './history'
 import { ChipRow } from './ChipRow'
-import { lookType } from './flow/drag'
 import { IconButton } from './IconButton'
 import { looksElsewhere, moveFocus } from './layout'
 import { slide } from './slide'
@@ -29,11 +28,6 @@ const empty: Record<Tab, string> = {
   Saved: 'Save the current look to find it here.',
 }
 
-const shelves = [
-  { value: 'looks', label: 'Looks' },
-  { value: 'effects', label: 'Effects' },
-] as const
-
 interface Props {
   photo: EditorPhoto | undefined
   looks: readonly Look[]
@@ -46,16 +40,13 @@ interface Props {
   onFavorite(id: string): void
   onRename(preset: Preset): void
   onDelete(preset: Preset): void
-  /** The effects beside the looks, where both can be dragged onto the graph. */
-  effects?: ReactNode
 }
 
 export const Looks = memo(function Looks(props: Props) {
-  const { photo, looks, saved, favorites, source, onSelect, onPick, onFavorite, onRename, onDelete, effects } = props
+  const { photo, looks, saved, favorites, source, onSelect, onPick, onFavorite, onRename, onDelete } = props
   const [tab, setTab] = useState<Tab>('Explore')
   const [category, setCategory] = useState<Category>('All')
   const [query, setQuery] = useState('')
-  const [shelf, setShelf] = useState<'looks' | 'effects'>('looks')
   // A narrow or short screen has its own place for the looks, which is never collapsed.
   const elsewhere = useMedia(looksElsewhere)
   const hide = useRef<HTMLButtonElement>(null)
@@ -95,8 +86,6 @@ export const Looks = memo(function Looks(props: Props) {
       <div
         key={slot}
         className="group/look relative min-w-0 narrow:w-[5.75rem] narrow:shrink-0"
-        draggable={effects !== undefined}
-        onDragStart={(event) => event.dataTransfer.setData(lookType, slot)}
       >
         <RadioGroupCard
           value={slot}
@@ -140,31 +129,14 @@ export const Looks = memo(function Looks(props: Props) {
     )
   }
 
-  const heading =
-    effects === undefined ? (
-      <h2 className="text-[0.9375rem] font-semibold">Looks</h2>
-    ) : (
-      <ToggleGroup aria-label="Looks or effects" spacing={0.5} value={[shelf]} onValueChange={(next) => next[0] && setShelf(next[0] as typeof shelf)}>
-        {shelves.map(({ value, label }) => (
-          <ToggleGroupItem key={value} value={value} className="h-8 px-2.5 font-semibold text-muted-foreground aria-pressed:text-foreground">
-            {label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-    )
-
   const panel = (
       <div className="flex h-full min-h-0 flex-col w-(--gallery) min-w-0 narrow:w-full short:w-full">
         <div className="flex h-12 shrink-0 items-center justify-between pr-2 pl-4 narrow:hidden short:hidden">
-          {heading}
+          <h2 className="text-[0.9375rem] font-semibold">Looks</h2>
           <IconButton ref={hide} label="Hide looks" leaves onClick={(event) => collapse(true, event.detail === 0)}>
             <PanelLeftCloseIcon />
           </IconButton>
         </div>
-        {effects !== undefined && <div className="hidden px-3 pt-2 short:block">{heading}</div>}
-        {effects !== undefined && shelf === 'effects' ? (
-          effects
-        ) : (
           <>
             <div className="mx-3 flex shrink-0 gap-1 narrow:mt-2 short:mt-2">
               <div className="relative min-w-0 flex-1">
@@ -248,7 +220,6 @@ export const Looks = memo(function Looks(props: Props) {
               )}
             </ScrollArea>
           </>
-        )}
       </div>
   )
 

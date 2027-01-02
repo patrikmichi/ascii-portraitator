@@ -34,7 +34,7 @@ interface Props {
   canUndo: boolean
   canRedo: boolean
   /** Studio or the graph. Absent where there is no room for the graph, and no choice. */
-  mode: 'studio' | 'flow' | undefined
+  mode: 'studio' | 'flow'
   onMode(mode: 'studio' | 'flow'): void
   theme: Theme
   /** The photo is laid over part of the artwork. Absent while there is nothing to compare. */
@@ -62,8 +62,8 @@ interface Props {
   onPasteSettings(): void
   /** Absent while there is nothing to reset. */
   onResetAll: (() => void) | undefined
-  /** The number of the shown branch where there are several, which share the adjustments. */
-  resetBranch: number | undefined
+  /** The name of the shown style where there are several, which share the adjustments. */
+  resetStyle: string | undefined
   onShortcuts(): void
   onClearKept(): void
 }
@@ -77,21 +77,28 @@ const keys = (...rest: string[]) => [modifier, ...rest].join('+')
 
 export const TopBar = memo(function TopBar(props: Props) {
   const { canUndo, canRedo, theme, comparing, onCompare, onUndo, onRedo, onTheme, onShare, zoom, onZoom } = props
-  // Too narrow for every button at the size a finger needs: the theme and sharing move into the menu.
+  const flowing = props.mode === 'flow'
+  const other = modes.find(({ value }) => value !== props.mode)!
+  // Too narrow for every button at the size a finger needs: the theme and sharing move into the menu,
+  // and the two modes take turns in one button.
   const compact = useMedia('(width < 400px)')
   const themeLabel = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
   const themeIcon = theme === 'dark' ? <SunIcon /> : <MoonIcon />
   return (
-    <header className="grid h-(--bar) shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-3">
+    <header className="grid h-(--bar) shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-3 narrow:grid-cols-[auto_1fr_auto] narrow:gap-1">
       <div className="flex min-w-0 items-center gap-2.5 pl-1">
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 shrink-0 fill-current">
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={`size-5 shrink-0 fill-current ${compact ? 'hidden' : ''}`}>
           <circle cx="7" cy="7" r="4" />
           <circle cx="17" cy="7" r="2.5" />
           <circle cx="7" cy="17" r="2.5" />
           <circle cx="17" cy="17" r="4" />
         </svg>
         <h1 className="sr-only">ASCII Portraitator</h1>
-        {props.mode && (
+        {compact ? (
+          <Button variant="outline" className="px-2.5 text-xs" onClick={() => props.onMode(other.value)}>
+            {other.label}
+          </Button>
+        ) : (
           <ToggleGroup
             aria-label="Mode"
             spacing={0}
@@ -108,7 +115,7 @@ export const TopBar = memo(function TopBar(props: Props) {
           </ToggleGroup>
         )}
       </div>
-      <div role="toolbar" aria-label="Tools" className="flex items-center gap-0.5">
+      <div role="toolbar" aria-label="Tools" className="flex items-center justify-center gap-0.5 narrow:gap-0">
         <div className="flex items-center narrow:hidden">
           <IconButton
             label="Zoom out"
@@ -146,22 +153,28 @@ export const TopBar = memo(function TopBar(props: Props) {
           </IconButton>
           <Separator orientation="vertical" className="mx-1.5 h-5 data-vertical:self-center" />
         </div>
-        <IconButton label="Crop" aria-pressed={props.cropping === true} disabled={props.cropping === undefined} onClick={props.onCrop}>
-          <CropIcon />
-        </IconButton>
-        <IconButton className="narrow:hidden" label="Add text" hint="Add text (T)" aria-keyshortcuts="T" disabled={!props.onText} onClick={props.onText}>
-          <TypeIcon />
-        </IconButton>
-        <IconButton
-          label="Compare"
-          hint="Compare with the photo"
-          aria-pressed={comparing === true}
-          disabled={comparing === undefined}
-          onClick={() => onCompare(!comparing)}
-        >
-          <SquareSplitHorizontalIcon />
-        </IconButton>
-        <Separator orientation="vertical" className="mx-1.5 h-5 data-vertical:self-center narrow:mx-0.5" />
+        {/* Studio's tools have no use on the canvas, whose own bar is at the bottom. */}
+        {!flowing && (
+          <>
+            <IconButton label="Crop" aria-pressed={props.cropping === true} disabled={props.cropping === undefined} onClick={props.onCrop}>
+              <CropIcon />
+            </IconButton>
+            <IconButton className="narrow:hidden" label="Add text" hint="Add text (T)" aria-keyshortcuts="T" disabled={!props.onText} onClick={props.onText}>
+              <TypeIcon />
+            </IconButton>
+            <IconButton
+         
+              label="Compare"
+              hint="Compare with the photo"
+              aria-pressed={comparing === true}
+              disabled={comparing === undefined}
+              onClick={() => onCompare(!comparing)}
+            >
+              <SquareSplitHorizontalIcon />
+            </IconButton>
+            <Separator orientation="vertical" className="mx-1.5 h-5 data-vertical:self-center narrow:mx-0.5" />
+          </>
+        )}
         <IconButton label="Undo" hint={`Undo (${keys('Z')})`} disabled={!canUndo} onClick={onUndo}>
           <Undo2Icon />
         </IconButton>
@@ -222,7 +235,7 @@ export const TopBar = memo(function TopBar(props: Props) {
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!props.onResetAll} onClick={props.onResetAll}>
               <RotateCcwIcon />
-              {props.resetBranch ? `Reset branch ${props.resetBranch}, and the adjustments of all` : 'Reset everything'}
+              {props.resetStyle ? `Reset ${props.resetStyle}, and the adjustments of all` : 'Reset everything'}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={props.onShortcuts}>

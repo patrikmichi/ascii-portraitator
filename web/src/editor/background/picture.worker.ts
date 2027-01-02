@@ -1,4 +1,5 @@
 /** Decodes a background picture, whose pixels take too long to read on the page's thread. */
+import { boundedBitmap, PictureError } from '../../bitmap'
 import { fitSize } from '../../engine'
 import { meanLuminance } from './contrast'
 
@@ -9,7 +10,7 @@ const judged = 64
 
 self.onmessage = async ({ data: file }: MessageEvent<Blob>) => {
   try {
-    const bitmap = await createImageBitmap(file)
+    const bitmap = await boundedBitmap(file)
     const draw = (edge: number) => {
       const { width, height } = fitSize(bitmap, Math.min(edge, Math.max(bitmap.width, bitmap.height)))
       const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!
@@ -22,6 +23,6 @@ self.onmessage = async ({ data: file }: MessageEvent<Blob>) => {
     bitmap.close()
     self.postMessage({ width, height, data: data.buffer, tone }, { transfer: [data.buffer] })
   } catch (error) {
-    self.postMessage({ error: error instanceof Error ? error.message : String(error) })
+    self.postMessage({ error: error instanceof Error ? error.message : String(error), refused: error instanceof PictureError })
   }
 }

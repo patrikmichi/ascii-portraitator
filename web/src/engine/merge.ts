@@ -6,7 +6,7 @@
  */
 import type { Registry } from './effect'
 import { loopSeconds } from './motion'
-import { blends, choice, number, object, or, postSteps, RecipeError, type Blend, type Fields, type PostStep, type Recipe } from './recipe'
+import { blends, choice, number, object, or, postSteps, RecipeError, type Blend, type Fields, type PostStep, type Recipe, type Motion } from './recipe'
 
 /** How many merges one picture holds. */
 export const maxMerges = 4
@@ -55,7 +55,10 @@ export const usualSoftness: Readonly<Record<MaskSource, number>> = {
 }
 
 /** What a look node holds of a recipe: all but what the whole picture shares. */
-export type LookFields = Omit<Recipe, 'version' | 'adjust' | 'faceDetail'>
+export type LookFields = Omit<Recipe, 'version' | 'adjust' | 'faceDetail' | 'motion'> & {
+  /** Without a loop length, which is the whole picture's. */
+  motion?: Pick<Motion, 'effects'>
+}
 
 export type LookNode = { id: string; type: 'look' } & LookFields
 
@@ -85,7 +88,8 @@ export interface MergedRecipe {
 
 export type AnyRecipe = Recipe | MergedRecipe
 
-export const isMerged = (recipe: AnyRecipe): recipe is MergedRecipe => recipe.version === 2
+/** Takes any picture, a graph too, by its version. */
+export const isMerged = (recipe: { version: number }): recipe is MergedRecipe => recipe.version === 2
 
 export const nodeById = ({ nodes }: MergedRecipe, id: string): PictureNode => nodes.find((node) => node.id === id)!
 
@@ -123,16 +127,16 @@ export function movesIn(recipe: Recipe, registry: Registry): boolean {
   )
 }
 
-const idLength = 40
+export const longestId = 40
 
-function identifier(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !value || value.length > idLength) {
-    throw new RecipeError(field, `must be text of 1 to ${idLength} characters`)
+export function identifier(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !value || value.length > longestId) {
+    throw new RecipeError(field, `must be text of 1 to ${longestId} characters`)
   }
   return value
 }
 
-function flag(value: unknown, field: string): boolean {
+export function flag(value: unknown, field: string): boolean {
   if (typeof value !== 'boolean') throw new RecipeError(field, 'must be true or false')
   return value
 }
@@ -159,7 +163,7 @@ function strokes(value: unknown, field: string): readonly ShapeStroke[] {
   })
 }
 
-function mask(value: unknown, field: string): MergeMask {
+export function parseMask(value: unknown, field: string): MergeMask {
   const source = choice((value as Fields | null)?.source, `${field}.source`, maskSources)
   const own = source === 'gradient' ? ['angle', 'shape'] : source === 'shape' ? ['strokes'] : []
   const given = object(value, field, ['source', 'invert', 'softness', ...own])
@@ -183,14 +187,17 @@ function lookNode(node: Fields, field: string, seconds: number, read: (input: un
   const own = shared.find((key) => key in fields)
   if (own) throw new RecipeError(`${field}.${own}`, 'is set for the whole picture, beside the nodes')
   const moving = object(motion, `${field}.motion`, ['effects', 'seconds'])
-  if (moving.seconds !== undefined) throw new RecipeError(`${field}.motion.seconds`, 'is set for the whole picture, as seconds')
+  // Merged pictures were once saved with the picture's loop length in their looks too.
+  if (moving.seconds !== undefined && moving.seconds !== seconds) {
+    throw new RecipeError(`${field}.motion.seconds`, 'is set for the whole picture, as seconds')
+  }
   try {
     const { version: ___, adjust: ____, faceDetail: _____, motion: moved, ...parsed } = read({
       ...fields,
       version: 1,
       ...(motion !== undefined && { motion: { ...moving, seconds } }),
     })
-    return { ...parsed, ...(moved?.effects.length && { motion: { seconds, effects: moved.effects } }) }
+    return { ...parsed, ...(moved?.effects.length && { motion: { effects: moved.effects } }) }
   } catch (error) {
     if (!(error instanceof RecipeError)) throw error
     // A text is named by what it says, which its node still has to be told of.
@@ -219,7 +226,7 @@ function mergeNode(node: Fields, field: string, before: ReadonlySet<string>, reg
     inputs: [first!, second!],
     blend: choice(or(given.blend, 'normal'), `${field}.blend`, blends),
     opacity: number(or(given.opacity, 1), `${field}.opacity`, 0, 1),
-    ...(given.mask !== undefined && { mask: mask(given.mask, `${field}.mask`) }),
+    ...(given.mask !== undefined && { mask: parseMask(given.mask, `${field}.mask`) }),
     post: steps,
     seed: number(or(given.seed, 1), `${field}.seed`, 0, 0xffffffff, true),
   }

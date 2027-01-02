@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Turn } from '../engine'
+import { PictureError } from '../bitmap'
 import { importedProvider } from '../masking'
 import { runJob } from '../masking/background'
 import { faceQuarter, type Quarter } from '../portrait'
@@ -119,7 +120,7 @@ export function usePhotos(announce: (message: string) => void) {
         if ((detection ?? signal).aborted) return
         console.warn('The photo could not be opened', error)
         setOpening(false)
-        const reason = error instanceof ProjectError ? error.message : unreadable
+        const reason = error instanceof ProjectError || error instanceof PictureError ? error.message : unreadable
         setProblem(reason)
         toast.error(reason)
         return false

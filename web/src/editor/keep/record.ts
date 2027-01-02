@@ -6,18 +6,18 @@ import { parseRecipe } from '../../effects'
 import type { Mask } from '../../masking/types'
 import type { Picture } from '../background/picture'
 import type { Stroke } from '../cutout/mask'
-import { readBranches, savedBranches, single } from '../flow/branches'
-import { nodeIds } from '../flow/merges'
-import { readPositions, renumbered, type Positions } from '../flow/positions'
-import { showing, type Doc, type Source } from '../history'
+import { plainOf, readCanvas, readMarks } from '../document/saved'
+import { marksOf, showing, withCanvas } from '../document/state'
+import { readBranches, readPositions } from '../document/old'
+import type { Doc, Source } from '../history'
 import { checkedFrame, checkedTurn } from '../project/file'
 import type { Entries } from './db'
 
 /**
- * Raised when what is stored can no longer be read by an editor of this number. Work without
- * merges is kept under 1, which the editors before them read.
+ * Raised when what is stored can no longer be read by an editor of this number. One recipe is kept
+ * under 1, which the editors before the canvas read, and a canvas under 3.
  */
-const version = 2
+const version = 3
 
 export interface Work {
   name: string
@@ -26,7 +26,8 @@ export interface Work {
   mask: Mask | undefined
   cutout: boolean
   doc: Doc
-  positions: Positions
+  /** The pictures that image nodes name, by those names. */
+  pictures?: Record<string, Picture> | undefined
 }
 
 export type Read = { kind: 'none' } | { kind: 'work'; work: Work; id: string } | { kind: 'newer' | 'damaged' }
@@ -41,20 +42,26 @@ export interface MaskEntry extends Mask {
   photo: string
 }
 
-export function settingsEntry({ doc, cutout, positions }: Pick<Work, 'doc' | 'cutout' | 'positions'>, photo: string) {
-  const branches = doc.branches ?? single(doc)
+export function settingsEntry({ doc, cutout }: Pick<Work, 'doc' | 'cutout'>, photo: string) {
+  const plain = plainOf(doc)
   return {
-    version: branches.merges ? version : 1,
+    version: plain ? 1 : version,
     photo,
     cutout,
     frame: doc.frame,
     turn: doc.turn,
     strokes: doc.strokes,
     picture: doc.picture !== undefined,
-    ...savedBranches(branches),
-    sources: branches.list.map(({ source }) => source),
-    strengths: branches.list.map(({ strength }) => strength ?? null),
-    positions: renumbered(positions, nodeIds(branches)),
+    ...(plain
+      ? {
+          branches: [doc.recipe],
+          selected: 0,
+          ...(plain.bypassed?.length && { bypassed: [plain.bypassed] }),
+          sources: [doc.source],
+          strengths: [doc.strength ?? null],
+          positions: plain.positions,
+        }
+      : { canvas: doc.canvas, marks: marksOf(doc) }),
   }
 }
 
@@ -99,11 +106,17 @@ function readPicture(value: unknown): Picture {
   return { file, tone, shape }
 }
 
-function readWork(entries: Entries, settings: Fields): { work: Work; id: string } {
-  const { id, name, blob } = entries.photo as Fields
-  check(typeof id === 'string' && id === settings.photo && typeof name === 'string' && blob instanceof Blob)
-  const sources = settings.sources
-  const strengths = settings.strengths
+/** What all kept work holds of a document, beside its nodes. */
+const readPhotoSettings = (entries: Entries, settings: Fields) => ({
+  frame: checkedFrame(settings.frame),
+  turn: checkedTurn(settings.turn),
+  strokes: readStrokes(settings.strokes),
+  picture: settings.picture ? readPicture(entries.picture) : undefined,
+})
+
+/** A document kept as one recipe, or as the branches of before. */
+function readBranched(entries: Entries, settings: Fields): Doc {
+  const { sources, strengths } = settings
   check(Array.isArray(sources) && Array.isArray(strengths))
   let at = 0
   const branches = readBranches(settings, () => readSource(sources[at++]))
@@ -111,15 +124,28 @@ function readWork(entries: Entries, settings: Fields): { work: Work; id: string 
     const strength = readStrength(strengths[i])
     return strength ? { ...branch, strength } : branch
   })
-  const selected = list.find((branch) => branch.id === branches.selected)!
-  const bare: Doc = {
-    recipe: selected.recipe,
-    source: selected.source,
-    frame: checkedFrame(settings.frame),
-    turn: checkedTurn(settings.turn),
-    strokes: readStrokes(settings.strokes),
-    picture: settings.picture ? readPicture(entries.picture) : undefined,
-  }
+  const { recipe, source, strength, bypassed } = list.find((branch) => branch.id === branches.selected)!
+  const positions = readPositions(settings.positions)
+  const bare: Doc = { recipe, source, strength, bypassed, ...readPhotoSettings(entries, settings) }
+  // One recipe with no node moved needs no canvas.
+  return list.length > 1 || Object.keys(positions).length ? showing(bare, { ...branches, list }, positions) : bare
+}
+
+function readCanvased(entries: Entries, settings: Fields): Doc {
+  const canvas = readCanvas(settings.canvas)
+  const marks = readMarks(settings.marks, (mark) => ({
+    ...(mark.source !== undefined && { source: readSource(mark.source) }),
+    ...(mark.strength !== undefined && { strength: readStrength(mark.strength) }),
+  }))
+  // A canvas with no style node has no settings of its own for Studio to show.
+  const none: Doc = { recipe: parseRecipe({ version: 1, style: { id: 'ascii' } }), source: { kind: 'look', id: '' } }
+  return withCanvas({ ...none, ...readPhotoSettings(entries, settings) }, canvas, marks)
+}
+
+function readWork(entries: Entries, settings: Fields): { work: Work; id: string } {
+  const { id, name, blob } = entries.photo as Fields
+  check(typeof id === 'string' && id === settings.photo && typeof name === 'string' && blob instanceof Blob)
+  const doc = settings.version === version ? readCanvased(entries, settings) : readBranched(entries, settings)
   let mask: Mask | undefined
   const stored = entries.mask as Fields | undefined
   // The mask of a photo that is gone says nothing about this one.
@@ -128,15 +154,8 @@ function readWork(entries: Entries, settings: Fields): { work: Work; id: string 
     check(finite(width) && finite(height) && data instanceof Uint8Array && data.length === width * height)
     mask = { width, height, data }
   }
-  const work = {
-    name,
-    photo: blob,
-    mask,
-    cutout: settings.cutout === true,
-    doc: showing(bare, { ...branches, list }),
-    positions: readPositions(settings.positions),
-  }
-  return { work, id }
+  const pictures = entries.pictures ? Object.fromEntries(Object.entries(entries.pictures as Fields).map(([each, held]) => [each, readPicture(held)])) : undefined
+  return { work: { name, photo: blob, mask, cutout: settings.cutout === true, doc, ...(pictures && { pictures }) }, id }
 }
 
 export function readKept(entries: Entries): Read {
@@ -144,7 +163,7 @@ export function readKept(entries: Entries): Read {
   if (settings === undefined) return { kind: 'none' }
   if (typeof settings?.version === 'number' && settings.version > version) return { kind: 'newer' }
   try {
-    check(settings.version === 1 || settings.version === version)
+    check([1, 2, version].includes(settings.version as number))
     return { kind: 'work', ...readWork(entries, settings) }
   } catch (error) {
     console.warn('The kept work cannot be read', error)

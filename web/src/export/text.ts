@@ -43,6 +43,8 @@ export function textLayer(layers: readonly LayerStatus[], chosen?: number): Laye
 
 export const textNotice = 'Texts laid over the picture are not part of text output.'
 
+export const graphVectorNotice = 'It holds one style drawn from the photo; the rest of the graph is not part of it.'
+
 export const mergedTextNotice = 'Text holds one layer of one side; the merges, their masks and effects are not part of it.'
 
 /** What a mask made of the cutout does without one; nothing for the other masks. */

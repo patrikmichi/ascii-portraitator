@@ -1,12 +1,16 @@
 /** Project files: a photo with its cutout, crop and look, to go on with later. */
 import { parseRecipe } from '../../effects'
-import { framing, maxSize, orientation, type Bitmap, type Recipe, type Rect, type Turn } from '../../engine'
+import { boundedBitmap, checkSize, pictureSize } from '../../bitmap'
+import { framing, maxSize, mostNodes, orientation, type Bitmap, type PostStep, type Recipe, type Rect, type Turn } from '../../engine'
 import { encodePicture, encodePng } from '../../export'
 import type { Mask } from '../../masking/types'
-import { readBranches, savedBranches, type SavedBranches } from '../flow/branches'
-import { readPositions, type Positions } from '../flow/positions'
+import type { Canvas } from '../canvas/types'
+import type { Marks } from '../document/branches'
+import { readCanvas, readMarks } from '../document/saved'
+import type { Positions } from '../document/branches'
+import { readBranches, readPositions, type SavedBranches } from '../document/old'
 import { aspects, bounded, masked, type Frame, type FrameAspect } from '../frame/crop'
-import { decodePicture } from '../background/picture'
+import { decodePicture, unopened, type Picture } from '../background/picture'
 import { changing, turnedSize } from '../frame/turn'
 
 export const projectExtension = '.portraitator'
@@ -24,12 +28,21 @@ export interface Project {
   turn?: Turn | undefined
   /** The user's own background picture. */
   picture?: Bitmap | undefined
-  /** The selected branch's, where there are several. */
+  /** The file holds a background picture that could not be opened. */
+  pictureLeftOut?: boolean | undefined
+  /** The pictures that image nodes name, by those names; as its file one that cannot be opened. */
+  pictures?: Readonly<Record<string, Bitmap | Picture>> | undefined
+  /** The chosen style's, where there are several. */
   recipe: Recipe
-  /** The looks tried side by side. Left out where there is one. */
+  /** The looks tried side by side, which projects held before they held a canvas. */
   branches?: SavedBranches | undefined
-  /** Where the nodes of the branches were put. */
+  /** Where the cards of one recipe's nodes were put. */
   positions?: Positions | undefined
+  /** The effects of one recipe that are switched off. */
+  bypassed?: readonly PostStep[] | undefined
+  /** The nodes, where the recipe does not say all of them, and what is known of them. */
+  canvas?: Canvas | undefined
+  marks?: Marks | undefined
 }
 
 /** Why a file is no project that can be opened, in words for whoever chose it. */
@@ -54,14 +67,12 @@ const grey = ({ width, height, data }: Mask): Bitmap => {
 }
 
 export async function writeProject(image: Bitmap, project: Project): Promise<Blob> {
-  const { name, mask, cutout, frame, turn, picture, recipe, branches, positions } = project
-  // An older version refuses what it would otherwise open without its branches. With one branch it
-  // draws the same picture, and passes over what it does not know.
-  const several = branches && branches.branches.length > 1 ? { ...branches, positions: positions ?? {} } : undefined
-  // Merges, too, are refused by a version that does not know them.
-  const version = several ? (several.merges ? 4 : 3) : 2
-  const off = branches?.bypassed?.[0]
-  const one = !several && { ...(off?.length && { bypassed: off }), ...(positions && Object.keys(positions).length && { positions }) }
+  const { name, mask, cutout, frame, turn, picture, pictures, recipe, positions, bypassed, canvas, marks } = project
+  // A version from before the canvas refuses what it would otherwise open as one recipe of it.
+  const version = canvas ? 5 : 2
+  const nodes = canvas
+    ? { canvas, marks }
+    : { ...(bypassed?.length && { bypassed }), ...(positions && Object.keys(positions).length && { positions }) }
   const file = async (encode: (pixels: Bitmap) => Promise<Blob>) =>
     new Blob(
       [
@@ -76,8 +87,13 @@ export async function writeProject(image: Bitmap, project: Project): Promise<Blo
           turn: turn ?? null,
           picture: picture ? await dataUrl(await encode(picture)) : null,
           recipe,
-          ...several,
-          ...one,
+          ...nodes,
+          ...(pictures &&
+            Object.keys(pictures).length > 0 && {
+              pictures: Object.fromEntries(
+                await Promise.all(Object.entries(pictures).map(async ([each, held]) => [each, await dataUrl('file' in held ? held.file : await encode(held))])),
+              ),
+            }),
         }),
       ],
       { type: 'application/json' },
@@ -99,35 +115,23 @@ async function blobOf(url: unknown, types: readonly string[]): Promise<Blob> {
 export type Decode = (blob: Blob) => Promise<Bitmap>
 
 export const decodePixels: Decode = async (blob) => {
-  const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+  const bitmap = await boundedBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
   const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', { willReadFrequently: true })!
   context.drawImage(bitmap, 0, 0)
   bitmap.close()
   return context.getImageData(0, 0, context.canvas.width, context.canvas.height)
 }
 
-/** A PNG's or JPEG's size as its header states it, read before any pixel is decoded. */
-export async function pictureSize(blob: Blob): Promise<{ width: number; height: number } | undefined> {
-  const bytes = new DataView(await blob.arrayBuffer())
-  const { byteLength } = bytes
-  if (byteLength >= 24 && bytes.getUint32(0) === 0x89504e47 && bytes.getUint32(12) === 0x49484452) {
-    return { width: bytes.getUint32(16), height: bytes.getUint32(20) }
-  }
-  if (byteLength < 4 || bytes.getUint16(0) !== 0xffd8) return
-  // The segments of a JPEG, up to the frame header, which holds the size.
-  for (let at = 2; at + 9 <= byteLength && bytes.getUint8(at) === 0xff; ) {
-    const marker = bytes.getUint8(at + 1)
-    if (marker === 0xff) at += 1
-    else if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-      return { width: bytes.getUint16(at + 7), height: bytes.getUint16(at + 5) }
-    } else at += 2 + bytes.getUint16(at + 2)
-  }
-}
-
-/** Refuses a picture that would take more pixels than the editor holds. */
+/** Refuses a photo or a mask that is wider or higher than the editor draws. */
 async function withinLimit(blob: Blob): Promise<Blob> {
   const size = await pictureSize(blob)
   if (!size || Math.max(size.width, size.height) > maxSize) throw invalid()
+  return blob
+}
+
+/** Refuses a picture that no decoder is to be given; one that is only large is scaled as it is decoded. */
+const holdable = async (blob: Blob): Promise<Blob> => {
+  await checkSize(blob)
   return blob
 }
 
@@ -237,7 +241,7 @@ function recipeOf(input: unknown): Recipe {
 }
 
 /**
- * Opens versions 1 to 4. `photo` is the image file to open as the project's photo. A background
+ * Opens versions 1 to 5. `photo` is the image file to open as the project's photo. A background
  * picture is decoded as one that was chosen is, unless `given` says how pictures are.
  */
 export async function readProject(file: Blob, given?: Decode): Promise<Project & { photo: Blob }> {
@@ -250,7 +254,7 @@ export async function readProject(file: Blob, given?: Decode): Promise<Project &
     throw invalid()
   }
   if (fields?.format !== format) throw invalid()
-  if (![1, 2, 3, 4].includes(fields.version as number)) {
+  if (![1, 2, 3, 4, 5].includes(fields.version as number)) {
     throw new ProjectError('This project was made by a newer version of ASCII Portraitator.')
   }
   const old = fields.version === 1
@@ -277,12 +281,24 @@ export async function readProject(file: Blob, given?: Decode): Promise<Project &
     framed = checkedFrame(fields.frame)
   }
   const turn = old ? undefined : checkedTurn(fields.turn)
+  let pictureLeftOut: boolean | undefined
   const picture =
     !old && fields.picture
-      ? await (given ?? decodePicture)(await withinLimit(await blobOf(fields.picture, ['image/png', 'image/jpeg'])))
+      ? await blobOf(fields.picture, ['image/png', 'image/jpeg'])
+          .then(holdable)
+          .then(given ?? decodePicture)
+          .catch((error: unknown) => {
+            console.warn('The background picture is left out', error)
+            pictureLeftOut = true
+            return undefined
+          })
       : undefined
   const frame = framed && bounded(framed, turnedSize(pixels, turn))
-  const read = { name, photo, mask, cutout, frame, turn, picture }
+  const read = { name, photo, mask, cutout, frame, turn, picture, ...(pictureLeftOut && { pictureLeftOut }) }
+  if (fields.version === 5) {
+    const pictures = await picturesOfFile(fields.pictures, given ?? decodePicture)
+    return { ...read, ...(pictures && { pictures }), recipe: recipeOf(fields.recipe), ...canvasOfFile(fields) }
+  }
   if (fields.version === 3 || fields.version === 4) return { ...read, ...branchesOf(fields) }
   if (!old && (fields.bypassed || fields.positions)) {
     const bypassed = fields.bypassed ? [fields.bypassed] : []
@@ -291,10 +307,40 @@ export async function readProject(file: Blob, given?: Decode): Promise<Project &
   return { ...read, recipe: recipeOf(old ? oldRecipe(fields) : fields.recipe) }
 }
 
+async function picturesOfFile(value: unknown, decode: Decode) {
+  if (value === undefined) return
+  if (typeof value !== 'object' || value === null) throw invalid()
+  const pictures = Object.entries(value)
+  if (pictures.length > mostNodes || pictures.some(([name]) => name.length > 40)) throw invalid()
+  const decoded: [string, Bitmap | Picture][] = []
+  // One after another: each takes a worker and the pixels of a photo.
+  for (const [name, url] of pictures) {
+    let file: Blob | undefined
+    try {
+      file = await blobOf(url, ['image/png', 'image/jpeg', 'image/webp'])
+      // Refused before any of its pixels is decoded where it is too large to hold.
+      decoded.push([name, await decode(await holdable(file))])
+    } catch (error) {
+      console.warn('A picture of the project cannot be opened', error)
+      if (file) decoded.push([name, unopened(file)])
+    }
+  }
+  return Object.fromEntries(decoded)
+}
+
+function canvasOfFile({ canvas, marks }: Fields): Pick<Project, 'canvas' | 'marks'> {
+  try {
+    return { canvas: readCanvas(canvas), marks: readMarks(marks) }
+  } catch {
+    throw new ProjectError('The project holds a canvas that this version cannot draw.')
+  }
+}
+
 function branchesOf(fields: Fields): Pick<Project, 'recipe' | 'branches' | 'positions'> {
   try {
-    const branches = savedBranches(readBranches(fields, (recipe) => ({ kind: 'opened', id: '', opened: { name: 'Saved project', recipe } })))
-    return { recipe: branches.branches[branches.selected]!, branches, positions: readPositions(fields.positions) }
+    const branches = readBranches(fields, (recipe) => ({ kind: 'opened', id: '', opened: { name: 'Saved project', recipe } }))
+    const selected = branches.list.find(({ id }) => id === branches.selected)!
+    return { recipe: selected.recipe, branches: fields as unknown as SavedBranches, positions: readPositions(fields.positions) }
   } catch {
     throw new ProjectError('The project holds branches that this version cannot draw.')
   }

@@ -17,6 +17,8 @@ import { rateParam, secondsOf, startingRate, withMotionEffect, withSeconds } fro
 export type MotionSettingsProps = SectionProps & {
   /** Something was set moving by hand. */
   onStarted(): void
+  /** Without the effects over the picture, where those are set elsewhere. */
+  styleOnly?: boolean
 }
 
 const perSecond = { suffix: '/s', scale: 1 }
@@ -89,7 +91,7 @@ function Row({ label, on, disabled, note, onSwitch, children }: {
 const still = 'On, and standing still'
 
 /** The loop's length and every effect that can move. */
-export function MotionSettings({ recipe, bypassed, cutout, disabled, change, commit, onStarted }: MotionSettingsProps) {
+export function MotionSettings({ recipe, bypassed, cutout, disabled, change, commit, onStarted, styleOnly }: MotionSettingsProps) {
   const stack = stackOf(recipe)
   const names = titles(stack)
   const switched = (next: boolean, update: Parameters<SectionProps['change']>[0]) => {
@@ -152,7 +154,7 @@ export function MotionSettings({ recipe, bypassed, cutout, disabled, change, com
             </Row>
           )
         })}
-        {registry.post.map((effect) => {
+        {!styleOnly && registry.post.map((effect) => {
           const rate = rateParam(effect.params)
           if (!rate) return null
           const step = recipe.post.find(({ id }) => id === effect.id)

@@ -1,15 +1,22 @@
 /** Writes the work as it changes: each part when it is another, and no more than that. */
 import type { Mask } from '../../masking/types'
+import { pictureOf } from '../background/picture'
 import type { Entries } from './db'
 import { settingsEntry, type Work } from './record'
 
-export type State = Omit<Work, 'photo'> & { photo: Blob }
+export type State = Omit<Work, 'photo' | 'pictures'> & {
+  photo: Blob
+  /** The pixels of the pictures that the document's image nodes name. */
+  pictures?: Readonly<Record<string, object>> | undefined
+}
 
 /** What the store already has, by the objects it was written from. */
 export interface Sent {
   photo?: { blob: Blob; id: string } | undefined
   mask?: Uint8Array | undefined
   picture?: Blob | undefined
+  /** The names of the pictures. */
+  pictures?: string | undefined
   settings?: string | undefined
 }
 
@@ -56,15 +63,22 @@ export function createKeeper(write: Write, told: (error: unknown) => void, start
     if (picture && picture.file !== sent.picture) {
       entries.picture = { file: picture.file, tone: picture.tone, shape: picture.shape }
     } else if (!picture && (another || sent.picture)) entries.picture = undefined
+    const pictures = Object.entries(state.pictures ?? {}).flatMap(([name, pixels]) => {
+      const held = pictureOf(pixels)
+      return held ? [[name, { file: held.file, tone: held.tone, shape: held.shape }] as const] : []
+    })
+    const names = pictures.length ? pictures.map(([name]) => name).join() : undefined
+    // Another photo writes them in any case, so that none of the work before it stays.
+    if (names !== sent.pictures || another) entries.pictures = names === undefined ? undefined : Object.fromEntries(pictures)
     const settings = settingsEntry(state, photo.id)
     const text = JSON.stringify(settings)
     if (another || text !== sent.settings) entries.settings = settings
     if (closing) entries = { ...unconfirmed, ...entries }
     if (!Object.keys(entries).length) return
 
-    sent = { photo, mask: mask?.data, picture: picture?.file, settings: text }
+    sent = { photo, mask: mask?.data, picture: picture?.file, pictures: names, settings: text }
     unconfirmed = { ...unconfirmed, ...entries }
-    const carries = Boolean(entries.photo || entries.mask || entries.picture)
+    const carries = Boolean(entries.photo || entries.mask || entries.picture || entries.pictures)
     const id = (entries.photo as { id: string } | undefined)?.id
     writes++
     if (carries) carrying++

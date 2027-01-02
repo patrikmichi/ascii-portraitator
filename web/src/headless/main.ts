@@ -5,9 +5,9 @@ import {
   fitSize,
   fontById,
   fonts,
+  isGraph,
   isMerged,
   layersOf,
-  looksIn,
   leavesMark,
   loadLettering,
   shows,
@@ -19,14 +19,14 @@ import {
   RecipeError,
   type Photo,
   type Recipe,
-  type AnyRecipe,
+  type Picturable,
   type Renderer,
 } from '../engine'
-import { encodePng, gridStyles, isTextStyle, mergedTextNotice, renderGrid, textSide, toSvg, renderText, textNotice, uncutNotices } from '../export'
+import { encodePng, graphVectorNotice, gridStyles, isTextStyle, mergedTextNotice, renderGrid, textSide, toSvg, renderText, textNotice, uncutNotice, uncutNotices } from '../export'
 import { looks } from '../looks'
 import { hasTransparency } from '../masking'
 import { preparePhoto, readPhoto, Refusal, request, withFaces, type Cutting } from './photo'
-import { buildPicture, styleIds, type Choices } from './recipe'
+import { buildPicture, exportName, leftOut, sidesOf, styleIds, wantsFaces, writtenSides, type Choices } from './recipe'
 
 type Format = 'png' | 'svg' | 'text'
 
@@ -160,10 +160,9 @@ function writes(look: Recipe, format: 'svg' | 'text', mask: boolean): boolean {
 }
 
 /** Every recipe of a job, after all that can be told of it has been checked. */
-async function check(job: Job, styles: readonly (string | undefined)[], mask: boolean): Promise<AnyRecipe[]> {
-  if (job.grid && (job.recipe as { version?: unknown } | undefined)?.version === 2) {
-    throw new Error('A style grid shows one look, not a merged picture.')
-  }
+async function check(job: Job, styles: readonly (string | undefined)[], mask: boolean): Promise<Picturable[]> {
+  const version = (job.recipe as { version?: unknown } | undefined)?.version
+  if (job.grid && (version === 2 || version === 3)) throw new Error('A style grid shows one look, not a merged picture or a graph.')
   const recipes = styles.map((style) => {
     // A setting of another picture's style is that picture's alone.
     const sets = job.sets?.filter(({ effect }) => effect === style || !styles.includes(effect))
@@ -171,10 +170,12 @@ async function check(job: Job, styles: readonly (string | undefined)[], mask: bo
   })
   for (const recipe of recipes) {
     const format = job.format
-    if (format !== 'png' && isMerged(recipe) && !looksIn(recipe).some((look) => writes(look, format, mask))) {
-      throw new Error(`No side of this merged picture has ${format === 'svg' ? 'an SVG' : 'a text'} form.`)
+    const composed = isGraph(recipe) || isMerged(recipe)
+    if (format !== 'png' && composed && !writtenSides(recipe, job).some((look) => writes(look, format, mask))) {
+      const what = isGraph(recipe) ? 'style drawn from the photo in this graph' : 'side of this merged picture'
+      throw new Error(`No ${what} has ${format === 'svg' ? 'an SVG' : 'a text'} form.`)
     }
-    for (const look of looksIn(recipe)) await checkLook(job, look, mask, isMerged(recipe))
+    for (const look of sidesOf(recipe, job)) await checkLook(job, look, mask, composed)
   }
   return recipes
 }
@@ -194,7 +195,7 @@ async function run(job: Job): Promise<Report> {
   }
 
   const styles = stylesOf(job)
-  let recipes: AnyRecipe[]
+  let recipes: Picturable[]
   let read: ImageData | undefined
   try {
     // A cutout that may or may not be made is taken as made, which draws the most.
@@ -223,38 +224,49 @@ async function run(job: Job): Promise<Report> {
     if (error instanceof Refusal) return report([], undefined, error.message)
     throw error
   }
-  const missing = recipes.some((recipe) => looksIn(recipe).some((look) => missingPicture(photo, look)))
+  const missing = recipes.some((recipe) => sidesOf(recipe, job).some((look) => missingPicture(photo, look)))
     ? 'The look uses a background picture of its own, and none was given.'
     : undefined
   if (job.grid) return report([await drawGrid(job, photo, styles as string[], recipes as Recipe[])], missing)
 
-  if (recipes.some((recipe) => recipe.faceDetail > 0)) photo = await withFaces(photo)
+  if (recipes.some((recipe) => wantsFaces(recipe, job))) photo = await withFaces(photo)
   const outputs: Output[] = []
-  const notices = new Set(missing ? [missing] : [])
+  const notices = new Set([...(missing ? [missing] : []), ...leftOut(job)])
   for (const [i, recipe] of recipes.entries()) {
     const style = styles[i]
-    const id = isMerged(recipe) ? 'merged' : recipe.style.id
-    if (!photo.mask) for (const notice of uncutNotices(recipe)) notices.add(notice)
-    const name = style ?? (typeof job.recipe === 'string' ? job.recipe : id)
+    const id = isGraph(recipe) ? 'graph' : isMerged(recipe) ? 'merged' : recipe.style.id
+    if (!photo.mask) {
+      const uncut = isGraph(recipe)
+        ? recipe.nodes.flatMap((node) => (node.type === 'mask' && uncutNotice(node)) || [])
+        : uncutNotices(recipe)
+      for (const notice of uncut) notices.add(notice)
+    }
+    const name = exportName(job) ?? style ?? (typeof job.recipe === 'string' ? job.recipe : id)
+    // What text and SVG are made of: of a graph, the last style from the photo that has that form.
+    const written = (format: 'svg' | 'text') =>
+      isGraph(recipe) ? writtenSides(recipe, job).findLast((look) => writes(look, format, photo.mask !== undefined)) : recipe
     const { width, height } = fitSize(photo.crop!, job.size)
     const add = async (format: Format, body: Blob | string, size: Partial<Output> = { width, height }) => {
       await post(job.result, name, format, body)
       outputs.push({ name, format, style: style ?? id, ...size })
     }
     const text = async () => {
-      const side = textSide(recipe, photo)
+      const chosen = written('text')
+      const side = chosen && textSide(chosen, photo)
       const source = side && layersOf(side, photo).findLast(holdsText)
-      if (!side || !source) {
-        if (isMerged(recipe)) notices.add('No side of this merged picture has a text form, so no text was written.')
+      if (!chosen || !side || !source) {
+        if (isGraph(recipe)) notices.add('No style drawn from the photo in this graph has a text form, so no text was written.')
+        else if (isMerged(recipe)) notices.add('No side of this merged picture has a text form, so no text was written.')
         return
       }
-      const written = await renderText(renderer, photo, recipe)
-      if (isMerged(recipe)) notices.add(mergedTextNotice)
+      const letters = await renderText(renderer, photo, chosen)
+      if (isGraph(recipe)) notices.add(graphVectorNotice)
+      else if (isMerged(recipe)) notices.add(mergedTextNotice)
       if (side.texts?.some((each) => !each.into && leavesMark(each))) notices.add(textNotice)
       // Every line has the full width and ends in a newline.
-      const lines = written.split('\n')
+      const lines = letters.split('\n')
       const columns = [...lines[0]!].length
-      await add('text', written, { style: source.layer.style.id, columns, lines: lines.length - 1 })
+      await add('text', letters, { style: source.layer.style.id, columns, lines: lines.length - 1 })
     }
     if (job.format === 'png') {
       await add('png', await encodePng((await renderer.render(photo, recipe, { size: job.size })).image))
@@ -263,7 +275,8 @@ async function run(job: Job): Promise<Report> {
     }
     if (job.preview) await add('png', await encodePng((await renderer.render(photo, recipe, { size: job.size })).image))
     if (job.format === 'svg') {
-      const svg = await toSvg(renderer, photo, recipe, { size: job.size })
+      const svg = await toSvg(renderer, photo, written('svg')!, { size: job.size })
+      if (isGraph(recipe)) notices.add(graphVectorNotice)
       if (svg.notice) notices.add(svg.notice)
       await add('svg', svg.svg)
       if (job.text) await text()

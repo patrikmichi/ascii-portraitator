@@ -570,24 +570,25 @@ test('answers typing and a drag of a text at once, and holds the page up for no 
 })
 
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`)
+const settingsOf = (page: Page) => page.getByRole('complementary', { name: 'Node settings' })
+const canvasDrawn = (page: Page) => expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0, { timeout: 120_000 })
 
-/** The graph with four branches, once all of their previews are drawn. */
-async function openBranches(page: Page) {
+/** Four styles of the photo, each a picture of its own. */
+async function openStyles(page: Page) {
   await open(page)
   await page.getByRole('button', { name: 'Flow', exact: true }).click()
-  await expect(page.getByRole('img', { name: 'Preview, Branch 1' })).toBeVisible()
-  for (const branch of [2, 3, 4]) {
-    // The menu of the branch before has to be gone, or its items are the ones found.
-    await expect(page.getByRole('menu')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Add node', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'New branch', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Print', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Halftone dots', exact: true }).click()
-    await expect(page.getByRole('img', { name: `Preview, Branch ${branch}` })).toBeVisible()
-  }
-  await page.getByRole('button', { name: 'Fit', exact: true }).click()
-  await expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0)
+  await expect(page.getByRole('img', { name: 'Preview of Photo' })).toBeVisible()
+  await canvasDrawn(page)
+  const nodes = [{ id: 'photo', type: 'photo' }, ...['halftone', 'dither', 'mosaic', 'ascii'].map((style, i) => ({ id: `${i + 1}`, type: 'style', input: 'photo', style: { id: style } }))]
+  await pasteGraph(page, { version: 3, nodes, output: '1' })
+  await expect(node(page, '4')).toBeVisible()
+  await page.getByRole('button', { name: 'Tidy up', exact: true }).click()
+  await canvasDrawn(page)
   await still(page)
+}
+
+async function pasteGraph(page: Page, graph: object) {
+  await page.evaluate((hash) => void (location.hash = hash), `look=${Buffer.from(JSON.stringify(graph)).toString('base64url')}`)
 }
 
 const forgetRenders = (page: Page) => page.evaluate(() => (window as unknown as { rendered: Set<Element> }).rendered.clear())
@@ -598,55 +599,58 @@ const renderedOf = (page: Page, selector: string) =>
     return [...document.querySelectorAll(selector)].filter((each) => rendered.has(each)).length
   }, selector)
 
-/** Drags a setting of the first branch's style; `held` and `arrived` run while it is still held. */
+/** Drags a setting of the first style, which is selected; `held` and `arrived` run while it is still held. */
 async function dragSetting(page: Page, held = async () => {}, arrived = async () => {}) {
-  const track = (await node(page, '1:style:0').locator('[data-slot="slider-track"]').first().boundingBox())!
+  const track = (await settingsOf(page).locator('[data-slot="slider-track"]').first().boundingBox())!
   const y = track.y + track.height / 2
   await page.mouse.move(track.x + track.width * 0.2, y)
   await page.mouse.down()
   await page.mouse.move(track.x + track.width * 0.3, y)
   await held()
   for (let step = 1; step <= 40; step++) await page.mouse.move(track.x + track.width * (0.3 + step / 80), y)
-  await expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0)
+  await canvasDrawn(page)
   await arrived()
   await page.mouse.up()
 }
 
-test('renders no node of another branch while a setting is dragged in one of four', async ({ page, browser }) => {
+test('renders no node of another style while a setting is dragged in one of four', async ({ page, browser }) => {
   await noteRenders(page)
-  await openBranches(page)
+  await openStyles(page)
+  await node(page, '1').getByRole('heading').click()
+  await canvasDrawn(page)
+  await still(page)
   let found = { own: 0, others: -1 }
   await dragSetting(
     page,
     async () => {
       await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
-      await expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0)
+      await canvasDrawn(page)
       await forgetRenders(page)
     },
     async () => {
       found = {
-        own: await renderedOf(page, '[data-id="1:style:0"] *'),
-        others: await renderedOf(page, '[data-id="photo"] .bg-card *, [data-id^="2:"] .bg-card *, [data-id^="3:"] .bg-card *, [data-id^="4:"] .bg-card *'),
+        own: await renderedOf(page, '[data-id="1"] *'),
+        others: await renderedOf(page, '[data-id="photo"] .bg-card *, [data-id="2"] .bg-card *, [data-id="3"] .bg-card *, [data-id="4"] .bg-card *'),
       }
     },
   )
   expect(found.own).toBeGreaterThan(0)
   expect(found.others).toBe(0)
-  await judge(browser, page, 'a setting in one of four branches', () => dragSetting(page))
+  await judge(browser, page, 'a setting in one of four styles', () => dragSetting(page))
 })
 
 test('renders neither the editor nor a node while a node is dragged', async ({ page }) => {
   await noteRenders(page)
-  await openBranches(page)
-  const header = (await node(page, '1:output').getByRole('heading').boundingBox())!
+  await openStyles(page)
+  const header = (await node(page, '1').getByRole('heading').boundingBox())!
   await page.mouse.move(header.x + 4, header.y + 4)
   await page.mouse.down()
   await page.mouse.move(header.x + 14, header.y + 14)
   await still(page)
   await forgetRenders(page)
-  const before = await node(page, '1:output').boundingBox()
+  const before = await node(page, '1').boundingBox()
   for (let step = 1; step <= 30; step++) await page.mouse.move(header.x + 14 + step * 2, header.y + 14 + step)
-  expect(await node(page, '1:output').boundingBox()).not.toEqual(before)
+  expect(await node(page, '1').boundingBox()).not.toEqual(before)
   expect(await renderedOf(page, '.h-dvh, .react-flow__node .bg-card, .react-flow__node .bg-card *')).toBe(0)
   await page.mouse.up()
 })
@@ -681,42 +685,19 @@ test('has no long task while a motion plays', async ({ browser, page }) => {
   await judge(browser, page, 'playing', () => playFor(page))
 })
 
-test('holds the page up for no long task while a side of four branches in three merges is changed', async ({ page, browser }) => {
+test('holds the page up for no long task while a style under three merges is changed', async ({ page, browser }) => {
   await open(page)
   await page.getByRole('button', { name: 'Flow', exact: true }).click()
-  const node = (name: string) => page.locator(`.react-flow__node[aria-label="${name}"]`)
-  const drawn = () => expect(page.locator('[data-testid="preview"][aria-busy="true"]')).toHaveCount(0, { timeout: 120_000 })
-  const add = async (...items: string[]) => {
-    await expect(page.getByRole('menu')).toHaveCount(0)
-    await still(page)
-    await page.getByRole('button', { name: 'Add node', exact: true }).click()
-    for (const [i, name] of items.entries()) {
-      const item = page.getByRole('menuitem', { name, exact: true })
-      if (i < items.length - 1) await item.hover()
-      else await item.click()
-    }
-    await drawn()
-  }
-  await expect(node('Output, branch 1')).toBeVisible()
-  for (const [i, style] of [['Print', 'Halftone dots'], ['Characters', 'Braille dots'], ['Characters', 'ASCII']].entries()) {
-    await add('New branch', ...style)
-    await expect(node(`Output, branch ${i + 2}`)).toBeVisible()
-    await drawn()
-  }
-  // Each merge takes the one before and another branch, which stays the selected one.
-  for (const [i, from] of ['Branch 1', 'Merge 1', 'Merge 2'].entries()) {
-    await expect(page.getByRole('menu')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Fit', exact: true }).click()
-    await node(`Output, ${from.toLowerCase()}`).getByRole('button', { name: /^Output menu/ }).click()
-    await page.getByRole('menuitem', { name: 'Merge with' }).hover()
-    await page.getByRole('menuitem', { name: `Branch ${i + 2}`, exact: true }).click()
-    await expect(node(`Merge ${i + 1}`)).toBeVisible()
-    await drawn()
-  }
+  const styles = ['halftone', 'dither', 'mosaic', 'ascii'].map((style, i) => ({ id: `${i + 1}`, type: 'style', input: 'photo', style: { id: style } }))
+  const merge = (id: string, from: string, over: string) => ({ id, type: 'merge', inputs: [{ from }, { from: over, opacity: 0.5 }] })
+  await pasteGraph(page, { version: 3, nodes: [{ id: 'photo', type: 'photo' }, ...styles, merge('a', '1', '2'), merge('b', 'a', '3'), merge('c', 'b', '4')], output: 'c' })
+  await expect(node(page, 'c')).toBeVisible()
+  await canvasDrawn(page)
   await page.getByRole('button', { name: 'Studio', exact: true }).click()
-  await expect(page.getByRole('group', { name: 'Merged picture. Settings of' }).getByRole('button')).toHaveCount(4)
+  const sides = page.getByRole('group', { name: 'Several styles. Settings of' }).getByRole('button')
+  await expect(sides).toHaveCount(4)
   // The side on top, whose settings the picture shows most of.
-  await page.getByRole('group', { name: 'Merged picture. Settings of' }).getByRole('button', { name: 'Branch 4' }).click()
+  await sides.last().click()
   await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
   await still(page)
   const before = await artwork(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())

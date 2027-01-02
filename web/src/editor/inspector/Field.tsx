@@ -28,7 +28,7 @@ export function Field({ ref, label, onReset, disabled, error, value, children }:
           {label}
         </span>
         {onReset && (
-          <IconButton label={`Reset ${label}`} hint="Reset" size="icon-xs" disabled={disabled} onClick={onReset}>
+          <IconButton label={`Reset ${label}`} hint="Reset" size="icon-xs" className="pointer-coarse:size-11" disabled={disabled} onClick={onReset}>
             <RotateCcwIcon />
           </IconButton>
         )}

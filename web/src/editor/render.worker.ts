@@ -56,7 +56,7 @@ function brightnesses(picture: ImageBitmap) {
 async function draw({ id, channel, photo, recipe, count, options: { edge, ...options } }: Extract<Message, { type: 'draw' }>) {
   let renderer = renderers.get(channel)
   if (!renderer) renderers.set(channel, (renderer = createRenderer(registry)))
-  const { image, mask, faces, picture: behind, crop, turn } = photo
+  const { image, mask, faces, picture: behind, pictures, crop, turn } = photo
   try {
     watch(channel, renderer)
     let picture = await renderer.renderBitmap(
@@ -67,6 +67,7 @@ async function draw({ id, channel, photo, recipe, count, options: { edge, ...opt
         ...(behind !== undefined && { picture: held.get(behind) }),
         ...(crop && { crop }),
         ...(turn && { turn }),
+        ...(pictures && { pictures: Object.fromEntries(Object.entries(pictures).map(([name, key]) => [name, held.get(key)])) }),
       } as Photo,
       recipe,
       options,

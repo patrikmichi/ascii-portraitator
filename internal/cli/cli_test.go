@@ -203,7 +203,7 @@ func TestTurnAndPictureFlags(t *testing.T) {
 	var d drawing
 	cmd := &cobra.Command{}
 	d.flags(cmd.Flags())
-	if err := cmd.Flags().Parse([]string{"--rotate", "90", "--flip-x", "--flip-y", "--straighten", "-7.5", "--picture", picture}); err != nil {
+	if err := cmd.Flags().Parse([]string{"--rotate", "90", "--flip-x", "--flip-y", "--straighten", "-7.5", "--picture", picture, "--image", "sand=" + picture}); err != nil {
 		t.Fatal(err)
 	}
 	job, err := d.job(cmd, photo)
@@ -215,5 +215,8 @@ func TestTurnAndPictureFlags(t *testing.T) {
 	}
 	if string(job.Picture) != "behind.png" {
 		t.Errorf("picture %q", job.Picture)
+	}
+	if string(job.Images["sand"]) != "behind.png" {
+		t.Errorf("images %q", job.Images)
 	}
 }
