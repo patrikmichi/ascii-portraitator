@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest'
-import { parseGraph, parseRecipe } from '../../../src/effects'
+import { parseGraph, parsePicturable, parseRecipe, recipeOf } from '../../../src/effects'
 import { mostNodes, type Graph } from '../../../src/engine'
 import { entriesFor, fitting, found, type Entry } from '../../../src/editor/canvas/catalog'
 import { addEntry, copied, joinMerge, loose, pasted, restyle, settled, withGraph, type Added } from '../../../src/editor/canvas/changes'
 import { namesOf, portName } from '../../../src/editor/canvas/describe'
-import { addGroup, connect, swapInputs, wiresInto } from '../../../src/editor/canvas/edit'
+import { addGroup, connect, connectByHand, swapInputs, wiresInto } from '../../../src/editor/canvas/edit'
 import { jobGraph, keysOf } from '../../../src/editor/canvas/jobs'
 import { heightOf, leftToRight, placesOf, cardWidth, roomOf } from '../../../src/editor/canvas/layout'
 import { needsOf } from '../../../src/editor/canvas/needs'
@@ -330,4 +330,55 @@ test('only a node with nothing wired goes onto a wire', () => {
   expect(loose(graph([{ id: 'e', type: 'effect', effect: 'grain' }]), 'e')).toBe(true)
   expect(loose(graph([{ id: 'p', type: 'photo' }]), 'p')).toBe(false)
   expect(addGroup(sample, sample)!.ids).toEqual(['ascii-2'])
+})
+
+describe('a mask already over a merge at half', () => {
+  const nodes = [
+    { id: 'photo', type: 'photo' },
+    { id: 'a', type: 'style', input: 'photo', style: { id: 'ascii' } },
+    { id: 'h', type: 'style', input: 'photo', style: { id: 'halftone' } },
+    { id: 'shade', type: 'mask', source: 'light' },
+    { id: 'm', type: 'merge', inputs: [{ from: 'a' }, { from: 'h', mask: 'shade', opacity: 0.5 }] },
+  ]
+  const held = canvas(graph(nodes, 'm'))
+  const opacities = (of: Graph) => of.nodes.flatMap((node) => (node.type === 'merge' ? [node.inputs[1]?.opacity] : []))
+
+  test('keeps the opacity in a copy, pasted or duplicated', () => {
+    const clip = copied(held, held.graph.nodes.map(({ id }) => id))
+    const once = added(pasted(held, clip)).canvas
+    expect(opacities(once.graph)).toEqual([0.5, 0.5])
+    expect(opacities(added(pasted(once, copied(once, ['shade', 'm']))).canvas.graph)).toEqual([0.5, 0.5, 0.5])
+  })
+
+  test.each([
+    ['a graph', held.graph],
+    [
+      'saved merged',
+      parsePicturable({
+        version: 2,
+        nodes: [
+          { id: 'a', type: 'look', style: { id: 'ascii' } },
+          { id: 'h', type: 'look', style: { id: 'halftone' } },
+          { id: 'm', type: 'merge', inputs: ['a', 'h'], opacity: 0.5, mask: { source: 'light' } },
+        ],
+      }),
+    ],
+  ])('keeps the opacity of %s look that is added, which draws as Studio does', (_, recipe) => {
+    const saved = { kind: 'preset' as const, id: 'saved', name: 'Saved', recipe }
+    const result = added(addEntry(empty, entriesFor([saved]).find((each) => 'look' in each)!, { at }))
+    const made = settled(empty, result.canvas).graph
+    expect(opacities(made)).toEqual([0.5])
+    if ((recipe as { version: number }).version === 2) expect(recipeOf(made)).toEqual(recipe)
+  })
+
+  test('keeps the opacity when another mask takes its place', () => {
+    const two = graph([...nodes, { id: 'other', type: 'mask', source: 'dark' }], 'm')
+    expect(opacities(connectByHand(two, { from: 'other', to: 'm', port: 'mask.1' }))).toEqual([0.5])
+  })
+
+  test('has a first mask wired by hand show its picture whole', () => {
+    const bare = graph(nodes.map((node) => (node.id === 'm' ? { ...node, inputs: [{ from: 'a' }, { from: 'h', opacity: 0.5 }] } : node)), 'm')
+    expect(opacities(connectByHand(bare, { from: 'shade', to: 'm', port: 'mask.1' }))).toEqual([1])
+    expect(opacities(connect(bare, { from: 'shade', to: 'm', port: 'mask.1' }))).toEqual([0.5])
+  })
 })

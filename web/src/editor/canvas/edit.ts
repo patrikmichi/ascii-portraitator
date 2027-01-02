@@ -67,10 +67,10 @@ export function refusal(graph: Graph, { from, to, port }: Wire): string | undefi
 
 const withNodes = (graph: Graph, nodes: readonly GraphNode[]): Graph => ({ ...graph, nodes })
 
-/** The node with a port wired to `from`, or with nothing wired to it. */
 /** What the second picture of an added merge starts with, so that both of its pictures show. */
 export const halfOpacity = 0.5
 
+/** The node with a port wired to `from`, or with nothing wired to it. */
 function wired(node: GraphNode, port: string, from: string | undefined): GraphNode {
   if (node.type === 'photo' || node.type === 'image') return node
   if (node.type === 'switch' || node.type === 'compare') {
@@ -84,8 +84,6 @@ function wired(node: GraphNode, port: string, from: string | undefined): GraphNo
     const key = kind === 'mask' ? 'mask' : 'from'
     const { [key]: _, ...rest } = inputs[at]!
     inputs[at] = from === undefined ? rest : { ...rest, [key]: from }
-    // A mask says where the second picture shows, so it no longer has to be half to be seen.
-    if (kind === 'mask' && at === 1 && from !== undefined && inputs[at]!.opacity === halfOpacity) inputs[at] = { ...inputs[at]!, opacity: 1 }
     // Inputs at the end that hold nothing and say nothing are left out.
     while (inputs.length && isBlank(inputs.at(-1)!)) inputs.pop()
     return { ...node, inputs }
@@ -100,6 +98,19 @@ const isBlank = ({ from, mask, blend, opacity }: MergeInput) => !from && !mask &
 export function connect(graph: Graph, wire: Wire): Graph {
   if (refusal(graph, wire)) return graph
   return withNodes(graph, graph.nodes.map((node) => (node.id === wire.to ? wired(node, wire.port, wire.from) : node)))
+}
+
+/**
+ * A wire that a person makes. A first mask over the second picture of a merge says where that one
+ * shows, so one still at half no longer has to be half to be seen. Copies and looks keep theirs.
+ */
+export function connectByHand(graph: Graph, wire: Wire): Graph {
+  const next = connect(graph, wire)
+  const before = nodeOf(graph, wire.to)
+  const node = nodeOf(next, wire.to)
+  if (next === graph || wire.port !== 'mask.1' || before?.type !== 'merge' || node?.type !== 'merge') return next
+  if (before.inputs[1]?.mask || node.inputs[1]!.opacity !== halfOpacity) return next
+  return update<'merge'>(next, wire.to, { inputs: node.inputs.map((input, at) => (at === 1 ? { ...input, opacity: 1 } : input)) })
 }
 
 export const disconnect = (graph: Graph, { to, port }: Pick<Wire, 'to' | 'port'>): Graph =>

@@ -49,7 +49,7 @@ import { TextSettings } from '../text/TextSettings'
 import { Uncut } from './CanvasNode'
 import { CardContext } from './context'
 import { effectName, portName } from './describe'
-import { connect, disconnect, portsOf, refusal, swapInputs, update } from './edit'
+import { connectByHand, disconnect, portsOf, refusal, swapInputs, update } from './edit'
 import { MaskPainter } from './MaskPainter'
 import { adjustRecipe, effectRecipe, styleFields, styleOf, styleRecipe, textRecipe } from './nodeRecipes'
 import { usePreview } from './PreviewBox'
@@ -124,7 +124,7 @@ function From({ graph, id, names, port, label, disabled, change }: SettingsProps
         if (!from) return change(disconnect(graph, { to: id, port: port.id }))
         const why = refused(from)
         if (why) return void toast(why, { id: 'wire' })
-        change(connect(graph, { from, to: id, port: port.id }))
+        change(connectByHand(graph, { from, to: id, port: port.id }))
       }}
     />
   )

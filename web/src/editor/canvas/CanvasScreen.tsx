@@ -42,7 +42,7 @@ import './canvas.css'
 import { paper, type Example } from './starters'
 import { Examples } from './Examples'
 import { namesOf, portName } from './describe'
-import { connect, disconnect, freePort, insert, portsOf, refusal, remove, wiresInto, type Wire } from './edit'
+import { connect, connectByHand, disconnect, freePort, insert, portsOf, refusal, remove, wiresInto, type Wire } from './edit'
 import { cardWidth, leftToRight, placesOf } from './layout'
 import { bringsMotion } from './nodeRecipes'
 import { NodeSettings, type Backdrop } from './NodeSettings'
@@ -294,7 +294,7 @@ function Screen({ canvas, photo, pictures, unopened, opening, clock, theme, pres
   const link = (to: Wire) => {
     const why = refusal(latest.current.graph, to)
     if (why) return void toast(why, { id: 'wire' })
-    apply(rewire(latest.current, connect(latest.current.graph, to)))
+    apply(rewire(latest.current, connectByHand(latest.current.graph, to)))
     const node = latest.current.graph.nodes.find((each) => each.id === to.to)!
     setSaid(`Wired ${names.get(to.from)} into ${portName(node, to.port).toLowerCase()} of ${names.get(to.to)}.`)
   }
