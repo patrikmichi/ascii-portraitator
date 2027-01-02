@@ -82,3 +82,6 @@ export function placesOf({ graph, positions }: Pick<Canvas, 'graph' | 'positions
 /** The nodes of a graph from left to right, which is the order the keyboard reaches them in. */
 export const leftToRight = (graph: Graph, places: Readonly<Record<string, Place>>) =>
   [...graph.nodes].sort((a, b) => places[a.id]!.x - places[b.id]!.x || places[a.id]!.y - places[b.id]!.y)
+
+/** How far to move a span for it to be in sight: not at all where it is, and from its start where it is too long. */
+export const shiftInto = (from: number, to: number, size: number, margin = 16) => Math.max(margin - from, Math.min(0, size - margin - to))

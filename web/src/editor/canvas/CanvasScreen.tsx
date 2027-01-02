@@ -43,7 +43,7 @@ import { paper, type Example } from './starters'
 import { Examples } from './Examples'
 import { namesOf, portName } from './describe'
 import { connect, connectByHand, disconnect, freePort, insert, portsOf, refusal, remove, wiresInto, type Wire } from './edit'
-import { cardWidth, leftToRight, placesOf } from './layout'
+import { cardWidth, shiftInto, leftToRight, placesOf } from './layout'
 import { bringsMotion } from './nodeRecipes'
 import { NodeSettings, type Backdrop } from './NodeSettings'
 import type { Canvas, Place } from './types'
@@ -206,22 +206,51 @@ function Screen({ canvas, revision, photo, pictures, unopened, opening, clock, t
     commit()
   }
   /** The canvas with another graph; what that moved out of sight is brought back into it. */
+  /**
+   * Brings a node and its ports into sight, and all the others with it where they fit at this zoom.
+   * The view moves no further than that takes.
+   */
+  const reveal = useCallback(
+    (places: Record<string, Place>, id: string) => {
+      const size = room.current!.getBoundingClientRect()
+      const { x, y, zoom } = reactFlow.getViewport()
+      const spanOf = (ids: readonly string[]) => {
+        const boxes = ids.map((each) => ({ ...places[each]!, height: reactFlow.getNode(each)?.measured?.height ?? 0 }))
+        return {
+          left: x + zoom * Math.min(...boxes.map((box) => box.x)),
+          right: x + zoom * Math.max(...boxes.map((box) => box.x + cardWidth)),
+          top: y + zoom * Math.min(...boxes.map((box) => box.y)),
+          bottom: y + zoom * Math.max(...boxes.map((box) => box.y + box.height)),
+        }
+      }
+      const all = spanOf(Object.keys(places))
+      const span = all.right - all.left <= size.width - 32 && all.bottom - all.top <= size.height - 32 ? all : spanOf([id])
+      let dx = shiftInto(span.left, span.right, size.width)
+      let dy = shiftInto(span.top, span.bottom, size.height)
+      // The map lies over a corner: out from under it, the shorter way of the two.
+      const map = room.current!.querySelector('.react-flow__minimap')?.getBoundingClientRect()
+      const node = spanOf([id])
+      if (map) {
+        const left = map.left - size.left - 8 - node.right - dx
+        const up = map.top - size.top - 8 - node.bottom - dy
+        if (left < 0 && up < 0) {
+          if (up >= left && node.top + dy + up >= 0) dy += up
+          else dx += left
+        }
+      }
+      if (dx || dy) void reactFlow.setViewport({ x: x + dx, y: y + dy, zoom }, { duration: reducedMotion() ? 0 : 200 })
+    },
+    [reactFlow],
+  )
   const rewire = useCallback(
     (before: Canvas, graph: Graph) => {
       const after = rewired(before, graph)
       const stood = placesOf(before)
       const moved = Object.entries(after.positions).find(([id, { x }]) => stood[id] && stood[id].x !== x)
-      if (moved) {
-        const [id, { x, y }] = moved
-        const { left, right, top, bottom } = room.current!.getBoundingClientRect()
-        const from = reactFlow.screenToFlowPosition({ x: left, y: top })
-        const to = reactFlow.screenToFlowPosition({ x: right, y: bottom })
-        const height = reactFlow.getNode(id)?.measured?.height ?? 0
-        if (x < from.x || x + cardWidth > to.x || y < from.y || y > to.y) void reactFlow.setCenter(x + cardWidth / 2, y + height / 2, { zoom: reactFlow.getZoom() })
-      }
+      if (moved) reveal(placesOf(after), moved[0])
       return after
     },
-    [reactFlow],
+    [reveal],
   )
   const changeGraph = useCallback((next: Graph, transient?: boolean) => apply(rewire(latest.current, next), transient), [apply, rewire])
 
@@ -572,11 +601,7 @@ function Screen({ canvas, revision, photo, pictures, unopened, opening, clock, t
       focus(wanted)
       setWanted(undefined)
       // Beside the sheet it is brought into sight with it.
-      const node = nodeElement(wanted)?.getBoundingClientRect()
-      const seen = room.current!.getBoundingClientRect()
-      if (stacked || !node || (node.left >= seen.left && node.right <= seen.right && node.top >= seen.top && node.top < seen.bottom - 40)) return
-      const { width, height } = sizes[wanted]!
-      void reactFlow.setCenter(places[wanted]!.x + width / 2, places[wanted]!.y + height / 2, { zoom: reactFlow.getZoom() })
+      if (!stacked && places[wanted]) reveal(places, wanted)
     })
     return () => cancelAnimationFrame(frame)
   }, [wanted, sizes])

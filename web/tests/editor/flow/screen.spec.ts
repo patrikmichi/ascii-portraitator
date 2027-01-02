@@ -363,3 +363,68 @@ test('keeps every wire under the cards, and a chosen wire can be picked between 
   expect(chosen.color).not.toBe(plain.color)
 })
 
+
+/** How the canvas is moved, at every frame until it has stood still. */
+const views = (page: Page, act: () => Promise<unknown>) =>
+  page.evaluate(() => {
+    const view = document.querySelector<HTMLElement>('.react-flow__viewport')!
+    const seen = [view.style.transform]
+    new MutationObserver(() => {
+      if (seen.at(-1) !== view.style.transform) seen.push(view.style.transform)
+    }).observe(view, { attributes: true })
+    Object.assign(window, { seen })
+  })
+    .then(act)
+    .then(() => page.waitForTimeout(800))
+    .then(() => page.evaluate(() => (window as unknown as { seen: string[] }).seen))
+
+/** The cards that are not wholly in the room of the canvas, or lie under its map. */
+const outOfSight = async (page: Page) => {
+  const room = await box(region(page))
+  const map = await box(page.locator('.react-flow__minimap'))
+  const out: (string | null)[] = []
+  for (const card of await nodes(page).all()) {
+    const { x, y, width, height } = await box(card)
+    const inside = x >= room.x && y >= room.y && x + width <= room.x + room.width && y + height <= room.y + room.height
+    if (!inside || (x + width > map.x && y + height > map.y)) out.push(await card.getAttribute('aria-label'))
+  }
+  return out
+}
+
+test('keeps the view where what is added is in sight, and moves it no further than that takes', async ({ page }) => {
+  await openFlow(page)
+  await empty(page)
+  await button(page, 'Add the photo').click()
+  await drawn(page)
+  const first = await box(node(page, 'Photo'))
+  for (const add of ['ASCII', 'Retro dither']) {
+    await region(page).press('Escape')
+    await node(page, 'Photo').locator('h3').click()
+    await button(page, 'Add node').click()
+    await page.getByRole('dialog').getByRole('combobox').fill(add)
+    await page.getByRole('dialog').getByRole('combobox').press('Enter')
+    await page.waitForTimeout(800)
+  }
+  await add(page, 'combine merge')
+  await page.waitForTimeout(800)
+  // All of it fits at this zoom, so all of it shows.
+  expect(await outOfSight(page)).toEqual([])
+  const after = await box(node(page, 'Photo'))
+  expect(Math.abs(after.x - first.x)).toBeLessThan(400)
+})
+
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test(`moves to what does not fit ${motion === 'reduce' ? 'at once under reduced motion' : 'over a short time'}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion })
+    await openFlow(page)
+    for (let i = 0; i < 4; i++) await button(page, 'Zoom in').click()
+    await page.waitForTimeout(800)
+    const seen = await views(page, () => add(page, 'styles ascii'))
+    if (motion === 'reduce') expect(seen).toHaveLength(2)
+    else expect(seen.length).toBeGreaterThan(4)
+    const [room, card] = [await box(region(page)), await box(nodes(page).last())]
+    // The side its ports are read from is in sight, by no more than their room.
+    expect(card.x).toBeGreaterThanOrEqual(room.x)
+    expect(card.y).toBeGreaterThanOrEqual(room.y)
+  })
+}
