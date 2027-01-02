@@ -1,5 +1,6 @@
 /** The canvas as a screen: where what is added goes, what fits in its panels and how it is marked. */
 import { fileURLToPath } from 'node:url'
+import AxeBuilder from '@axe-core/playwright'
 import { expect as baseExpect, test, type Locator, type Page } from '@playwright/test'
 
 // Software WebGL draws slowly.
@@ -256,6 +257,12 @@ test.describe('on a phone', () => {
     await page.screenshot({ path: `${process.env.TMPDIR}/flow-joined/flow-390-added.png` })
   })
 
+  test('has its headings in order', async ({ page }) => {
+    await openFlow(page)
+    const { violations } = await new AxeBuilder({ page }).withRules(['heading-order']).analyze()
+    expect(violations).toEqual([])
+  })
+
   test('has targets that a finger finds, and lists the examples after the nodes', async ({ page }) => {
     await openFlow(page)
     await button(page, 'Add node').tap()
@@ -355,3 +362,4 @@ test('keeps every wire under the cards, and a chosen wire can be picked between 
   expect(chosen.width).toBeGreaterThan(plain.width)
   expect(chosen.color).not.toBe(plain.color)
 })
+

@@ -761,6 +761,8 @@ function Screen({ canvas, revision, photo, pictures, unopened, opening, clock, t
           </nav>
         )}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {/* Stands over the titles of the cards. */}
+          <h2 className="sr-only">Canvas</h2>
           <div
             ref={room}
             role="region"
