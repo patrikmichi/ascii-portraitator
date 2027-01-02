@@ -6,7 +6,7 @@
 /** Above the largest camera originals, and far below what runs a tab out of memory. */
 const maxPixels = 110_000_000
 
-/** Why a picture is not decoded, in words for whoever chose it. */
+/** Why a picture that is one is not decoded, in words for whoever chose it. */
 export class PictureError extends Error {}
 
 /** The size a WebP states in the header of its first chunk, which each of its three kinds writes its own way. */
@@ -50,7 +50,8 @@ export async function pictureSize(blob: Blob): Promise<{ width: number; height: 
 /** Refuses a picture that states too many pixels, or whose size cannot be read. */
 export async function checkSize(blob: Blob): Promise<void> {
   const size = await pictureSize(blob)
-  if (!size) throw new PictureError('The size of this picture cannot be read, so it is not opened.')
+  // Said as any file that is no picture is: by whoever asked for it.
+  if (!size) throw new Error('The size of this picture cannot be read, so it is not opened.')
   if (size.width * size.height > maxPixels) throw new PictureError(`This picture is too large to open. The most is ${maxPixels / 1_000_000} megapixels.`)
 }
 
