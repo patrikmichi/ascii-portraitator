@@ -82,13 +82,20 @@ async function spot(page: Page, across: number, down: number) {
 }
 
 /** A point on the line of a wire. */
+/** A point of a wire where it can be clicked, the middle one or the nearest to it between the cards. */
 const onWire = (page: Page, index = 0) =>
   wires(page)
     .nth(index)
     .locator('.react-flow__edge-path')
     .evaluate((path: SVGPathElement) => {
-      const at = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!)
-      return { x: at.x, y: at.y }
+      const edge = path.closest('.react-flow__edge')
+      for (let off = 0; off <= 0.5; off += 0.02) {
+        for (const share of [0.5 - off, 0.5 + off]) {
+          const at = path.getPointAtLength(path.getTotalLength() * share).matrixTransform(path.getScreenCTM()!)
+          if (document.elementFromPoint(at.x, at.y)?.closest('.react-flow__edge') === edge) return { x: at.x, y: at.y }
+        }
+      }
+      throw new Error('The wire is covered all along')
     })
 
 /** Drops an entry of the side panel at a point. */
