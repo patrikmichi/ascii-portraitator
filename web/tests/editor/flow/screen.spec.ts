@@ -428,3 +428,21 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     expect(card.y).toBeGreaterThanOrEqual(room.y)
   })
 }
+
+test('brings back the view from before an example with its Undo', async ({ page }) => {
+  await openFlow(page)
+  await button(page, 'Zoom out').click()
+  await page.waitForTimeout(500)
+  const view = () => page.locator('.react-flow__viewport').evaluate((element) => (element as HTMLElement).style.transform)
+  const before = await view()
+  const cards = () => nodes(page).evaluateAll((all) => all.map((each) => each.getAttribute('aria-label')))
+  const stood = await cards()
+  await region(page).press('Escape')
+  await button(settings(page), 'Paper texture over a portrait').click()
+  await expect.poll(cards).not.toEqual(stood)
+  await expect.poll(view).not.toBe(before)
+  await drawn(page)
+  await button(page.locator('[data-sonner-toast]'), 'Undo').click()
+  await expect.poll(cards).toEqual(stood)
+  await expect.poll(view).toBe(before)
+})
