@@ -1,3 +1,4 @@
+import { boundedBitmap } from '../bitmap'
 import { fitSize, maxSize, type Photo } from '../engine'
 import type { CutMask } from '../masking/types'
 import { hasTransparency, smallSize } from '../masking/mask'
@@ -38,7 +39,7 @@ function pixels(source: CanvasImageSource, width: number, height: number): Image
 }
 
 export async function decodePhoto(blob: Blob, name: string): Promise<LoadedPhoto & { scaled: boolean }> {
-  const bitmap = await createImageBitmap(blob)
+  const bitmap = await boundedBitmap(blob)
   const scaled = Math.max(bitmap.width, bitmap.height) > maxSize
   const size = scaled ? fitSize(bitmap, maxSize) : bitmap
   const image = pixels(bitmap, size.width, size.height)

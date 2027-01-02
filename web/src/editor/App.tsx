@@ -78,6 +78,7 @@ import { usePhotos } from './usePhotos'
 import { fitted, stepped } from './view'
 import { meanLuminance } from './background/contrast'
 import { decodePicture, pictureOf, type Picture } from './background/picture'
+import { PictureError } from '../bitmap'
 import { useDecoded } from './background/useDecoded'
 import { turnedSize, upright, type Turned } from './frame/turn'
 import { useRestedTurn } from './frame/useRestedTurn'
@@ -300,7 +301,8 @@ export function App({ session }: { session: Session }) {
   const arriving = useRef<Arrival>(undefined)
   const { setOn } = cutout
   const restore = useCallback(
-    ({ recipe, frame, turn, picture, cutout, branches, positions, canvas, marks, pictures }: Project, image: ImageData) => {
+    ({ recipe, frame, turn, picture, pictureLeftOut, cutout, branches, positions, canvas, marks, pictures }: Project, image: ImageData) => {
+      if (pictureLeftOut) toast.warning('The background picture of this project could not be opened. Saving the project again leaves it out.')
       // `readProject` decodes them as the background picture.
       if (pictures) takePictures(pictures as Record<string, ImageData | Picture>)
       const doc = openedDoc('Saved project', recipe, frame, turn, picture && pictureOf(picture))
@@ -817,7 +819,7 @@ export function App({ session }: { session: Session }) {
     } catch (error) {
       if (mine !== picked.current) return
       console.warn('The background picture could not be opened', error)
-      toast.error('This picture could not be opened. Choose a PNG, JPEG or WebP.')
+      toast.error(error instanceof PictureError ? error.message : 'This picture could not be opened. Choose a PNG, JPEG or WebP.')
     }
   }
   // A look that was opened or chosen may want a picture, which it cannot bring. In Flow its node asks.

@@ -20,6 +20,7 @@ import {
   type NodeOf,
   type Recipe,
 } from '../../engine'
+import { PictureError } from '../../bitmap'
 import { exportSize } from '../../export'
 import { BackgroundSettings, backgrounds } from '../background/BackgroundSettings'
 import { stepOf, withStyle } from '../catalog'
@@ -349,7 +350,7 @@ function ImageSettings({ node, id, pictures, disabled, latest, change, commit, o
             (picture) => set({ picture }),
             (error) => {
               console.warn('The picture could not be added', error)
-              toast('This picture could not be added. Choose a PNG, JPEG or WebP.', { id: 'picture' })
+              toast(error instanceof PictureError ? error.message : 'This picture could not be added. Choose a PNG, JPEG or WebP.', { id: 'picture' })
             },
           )
         }}

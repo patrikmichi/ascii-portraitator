@@ -1,4 +1,5 @@
 /** The user's own background picture. */
+import { PictureError } from '../../bitmap'
 import { acceptedTypes } from '../photo'
 
 /**
@@ -21,7 +22,7 @@ export const pictureOf = (held: object): Picture | undefined => sources.get(held
 /** A file that could not be opened, held as it is so that it is never lost. */
 export const unopened = (file: Blob): Picture => ({ file, tone: undefined, shape: 1 })
 
-type Decoded = { width: number; height: number; data: ArrayBuffer; tone: number | undefined } | { error: string }
+type Decoded = { width: number; height: number; data: ArrayBuffer; tone: number | undefined } | { error: string; refused?: boolean }
 
 /**
  * The pixels of a file, or of a picture that was decoded before, given as `of`. Aborting `signal`
@@ -37,7 +38,7 @@ export async function decodePicture(file: Blob, of?: Picture, signal?: AbortSign
       signal?.addEventListener('abort', () => reject(signal.reason))
       worker.postMessage(file)
     })
-    if ('error' in decoded) throw new Error(decoded.error)
+    if ('error' in decoded) throw decoded.refused ? new PictureError(decoded.error) : new Error(decoded.error)
     const pixels = new ImageData(new Uint8ClampedArray(decoded.data), decoded.width, decoded.height)
     // Its own copy of the bytes: the file on disk may change or go.
     sources.set(pixels, of ?? { file: new Blob([await file.arrayBuffer()], { type: file.type }), tone: decoded.tone, shape: decoded.width / decoded.height })

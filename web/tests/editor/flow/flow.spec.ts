@@ -664,3 +664,36 @@ test('takes screenshots of Flow at three widths in both themes', async ({ page }
     }
   }
 })
+
+test('keeps a picture that states too many pixels as its file, and never decodes it', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await add(page, 'pictures image')
+  await nodes(page).filter({ hasText: 'Image' }).focus()
+  await page.keyboard.press('Enter')
+  const chooser = page.waitForEvent('filechooser')
+  await button(settings(page), 'Add a picture').click()
+  await (await chooser).setFiles('public/icons/icon-192.png')
+  await expect(nodes(page).filter({ hasText: 'Image' }).getByRole('img')).toBeVisible()
+  const saved = JSON.parse(String(await saveProject(page)))
+  // A header that states 30000 pixels square, with nothing behind it.
+  const header = Buffer.alloc(33)
+  header.write('\x89PNG\r\n\x1a\n', 'latin1')
+  header.write('IHDR', 12, 'latin1')
+  header.writeUInt32BE(30_000, 16)
+  header.writeUInt32BE(30_000, 20)
+  const claimed = `data:image/png;base64,${header.toString('base64')}`
+  const [name] = Object.keys(saved.pictures)
+  const hostile = { ...saved, picture: claimed, pictures: { [name!]: claimed } }
+  await page.getByLabel('Project file').setInputFiles({ name: 'hostile.portraitator', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(hostile)) })
+  await expect(page.getByText('The background picture of this project could not be opened. Saving the project again leaves it out.')).toBeVisible()
+  const refused = nodes(page).filter({ hasText: 'Image' })
+  await expect(refused).toContainText('Its picture could not be opened')
+  // Kept work reads it again at the next start, and refuses it the same way.
+  await page.waitForTimeout(2000)
+  await page.reload()
+  await expect(artwork(page)).toHaveAttribute('aria-busy', 'false')
+  await openFlow(page)
+  await expect(refused).toContainText('Its picture could not be opened')
+  expect(JSON.parse(String(await saveProject(page))).pictures[name!]).toBe(claimed)
+})

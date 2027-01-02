@@ -45,7 +45,7 @@ test('a picture that cannot be read costs the project only itself', async () => 
   wide.write('\x89PNG\r\n\x1a\n', 'latin1')
   wide.write('IHDR', 12, 'latin1')
   wide.writeUInt32BE(30_000, 16)
-  wide.writeUInt32BE(20, 20)
+  wide.writeUInt32BE(30_000, 20)
   for (const bytes of [Buffer.from('no picture'), wide]) {
     const opened = await holding(`data:image/png;base64,${bytes.toString('base64')}`)
     const paper = opened.pictures!.paper as { file: Blob }
