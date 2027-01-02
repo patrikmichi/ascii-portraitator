@@ -38,6 +38,9 @@ export function usePictures(initial: Readonly<Record<string, Held>>, present: Do
   const names = Object.keys(named).join()
 
   const busy = useRef(false)
+  /** What is named now, which a decode that took long is no longer for. */
+  const wanted = useRef<ReadonlySet<Picture>>(new Set())
+  useEffect(() => void (wanted.current = new Set(Object.values(named))), [named])
   // One at a time, as each takes a worker and the pixels of a photo.
   useEffect(() => {
     if (busy.current) return
@@ -46,7 +49,9 @@ export function usePictures(initial: Readonly<Record<string, Held>>, present: Do
     busy.current = true
     void opened(next).then((result) => {
       busy.current = false
-      setDecoded((now) => new Map(now).set(next, result))
+      const still = wanted.current.has(next)
+      // A new map also where the pixels are not kept, so that the next one is decoded.
+      setDecoded((now) => (still ? new Map(now).set(next, result) : new Map(now)))
     })
   }, [named, decoded])
 
@@ -64,8 +69,11 @@ export function usePictures(initial: Readonly<Record<string, Held>>, present: Do
 
   /** Takes pictures that come decoded, as a chosen one and those of a project do. */
   const take = (more: Readonly<Record<string, Held>>) => {
-    setDecoded((now) => new Map([...now, ...decodedOf(more)]))
-    setLibrary((now) => ({ ...now, ...filesOf(more) }))
+    const files = filesOf(more)
+    // A project opened again brings other files under the same names.
+    const replaced = new Set(Object.keys(files).map((name) => library[name]))
+    setDecoded((now) => new Map([...[...now].filter(([file]) => !replaced.has(file)), ...decodedOf(more)]))
+    setLibrary((now) => ({ ...now, ...files }))
   }
 
   return {

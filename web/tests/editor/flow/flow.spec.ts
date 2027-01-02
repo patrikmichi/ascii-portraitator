@@ -414,6 +414,42 @@ test('decodes only the pictures the canvas names, and decodes one again that und
   await expect.poll(shown).toBe(red)
 })
 
+test('lets go the earlier pixels of a picture when its project is opened again', async ({ page }) => {
+  await openSample(page)
+  await openFlow(page)
+  await add(page, 'pictures image')
+  await nodes(page).filter({ hasText: 'Image' }).focus()
+  await page.keyboard.press('Enter')
+  // A size that nothing else on the page has.
+  const url = await page.evaluate(() => Object.assign(document.createElement('canvas'), { width: 777, height: 333 }).toDataURL())
+  const chooser = page.waitForEvent('filechooser')
+  await button(settings(page), 'Add a picture').click()
+  await (await chooser).setFiles({ name: 'odd.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1]!, 'base64') })
+  await expect(nodes(page).filter({ hasText: 'Image' }).getByRole('img')).toBeVisible()
+  const project = await saveProject(page)
+  const session = await page.context().newCDPSession(page)
+  /** How many decodes of the picture the page still holds. */
+  const held = async () => {
+    await session.send('HeapProfiler.collectGarbage')
+    const { result } = await session.send('Runtime.evaluate', { expression: 'ImageData.prototype' })
+    const { objects } = await session.send('Runtime.queryObjects', { prototypeObjectId: result.objectId! })
+    const counted = await session.send('Runtime.callFunctionOn', {
+      objectId: objects.objectId!,
+      functionDeclaration: 'function () { return this.filter((each) => each.width === 777 && each.height === 333).length }',
+      returnByValue: true,
+    })
+    await session.send('Runtime.releaseObject', { objectId: objects.objectId! })
+    return counted.result.value as number
+  }
+  for (let again = 0; again < 7; again++) {
+    await page.getByLabel('Project file').setInputFiles({ name: 'odd.portraitator', mimeType: 'application/json', buffer: project })
+    await expect(artwork(page).or(region(page))).toBeVisible()
+    await page.waitForTimeout(1500)
+  }
+  // The one in use, and what the renders before this one still hold; not one for each time.
+  await expect.poll(held).toBeLessThanOrEqual(3)
+})
+
 /** Two merged pictures, each at an export node; the background of `first` is see-through. */
 const twoOutputs = {
   version: 3,
