@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { parseGraph, parsePicturable, parseRecipe, recipeOf } from '../../../src/effects'
 import { mostNodes, type Graph } from '../../../src/engine'
 import { entriesFor, fitting, found, type Entry } from '../../../src/editor/canvas/catalog'
-import { addEntry, copied, joinMerge, loose, pasted, restyle, settled, withGraph, type Added } from '../../../src/editor/canvas/changes'
+import { addEntry, copied, joinMerge, loose, pasted, restyle, rewired, settled, withGraph, type Added } from '../../../src/editor/canvas/changes'
 import { namesOf, portName } from '../../../src/editor/canvas/describe'
 import { addGroup, connect, connectByHand, swapInputs, wiresInto } from '../../../src/editor/canvas/edit'
 import { jobGraph, keysOf } from '../../../src/editor/canvas/jobs'
@@ -381,4 +381,27 @@ describe('a mask already over a merge at half', () => {
     expect(opacities(connectByHand(bare, { from: 'shade', to: 'm', port: 'mask.1' }))).toEqual([1])
     expect(opacities(connect(bare, { from: 'shade', to: 'm', port: 'mask.1' }))).toEqual([0.5])
   })
+})
+
+test('a node dropped on a wire moves what follows right by one distance, in its own row', () => {
+  const chain = (ids: string[]) =>
+    ids.map((id, i) => (id === 'photo' ? { id, type: 'photo' } : { id, type: 'effect', effect: 'grain', input: ids[i - 1] }))
+  const before: Canvas = {
+    graph: graph([...chain(['photo', 'a', 'b', 'c']), { id: 'new', type: 'effect', effect: 'grain' }], 'c'),
+    positions: { photo: { x: 0, y: 0 }, a: { x: 300, y: 0 }, b: { x: 600, y: 0 }, c: { x: 900, y: 0 }, new: { x: 450, y: 40 } },
+  }
+  const dropped = graph(chain(['photo', 'a', 'new', 'b', 'c']), 'c')
+  expect(rewired(before, dropped).positions).toEqual({ photo: { x: 0, y: 0 }, a: { x: 300, y: 0 }, new: { x: 600, y: 40 }, b: { x: 900, y: 0 }, c: { x: 1200, y: 0 } })
+  // Past a card that stands in the way, all of them together.
+  const crowded = { ...before, graph: graph([...before.graph.nodes, { id: 'aside', type: 'photo' }], 'c'), positions: { ...before.positions, aside: { x: 1300, y: 0 } } }
+  const moved = rewired(crowded, graph([...dropped.nodes, { id: 'aside', type: 'photo' }], 'c')).positions
+  expect([moved.b!.x - 600, moved.c!.x - 900]).toEqual([moved.b!.x - 600, moved.b!.x - 600])
+  expect(moved.c!.x).toBeGreaterThanOrEqual(1300 + cardWidth)
+  expect([moved.b!.y, moved.c!.y, moved.aside]).toEqual([0, 0, { x: 1300, y: 0 }])
+})
+
+test('a mask added from the port it is wired into shows the second picture whole', () => {
+  const half = canvas(graph([{ id: 'photo', type: 'photo' }, { id: 'm', type: 'merge', inputs: [{ from: 'photo' }, { from: 'photo', opacity: 0.5 }] }], 'm'))
+  const made = added(addEntry(half, entry('mask'), { at, exact: true, into: { to: 'm', port: 'mask.1' } })).canvas.graph
+  expect(made.nodes.find((node) => node.type === 'merge')).toMatchObject({ inputs: [{}, { opacity: 1 }] })
 })

@@ -2,7 +2,7 @@
 import { graphOf } from '../../effects'
 import { isGraph, outputOf, wiresOf, type Bitmap, type Graph, type GraphNode, type NodeOf, type Picturable } from '../../engine'
 import type { Entry } from './catalog'
-import { add, addGroup, connect, copy, freePort, full, halfOpacity, insert, paste, portsOf, update, wiresInto, type Wire } from './edit'
+import { add, addGroup, connect, connectByHand, copy, freePort, full, halfOpacity, insert, paste, portsOf, update, wiresInto, type Wire } from './edit'
 import { styleFields } from './nodeRecipes'
 import { cardWidth, clearPlace, placesOf, roomOf, type Box, type View } from './layout'
 import type { Canvas, Place } from './types'
@@ -56,7 +56,8 @@ export function withGraph(canvas: Canvas, graph: Graph, given: Readonly<Record<s
 
 /**
  * The canvas with another graph, in which what has a new picture or mask wired into it stands to
- * the right of what it takes, and so does all that follows it.
+ * the right of what it takes. All that follows it moves by the same distance, and each stays in
+ * its row.
  */
 export function rewired(before: Canvas, graph: Graph): Canvas {
   const canvas = withGraph(before, graph)
@@ -64,12 +65,20 @@ export function rewired(before: Canvas, graph: Graph): Canvas {
   const wires = wiresInto(canvas.graph)
   const places = { ...canvas.positions }
   const move = (id: string) => {
-    const last = wires.filter(({ to }) => to === id).map(({ from }) => places[from]!).toSorted((a, b) => b.x - a.x)[0]
-    if (!last || places[id]!.x >= last.x + cardWidth) return
-    const others = takenBy({ ...canvas, positions: places }, {}).filter((_, i) => canvas.graph.nodes[i]!.id !== id)
-    const node = canvas.graph.nodes.find((each) => each.id === id)!
-    places[id] = clearPlace({ x: last.x + cardWidth + 60, y: last.y }, others, { height: roomOf(node) })
-    for (const wire of wires) if (wire.from === id) move(wire.to)
+    const last = Math.max(...wires.filter(({ to }) => to === id).map(({ from }) => places[from]!.x))
+    if (places[id]!.x >= last + cardWidth) return
+    const following = new Set([id])
+    for (const each of following) for (const wire of wires) if (wire.from === each) following.add(wire.to)
+    const taken = takenBy({ ...canvas, positions: places }, {})
+    const [moved, standing] = [true, false].map((goes) => taken.filter((_, i) => following.has(canvas.graph.nodes[i]!.id) === goes))
+    // Further for as long as one of them would come to lie over a card that stays.
+    const inWay = (by: number) =>
+      moved!.flatMap((one) =>
+        standing!.filter((other) => Math.abs(one.x + by - other.x) < cardWidth && one.y < other.y + other.height && other.y < one.y + one.height).map((other) => other.x + cardWidth + 60 - one.x),
+      )
+    let by = last + cardWidth + 60 - places[id]!.x
+    for (let over; (over = inWay(by)).length; ) by = Math.max(...over)
+    for (const each of following) places[each] = { x: places[each]!.x + by, y: places[each]!.y }
   }
   for (const { from, to, port } of wires) if (!had.has(`${from}>${to}>${port}`)) move(to)
   return { ...canvas, positions: places }
@@ -143,7 +152,7 @@ export function addEntry(canvas: Canvas, entry: Entry, target: Target, seen: See
     const type = outputOf(next.nodes.find((node) => node.id === from)!.type)!
     const port = freePort(next, id, type)
     if (port) next = connect(next, { from, to: id, port: port.id })
-  } else if (into) next = connect(next, { from: id, to: into.to, port: into.port })
+  } else if (into) next = connectByHand(next, { from: id, to: into.to, port: into.port })
   return done(next, [id])
 }
 
