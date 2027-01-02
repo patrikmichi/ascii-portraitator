@@ -3,8 +3,8 @@
  * takes the memory for it before it finds that the pixels are not there.
  */
 
-/** Above the largest camera originals, and far below what runs a tab out of memory. */
-const maxPixels = 110_000_000
+/** Above what phones with 200 megapixels write, which take most of a gigabyte while they are decoded. */
+const maxPixels = 16384 * 16384
 
 /** Why a picture that is one is not decoded, in words for whoever chose it. */
 export class PictureError extends Error {}
@@ -52,7 +52,7 @@ export async function checkSize(blob: Blob): Promise<void> {
   const size = await pictureSize(blob)
   // Said as any file that is no picture is: by whoever asked for it.
   if (!size) throw new Error('The size of this picture cannot be read, so it is not opened.')
-  if (size.width * size.height > maxPixels) throw new PictureError(`This picture is too large to open. The most is ${maxPixels / 1_000_000} megapixels.`)
+  if (size.width * size.height > maxPixels) throw new PictureError(`This picture is too large to open. The most is ${Math.floor(maxPixels / 1_000_000)} megapixels.`)
 }
 
 export async function boundedBitmap(blob: Blob, options?: ImageBitmapOptions): Promise<ImageBitmap> {

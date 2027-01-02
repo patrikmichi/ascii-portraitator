@@ -51,8 +51,8 @@ describe.each([
     expect(decode).not.toHaveBeenCalled()
   })
 
-  test('is decoded at a size a camera makes', async () => {
-    await expect(open(png(11_648, 8736))).rejects.toThrow('decoded')
+  test('is decoded at the size of a phone with 200 megapixels', async () => {
+    await expect(open(png(16_320, 12_240))).rejects.toThrow('decoded')
     expect(decode).toHaveBeenCalledOnce()
   })
 })
